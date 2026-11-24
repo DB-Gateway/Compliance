@@ -1,0 +1,13 @@
+@import './tokens.css';
+@import './shell.css';
+@import './ui.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.lucide-icon {
+    display: inline-block;
+    vertical-align: middle;
+    flex-shrink: 0;
+}

@@ -1,0 +1,74 @@
+/* GW-CMS Canonical Design System Tokens (Gateway Design System) */
+:root {
+    /* Brand Surfaces & Ink */
+    --ui-navy-950: #03111e;
+    --ui-navy-900: #07152a;
+    --ui-navy-800: #0b2447;
+    --ui-navy-700: #143352;
+    --ui-ink: #1d2b41;
+    --ui-ink-strong: #0b2447;
+    --ui-ink-muted: #526482;
+    --ui-ink-subtle: #64748b;
+
+    /* Primary Brand Crimson */
+    --ui-crimson-700: #8f1b2c;
+    --ui-crimson-600: #a51d32;
+    --ui-crimson-500: #b42338;
+    --ui-crimson-soft: #fff1f2;
+    --ui-crimson-border: #f3cbd0;
+
+    /* Interactive Links & Focus Ring (Cobalt Blue) */
+    --ui-cobalt-700: #1457db;
+    --ui-cobalt-600: #246bfd;
+    --ui-cobalt-soft: #eef4ff;
+    --ui-focus-ring: rgba(36, 107, 253, 0.24);
+    --ui-focus-outline: #246bfd;
+
+    /* Surfaces & Borders */
+    --ui-canvas: #f5f6f8;
+    --ui-surface: #ffffff;
+    --ui-surface-subtle: #f8fafc;
+    --ui-border: #dce6f2;
+    --ui-border-strong: #cfdceb;
+    --ui-divider: #e8eef6;
+
+    /* Filled Form Controls Tokens */
+    --ui-input-filled-bg: #f8fafc;
+    --ui-input-filled-border: #cbd5e1;
+    --ui-input-filled-hover-bg: #f1f5f9;
+    --ui-input-filled-hover-border: #94a3b8;
+    --ui-input-filled-focus-bg: #ffffff;
+
+    /* Semantic Status Tokens (Source of Truth) */
+    --ui-status-new: #174ea6;
+    --ui-status-new-bg: #e8f0ff;
+    --ui-status-review: #174ea6;
+    --ui-status-review-bg: #e8f0ff;
+    --ui-status-review-accent: #246bfd;
+    --ui-status-review-border: #bfdbfe;
+    --ui-status-current: #a14812;
+    --ui-status-current-bg: #ffeadb;
+    --ui-status-current-accent: #d97706;
+    --ui-status-current-border: #fed7aa;
+    --ui-status-done: #08713a;
+    --ui-status-done-bg: #e3f5e9;
+    --ui-status-done-accent: #16a34a;
+    --ui-status-done-border: #bbf7d0;
+    --ui-status-closed: #6d28d9;
+    --ui-status-closed-bg: #ede9fe;
+    --ui-status-closed-accent: #7c3aed;
+    --ui-status-closed-border: #ddd6fe;
+    --ui-status-pending: #526174;
+    --ui-status-pending-bg: #edf1f5;
+    --ui-status-danger: #b42338;
+    --ui-status-danger-bg: #fff1f2;
+
+    /* Radii, Shadows & Typography */
+    --ui-radius-sm: 6px;
+    --ui-radius-md: 8px;
+    --ui-radius-lg: 12px;
+    --ui-radius-pill: 999px;
+    --ui-shadow-card: 0 8px 22px rgba(13, 39, 77, 0.04);
+    --ui-shadow-dialog: 0 24px 60px rgba(3, 17, 30, 0.32);
+    --ui-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+}

@@ -1,0 +1,168 @@
+<?php
+
+namespace App\Models;
+
+use App\Services\AccountUsernames;
+use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Str;
+
+class User extends Authenticatable
+{
+    /** @use HasFactory<UserFactory> */
+    use HasFactory;
+
+    use Notifiable;
+
+    public const ROLE_SYSTEM_ADMIN = 'system_admin';
+
+    public const ROLE_DND = 'dnd';
+
+    /**
+     * Active roles currently supported by GW-CMS.
+     * Additional compliance roles can be added here as business rules are defined.
+     */
+    public const ROLES = [
+        self::ROLE_SYSTEM_ADMIN => 'System Administrator',
+        self::ROLE_DND => 'DND (Dealers Network Development)',
+    ];
+
+    public const STATUS_ACTIVE = 'active';
+
+    public const STATUS_INACTIVE = 'inactive';
+
+    public const STATUS_SUSPENDED = 'suspended';
+
+    public const USERNAME_RULES = ['required', 'string', 'min:3', 'max:40', 'regex:/^[a-z0-9][a-z0-9._-]*$/'];
+
+    protected $fillable = [
+        'name',
+        'username',
+        'email',
+        'profile_photo_path',
+        'password',
+        'area_id',
+        'branch_id',
+        'system_role',
+        'department',
+        'account_status',
+        'must_change_password',
+        'password_changed_at',
+        'temporary_password_generated_at',
+        'imported_default_password',
+    ];
+
+    protected $hidden = [
+        'password',
+        'remember_token',
+    ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (User $user): void {
+            if (blank($user->username)) {
+                $user->username = AccountUsernames::generate($user->name, $user->system_role ?? self::ROLE_DND);
+            }
+            if (blank($user->email)) {
+                $user->email = Str::uuid().'@accounts.invalid';
+            }
+        });
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'email_verified_at' => 'datetime',
+            'password' => 'hashed',
+            'must_change_password' => 'boolean',
+            'password_changed_at' => 'datetime',
+            'temporary_password_generated_at' => 'datetime',
+            'imported_default_password' => 'boolean',
+        ];
+    }
+
+    public function area(): BelongsTo
+    {
+        return $this->belongsTo(Area::class);
+    }
+
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
+    public function assignedBranches(): BelongsToMany
+    {
+        return $this->belongsToMany(Branch::class, 'user_branch_assignments')
+            ->withTimestamps();
+    }
+
+    public function departmentDetails(): BelongsTo
+    {
+        return $this->belongsTo(Department::class, 'department', 'name');
+    }
+
+    public function profilePhotoUrl(): ?string
+    {
+        if (! $this->profile_photo_path) {
+            return null;
+        }
+
+        $cleanPath = ltrim(str_replace('\\', '/', $this->profile_photo_path), '/');
+        $cleanPath = preg_replace('#^(public|storage)/+#i', '', $cleanPath);
+
+        return asset('storage/'.$cleanPath);
+    }
+
+    public function hasRole(string ...$roles): bool
+    {
+        return in_array($this->system_role, $roles, true);
+    }
+
+    public function isSystemAdministrator(): bool
+    {
+        return $this->hasRole(self::ROLE_SYSTEM_ADMIN);
+    }
+
+    public function hasFullAccess(): bool
+    {
+        return $this->isSystemAdministrator();
+    }
+
+    public function isDnd(): bool
+    {
+        return $this->hasRole(self::ROLE_DND);
+    }
+
+    public function isActive(): bool
+    {
+        return $this->account_status === self::STATUS_ACTIVE;
+    }
+
+    public function getRoleDisplayNameAttribute(): string
+    {
+        return self::ROLES[$this->system_role]
+            ?? ucwords(str_replace('_', ' ', (string) $this->system_role));
+    }
+
+    public function getAccessScopeLabelAttribute(): string
+    {
+        if ($this->isSystemAdministrator()) {
+            return 'Full Access — All Areas';
+        }
+
+        if ($this->isDnd()) {
+            $areaName = $this->relationLoaded('area')
+                ? $this->area?->name
+                : $this->loadMissing('area:id,name')->area?->name;
+
+            return $areaName ? "DND — {$areaName}" : 'DND — Dealer Network';
+        }
+
+        return 'Scoped Access';
+    }
+}
