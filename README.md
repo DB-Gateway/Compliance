@@ -1,6 +1,6 @@
 # Gateway Compliance Management System (GW-CMS)
 
-Laravel application shell for the **Gateway Compliance Management System**, scaffolded on the same stack, architecture, and Gateway design system as **GW-IRMS**. It currently provides **System Administrator** and **DND (Dealers Network Development)** accounts, the Gateway login and sign-up shell, the navy sidebar shell, full `<x-ui.*>` / `<x-icons.*>` design system, organization master data, and administration tools—with compliance business rules structured cleanly for upcoming domain specs.
+Laravel application shell for the **Gateway Compliance Management System**. It currently provides **System Administrator** and **DND (Dealers Network Development)** accounts, the Gateway login and sign-up shell, the navy sidebar shell, full `<x-ui.*>` / `<x-icons.*>` design system, organization master data, and administration tools—with compliance business rules structured cleanly for upcoming domain specs.
 
 ## Stack
 
