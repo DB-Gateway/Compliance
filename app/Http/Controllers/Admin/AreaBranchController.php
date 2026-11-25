@@ -167,12 +167,10 @@ class AreaBranchController extends Controller
             'area_id' => $validated['area_id'],
             'code' => strtoupper($validated['code']),
             'name' => strtoupper($validated['name']),
-            'branch_head_name' => $validated['branch_head_name'] ?? null,
-            'branch_head_role' => $validated['branch_head_role'] ?? null,
-            'branch_head_mobile' => $validated['branch_head_mobile'] ?? null,
-            'address' => $validated['address'] ?? null,
             'is_active' => (bool) $validated['is_active'],
-        ]);
+        ] + array_intersect_key($validated, array_flip([
+            'branch_head_name', 'branch_head_role', 'branch_head_mobile', 'address',
+        ])));
 
         $branch->brands()->sync($validated['brand_ids']);
 

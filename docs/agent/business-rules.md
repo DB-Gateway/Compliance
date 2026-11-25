@@ -24,6 +24,10 @@ This document records **active baseline shell rules** and marks **pending compli
 - Inactive or suspended accounts cannot log in and are immediately logged out on their next request by `EnsureAccountIsActive`.
 - Admin-created accounts and admin password resets generate a 12-character temporary password and set `must_change_password = true`, forcing a password change on first login before accessing the app shell.
 - Password changes and resets revoke other active sessions (`UserSessionRevoker`).
+- The last active System Administrator cannot be demoted, deactivated, suspended, or deleted, including through profile deletion. Another active administrator must remain.
+- Administrative account creation, imports, edits, password resets, and deletions record the actor and safe before/after account values in the same database transaction. Passwords, password hashes, and remember tokens are excluded. Self-deletions retain the username in the audit description even after the actor's foreign key is cleared.
+- CSV imports skip rows with excess columns, unknown area or primary branch codes, or a primary branch outside the specified area. The import summary identifies skipped rows and valid rows continue to import. For DND accounts, a primary branch without an area code supplies its own area, and leaving both codes blank creates a network-wide account.
+- Branch edits preserve contact details omitted from the submitted form; explicitly submitted empty values clear the corresponding details.
 
 ---
 

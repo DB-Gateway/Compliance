@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\AccountAdministration;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -61,7 +62,9 @@ class ProfileController extends Controller
         ]);
 
         $user = DB::transaction(function () use ($request) {
-            $user = User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+            $accounts = app(AccountAdministration::class);
+            $user = $accounts->lockForChange($request->user(), null, null, 'password', 'userDeletion');
+            $accounts->audit($request, $user, 'user_deleted', $accounts->snapshot($user), null);
             $user->assignedBranches()->detach();
             $user->delete();
 

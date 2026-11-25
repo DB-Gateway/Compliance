@@ -6,10 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreSystemUserRequest;
 use App\Http\Requests\UpdateSystemUserRequest;
 use App\Models\Area;
-use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Department;
 use App\Models\User;
+use App\Services\AccountAdministration;
 use App\Services\ListFilters;
 use App\Services\UserSessionRevoker;
 use Illuminate\Http\RedirectResponse;
@@ -205,17 +205,14 @@ class UserManagementController extends Controller
                 continue;
             }
 
-            $data = array_combine(
-                $header,
-                array_pad($row, count($header), '')
-            );
-
-            if (! is_array($data)) {
+            if (count($row) > count($header)) {
                 $skipped++;
-                $errors[] = "Row {$rowNumber}: Invalid data format.";
+                $errors[] = "Row {$rowNumber}: Too many columns. Please use the downloaded template.";
 
                 continue;
             }
+
+            $data = array_combine($header, array_pad($row, count($header), ''));
 
             $name = trim((string) ($data['full_name'] ?? ''));
             $username = strtolower(trim((string) ($data['username'] ?? '')));
@@ -258,9 +255,30 @@ class UserManagementController extends Controller
                 ? Area::whereRaw('UPPER(code) = ?', [$areaCode])->first()
                 : null;
 
+            if ($areaCode !== '' && $area === null) {
+                $skipped++;
+                $errors[] = "Row {$rowNumber}: Unknown area code ({$areaCode}).";
+
+                continue;
+            }
+
             $branch = $branchCode !== ''
                 ? Branch::whereRaw('UPPER(code) = ?', [$branchCode])->first()
                 : null;
+
+            if ($branchCode !== '' && $branch === null) {
+                $skipped++;
+                $errors[] = "Row {$rowNumber}: Unknown primary branch code ({$branchCode}).";
+
+                continue;
+            }
+
+            if ($area && $branch && (int) $branch->area_id !== (int) $area->id) {
+                $skipped++;
+                $errors[] = "Row {$rowNumber}: Primary branch {$branchCode} does not belong to area {$areaCode}.";
+
+                continue;
+            }
 
             try {
                 DB::transaction(function () use (
@@ -270,11 +288,12 @@ class UserManagementController extends Controller
                     $department,
                     $status,
                     $area,
-                    $branch
+                    $branch,
+                    $request
                 ) {
                     $isAllAccess = $role === User::ROLE_SYSTEM_ADMIN;
 
-                    User::create([
+                    $user = User::create([
                         'name' => $name,
                         'username' => $username,
                         'password' => Hash::make(self::IMPORT_DEFAULT_PASSWORD),
@@ -288,6 +307,8 @@ class UserManagementController extends Controller
                         'temporary_password_generated_at' => now(),
                         'imported_default_password' => true,
                     ]);
+                    $accounts = app(AccountAdministration::class);
+                    $accounts->audit($request, $user, 'user_imported', null, $accounts->snapshot($user));
                 });
 
                 $imported++;
@@ -403,33 +424,28 @@ class UserManagementController extends Controller
             ? 'Dealers Network Development'
             : 'Information Technology Department';
 
-        $user = User::create([
-            'name' => $data['name'],
-            'username' => strtolower($data['username']),
-            'password' => Hash::make($temporaryPassword),
-            'area_id' => $isAllAccess ? null : ($primaryBranch?->area_id ?? $data['area_id'] ?? null),
-            'branch_id' => $isAllAccess ? null : ($data['branch_id'] ?? null),
-            'system_role' => $data['system_role'],
-            'department' => filled($data['department'] ?? null) ? $data['department'] : $defaultDepartment,
-            'account_status' => User::STATUS_ACTIVE,
-            'must_change_password' => true,
-            'temporary_password_generated_at' => now(),
-            'imported_default_password' => false,
-        ]);
+        $user = DB::transaction(function () use ($request, $data, $isAllAccess, $primaryBranch, $temporaryPassword, $defaultDepartment) {
+            $user = User::create([
+                'name' => $data['name'],
+                'username' => strtolower($data['username']),
+                'password' => Hash::make($temporaryPassword),
+                'area_id' => $isAllAccess ? null : ($primaryBranch?->area_id ?? $data['area_id'] ?? null),
+                'branch_id' => $isAllAccess ? null : ($data['branch_id'] ?? null),
+                'system_role' => $data['system_role'],
+                'department' => filled($data['department'] ?? null) ? $data['department'] : $defaultDepartment,
+                'account_status' => User::STATUS_ACTIVE,
+                'must_change_password' => true,
+                'temporary_password_generated_at' => now(),
+                'imported_default_password' => false,
+            ]);
 
-        $user->assignedBranches()->sync($isAllAccess ? [] : ($data['assigned_branch_ids'] ?? []));
+            $user->assignedBranches()->sync($isAllAccess ? [] : ($data['assigned_branch_ids'] ?? []));
 
-        AuditLog::create([
-            'user_id' => $request->user()->id,
-            'subject_type' => User::class,
-            'subject_id' => $user->id,
-            'action' => 'user_created',
-            'module' => 'Administration',
-            'description' => "Created account {$user->username} ({$user->role_display_name}).",
-            'new_values' => ['username' => $user->username, 'system_role' => $user->system_role],
-            'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
-        ]);
+            $accounts = app(AccountAdministration::class);
+            $accounts->audit($request, $user, 'user_created', null, $accounts->snapshot($user));
+
+            return $user;
+        });
 
         return redirect()->route('admin.users.index')->with('temporary_credentials', [
             'name' => $user->name,
@@ -451,8 +467,10 @@ class UserManagementController extends Controller
             ? 'Dealers Network Development'
             : 'Information Technology Department';
 
-        DB::transaction(function () use ($user, $data, $isAllAccess, $primaryBranch, $defaultDepartment) {
-            $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+        DB::transaction(function () use ($request, $user, $data, $isAllAccess, $primaryBranch, $defaultDepartment) {
+            $accounts = app(AccountAdministration::class);
+            $user = $accounts->lockForChange($user, $data['system_role'], $data['account_status']);
+            $oldValues = $accounts->snapshot($user);
             $user->update([
                 'name' => $data['name'],
                 'username' => strtolower($data['username']),
@@ -464,6 +482,7 @@ class UserManagementController extends Controller
             ]);
 
             $user->assignedBranches()->sync($isAllAccess ? [] : ($data['assigned_branch_ids'] ?? []));
+            $accounts->audit($request, $user, 'user_updated', $oldValues, $accounts->snapshot($user));
         });
 
         return redirect()->route('admin.users.index')->with('success', 'User updated successfully.');
@@ -475,16 +494,22 @@ class UserManagementController extends Controller
 
         $temporaryPassword = Str::password(12);
 
-        $user->forceFill([
-            'password' => Hash::make($temporaryPassword),
-            'remember_token' => Str::random(60),
-            'must_change_password' => true,
-            'password_changed_at' => null,
-            'temporary_password_generated_at' => now(),
-            'imported_default_password' => false,
-        ])->save();
+        DB::transaction(function () use ($request, $user, $temporaryPassword) {
+            $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $accounts = app(AccountAdministration::class);
+            $oldValues = $accounts->snapshot($user);
+            $user->forceFill([
+                'password' => Hash::make($temporaryPassword),
+                'remember_token' => Str::random(60),
+                'must_change_password' => true,
+                'password_changed_at' => null,
+                'temporary_password_generated_at' => now(),
+                'imported_default_password' => false,
+            ])->save();
 
-        app(UserSessionRevoker::class)->revoke($user);
+            app(UserSessionRevoker::class)->revoke($user);
+            $accounts->audit($request, $user, 'user_password_reset', $oldValues, $accounts->snapshot($user));
+        });
 
         return redirect()->route('admin.users.index')->with('temporary_credentials', [
             'name' => $user->name,
@@ -503,8 +528,10 @@ class UserManagementController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($user) {
-            $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+        DB::transaction(function () use ($request, $user) {
+            $accounts = app(AccountAdministration::class);
+            $user = $accounts->lockForChange($user, null, null, 'delete_user');
+            $accounts->audit($request, $user, 'user_deleted', $accounts->snapshot($user), null);
             $user->assignedBranches()->detach();
             $user->delete();
         });
