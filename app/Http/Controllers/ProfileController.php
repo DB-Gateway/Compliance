@@ -8,9 +8,12 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Throwable;
 
 class ProfileController extends Controller
 {
@@ -36,20 +39,36 @@ class ProfileController extends Controller
             'profile_photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
 
-        $user->name = $validated['name'];
-        $user->username = $validated['username'];
-
-        if ($request->hasFile('profile_photo')) {
-            if ($user->profile_photo_path) {
-                Storage::disk('public')->delete($user->profile_photo_path);
-            }
-
-            $user->profile_photo_path = $request
-                ->file('profile_photo')
-                ->store('profile-photos', 'public');
+        $photo = $request->file('profile_photo');
+        $newPath = $photo?->store('profile-photos', 'public');
+        if ($newPath === false) {
+            throw ValidationException::withMessages(['profile_photo' => 'The profile photo could not be saved. Please try again.']);
         }
 
-        $user->save();
+        try {
+            $previousPath = DB::transaction(function () use ($user, $validated, $newPath) {
+                $lockedUser = User::query()->lockForUpdate()->findOrFail($user->id);
+                $previousPath = $lockedUser->profile_photo_path;
+                $lockedUser->name = $validated['name'];
+                $lockedUser->username = $validated['username'];
+                if ($newPath !== null) {
+                    $lockedUser->profile_photo_path = $newPath;
+                }
+                $lockedUser->save();
+
+                return $previousPath;
+            });
+        } catch (Throwable $exception) {
+            if ($newPath !== null) {
+                Storage::disk('public')->delete($newPath);
+            }
+
+            throw $exception;
+        }
+
+        if ($newPath !== null && $previousPath && $previousPath !== $newPath) {
+            Storage::disk('public')->delete($previousPath);
+        }
 
         return Redirect::route('profile.edit')
             ->with('status', 'profile-updated');
@@ -65,6 +84,7 @@ class ProfileController extends Controller
             $accounts = app(AccountAdministration::class);
             $user = $accounts->lockForChange($request->user(), null, null, 'password', 'userDeletion');
             $accounts->audit($request, $user, 'user_deleted', $accounts->snapshot($user), null);
+            Password::deleteToken($user);
             $user->assignedBranches()->detach();
             $user->delete();
 

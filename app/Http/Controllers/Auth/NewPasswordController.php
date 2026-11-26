@@ -32,21 +32,31 @@ class NewPasswordController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
-        $request->validate([
-            'token' => ['required'],
+        $validated = $request->validate([
+            'token' => ['required', 'string'],
             'username' => User::USERNAME_RULES,
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
         ]);
 
-        // Here we will attempt to reset the user's password. If it is successful we
-        // will update the password on an actual user model and persist it to the
-        // database. Otherwise we will parse the error and return the response.
+        $user = User::where('username', $validated['username'])->where('account_status', User::STATUS_ACTIVE)->first();
+        $email = $user?->recoveryEmail();
+        if ($email === null) {
+            return back()->withInput($request->only('username'))->withErrors(['username' => __(Password::INVALID_USER)]);
+        }
+
         $status = Password::reset(
-            $request->only('password', 'password_confirmation', 'token') + ['email' => User::where('username', strtolower(trim($request->string('username'))))->value('email') ?? 'missing@accounts.invalid'],
-            function (User $user) use ($request) {
+            $validated + ['email' => $email, 'account_status' => User::STATUS_ACTIVE],
+            function (User $user, #[\SensitiveParameter] string $password) {
+                if ($user->requiresLegacyPasswordReplacement() && Hash::check($password, $user->password)) {
+                    throw ValidationException::withMessages(['password' => 'Choose a password different from your temporary password.']);
+                }
+
                 $user->forceFill([
-                    'password' => Hash::make($request->password),
+                    'password' => Hash::make($password),
                     'remember_token' => Str::random(60),
+                    'must_change_password' => false,
+                    'imported_default_password' => false,
+                    'password_changed_at' => now(),
                 ])->save();
 
                 app(UserSessionRevoker::class)->revoke($user);

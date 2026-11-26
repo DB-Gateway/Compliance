@@ -11,6 +11,7 @@ use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 class RegisteredUserController extends Controller
@@ -40,35 +41,40 @@ class RegisteredUserController extends Controller
         $requireApproval = (bool) config('compliance.registration.require_approval', false);
         $role = $validated['system_role'] ?? (string) config('compliance.registration.default_role', User::ROLE_DND);
 
-        $user = User::create([
-            'name' => $validated['name'],
-            'username' => $validated['username'],
-            'email' => $validated['email'] ?? null,
-            'password' => Hash::make($validated['password']),
-            'system_role' => $role,
-            'department' => $role === User::ROLE_DND ? 'Dealers Network Development' : null,
-            'area_id' => $validated['area_id'] ?? null,
-            'account_status' => $requireApproval ? User::STATUS_INACTIVE : User::STATUS_ACTIVE,
-            'must_change_password' => false,
-            'password_changed_at' => now(),
-            'imported_default_password' => false,
-        ]);
+        $passwordHash = Hash::make($validated['password']);
+        $user = DB::transaction(function () use ($request, $validated, $role, $requireApproval, $passwordHash): User {
+            $user = User::create([
+                'name' => $validated['name'],
+                'username' => $validated['username'],
+                'email' => $validated['email'] ?? null,
+                'password' => $passwordHash,
+                'system_role' => $role,
+                'department' => $role === User::ROLE_DND ? 'Dealers Network Development' : null,
+                'area_id' => $validated['area_id'] ?? null,
+                'account_status' => $requireApproval ? User::STATUS_INACTIVE : User::STATUS_ACTIVE,
+                'must_change_password' => false,
+                'password_changed_at' => now(),
+                'imported_default_password' => false,
+            ]);
 
-        AuditLog::create([
-            'user_id' => $user->id,
-            'subject_type' => User::class,
-            'subject_id' => $user->id,
-            'action' => 'user_registered',
-            'module' => 'Authentication',
-            'description' => 'Self-registered account created via Sign Up shell.',
-            'new_values' => [
-                'username' => $user->username,
-                'system_role' => $user->system_role,
-                'account_status' => $user->account_status,
-            ],
-            'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
-        ]);
+            AuditLog::create([
+                'user_id' => $user->id,
+                'subject_type' => User::class,
+                'subject_id' => $user->id,
+                'action' => 'user_registered',
+                'module' => 'Authentication',
+                'description' => 'Self-registered account created via Sign Up shell.',
+                'new_values' => [
+                    'username' => $user->username,
+                    'system_role' => $user->system_role,
+                    'account_status' => $user->account_status,
+                ],
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+
+            return $user;
+        });
 
         event(new Registered($user));
 

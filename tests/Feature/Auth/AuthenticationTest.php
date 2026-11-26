@@ -4,6 +4,7 @@ namespace Tests\Feature\Auth;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class AuthenticationTest extends TestCase
@@ -71,5 +72,44 @@ class AuthenticationTest extends TestCase
 
         $this->assertGuest();
         $response->assertRedirect(route('login'));
+    }
+
+    public function test_legacy_import_password_is_unusable_for_login_and_existing_sessions(): void
+    {
+        $user = User::factory()->dnd()->mustChangePassword()->create(['imported_default_password' => true]);
+
+        $this->from(route('login'))->post(route('login.store'), ['username' => $user->username, 'password' => 'password'])
+            ->assertRedirect(route('login'))
+            ->assertSessionHasErrors(['username' => 'Your temporary password needs to be replaced. Use Forgot Password or contact your administrator.']);
+        $this->assertGuest();
+
+        $this->actingAs($user)->get(route('password.change.show'))->assertRedirect(route('login'));
+        $this->assertGuest();
+    }
+
+    public function test_inactive_sessions_cannot_access_password_changes(): void
+    {
+        $user = User::factory()->dnd()->inactive()->create();
+        $payload = ['current_password' => 'password', 'password' => 'MyNewPassword!', 'password_confirmation' => 'MyNewPassword!'];
+
+        $this->actingAs($user)->put(route('password.change.update'), $payload)->assertRedirect(route('login'));
+        $this->assertGuest();
+        $this->actingAs($user)->put(route('password.update'), $payload)->assertRedirect(route('login'));
+        $this->assertGuest();
+        $this->assertTrue(Hash::check('password', $user->fresh()->password));
+    }
+
+    public function test_forced_password_reuse_rejection_does_not_flash_passwords(): void
+    {
+        $user = User::factory()->dnd()->mustChangePassword()->create();
+
+        $this->actingAs($user)->from(route('password.change.show'))->put(route('password.change.update'), [
+            'current_password' => 'password', 'password' => 'password', 'password_confirmation' => 'password',
+        ])->assertRedirect(route('password.change.show'))
+            ->assertSessionHasErrors('password')
+            ->assertSessionMissing('_old_input.current_password')
+            ->assertSessionMissing('_old_input.password');
+
+        $this->assertTrue($user->fresh()->must_change_password);
     }
 }

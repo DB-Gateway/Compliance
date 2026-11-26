@@ -5,9 +5,7 @@ namespace App\Services;
 use App\Models\AuditLog;
 use App\Models\User;
 use Closure;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -26,14 +24,6 @@ class DatabaseResetService
         'local' => ['compliance-records', 'compliance-evidence', 'compliance-exports'],
     ];
 
-    /**
-     * Transactional tables cleared during a System Admin reset.
-     * Master tables (areas, brands, branches, departments) and users are preserved.
-     */
-    private const TABLES = [
-        'audit_logs',
-    ];
-
     /** Return the ID of a committed reset whose files still need cleanup. */
     public function reset(User $actor, ?string $ip, ?string $userAgent): ?string
     {
@@ -42,7 +32,7 @@ class DatabaseResetService
             $previousReset = AuditLog::where('action', 'database_reset')->latest('id')->first();
             $previousId = $previousReset?->new_values['reset_id'] ?? null;
             if (is_string($previousId) && Str::isUuid($previousId) && $local->exists($this->manifest($previousId))) {
-                return $previousId;
+                return $this->cleanupFromManifest($previousId) ? null : $previousId;
             }
 
             $resetId = (string) Str::uuid();
@@ -57,27 +47,19 @@ class DatabaseResetService
                 throw new RuntimeException('Could not save the database reset cleanup manifest.');
             }
 
-            DB::transaction(function () use ($actor, $ip, $userAgent, $resetId): void {
-                foreach (self::TABLES as $table) {
-                    if (Schema::hasTable($table)) {
-                        DB::table($table)->delete();
-                    }
-                }
-
-                AuditLog::create([
-                    'user_id' => $actor->id,
-                    'action' => 'database_reset',
-                    'module' => 'System',
-                    'description' => 'Transactional compliance data reset by System Administrator.',
-                    'new_values' => [
-                        'reset_id' => $resetId,
-                        'reset_at' => now()->toIso8601String(),
-                        'initiated_by' => $actor->username,
-                    ],
-                    'ip_address' => $ip,
-                    'user_agent' => $userAgent,
-                ]);
-            });
+            AuditLog::create([
+                'user_id' => $actor->id,
+                'action' => 'database_reset',
+                'module' => 'System',
+                'description' => 'Compliance file cleanup requested by System Administrator.',
+                'new_values' => [
+                    'reset_id' => $resetId,
+                    'reset_at' => now()->toIso8601String(),
+                    'initiated_by' => $actor->username,
+                ],
+                'ip_address' => $ip,
+                'user_agent' => $userAgent,
+            ]);
 
             return $this->cleanup($resetId, $files) ? null : $resetId;
         });
@@ -89,36 +71,37 @@ class DatabaseResetService
             return false;
         }
 
-        return $this->withLock(function () use ($resetId): bool {
-            if (! AuditLog::where('action', 'database_reset')->where('new_values->reset_id', $resetId)->exists()) {
-                return false;
-            }
+        return $this->withLock(fn (): bool => AuditLog::where('action', 'database_reset')
+            ->where('new_values->reset_id', $resetId)
+            ->exists() && $this->cleanupFromManifest($resetId));
+    }
 
-            $local = Storage::disk('local');
-            if (! $local->exists($this->manifest($resetId))) {
-                return true;
-            }
+    private function cleanupFromManifest(string $resetId): bool
+    {
+        $local = Storage::disk('local');
+        if (! $local->exists($this->manifest($resetId))) {
+            return true;
+        }
 
-            $files = json_decode($local->get($this->manifest($resetId)) ?? '', true, flags: JSON_THROW_ON_ERROR);
-            if (! is_array($files) || array_keys($files) !== array_keys(self::STORAGE_DIRECTORIES)) {
+        $files = json_decode($local->get($this->manifest($resetId)) ?? '', true, flags: JSON_THROW_ON_ERROR);
+        if (! is_array($files) || array_keys($files) !== array_keys(self::STORAGE_DIRECTORIES)) {
+            throw new RuntimeException('The database reset cleanup manifest is invalid.');
+        }
+
+        foreach (self::STORAGE_DIRECTORIES as $disk => $directories) {
+            $prefixes = array_map(fn (string $directory) => $directory.'/', $directories);
+            if (! is_array($files[$disk]) || ! array_is_list($files[$disk])) {
                 throw new RuntimeException('The database reset cleanup manifest is invalid.');
             }
-
-            foreach (self::STORAGE_DIRECTORIES as $disk => $directories) {
-                $prefixes = array_map(fn (string $directory) => $directory.'/', $directories);
-                if (! is_array($files[$disk]) || ! array_is_list($files[$disk])) {
+            foreach ($files[$disk] as $path) {
+                if (! is_string($path) || ! Str::startsWith($path, $prefixes) || str_contains($path, '\\')
+                    || array_intersect(['.', '..'], explode('/', $path))) {
                     throw new RuntimeException('The database reset cleanup manifest is invalid.');
                 }
-                foreach ($files[$disk] as $path) {
-                    if (! is_string($path) || ! Str::startsWith($path, $prefixes) || str_contains($path, '\\')
-                        || array_intersect(['.', '..'], explode('/', $path))) {
-                        throw new RuntimeException('The database reset cleanup manifest is invalid.');
-                    }
-                }
             }
+        }
 
-            return $this->cleanup($resetId, $files);
-        });
+        return $this->cleanup($resetId, $files);
     }
 
     private function cleanup(string $resetId, array $files): bool

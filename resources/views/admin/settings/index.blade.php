@@ -5,21 +5,6 @@
             margin: 0 auto;
         }
 
-        .settings-eyebrow {
-            margin: 0 0 6px;
-            color: #f21f3a;
-            font-size: 11px;
-            font-weight: 800;
-            letter-spacing: 1px;
-        }
-
-        .settings-title {
-            margin: 0;
-            color: #12213d;
-            font-size: 26px;
-            font-weight: 800;
-        }
-
         .settings-description {
             margin: 8px 0 22px;
             color: #6b7a90;
@@ -40,7 +25,7 @@
             box-shadow: 0 4px 14px rgba(20, 33, 58, .04);
         }
 
-        .settings-card h3 {
+        .settings-card h2 {
             margin: 0 0 14px;
             color: #132342;
             font-size: 15px;
@@ -118,15 +103,14 @@
     </style>
 
     <section class="settings-page">
-        <p class="settings-eyebrow">ADMINISTRATION</p>
-        <h2 class="settings-title">System Settings</h2>
+        <x-ui.page-header eyebrow="Administration" title="System Settings" />
         <p class="settings-description">
             Active baseline configuration and pending business-rule gates for the Gateway Compliance Management System.
         </p>
 
         <section class="settings-grid">
             <article class="settings-card">
-                <h3>Registration Shell Policy</h3>
+                <h2>Registration Shell Policy</h2>
                 <ul class="settings-list">
                     <li><span>Self-Registration</span><strong>{{ ($complianceConfig['registration']['enabled'] ?? true) ? 'Enabled' : 'Disabled' }}</strong></li>
                     <li><span>Default Role</span><strong>{{ \App\Models\User::ROLES[$complianceConfig['registration']['default_role'] ?? 'dnd'] ?? 'DND' }}</strong></li>
@@ -136,7 +120,7 @@
             </article>
 
             <article class="settings-card">
-                <h3>Active Account Roles</h3>
+                <h2>Active Account Roles</h2>
                 <ul class="settings-list">
                     <li><span>System Administrator</span><strong>Full Enterprise Control</strong></li>
                     <li><span>DND (Dealers Network Dev.)</span><strong>Compliance Workspace</strong></li>
@@ -146,7 +130,7 @@
             </article>
 
             <article class="settings-card">
-                <h3>Account Security</h3>
+                <h2>Account Security</h2>
                 <ul class="settings-list">
                     <li><span>Sign-In Identifier</span><strong>Lowercase Unique Username</strong></li>
                     <li><span>Admin-Created Password</span><strong>Auto-generated (12 chars)</strong></li>
@@ -156,7 +140,7 @@
             </article>
 
             <article class="settings-card">
-                <h3>Compliance Feature Gates</h3>
+                <h2>Compliance Feature Gates</h2>
                 <ul class="settings-list">
                     @foreach (($complianceConfig['features'] ?? []) as $key => $enabled)
                         <li>
@@ -168,7 +152,7 @@
             </article>
 
             <article class="settings-card">
-                <h3>SLA &amp; Timezone Defaults</h3>
+                <h2>SLA &amp; Timezone Defaults</h2>
                 <ul class="settings-list">
                     <li><span>Default Response Target</span><strong>{{ $complianceConfig['sla']['default_response_hours'] ?? 24 }} hours</strong></li>
                     <li><span>Operational Timezone</span><strong>{{ $complianceConfig['sla']['timezone'] ?? 'Asia/Manila' }}</strong></li>
@@ -177,7 +161,7 @@
             </article>
 
             <article class="settings-card">
-                <h3>Master Data &amp; Hierarchy</h3>
+                <h2>Master Data &amp; Hierarchy</h2>
                 <ul class="settings-list">
                     <li><span>Areas &amp; Branches</span><strong>Gateway Master Hierarchy</strong></li>
                     <li><span>Brand Mapping</span><strong>Multi-brand Branch Assignment</strong></li>

@@ -25,11 +25,15 @@ class ListFilters
     public static function applyMonth(Builder|QueryBuilder $query, ?string $month, ?string $column = null): void
     {
         if ($month !== null) {
-            $timezone = (string) config('compliance.sla.timezone', 'Asia/Manila');
-            $start = Carbon::createFromFormat('!Y-m', $month, $timezone);
+            $start = Carbon::createFromFormat('!Y-m', $month, self::timezone());
             $column ??= $query instanceof Builder ? $query->getModel()->qualifyColumn('created_at') : 'created_at';
             $query->where($column, '>=', $start->copy()->utc())
                 ->where($column, '<', $start->copy()->addMonth()->utc());
         }
+    }
+
+    public static function timezone(): string
+    {
+        return (string) config('compliance.sla.timezone', 'Asia/Manila');
     }
 }

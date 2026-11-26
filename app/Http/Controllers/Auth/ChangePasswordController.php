@@ -26,15 +26,14 @@ class ChangePasswordController extends Controller
         ]);
 
         if (Hash::check($validated['password'], $request->user()->password)) {
-            return back()
-                ->withErrors(['password' => 'Your new password must be different from your current password.'])
-                ->onlyInput('current_password');
+            return back()->withErrors(['password' => 'Your new password must be different from your current password.']);
         }
 
         $request->user()->forceFill([
             'password' => Hash::make($validated['password']),
             'remember_token' => Str::random(60),
             'must_change_password' => false,
+            'imported_default_password' => false,
             'password_changed_at' => now(),
         ])->save();
 

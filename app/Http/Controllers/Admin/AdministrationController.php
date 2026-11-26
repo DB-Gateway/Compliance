@@ -8,7 +8,6 @@ use App\Services\DatabaseResetService;
 use App\Services\ListFilters;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
@@ -62,6 +61,8 @@ class AdministrationController extends Controller
         $columns = Schema::getColumnListing('audit_logs');
         $hasUserId = in_array('user_id', $columns, true);
         $hasCreatedAt = in_array('created_at', $columns, true);
+        $search = $request->query('search');
+        $search = is_string($search) ? trim($search) : '';
 
         $query = DB::table('audit_logs');
         $month = $hasCreatedAt ? (ListFilters::from($request)['month'] ?? null) : null;
@@ -74,9 +75,7 @@ class AdministrationController extends Controller
             $query->select('audit_logs.*');
         }
 
-        if ($request->filled('search')) {
-            $search = trim((string) $request->input('search'));
-
+        if ($search !== '') {
             $query->where(function ($logQuery) use ($search, $columns, $hasUserId) {
                 $hasCondition = false;
 
@@ -106,7 +105,9 @@ class AdministrationController extends Controller
             'pageTitle' => 'Audit Logs',
             'logs' => $logs,
             'month' => $month,
+            'search' => $search,
             'hasCreatedAt' => $hasCreatedAt,
+            'auditTimezone' => ListFilters::timezone(),
         ]);
     }
 
@@ -146,13 +147,12 @@ class AdministrationController extends Controller
             return redirect()->route('admin.dashboard')->with('database_reset_error', 'The reset could not be confirmed. Check the audit trail and application log before retrying.');
         }
 
-        Cache::flush();
         $request->session()->regenerate();
 
         if ($pendingCleanup !== null) {
-            return redirect()->route('admin.dashboard')->with('database_reset_warning', 'File cleanup is pending for reset '.$pendingCleanup.'. Finish cleanup before starting another reset.');
+            return redirect()->route('admin.dashboard')->with('database_reset_warning', 'File cleanup is pending for reset '.$pendingCleanup.'. Use Reset Database again to retry the cleanup.');
         }
 
-        return redirect()->route('admin.dashboard')->with('success', 'Database has been successfully reset. All user accounts and master records have been preserved.');
+        return redirect()->route('admin.dashboard')->with('success', 'Compliance file cleanup completed. Audit history, user accounts, and master data were preserved.');
     }
 }

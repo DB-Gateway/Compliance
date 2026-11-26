@@ -27,7 +27,12 @@ This document records **active baseline shell rules** and marks **pending compli
 - The last active System Administrator cannot be demoted, deactivated, suspended, or deleted, including through profile deletion. Another active administrator must remain.
 - Administrative account creation, imports, edits, password resets, and deletions record the actor and safe before/after account values in the same database transaction. Passwords, password hashes, and remember tokens are excluded. Self-deletions retain the username in the audit description even after the actor's foreign key is cleared.
 - CSV imports skip rows with excess columns, unknown area or primary branch codes, or a primary branch outside the specified area. The import summary identifies skipped rows and valid rows continue to import. For DND accounts, a primary branch without an area code supplies its own area, and leaving both codes blank creates a network-wide account.
+- CSV imports generate a unique temporary password for each new account. The import summary provides a 15-minute credentials download in the importing browser session. Accounts still using legacy shared import credentials require an individual password reset.
+- Administrators change their own password in My Profile. The administrative reset action is for other accounts.
+- Recovery email can be set from User Management. Self-service reset email requires a delivery-capable mailer.
+- Moving a branch updates the assigned area of its primary users. Branch deletion is blocked while any primary or additional assignment exists.
 - Branch edits preserve contact details omitted from the submitted form; explicitly submitted empty values clear the corresponding details.
+- Database Reset clears designated compliance files and records the operation while preserving users, master data, and previous audit history.
 
 ---
 

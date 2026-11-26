@@ -1,99 +1,211 @@
-<x-app-layout>
-    <style>
-        .coverage { max-width: 1600px; margin: 0 auto; color: var(--ui-ink-strong, #0b2447); font-family: var(--ui-font-sans); }
-        .coverage-header { margin-bottom: 26px; }
-        .coverage-header h1 { margin: 0; font-size: 1.5rem; font-weight: 800; line-height: 1.25; }
-        .coverage-header p { margin: 6px 0 0; color: var(--ui-ink-muted, #526482); font-size: 0.875rem; line-height: 1.5; }
-        .coverage-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 20px; }
-        .coverage-card, .coverage-panel { background: #fff; border: 1px solid var(--ui-border, #dce6f2); border-radius: 12px; }
-        .coverage-card { display: flex; align-items: center; gap: 18px; padding: 22px; }
-        .coverage-icon { display: grid; place-items: center; flex: 0 0 48px; height: 48px; border-radius: 12px; color: #246bfd; background: #eef4ff; }
-        .coverage-card h2 { margin: 0; font-size: 1rem; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
-        .coverage-card p { margin: 4px 0 0; color: var(--ui-ink-muted, #526482); font-size: 0.75rem; line-height: 1.5; }
-        .coverage-panel { margin-top: 18px; container-type: inline-size; font-family: Arial, sans-serif; }
-        .coverage-panel-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--ui-border, #dce6f2); }
-        .coverage-panel-header h2 { margin: 0; font-size: 1rem; font-weight: 800; line-height: 1.3; }
-        .coverage-badge { padding: 4px 8px; border-radius: 6px; background: #edf2f7; color: var(--ui-ink-muted, #526482); font-size: 0.6875rem; font-weight: 800; line-height: 1.3; letter-spacing: 0.05em; text-transform: uppercase; }
-        .coverage-columns { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; padding: 16px 18px; }
-        @container (min-width: 38rem) {
-            .coverage-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-        }
-        @container (min-width: 57rem) {
-            .coverage-columns { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
-        }
-        .coverage-area h3 { margin: 0 0 8px; font-size: 0.875rem; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
-        .coverage-list { list-style: none; margin: 0; padding: 0; }
-        .coverage-list li {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr) fit-content(55%);
-            align-content: center;
-            align-items: baseline;
-            column-gap: 10px;
-            min-height: 30px;
-            padding: 5px 0;
-            border-bottom: 1px solid var(--ui-divider, #e8eef6);
-        }
-        .coverage-list li > span { font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
-        .coverage-list small { color: #547a9a; font-size: 8.333px; line-height: 1.4; overflow-wrap: anywhere; }
-        .coverage-list li > small { min-width: 0; text-align: right; }
-        .coverage-empty { color: var(--ui-ink-muted, #526482); font-size: 0.8125rem; line-height: 1.5; }
-    </style>
+<x-app-layout :page-title="$pageTitle">
+    @php
+        $canAddBranch = $areas->isNotEmpty() && $brands->isNotEmpty();
+        $filterQuery = array_filter(
+            ['search' => $search, 'region' => $region, 'brand_id' => $brandId, 'branch_id' => $branchId],
+            fn ($value) => $value !== '' && $value !== false,
+        );
+        $branchOptions = $branchChoices->mapWithKeys(fn ($branch) => [
+            $branch->id => $branch->name.' — '.$regionLabels[$branch->id],
+        ]);
+        $brandOptions = $brands->pluck('name', 'id');
+        $activeFilters = [
+            'Search' => $search,
+            'Area / Region' => $regions[$region] ?? null,
+            'Brand' => $brandId === false ? null : ($brandOptions[$brandId] ?? "Unavailable brand #{$brandId}"),
+            'Branch' => $branchId === false ? null : ($branchChoices->firstWhere('id', $branchId)?->name ?? "Unavailable branch #{$branchId}"),
+        ];
+        $branchLink = 'break-words font-semibold underline decoration-[var(--ui-border)] underline-offset-4 hover:text-[var(--ui-crimson-500)] hover:decoration-current';
+    @endphp
 
-    <div class="coverage">
-        <header class="coverage-header">
-            <h1>Areas &amp; Branches</h1>
-            <p>Read-only coverage overview</p>
-        </header>
+    <div class="mx-auto grid max-w-[1600px] min-w-0 gap-4">
+        <x-ui.page-header title="Areas & Branches">
+            <x-slot:actions>
+                <x-ui.button type="button" variant="secondary" data-dialog-open="add-area">Add Area</x-ui.button>
+                <x-ui.button type="button" variant="secondary" data-dialog-open="add-brand">Add Brand</x-ui.button>
+                @if ($canAddBranch)
+                    <x-ui.button type="button" data-dialog-open="add-branch">Add Branch</x-ui.button>
+                @endif
+            </x-slot:actions>
+        </x-ui.page-header>
 
-        <div class="coverage-cards">
-            @foreach ($areas as $area)
-                @php $brandCount = $area->branches->flatMap->brands->unique('id')->count(); @endphp
-                <section class="coverage-card" aria-label="{{ $area->name }} coverage summary">
-                    <span class="coverage-icon" aria-hidden="true"><x-icons.map-pin /></span>
-                    <div>
-                        <h2>{{ $area->name }}</h2>
-                        <p>{{ $area->branches->count() }} {{ Str::plural('branch', $area->branches->count()) }} · {{ $brandCount }} {{ Str::plural('brand group', $brandCount) }}</p>
+        @if (session('success'))
+            <x-ui.alert variant="success">{{ session('success') }}</x-ui.alert>
+        @endif
+        @if (session('error'))
+            <x-ui.alert variant="error">{{ session('error') }}</x-ui.alert>
+        @endif
+        @unless ($canAddBranch)
+            <p class="ui-field-hint">Add an area and a brand before adding a branch.</p>
+        @endunless
+
+        <div data-filter-region="branch-directory" class="grid min-w-0 gap-4">
+            <x-ui.panel title="Filters" footer-class="ui-panel-footer-compact">
+                <x-slot:actions>
+                    <div class="flex flex-wrap gap-2" role="group" aria-label="Directory layout">
+                        @foreach (['vertical' => 'Vertical', 'horizontal' => 'Horizontal'] as $key => $label)
+                            <x-ui.button :href="route('admin.areas-branches.index', $filterQuery + ['layout' => $key])"
+                                :variant="$layout === $key ? 'navy' : 'secondary'" size="sm"
+                                :aria-current="$layout === $key ? 'true' : null">
+                                {{ $label }}
+                            </x-ui.button>
+                        @endforeach
                     </div>
-                </section>
-            @endforeach
-        </div>
+                </x-slot:actions>
 
-        <section class="coverage-panel" aria-labelledby="coverage-heading">
-            <div class="coverage-panel-header">
-                <h2 id="coverage-heading">Branch Coverage</h2>
-                <span class="coverage-badge">Read only</span>
-            </div>
-            <div class="coverage-columns">
-                @forelse ($areas as $area)
-                    <section class="coverage-area">
-                        <h3>{{ $area->name }}</h3>
-                        <ul class="coverage-list">
-                            @forelse ($area->branches as $branch)
-                                @php
-                                    $brandNames = $branch->brands->pluck('name')->join(', ') ?: $branch->brand;
-                                    $city = config('branch-coverage-cities')[$branch->code] ?? null;
-                                    $details = collect([$brandNames, $city])->filter()->join(' · ');
-                                @endphp
-                                <li>
-                                    <span>
-                                        {{ $branch->name }}
-                                        @if (! $branch->is_active)
-                                            <small>(Inactive)</small>
-                                        @endif
+                <x-ui.filter-toolbar :action="route('admin.areas-branches.index')"
+                    :reset-url="route('admin.areas-branches.index', ['layout' => $layout])"
+                    submit-label="Apply Filters" aria-label="Filter branch directory">
+                    <input type="hidden" name="layout" value="{{ $layout }}">
+                    <x-ui.filter-search id="directory-search" label="Search Branches" :value="$search" icon="search"
+                        :class="$search !== '' ? 'ui-filter-control-active' : null" placeholder="Name, code, brand, or city" />
+                    <x-ui.filter-select id="directory-region" name="region" label="Area / Region" all-label="All regions"
+                        :options="$regions" :value="$region" :highlighted="$region !== ''" icon="map" />
+                    <x-ui.filter-select id="directory-brand" name="brand_id" label="Brand" all-label="All brands"
+                        :options="$brandOptions" :value="$brandId" :highlighted="$brandOptions->has($brandId)" icon="tag" />
+                    <x-ui.filter-select id="directory-branch" name="branch_id" label="Branch" all-label="All branches"
+                        :options="$branchOptions" :value="$branchId" :highlighted="$branchOptions->has($branchId)" icon="map-pin" />
+                </x-ui.filter-toolbar>
+
+                @if ($filterQuery)
+                    <x-slot:footer>
+                        <div class="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5" data-branch-filter-summary>
+                            <p class="shrink-0 text-xs font-medium text-[var(--ui-ink-subtle)]">
+                                Showing {{ number_format($branches->count()) }} of {{ number_format($branchChoices->count()) }} {{ Str::plural('branch', $branchChoices->count()) }}
+                            </p>
+                            <ul class="flex min-w-0 flex-wrap gap-1.5" aria-label="Active filters">
+                                @foreach ($activeFilters as $label => $value)
+                                    @continue($value === null || $value === '')
+                                    <li class="min-w-0 max-w-full">
+                                        <x-ui.badge variant="info" size="sm" class="max-w-full whitespace-normal [overflow-wrap:anywhere]">
+                                            <span class="font-normal">{{ $label }}</span> · {{ $value }}
+                                        </x-ui.badge>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    </x-slot:footer>
+                @endif
+            </x-ui.panel>
+
+            @if ($layout === 'vertical')
+                <x-ui.table caption="Branch directory" data-directory-layout="vertical">
+                    <x-slot:head>
+                        <tr>
+                            <th scope="col">Branch</th>
+                            <th scope="col">Area / Region</th>
+                            <th scope="col">Brand</th>
+                            <th scope="col">City</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Actions</th>
+                        </tr>
+                    </x-slot:head>
+
+                    @foreach ($branches as $branch)
+                        <tr>
+                            <td data-label="Branch">
+                                <div class="flex min-w-0 items-center gap-2">
+                                    <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--ui-navy-700)] text-white" aria-hidden="true">
+                                        <x-icons.map-pin width="16" height="16" />
                                     </span>
-                                    @if ($details !== '')
-                                        <small>{{ $details }}</small>
-                                    @endif
-                                </li>
-                            @empty
-                                <li class="coverage-empty">No branches in this area.</li>
-                            @endforelse
-                        </ul>
-                    </section>
-                @empty
-                    <p class="coverage-empty">No areas available.</p>
-                @endforelse
-            </div>
-        </section>
+                                    <div class="min-w-0">
+                                        <a class="{{ $branchLink }}" href="{{ route('admin.branches.show', $branch) }}">{{ $branch->name }}</a>
+                                        <span class="block text-sm text-[var(--ui-ink-muted)]">{{ $branch->code }}</span>
+                                    </div>
+                                </div>
+                            </td>
+                            <td data-label="Area / Region">{{ $regionLabels[$branch->id] }}</td>
+                            <td data-label="Brand">{{ $branch->brands->pluck('name')->join(', ') ?: ($branch->brand ?: '—') }}</td>
+                            <td data-label="City">{{ $cities[$branch->code] ?? '—' }}</td>
+                            <td data-label="Status">
+                                <x-ui.badge :variant="$branch->is_active ? 'active' : 'inactive'">
+                                    {{ $branch->is_active ? 'Active' : 'Inactive' }}
+                                </x-ui.badge>
+                            </td>
+                            <td data-label="Actions">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <x-ui.button :href="route('admin.branches.show', $branch)" variant="secondary" size="sm" icon-only
+                                        aria-label="View {{ $branch->name }}" title="View Branch">
+                                        <x-slot:icon><x-icons.eye /></x-slot:icon>
+                                    </x-ui.button>
+                                    <x-ui.button :href="route('admin.branches.edit', $branch)" variant="secondary" size="sm" icon-only
+                                        aria-label="Edit {{ $branch->name }}" title="Edit Branch">
+                                        <x-slot:icon><x-icons.pencil /></x-slot:icon>
+                                    </x-ui.button>
+                                    <x-ui.button type="button" variant="soft-danger" size="sm" icon-only
+                                        aria-label="Delete {{ $branch->name }}" title="Delete Branch"
+                                        data-dialog-open="delete-branch" data-branch-name="{{ $branch->name }}"
+                                        data-branch-delete-url="{{ route('admin.branches.destroy', $branch) }}">
+                                        <x-slot:icon><x-icons.trash-2 /></x-slot:icon>
+                                    </x-ui.button>
+                                </div>
+                            </td>
+                        </tr>
+                    @endforeach
+
+                    @if ($branches->isEmpty())
+                        <x-slot:empty>No branches match the selected filters.</x-slot:empty>
+                    @endif
+                </x-ui.table>
+            @else
+                <div class="grid min-w-0 items-start gap-4 lg:grid-cols-2 2xl:grid-cols-3" data-directory-layout="horizontal">
+                    @forelse ($branches->groupBy(fn ($branch) => $regionLabels[$branch->id]) as $label => $group)
+                        <x-ui.panel :title="$label" :flush="true">
+                            <ul class="divide-y divide-[var(--ui-divider)]">
+                                @foreach ($group as $branch)
+                                    @php
+                                        $brandNames = $branch->brands->pluck('name')->join(', ') ?: $branch->brand;
+                                        $details = collect([$brandNames, $cities[$branch->code] ?? null])->filter()->join(' · ');
+                                    @endphp
+                                    <li>
+                                        <a class="flex min-h-11 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-2 text-sm hover:bg-[var(--ui-cobalt-soft)]"
+                                            href="{{ route('admin.branches.show', $branch) }}">
+                                            <span class="{{ $branchLink }}">{{ $branch->name }}</span>
+                                            <span class="text-[var(--ui-ink-muted)]">
+                                                @if ($details !== '')
+                                                    {{ $details }}
+                                                @endif
+                                                @unless ($branch->is_active)
+                                                    <x-ui.badge variant="inactive" size="sm">Inactive</x-ui.badge>
+                                                @endunless
+                                            </span>
+                                        </a>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        </x-ui.panel>
+                    @empty
+                        <x-ui.panel class="col-span-full">
+                            <p class="text-sm text-[var(--ui-ink-muted)]">No branches match the selected filters.</p>
+                        </x-ui.panel>
+                    @endforelse
+                </div>
+            @endif
+        </div>
     </div>
+
+    @include('admin.areas-branches.create-dialogs')
+    @include('admin.areas-branches.delete-dialog', ['branch' => null])
+
+    <script>
+        (() => {
+            const dialog = document.getElementById('delete-branch');
+            const branchName = dialog.querySelector('[data-delete-branch-name]');
+            const confirm = dialog.querySelector('[data-delete-branch-confirm]');
+
+            document.addEventListener('click', (event) => {
+                const trigger = event.target.closest('[data-branch-delete-url]');
+                if (!trigger) return;
+
+                branchName.textContent = trigger.dataset.branchName;
+                confirm.form.action = trigger.dataset.branchDeleteUrl;
+                confirm.disabled = false;
+            }, { capture: true });
+
+            dialog.addEventListener('close', () => {
+                confirm.disabled = true;
+                confirm.form.removeAttribute('action');
+            });
+        })();
+    </script>
 </x-app-layout>

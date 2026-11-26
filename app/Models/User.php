@@ -68,9 +68,33 @@ class User extends Authenticatable
                 $user->username = AccountUsernames::generate($user->name, $user->system_role ?? self::ROLE_DND);
             }
             if (blank($user->email)) {
-                $user->email = Str::uuid().'@accounts.invalid';
+                $user->email = self::unconfiguredRecoveryAddress();
             }
         });
+    }
+
+    public static function unconfiguredRecoveryAddress(): string
+    {
+        return Str::uuid().'@accounts.invalid';
+    }
+
+    public function recoveryEmail(): ?string
+    {
+        return blank($this->email) || Str::endsWith(Str::lower($this->email), '@accounts.invalid') ? null : $this->email;
+    }
+
+    public function requiresLegacyPasswordReplacement(): bool
+    {
+        return $this->must_change_password && $this->imported_default_password;
+    }
+
+    public function signInBlockReason(): ?string
+    {
+        return match (true) {
+            ! $this->isActive() => 'Your account is currently inactive or suspended. Please contact the system administrator.',
+            $this->requiresLegacyPasswordReplacement() => 'Your temporary password needs to be replaced. Use Forgot Password or contact your administrator.',
+            default => null,
+        };
     }
 
     protected function casts(): array

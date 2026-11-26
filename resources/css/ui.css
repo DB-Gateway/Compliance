@@ -7,7 +7,8 @@
 .ui-work-queue .ui-queue-title { display:block; margin-top:4px; color:#14213a; font-size:13px; font-weight:700; max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ui-work-queue .ticket-row-actions { margin-top:6px; gap:10px; }
 .ticket-row-actions { display:inline-flex; align-items:center; gap:10px; flex-wrap:wrap; }
-.ticket-row-actions .ui-btn {
+.ticket-row-actions .ui-btn,
+.ui-btn.ui-btn-file-action {
     min-height:auto;
     padding:2px 4px;
     gap:4px;
@@ -20,14 +21,27 @@
     line-height:1.2;
     box-shadow:none;
 }
-.ticket-row-actions .ui-btn:hover:not(:disabled) {
+.ticket-row-actions .ui-btn:hover:not(:disabled),
+.ui-btn.ui-btn-file-action:hover:not(:disabled) {
     background:rgba(184, 29, 56, 0.07);
     border-color:transparent;
     color:var(--ui-crimson-700, #8f142a);
 }
-.ticket-row-actions .ui-btn svg {
+.ticket-row-actions .ui-btn svg,
+.ui-btn.ui-btn-file-action svg {
     width:13px;
     height:13px;
+}
+.ui-btn.ui-btn-file-action.ui-btn-md {
+    min-height:32px;
+    padding:5px 10px;
+    gap:6px;
+    border-radius:var(--ui-radius-sm);
+    font-size:12.5px;
+}
+.ui-btn.ui-btn-file-action.ui-btn-md svg {
+    width:15px;
+    height:15px;
 }
 .ui-work-queue th, .ui-work-queue td { vertical-align:top; }
 .ui-work-queue .branch-progress-column { width:184px; }
@@ -273,6 +287,19 @@
         outline: none;
         border-color: var(--ui-cobalt-600);
         box-shadow: 0 0 0 3px var(--ui-focus-ring);
+    }
+
+    .ui-filter-control-active {
+        border-color: var(--ui-cobalt-600);
+        background-color: var(--ui-cobalt-soft);
+        color: var(--ui-cobalt-700);
+        font-weight: 600;
+    }
+
+    .ui-select.ui-filter-control-active option {
+        background-color: var(--ui-surface);
+        color: var(--ui-ink);
+        font-weight: 400;
     }
 
     .ui-input[aria-invalid="true"],
@@ -1229,10 +1256,18 @@
         background: var(--ui-surface-subtle);
     }
 
+    .ui-panel-footer-compact {
+        padding: 8px 20px;
+    }
+
     @media (max-width: 640px) {
         .ui-panel-header,
         .ui-panel-footer {
             padding: 14px 16px;
+        }
+
+        .ui-panel-footer-compact {
+            padding: 8px 16px;
         }
 
         .ui-panel-body {

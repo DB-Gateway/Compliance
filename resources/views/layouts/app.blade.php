@@ -52,12 +52,14 @@
         document.addEventListener('DOMContentLoaded', function () {
             const shell = document.getElementById('gatewayShell');
             const button = document.getElementById('sidebarCollapseButton');
+            const sidebar = document.getElementById('gatewaySidebar');
+            const main = shell?.querySelector('.gateway-main');
             const mobileButton = document.getElementById('mobileMenuButton');
             const mobileOverlay = document.getElementById('mobileMenuOverlay');
             const mobileViewport = window.matchMedia('(max-width: 640px)');
             const storageKey = 'gateway-cms-sidebar-collapsed';
 
-            if (!shell || !button) {
+            if (!shell || !button || !sidebar || !main || !mobileButton || !mobileOverlay) {
                 return;
             }
 
@@ -97,34 +99,50 @@
                 button.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
             };
 
-            const closeMobileMenu = function () {
+            const closeMobileMenu = function (restoreFocus = false) {
+                const wasOpen = shell.classList.contains('is-mobile-open');
                 shell.classList.remove('is-mobile-open');
+                sidebar.inert = mobileViewport.matches;
+                main.inert = false;
                 mobileButton.setAttribute('aria-expanded', 'false');
                 mobileButton.setAttribute('aria-label', 'Open navigation');
+                if (restoreFocus && wasOpen) {
+                    mobileButton.focus();
+                }
             };
 
             const syncSidebar = function () {
                 applyDesktopState(!mobileViewport.matches && savedDesktopState);
-                if (!mobileViewport.matches) {
-                    closeMobileMenu();
+                if (mobileViewport.matches && sidebar.contains(document.activeElement)) {
+                    mobileButton.focus();
                 }
+                closeMobileMenu();
             };
 
-            window.closeMobileMenu = closeMobileMenu;
+            window.closeMobileMenu = () => closeMobileMenu(true);
 
             syncSidebar();
             mobileViewport.addEventListener('change', syncSidebar);
 
             mobileButton.addEventListener('click', function () {
-                const isOpen = shell.classList.toggle('is-mobile-open');
-                mobileButton.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-                mobileButton.setAttribute('aria-label', isOpen ? 'Close navigation' : 'Open navigation');
+                if (shell.classList.contains('is-mobile-open')) {
+                    closeMobileMenu(true);
+                    return;
+                }
+
+                shell.classList.add('is-mobile-open');
+                sidebar.inert = false;
+                main.inert = true;
+                mobileButton.setAttribute('aria-expanded', 'true');
+                mobileButton.setAttribute('aria-label', 'Close navigation');
+                sidebar.querySelector('.gateway-menu-link')?.focus();
             });
 
-            mobileOverlay.addEventListener('click', closeMobileMenu);
+            mobileOverlay.tabIndex = -1;
+            mobileOverlay.addEventListener('click', () => closeMobileMenu(true));
             document.addEventListener('keydown', function (event) {
-                if (event.key === 'Escape') {
-                    closeMobileMenu();
+                if (event.key === 'Escape' && shell.classList.contains('is-mobile-open')) {
+                    closeMobileMenu(true);
                 }
             });
 
@@ -160,13 +178,12 @@
             <form method="POST" action="{{ route('admin.database.reset') }}" id="gwResetDatabaseForm">
                 @csrf
 
-                <x-ui.alert variant="warning" title="Warning: Reset Transactional Data">
-                    Pause application writes before starting the reset.
-                    This will clear transactional compliance logs and temporary files while preserving accounts and master data.
+                <x-ui.alert variant="warning" title="Clear Compliance Files">
+                    Pause application writes before starting. This permanently removes files from the compliance attachments, records, evidence, and exports folders.
                 </x-ui.alert>
 
                 <p class="gw-modal-description">
-                    All user accounts, roles, areas, brands, and branch assignments will <strong>NOT</strong> be deleted. To confirm this action, please enter your current administrator password.
+                    Audit history, user accounts, and master data are preserved. Enter your current administrator password to confirm.
                 </p>
 
                 <x-ui.field label="Administrator Password" for="gw_admin_password" name="reset_password" :required="true">

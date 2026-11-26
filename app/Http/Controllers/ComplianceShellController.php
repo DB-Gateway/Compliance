@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Area;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -52,9 +53,13 @@ class ComplianceShellController extends Controller
         ]);
     }
 
-    public function dealerNetwork(Request $request): View
+    public function dealerNetwork(Request $request): View|RedirectResponse
     {
         $user = $request->user();
+
+        if ($user->isSystemAdministrator()) {
+            return redirect()->route('admin.areas-branches.index');
+        }
 
         $areasQuery = Area::query()
             ->where('is_active', true)

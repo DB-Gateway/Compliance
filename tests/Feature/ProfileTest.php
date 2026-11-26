@@ -4,6 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Mockery;
 use Tests\TestCase;
 
 class ProfileTest extends TestCase
@@ -49,5 +52,26 @@ class ProfileTest extends TestCase
 
         $this->assertGuest();
         $this->assertNull($user->fresh());
+    }
+
+    public function test_failed_profile_photo_upload_keeps_the_existing_photo(): void
+    {
+        $path = 'profile-photos/current.png';
+        $disk = Storage::fake('public');
+        $disk->put($path, 'current photo');
+        $failingDisk = Mockery::mock($disk)->makePartial();
+        $failingDisk->shouldReceive('putFileAs')->once()->andReturn(false);
+        Storage::set('public', $failingDisk);
+        $user = User::factory()->dnd()->create(['profile_photo_path' => $path]);
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aJz8AAAAASUVORK5CYII=');
+
+        $this->actingAs($user)->from('/profile')->patch('/profile', [
+            'name' => $user->name,
+            'username' => $user->username,
+            'profile_photo' => UploadedFile::fake()->createWithContent('replacement.png', $png),
+        ])->assertRedirect('/profile')->assertSessionHasErrors('profile_photo');
+
+        $this->assertSame($path, $user->fresh()->profile_photo_path);
+        $disk->assertExists($path);
     }
 }

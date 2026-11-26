@@ -3,10 +3,15 @@
 namespace Tests\Feature;
 
 use App\Models\Area;
+use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Brand;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class AdminManagementTest extends TestCase
@@ -114,10 +119,24 @@ class AdminManagementTest extends TestCase
         $this->actingAs($admin)->get(route('admin.branches.edit', $branch))->assertOk();
     }
 
-    public function test_system_admin_database_reset_preserves_users_and_logs_audit_entry(): void
+    public function test_system_admin_database_reset_preserves_accounts_and_audit_history(): void
     {
+        Storage::fake('local');
+        Storage::fake('public');
+
         $admin = User::factory()->admin()->create();
         $dnd = User::factory()->dnd()->create();
+        $area = Area::create(['name' => 'Metro Manila', 'code' => 'NCR', 'is_active' => true]);
+        $entry = AuditLog::create([
+            'user_id' => $admin->id,
+            'action' => 'user_updated',
+            'module' => 'User Management',
+            'description' => 'Updated account status.',
+        ]);
+        Storage::disk('local')->put('compliance-evidence/sample.txt', 'disposable evidence');
+        Storage::disk('public')->put('compliance-attachments/sample.txt', 'disposable attachment');
+        Storage::disk('public')->put('profile-photos/sample.txt', 'retained profile photo');
+        Cache::put('unrelated-cache-item', 'preserved', 60);
 
         $this->actingAs($admin)->post(route('admin.database.reset'), [
             'password' => 'password',
@@ -126,6 +145,62 @@ class AdminManagementTest extends TestCase
 
         $this->assertDatabaseHas('users', ['id' => $admin->id]);
         $this->assertDatabaseHas('users', ['id' => $dnd->id]);
+        $this->assertDatabaseHas('areas', ['id' => $area->id]);
+        $this->assertDatabaseHas('audit_logs', ['id' => $entry->id, 'action' => 'user_updated']);
         $this->assertDatabaseHas('audit_logs', ['action' => 'database_reset']);
+        $this->assertSame('preserved', Cache::get('unrelated-cache-item'));
+        Storage::disk('local')->assertMissing('compliance-evidence/sample.txt');
+        Storage::disk('public')->assertMissing('compliance-attachments/sample.txt');
+        Storage::disk('public')->assertExists('profile-photos/sample.txt');
+    }
+
+    public function test_reset_retries_pending_file_cleanup_without_replacing_audit_history(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+
+        $admin = User::factory()->admin()->create();
+        $resetId = (string) Str::uuid();
+        $path = 'compliance-records/pending.txt';
+        $manifest = "database-reset/{$resetId}.json";
+        AuditLog::create([
+            'user_id' => $admin->id,
+            'action' => 'database_reset',
+            'module' => 'System',
+            'description' => 'Cleanup requested.',
+            'new_values' => ['reset_id' => $resetId],
+        ]);
+        Storage::disk('local')->put($path, 'pending evidence');
+        Storage::disk('local')->put($manifest, json_encode(['public' => [], 'local' => [$path]], JSON_THROW_ON_ERROR));
+
+        $this->actingAs($admin)->post(route('admin.database.reset'), ['password' => 'password'])
+            ->assertRedirect(route('admin.dashboard'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseCount('audit_logs', 1);
+        Storage::disk('local')->assertMissing([$path, $manifest]);
+    }
+
+    public function test_audit_display_agrees_with_the_operational_month_boundary(): void
+    {
+        config(['compliance.sla.timezone' => 'Asia/Manila']);
+        $admin = User::factory()->admin()->create();
+
+        DB::table('audit_logs')->insert([
+            'user_id' => $admin->id,
+            'action' => 'user_updated',
+            'module' => 'User Management',
+            'description' => 'Manila month boundary event',
+            'created_at' => '2026-04-30 17:00:00',
+        ]);
+
+        $this->actingAs($admin)->get(route('admin.audit-logs.index', ['month' => '2026-05']))
+            ->assertOk()
+            ->assertSee('Asia/Manila')
+            ->assertSee('May 01, 2026 01:00 AM')
+            ->assertSee('Manila month boundary event');
+        $this->get(route('admin.audit-logs.index', ['month' => '2026-04']))
+            ->assertOk()
+            ->assertDontSee('Manila month boundary event');
     }
 }

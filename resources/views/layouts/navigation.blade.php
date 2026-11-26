@@ -36,9 +36,11 @@
             <span class="gateway-menu-icon"><x-icons.clipboard-list /></span><span>Compliance Hub</span>
         </a>
 
-        <a class="gateway-menu-link {{ request()->routeIs('dealer-network.*') ? 'is-active' : '' }}" href="{{ route('dealer-network.index') }}">
-            <span class="gateway-menu-icon"><x-icons.map-pin /></span><span>Dealer Network</span>
-        </a>
+        @unless ($isAdmin)
+            <a class="gateway-menu-link {{ request()->routeIs('dealer-network.*') ? 'is-active' : '' }}" href="{{ route('dealer-network.index') }}">
+                <span class="gateway-menu-icon"><x-icons.map-pin /></span><span>Dealer Network</span>
+            </a>
+        @endunless
 
         @if ($isAdmin)
             <span class="gateway-menu-label">ADMINISTRATION</span>

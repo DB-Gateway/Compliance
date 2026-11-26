@@ -1,348 +1,83 @@
 <x-app-layout>
-    <style>
-        .branch-page {
-            padding: 22px 28px 28px;
-        }
+    <x-ui.page-header :title="$branch->name" eyebrow="Branch Master Data">
+        <x-slot:actions>
+            <x-ui.button :href="route('admin.areas-branches.index')" variant="secondary">Back to Branches</x-ui.button>
+            <x-ui.button :href="route('admin.branches.edit', $branch)">Edit Branch</x-ui.button>
+        </x-slot:actions>
+    </x-ui.page-header>
 
-        .branch-header {
-            display: flex;
-            align-items: flex-start;
-            justify-content: space-between;
-            gap: 16px;
-            margin-bottom: 16px;
-        }
+    @if (session('success'))
+        <x-ui.alert variant="success" class="mb-4">{{ session('success') }}</x-ui.alert>
+    @endif
 
-        .branch-eyebrow {
-            margin: 0 0 5px;
-            color: #f51b3f;
-            font-size: 10px;
-            font-weight: 800;
-            letter-spacing: 1.3px;
-        }
-
-        .branch-title {
-            margin: 0;
-            color: #0a2449;
-            font-size: 24px;
-            font-weight: 800;
-        }
-
-        .branch-subtitle {
-            margin: 6px 0 0;
-            color: #61759a;
-            font-size: 12px;
-        }
-
-        .branch-header-actions,
-        .branch-footer-actions {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: flex-end;
-            gap: 8px;
-        }
-
-        .branch-button {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 35px;
-            padding: 8px 12px;
-            border: 0;
-            border-radius: 7px;
-            background: #246bfd;
-            color: #ffffff;
-            cursor: pointer;
-            font-size: 12px;
-            font-weight: 800;
-            text-decoration: none;
-        }
-
-        .branch-button:hover {
-            background: #1457db;
-        }
-
-        .branch-button-secondary {
-            border: 1px solid #cfdbea;
-            background: #ffffff;
-            color: #304b70;
-        }
-
-        .branch-button-secondary:hover {
-            background: #f7f9fc;
-        }
-
-        .branch-button-danger {
-            background: #e53950;
-        }
-
-        .branch-button-danger:hover {
-            background: #c8273d;
-        }
-
-        .branch-alert {
-            margin-bottom: 14px;
-            padding: 11px 13px;
-            border-radius: 8px;
-            font-size: 12px;
-            font-weight: 700;
-        }
-
-        .branch-alert-success {
-            border: 1px solid #a8e0bd;
-            background: #edfdf3;
-            color: #14733c;
-        }
-
-        .branch-card {
-            overflow: hidden;
-            border: 1px solid #dce5f2;
-            border-radius: 10px;
-            background: #ffffff;
-        }
-
-        .branch-card-header {
-            padding: 13px 16px;
-            border-bottom: 1px solid #e6edf5;
-            color: #0a2449;
-            font-size: 14px;
-            font-weight: 800;
-        }
-
-        .branch-details-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 0;
-        }
-
-        .branch-detail {
-            min-height: 72px;
-            padding: 14px 16px;
-            border-right: 1px solid #e6edf5;
-            border-bottom: 1px solid #e6edf5;
-        }
-
-        .branch-detail:nth-child(even) {
-            border-right: 0;
-        }
-
-        .branch-detail-label {
-            margin-bottom: 6px;
-            color: #7183a1;
-            font-size: 10px;
-            font-weight: 800;
-            letter-spacing: .5px;
-            text-transform: uppercase;
-        }
-
-        .branch-detail-value {
-            color: #17365f;
-            font-size: 13px;
-            font-weight: 700;
-        }
-
-        .branch-brand-badge,
-        .branch-status-badge {
-            display: inline-block;
-            margin: 2px 4px 2px 0;
-            padding: 4px 8px;
-            border-radius: 999px;
-            font-size: 10px;
-            font-weight: 800;
-        }
-
-        .branch-brand-badge {
-            background: #eaf1ff;
-            color: #1c5fd4;
-        }
-
-        .branch-status-active {
-            background: #e6f9ec;
-            color: #14823b;
-        }
-
-        .branch-status-inactive {
-            background: #feecec;
-            color: #ca2e2e;
-        }
-
-        .branch-users {
-            padding: 14px 16px;
-        }
-
-        .branch-users-empty {
-            color: #7183a1;
-            font-size: 12px;
-        }
-
-        .branch-user-row {
-            display: flex;
-            align-items: center;
-            gap: 9px;
-            padding: 9px 0;
-            border-bottom: 1px solid #edf1f6;
-        }
-
-        .branch-user-row:last-child {
-            border-bottom: 0;
-        }
-
-        .branch-avatar {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 29px;
-            height: 29px;
-            border-radius: 50%;
-            background: #16436d;
-            color: #ffffff;
-            font-size: 11px;
-            font-weight: 800;
-        }
-
-        .branch-user-name {
-            color: #17365f;
-            font-size: 12px;
-            font-weight: 800;
-        }
-
-        .branch-user-email {
-            margin-top: 2px;
-            color: #7183a1;
-            font-size: 10px;
-        }
-
-        .branch-footer-actions {
-            margin-top: 16px;
-        }
-
-        @media (max-width: 700px) {
-            .branch-page {
-                padding: 18px 14px;
-            }
-
-            .branch-header {
-                flex-direction: column;
-            }
-
-            .branch-header-actions {
-                justify-content: flex-start;
-            }
-
-            .branch-details-grid {
-                grid-template-columns: 1fr;
-            }
-
-            .branch-detail,
-            .branch-detail:nth-child(even) {
-                border-right: 0;
-            }
-        }
-    </style>
-
-    <div class="branch-page">
-        <div class="branch-header">
+    <x-ui.panel title="Branch Information">
+        <dl class="grid gap-4 sm:grid-cols-2">
             <div>
-                <p class="branch-eyebrow">BRANCH MASTER DATA</p>
-                <h1 class="branch-title">{{ $branch->name }}</h1>
-                <p class="branch-subtitle">
-                    Branch code: {{ $branch->code }}
-                </p>
+                <dt class="ui-field-label">Branch Code</dt>
+                <dd class="mt-1">{{ $branch->code }}</dd>
             </div>
-
-            <div class="branch-header-actions">
-                <a class="concern-button secondary branch-button branch-button-secondary" href="{{ route('admin.areas-branches.index') }}">
-                    ← Back to Branches
-                </a>
-
-                <a class="branch-button" href="{{ route('admin.branches.edit', $branch) }}">
-                    Edit Branch
-                </a>
+            <div>
+                <dt class="ui-field-label">Assigned Area</dt>
+                <dd class="mt-1">{{ $branch->area?->name ?? 'Unassigned' }}</dd>
             </div>
-        </div>
-
-        @if (session('success'))
-        <div class="branch-alert branch-alert-success">
-            {{ session('success') }}
-        </div>
-        @endif
-
-        <section class="branch-card">
-            <div class="branch-card-header">Branch Information</div>
-
-            <div class="branch-details-grid">
-                <div class="branch-detail">
-                    <div class="branch-detail-label">Branch Name</div>
-                    <div class="branch-detail-value">{{ $branch->name }}</div>
-                </div>
-
-                <div class="branch-detail">
-                    <div class="branch-detail-label">Branch Code</div>
-                    <div class="branch-detail-value">{{ $branch->code }}</div>
-                </div>
-
-                <div class="branch-detail">
-                    <div class="branch-detail-label">Assigned Area</div>
-                    <div class="branch-detail-value">
-                        {{ $branch->area?->name ?? 'Not assigned' }}
-                    </div>
-                </div>
-
-                <div class="branch-detail">
-                    <div class="branch-detail-label">Status</div>
-                    <div class="branch-detail-value">
-                        <span
-                            class="branch-status-badge {{ $branch->is_active ? 'branch-status-active' : 'branch-status-inactive' }}">
-                            {{ $branch->is_active ? 'Active' : 'Inactive' }}
-                        </span>
-                    </div>
-                </div>
-
-                <div class="branch-detail" style="grid-column: 1 / -1; border-right: 0;">
-                    <div class="branch-detail-label">Brand / Brands</div>
-                    <div class="branch-detail-value">
-                        @forelse ($branch->brands as $brand)
-                        <span class="branch-brand-badge">{{ $brand->name }}</span>
-                        @empty
-                        No brand assigned.
-                        @endforelse
-                    </div>
-                </div>
+            <div>
+                <dt class="ui-field-label">Status</dt>
+                <dd class="mt-1">
+                    <x-ui.badge :variant="$branch->is_active ? 'active' : 'inactive'">
+                        {{ $branch->is_active ? 'Active' : 'Inactive' }}
+                    </x-ui.badge>
+                </dd>
             </div>
-        </section>
-
-        <section class="branch-card" style="margin-top: 16px;">
-            <div class="branch-card-header">Primary Users Assigned to this Branch</div>
-
-            <div class="branch-users">
-                @forelse ($branch->primaryUsers as $user)
-                <div class="branch-user-row">
-                    <span class="branch-avatar">
-                        {{ strtoupper(substr($user->name, 0, 1)) }}
-                    </span>
-
+            <div>
+                <dt class="ui-field-label">Brands</dt>
+                <dd class="mt-1 flex flex-wrap gap-2">
+                    @forelse ($branch->brands as $brand)
+                        <x-ui.badge variant="info">{{ $brand->name }}</x-ui.badge>
+                    @empty
+                        {{ $branch->brand ?: 'Unassigned' }}
+                    @endforelse
+                </dd>
+            </div>
+            @foreach ([
+                'Branch Head Name' => $branch->branch_head_name,
+                'Branch Head Role' => $branch->branch_head_role,
+                'Branch Head Mobile' => $branch->branch_head_mobile,
+                'Address' => $branch->address,
+            ] as $label => $value)
+                @if (filled($value))
                     <div>
-                        <div class="branch-user-name">{{ $user->name }}</div>
-                        <div class="branch-user-email">{{ $user->username }}</div>
+                        <dt class="ui-field-label">{{ $label }}</dt>
+                        <dd class="mt-1 break-words">{{ $value }}</dd>
                     </div>
-                </div>
-                @empty
-                <div class="branch-users-empty">
-                    No primary user is assigned to this branch yet.
-                </div>
-                @endforelse
-            </div>
-        </section>
+                @endif
+            @endforeach
+        </dl>
+    </x-ui.panel>
 
-        <div class="branch-footer-actions">
-            <form method="POST" action="{{ route('admin.branches.destroy', $branch) }}"
-                onsubmit="return confirm('Delete {{ $branch->name }}? This cannot be undone.');">
-                @csrf
-                @method('DELETE')
+    @php
+        $primaryUsers = $branch->primaryUsers->keyBy('id');
+        $assignedUsers = $branch->primaryUsers->merge($branch->assignedUsers)->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE);
+    @endphp
+    <x-ui.panel title="Assigned Users" class="mt-4">
+        @if ($assignedUsers->isEmpty())
+            <p class="text-sm text-[var(--ui-ink-muted)]">No users are assigned to this branch.</p>
+        @else
+            <ul class="divide-y divide-slate-200">
+                @foreach ($assignedUsers as $user)
+                    <li class="flex flex-wrap items-center justify-between gap-2 py-3">
+                        <div>
+                            <a class="font-semibold underline underline-offset-2" href="{{ route('admin.users.show', $user) }}">{{ $user->name }}</a>
+                            <p class="text-sm text-[var(--ui-ink-muted)]">{{ $user->username }}</p>
+                        </div>
+                        <x-ui.badge variant="neutral">{{ $primaryUsers->has($user->id) ? 'Primary' : 'Additional' }}</x-ui.badge>
+                    </li>
+                @endforeach
+            </ul>
+        @endif
+    </x-ui.panel>
 
-                <button class="branch-button branch-button-danger" type="submit">
-                    Delete Branch
-                </button>
-            </form>
-        </div>
+    <div class="mt-4 flex justify-end">
+        <x-ui.button type="button" variant="danger" data-dialog-open="delete-branch">Delete Branch</x-ui.button>
     </div>
+    @include('admin.areas-branches.delete-dialog')
 </x-app-layout>

@@ -8,6 +8,8 @@ use App\Models\Branch;
 use App\Models\Brand;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -18,19 +20,87 @@ class AreaBranchController extends Controller
         abort_unless($request->user()?->hasFullAccess(), 403, 'Unauthorized access.');
     }
 
+    private function uppercaseFields(Request $request, string ...$fields): void
+    {
+        foreach ($fields as $field) {
+            $value = $request->input($field);
+
+            if (is_string($value)) {
+                $request->merge([$field => strtoupper($value)]);
+            }
+        }
+    }
+
     public function index(Request $request): View
     {
         $this->authorizeAdmin($request);
 
-        $areas = Area::query()
-            ->with(['branches' => fn ($query) => $query->orderBy('name')->with('brands')])
-            ->orderBy('name')
-            ->get();
+        $regions = config('branch-directory.regions');
+        $cities = config('branch-coverage-cities');
+        $legacyRegions = config('branch-directory.legacy_city_regions');
+        $search = $request->query('search');
+        $search = is_string($search) ? trim($search) : '';
+        $region = $request->query('region');
+        $region = is_string($region) && isset($regions[$region]) ? $region : '';
+        $brandId = filter_var($request->query('brand_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $branchId = filter_var($request->query('branch_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $layout = $request->query('layout') === 'horizontal' ? 'horizontal' : 'vertical';
+
+        $branchChoices = Branch::query()->with(['area', 'brands'])->orderBy('name')->get();
+        $branchRegions = $branchChoices->mapWithKeys(fn (Branch $branch) => [
+            $branch->id => $this->directoryRegion($branch, $cities[$branch->code] ?? null, $regions, $legacyRegions),
+        ]);
+        $branches = $branchChoices->filter(function (Branch $branch) use ($region, $branchRegions, $brandId, $branchId, $search, $cities): bool {
+            return ($region === '' || $branchRegions[$branch->id] === $region)
+                && ($brandId === false || $branch->brands->contains($brandId))
+                && ($branchId === false || $branch->id === $branchId)
+                && ($search === '' || Str::contains(implode(' ', [
+                    $branch->name,
+                    $branch->code,
+                    $branch->brands->pluck('name')->join(' ') ?: $branch->brand,
+                    $cities[$branch->code] ?? '',
+                ]), $search, ignoreCase: true));
+        });
+        $regionLabels = $branchChoices->mapWithKeys(fn (Branch $branch) => [
+            $branch->id => $regions[$branchRegions[$branch->id]] ?? $branch->area?->name ?? 'Unassigned',
+        ]);
 
         return view('admin.areas-branches.index', [
             'pageTitle' => 'Areas & Branches',
-            'areas' => $areas,
+            'areas' => Area::query()->orderBy('name')->get(),
+            'brands' => Brand::query()->orderBy('name')->get(),
+            'regions' => $regions,
+            'search' => $search,
+            'region' => $region,
+            'brandId' => $brandId,
+            'branchId' => $branchId,
+            'layout' => $layout,
+            'branchChoices' => $branchChoices,
+            'branches' => $branches,
+            'regionLabels' => $regionLabels,
+            'cities' => $cities,
         ]);
+    }
+
+    private function directoryRegion(Branch $branch, ?string $city, array $regions, array $legacyRegions): ?string
+    {
+        $areaName = Str::slug($branch->area?->name ?? '');
+        $areaCode = Str::slug($branch->area?->code ?? '');
+
+        foreach ([$areaName, $areaCode] as $value) {
+            if (isset($regions[$value])) {
+                return $value;
+            }
+        }
+
+        $areaGroup = $areaName === 'metro-manila' ? 'ncr' : $areaName;
+        foreach ($legacyRegions[$areaCode] ?? $legacyRegions[$areaGroup] ?? [] as $region => $regionCities) {
+            if (in_array($city, $regionCities, true)) {
+                return $region;
+            }
+        }
+
+        return null;
     }
 
     public function show(Request $request, Branch $branch): View
@@ -62,8 +132,9 @@ class AreaBranchController extends Controller
     public function storeArea(Request $request): RedirectResponse
     {
         $this->authorizeAdmin($request);
+        $this->uppercaseFields($request, 'code');
 
-        $validated = $request->validate([
+        $validated = $request->validateWithBag('areaCreation', [
             'name' => ['required', 'string', 'max:100', 'unique:areas,name'],
             'code' => ['required', 'string', 'max:30', 'unique:areas,code'],
             'description' => ['nullable', 'string', 'max:500'],
@@ -71,7 +142,7 @@ class AreaBranchController extends Controller
 
         Area::create([
             'name' => $validated['name'],
-            'code' => strtoupper($validated['code']),
+            'code' => $validated['code'],
             'description' => $validated['description'] ?? null,
             'is_active' => true,
         ]);
@@ -84,15 +155,16 @@ class AreaBranchController extends Controller
     public function storeBrand(Request $request): RedirectResponse
     {
         $this->authorizeAdmin($request);
+        $this->uppercaseFields($request, 'name', 'code');
 
-        $validated = $request->validate([
+        $validated = $request->validateWithBag('brandCreation', [
             'name' => ['required', 'string', 'max:100', 'unique:brands,name'],
             'code' => ['required', 'string', 'max:30', 'unique:brands,code'],
         ]);
 
         Brand::create([
-            'name' => strtoupper($validated['name']),
-            'code' => strtoupper($validated['code']),
+            'name' => $validated['name'],
+            'code' => $validated['code'],
             'is_active' => true,
         ]);
 
@@ -104,8 +176,9 @@ class AreaBranchController extends Controller
     public function storeBranch(Request $request): RedirectResponse
     {
         $this->authorizeAdmin($request);
+        $this->uppercaseFields($request, 'name', 'code');
 
-        $validated = $request->validate([
+        $validated = $request->validateWithBag('branchCreation', [
             'area_id' => ['required', 'exists:areas,id'],
             'code' => ['required', 'string', 'max:50', 'unique:branches,code'],
             'name' => ['required', 'string', 'max:150', 'unique:branches,name'],
@@ -117,19 +190,21 @@ class AreaBranchController extends Controller
             'address' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $branch = Branch::create([
-            'area_id' => $validated['area_id'],
-            'code' => strtoupper($validated['code']),
-            'name' => strtoupper($validated['name']),
-            'branch_head_name' => $validated['branch_head_name'] ?? null,
-            'branch_head_role' => $validated['branch_head_role'] ?? null,
-            'branch_head_mobile' => $validated['branch_head_mobile'] ?? null,
-            'address' => $validated['address'] ?? null,
-            'brand' => null,
-            'is_active' => true,
-        ]);
+        DB::transaction(function () use ($validated): void {
+            $branch = Branch::create([
+                'area_id' => $validated['area_id'],
+                'code' => $validated['code'],
+                'name' => $validated['name'],
+                'branch_head_name' => $validated['branch_head_name'] ?? null,
+                'branch_head_role' => $validated['branch_head_role'] ?? null,
+                'branch_head_mobile' => $validated['branch_head_mobile'] ?? null,
+                'address' => $validated['address'] ?? null,
+                'brand' => null,
+                'is_active' => true,
+            ]);
 
-        $branch->brands()->sync($validated['brand_ids']);
+            $branch->brands()->sync($validated['brand_ids']);
+        });
 
         return redirect()
             ->route('admin.areas-branches.index')
@@ -139,6 +214,7 @@ class AreaBranchController extends Controller
     public function update(Request $request, Branch $branch): RedirectResponse
     {
         $this->authorizeAdmin($request);
+        $this->uppercaseFields($request, 'name', 'code');
 
         $validated = $request->validate([
             'area_id' => ['required', 'exists:areas,id'],
@@ -163,16 +239,24 @@ class AreaBranchController extends Controller
             'is_active' => ['required', 'boolean'],
         ]);
 
-        $branch->update([
-            'area_id' => $validated['area_id'],
-            'code' => strtoupper($validated['code']),
-            'name' => strtoupper($validated['name']),
-            'is_active' => (bool) $validated['is_active'],
-        ] + array_intersect_key($validated, array_flip([
-            'branch_head_name', 'branch_head_role', 'branch_head_mobile', 'address',
-        ])));
+        DB::transaction(function () use ($branch, $validated): void {
+            $lockedBranch = Branch::query()->lockForUpdate()->findOrFail($branch->id);
 
-        $branch->brands()->sync($validated['brand_ids']);
+            $lockedBranch->update([
+                'area_id' => $validated['area_id'],
+                'code' => $validated['code'],
+                'name' => $validated['name'],
+                'is_active' => (bool) $validated['is_active'],
+            ] + array_intersect_key($validated, array_flip([
+                'branch_head_name', 'branch_head_role', 'branch_head_mobile', 'address',
+            ])));
+
+            $lockedBranch->brands()->sync($validated['brand_ids']);
+
+            if ($lockedBranch->wasChanged('area_id')) {
+                $lockedBranch->primaryUsers()->update(['area_id' => $lockedBranch->area_id]);
+            }
+        }, 3);
 
         return redirect()
             ->route('admin.branches.show', $branch)
@@ -183,14 +267,21 @@ class AreaBranchController extends Controller
     {
         $this->authorizeAdmin($request);
 
-        if ($branch->primaryUsers()->exists()) {
+        $deleted = DB::transaction(function () use ($branch): bool {
+            $lockedBranch = Branch::query()->lockForUpdate()->findOrFail($branch->id);
+
+            if ($lockedBranch->primaryUsers()->exists() || $lockedBranch->assignedUsers()->exists()) {
+                return false;
+            }
+
+            return (bool) $lockedBranch->delete();
+        }, 3);
+
+        if (! $deleted) {
             return redirect()
                 ->route('admin.areas-branches.index')
                 ->with('error', 'This branch cannot be deleted because it has assigned user accounts. Set it to Inactive instead.');
         }
-
-        $branch->brands()->detach();
-        $branch->delete();
 
         return redirect()
             ->route('admin.areas-branches.index')

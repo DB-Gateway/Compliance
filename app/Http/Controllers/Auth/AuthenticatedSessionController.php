@@ -23,17 +23,6 @@ class AuthenticatedSessionController extends Controller
 
         $user = $request->user();
 
-        if (! $user->isActive()) {
-            Auth::logout();
-
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
-
-            return back()->withErrors([
-                'username' => 'Your account is currently inactive or suspended. Please contact the system administrator.',
-            ]);
-        }
-
         $request->session()->put('password_hash_web', Auth::guard('web')->hashPasswordForCookie($user->getAuthPassword()));
 
         if ($user->must_change_password) {

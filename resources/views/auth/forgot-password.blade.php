@@ -1,25 +1,38 @@
 <x-guest-layout>
-    <div class="mb-4 text-sm text-gray-600">
-        {{ __('Enter your username to request a password reset link at your saved recovery address. Contact your administrator if you cannot access that address.') }}
-    </div>
-
-    <!-- Session Status -->
-    <x-auth-session-status class="mb-4" :status="session('status')" />
-
-    <form method="POST" action="{{ route('password.email') }}">
-        @csrf
-
-        <!-- Username -->
-        <div>
-            <x-input-label for="username" :value="__('Username')" />
-            <x-text-input id="username" class="block mt-1 w-full" type="text" name="username" :value="old('username')" required autofocus />
-            <x-input-error :messages="$errors->get('username')" class="mt-2" />
+    <section class="gateway-auth-card" aria-labelledby="recovery-heading">
+        <div class="gateway-brand">
+            <div class="gateway-logo-wrap">
+                <img src="{{ asset('images/gateway-logo.png') }}" alt="Gateway Logo">
+            </div>
+            <h1 id="recovery-heading">Forgot Password</h1>
         </div>
 
-        <div class="flex items-center justify-end mt-4">
-            <x-primary-button>
-                {{ __('Send Password Reset Link') }}
-            </x-primary-button>
-        </div>
-    </form>
+        <p class="gateway-sign-in-text">
+            Enter your username to request a password reset link at your saved recovery address.
+        </p>
+
+        @if (session('status'))
+            <p class="gateway-status" role="status">{{ session('status') }}</p>
+        @endif
+
+        <form method="POST" action="{{ route('password.email') }}">
+            @csrf
+
+            <div class="gateway-field">
+                <label class="gateway-label" for="username">Username</label>
+                <input class="gateway-input" id="username" name="username" type="text"
+                    value="{{ is_string(old('username')) ? old('username') : '' }}"
+                    required autofocus autocomplete="username"
+                    @error('username') aria-invalid="true" aria-describedby="username-error" @enderror>
+
+                @error('username')
+                    <p class="gateway-error" id="username-error" role="alert">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <button class="gateway-submit" type="submit">Send Password Reset Link</button>
+        </form>
+
+        <p class="gateway-footer"><a class="gateway-link" href="{{ route('login') }}">Back to sign in</a></p>
+    </section>
 </x-guest-layout>

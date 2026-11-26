@@ -5,9 +5,9 @@
             title="Compliance Hub"
         >
             <x-slot:actions>
-                <x-ui.button :href="route('dealer-network.index')" variant="secondary">
+                <x-ui.button :href="route($user->isSystemAdministrator() ? 'admin.areas-branches.index' : 'dealer-network.index')" variant="secondary">
                     <x-slot:icon><x-icons.map-pin width="15" height="15" /></x-slot:icon>
-                    <span>Dealer Network</span>
+                    <span>{{ $user->isSystemAdministrator() ? 'Areas & Branches' : 'Dealer Network' }}</span>
                 </x-ui.button>
             </x-slot:actions>
         </x-ui.page-header>

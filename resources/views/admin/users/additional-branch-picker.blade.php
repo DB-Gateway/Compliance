@@ -1,63 +1,30 @@
-<style>
-    #assigned_branch_ids[hidden] {
-        display: none;
-    }
+<fieldset aria-describedby="additional-branch-hint{{ $assignmentError ? ' additional-branch-error' : '' }}">
+    <legend class="ui-field-label">Additional Branches</legend>
+    <p id="additional-branch-hint" class="ui-field-hint mt-1">Optional. Choose branches across any area.</p>
 
-    .additional-branch-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin: 8px 0;
-    }
+    @if ($branches->isNotEmpty())
+        <x-ui.select id="assigned_branch_ids" name="assigned_branch_ids[]" multiple size="5"
+            aria-label="Additional Branches" :invalid="filled($assignmentError)" class="mt-2">
+            @foreach ($branches as $branch)
+                <option value="{{ $branch->id }}" @selected(in_array((string) $branch->id, $selectedBranchIds, true))>
+                    {{ $branch->name }}{{ $branch->area ? ' — '.$branch->area->name : '' }}{{ $branch->is_active ? '' : ' (Inactive)' }}
+                </option>
+            @endforeach
+        </x-ui.select>
 
-    .additional-branch-list {
-        max-height: 180px;
-        overflow: auto;
-        border: 1px solid #d7dee8;
-        border-radius: 7px;
-        padding: 6px 10px;
-        background: #fff;
-    }
+        <div data-additional-branch-picker hidden>
+            <div class="my-2 flex flex-wrap gap-2">
+                <x-ui.button type="button" variant="secondary" size="sm" data-select-all aria-controls="additional-branch-list">Select All</x-ui.button>
+                <x-ui.button type="button" variant="secondary" size="sm" data-clear-all aria-controls="additional-branch-list">Clear All</x-ui.button>
+            </div>
+            <div id="additional-branch-list" data-branch-choices
+                class="max-h-44 overflow-auto rounded-lg border border-[var(--ui-border)] bg-white px-3 py-2"></div>
+        </div>
+    @else
+        <p class="ui-field-hint">No branches available.</p>
+    @endif
 
-    .additional-branch-list .additional-branch-choice {
-        display: flex;
-        align-items: flex-start;
-        gap: 8px;
-        margin: 0;
-        padding: 5px 0;
-        font-weight: 500;
-        cursor: pointer;
-    }
-
-    .additional-branch-list .additional-branch-choice input {
-        flex: none;
-        width: 16px;
-        height: 16px;
-        margin-top: 1px;
-        padding: 0;
-        border-radius: 4px;
-        background-color: transparent;
-        outline: revert;
-    }
-
-    .additional-branch-list .additional-branch-choice input:checked {
-        background-color: #246bfd;
-    }
-
-    .additional-branch-outside-filter {
-        margin-top: 6px;
-        padding-top: 6px;
-        border-top: 1px solid #d7dee8;
-        font-size: 12px;
-        color: #41536a;
-    }
-</style>
-
-<div id="additional-branch-picker" hidden>
-    <div class="additional-branch-actions">
-        <x-ui.button type="button" variant="secondary" size="sm" data-select-all aria-controls="additional-branch-list">Select All</x-ui.button>
-        <x-ui.button type="button" variant="secondary" size="sm" data-clear-all aria-controls="additional-branch-list">Clear All</x-ui.button>
-    </div>
-    <div id="additional-branch-list" class="additional-branch-list" role="group" aria-labelledby="additional-branch-label"></div>
-    <p data-empty-branches hidden>No branches match the current filters.</p>
-</div>
+    @if ($assignmentError)
+        <p id="additional-branch-error" class="ui-field-error" role="alert">{{ $assignmentError }}</p>
+    @endif
+</fieldset>

@@ -5,21 +5,6 @@
             margin: 0 auto;
         }
 
-        .admin-eyebrow {
-            margin: 0 0 6px;
-            color: #f21f3a;
-            font-size: 11px;
-            font-weight: 800;
-            letter-spacing: 1px;
-        }
-
-        .admin-title {
-            margin: 0;
-            color: #12213d;
-            font-size: 26px;
-            font-weight: 800;
-        }
-
         .admin-description {
             margin: 8px 0 22px;
             color: #6b7a90;
@@ -100,18 +85,6 @@
             margin-top: 20px;
         }
 
-        .primary-link {
-            display: inline-flex;
-            align-items: center;
-            padding: 10px 14px;
-            border-radius: 8px;
-            background: #246bfd;
-            color: #fff;
-            font-size: 12px;
-            font-weight: 800;
-            text-decoration: none;
-        }
-
         @media (max-width: 850px) {
             .role-grid {
                 grid-template-columns: 1fr;
@@ -120,8 +93,7 @@
     </style>
 
     <section class="admin-page">
-        <p class="admin-eyebrow">ADMINISTRATION</p>
-        <h2 class="admin-title">Role Management</h2>
+        <x-ui.page-header eyebrow="Administration" title="Role Management" />
         <p class="admin-description">
             Active roles configured in the Compliance Management System. Additional roles can be added in <code>App\Models\User::ROLES</code> and <code>config/compliance.php</code> without a schema migration.
         </p>
@@ -131,7 +103,7 @@
                 <article class="role-card">
                     <div class="role-card-head">
                         <div>
-                            <h3 class="role-name">{{ $role['name'] }}</h3>
+                            <h2 class="role-name">{{ $role['name'] }}</h2>
                             <p class="role-scope">{{ $role['scope'] }}</p>
                         </div>
 
@@ -150,9 +122,9 @@
         </section>
 
         <div class="page-actions">
-            <a href="{{ route('admin.users.index') }}" class="primary-link">
+            <x-ui.button :href="route('admin.users.index')">
                 Manage User Accounts
-            </a>
+            </x-ui.button>
         </div>
     </section>
 </x-app-layout>

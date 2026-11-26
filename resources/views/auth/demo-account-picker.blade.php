@@ -159,6 +159,10 @@
                                         @if (! empty($account['scope']))
                                             <span>{{ $account['scope'] }}</span>
                                         @endif
+                                        @if ($account['username'] === 'admin')
+                                            <span>Username <code>{{ $account['username'] }}</code></span>
+                                            <span>Password <code>{{ $account['password'] }}</code></span>
+                                        @endif
                                     </span>
                                     <span class="demo-account-action" aria-hidden="true">→</span>
                                 </button>

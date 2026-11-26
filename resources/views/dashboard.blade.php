@@ -1,4 +1,9 @@
 <x-app-layout :page-title="$pageTitle">
+    @php
+        $isAdmin = $user->isSystemAdministrator();
+        $branchDirectoryUrl = route($isAdmin ? 'admin.areas-branches.index' : 'dealer-network.index');
+    @endphp
+
     <div class="dashboard-page">
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
             <div>
@@ -6,7 +11,7 @@
             </div>
 
             <div class="dashboard-access-badge">
-                @if ($user->isSystemAdministrator())
+                @if ($isAdmin)
                     <x-icons.shield width="15" height="15" />
                 @else
                     <x-icons.map-pin width="15" height="15" />
@@ -56,7 +61,7 @@
                 <div class="metric-value">{{ $metrics['compliant'] }}</div>
             </a>
 
-            <a class="dashboard-metric-card metric-closed" href="{{ route('dealer-network.index') }}">
+            <a class="dashboard-metric-card metric-closed" href="{{ $branchDirectoryUrl }}">
                 <div class="metric-heading">
                     <span class="metric-icon" aria-hidden="true"><x-icons.map-pin width="16" height="16" /></span>
                     <span class="metric-label">Active Branches</span>
@@ -96,13 +101,13 @@
                             <x-icons.chevron-right width="15" height="15" class="quick-link-chevron" />
                         </a>
 
-                        <a class="quick-link" href="{{ route('dealer-network.index') }}">
+                        <a class="quick-link" href="{{ $branchDirectoryUrl }}">
                             <span class="quick-link-icon"><x-icons.map-pin width="16" height="16" /></span>
-                            <span>Dealer Network ({{ $networkSummary['branches'] }})</span>
+                            <span>{{ $isAdmin ? 'Areas & Branches' : 'Dealer Network' }} ({{ $networkSummary['branches'] }})</span>
                             <x-icons.chevron-right width="15" height="15" class="quick-link-chevron" />
                         </a>
 
-                        @if ($user->isSystemAdministrator())
+                        @if ($isAdmin)
                             <a class="quick-link" href="{{ route('admin.users.index') }}">
                                 <span class="quick-link-icon"><x-icons.users width="16" height="16" /></span>
                                 <span>User Management ({{ $networkSummary['active_users'] }})</span>

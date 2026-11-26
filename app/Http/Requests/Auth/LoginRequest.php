@@ -43,11 +43,22 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
 
-        if (! Auth::attempt($this->only('username', 'password'), $this->boolean('remember'))) {
+        $blockReason = null;
+        $authenticated = Auth::attemptWhen(
+            $this->only('username', 'password'),
+            function (User $user) use (&$blockReason): bool {
+                $blockReason = $user->signInBlockReason();
+
+                return $blockReason === null;
+            },
+            $this->boolean('remember'),
+        );
+
+        if (! $authenticated) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([
-                'username' => trans('auth.failed'),
+                'username' => $blockReason ?? trans('auth.failed'),
             ]);
         }
 

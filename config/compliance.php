@@ -80,7 +80,7 @@ return [
                 'Manage user accounts, reset temporary passwords, and configure area/branch assignments',
                 'Maintain organization master data (Areas, Brands, Branches, and Departments)',
                 'Review role definitions, audit trails, and system configuration policies',
-                'Execute authorized transactional database resets while preserving master data and accounts',
+                'Clear designated compliance files while preserving audit history, master data, and accounts',
             ],
         ],
         User::ROLE_DND => [

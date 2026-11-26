@@ -2,13 +2,14 @@
 
 namespace App\Http\Requests;
 
-use App\Models\Branch;
 use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class StoreSystemUserRequest extends FormRequest
 {
+    protected $errorBag = 'createUser';
+
     public function authorize(): bool
     {
         return $this->user()?->hasFullAccess() ?? false;
@@ -19,6 +20,10 @@ class StoreSystemUserRequest extends FormRequest
         if (is_string($this->input('username'))) {
             $this->merge(['username' => strtolower(trim($this->input('username')))]);
         }
+
+        if (is_string($this->input('email'))) {
+            $this->merge(['email' => strtolower(trim($this->input('email')))]);
+        }
     }
 
     public function rules(): array
@@ -26,6 +31,7 @@ class StoreSystemUserRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:255'],
             'username' => [...User::USERNAME_RULES, 'unique:users,username'],
+            'email' => ['nullable', 'email:rfc', 'max:255', 'unique:users,email'],
             'system_role' => [
                 'required',
                 Rule::in(array_keys(User::ROLES)),
@@ -35,27 +41,6 @@ class StoreSystemUserRequest extends FormRequest
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'assigned_branch_ids' => ['nullable', 'array'],
             'assigned_branch_ids.*' => ['integer', 'exists:branches,id'],
-        ];
-    }
-
-    public function after(): array
-    {
-        return [
-            function ($validator): void {
-                $areaId = $this->input('area_id');
-                $branchId = $this->input('branch_id');
-
-                if ($branchId && $areaId) {
-                    $branch = Branch::find($branchId);
-
-                    if ($branch && (int) $branch->area_id !== (int) $areaId) {
-                        $validator->errors()->add(
-                            'branch_id',
-                            'The selected primary branch does not belong to the selected area.'
-                        );
-                    }
-                }
-            },
         ];
     }
 }

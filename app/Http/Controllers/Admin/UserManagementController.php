@@ -14,16 +14,20 @@ use App\Services\ListFilters;
 use App\Services\UserSessionRevoker;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class UserManagementController extends Controller
 {
-    private const IMPORT_DEFAULT_PASSWORD = 'Gateway@2026';
-
     private function authorizeAdmin(Request $request): void
     {
         abort_unless($request->user()?->hasFullAccess(), 403, 'Unauthorized access.');
@@ -34,6 +38,7 @@ class UserManagementController extends Controller
         $this->authorizeAdmin($request);
 
         $search = trim((string) $request->query('search'));
+        $matchingRoles = array_keys(array_filter(User::ROLES, fn (string $label) => Str::contains($label, $search, ignoreCase: true)));
         $month = ListFilters::from($request)['month'] ?? null;
 
         $userQuery = User::with(['area', 'branch', 'assignedBranches']);
@@ -44,6 +49,7 @@ class UserManagementController extends Controller
                 fn ($q) => $q->where('name', 'like', "%{$search}%")
                     ->orWhere('username', 'like', "%{$search}%")
                     ->orWhere('system_role', 'like', "%{$search}%")
+                    ->orWhereIn('system_role', $matchingRoles)
                     ->orWhere('department', 'like', "%{$search}%")
             ))
             ->latest()
@@ -113,7 +119,7 @@ class UserManagementController extends Controller
                 'area_code',
                 'primary_branch_code',
                 'status',
-            ]);
+            ], escape: '');
 
             fputcsv($file, [
                 'DND Compliance Officer',
@@ -123,7 +129,7 @@ class UserManagementController extends Controller
                 'NCR',
                 '',
                 'active',
-            ]);
+            ], escape: '');
 
             fputcsv($file, [
                 'System Admin Backup',
@@ -133,7 +139,7 @@ class UserManagementController extends Controller
                 '',
                 '',
                 'active',
-            ]);
+            ], escape: '');
 
             fclose($file);
         }, 'Gateway_CMS_User_Import_Template.csv', [
@@ -145,7 +151,7 @@ class UserManagementController extends Controller
     {
         $this->authorizeAdmin($request);
 
-        $request->validate([
+        $request->validateWithBag('importUsers', [
             'import_file' => ['required', 'file', 'mimes:csv,txt', 'max:2048'],
         ]);
 
@@ -154,17 +160,17 @@ class UserManagementController extends Controller
         if (! $handle) {
             return back()->withErrors([
                 'import_file' => 'Unable to read the selected file.',
-            ]);
+            ], 'importUsers');
         }
 
-        $header = fgetcsv($handle);
+        $header = fgetcsv($handle, escape: '');
 
         if (! is_array($header)) {
             fclose($handle);
 
             return back()->withErrors([
                 'import_file' => 'The import file is empty or invalid.',
-            ]);
+            ], 'importUsers');
         }
 
         $header = array_map(
@@ -188,17 +194,18 @@ class UserManagementController extends Controller
 
                 return back()->withErrors([
                     'import_file' => "Missing required column: {$requiredHeader}. Please use the downloaded template.",
-                ]);
+                ], 'importUsers');
             }
         }
 
         $imported = 0;
         $skipped = 0;
         $errors = [];
+        $credentials = [];
         $rowNumber = 1;
         $allowedRoles = array_keys(User::ROLES);
 
-        while (($row = fgetcsv($handle)) !== false) {
+        while (($row = fgetcsv($handle, escape: '')) !== false) {
             $rowNumber++;
 
             if (count(array_filter($row, fn ($value) => trim((string) $value) !== '')) === 0) {
@@ -281,6 +288,7 @@ class UserManagementController extends Controller
             }
 
             try {
+                $temporaryPassword = Str::password(18, symbols: false);
                 DB::transaction(function () use (
                     $name,
                     $username,
@@ -289,30 +297,35 @@ class UserManagementController extends Controller
                     $status,
                     $area,
                     $branch,
-                    $request
+                    $request,
+                    $temporaryPassword,
                 ) {
                     $isAllAccess = $role === User::ROLE_SYSTEM_ADMIN;
+                    $primaryBranch = $this->lockBranches($area?->id, $branch?->id);
 
                     $user = User::create([
                         'name' => $name,
                         'username' => $username,
-                        'password' => Hash::make(self::IMPORT_DEFAULT_PASSWORD),
-                        'area_id' => $isAllAccess ? null : ($branch?->area_id ?? $area?->id),
-                        'branch_id' => $isAllAccess ? null : $branch?->id,
+                        'password' => Hash::make($temporaryPassword),
+                        'area_id' => $isAllAccess ? null : ($primaryBranch?->area_id ?? $area?->id),
+                        'branch_id' => $isAllAccess ? null : $primaryBranch?->id,
                         'system_role' => $role,
                         'department' => $department,
                         'account_status' => $status,
                         'must_change_password' => true,
                         'password_changed_at' => null,
                         'temporary_password_generated_at' => now(),
-                        'imported_default_password' => true,
                     ]);
                     $accounts = app(AccountAdministration::class);
                     $accounts->audit($request, $user, 'user_imported', null, $accounts->snapshot($user));
-                });
+                }, 3);
 
+                $credentials[] = [$username, $temporaryPassword];
                 $imported++;
-            } catch (\Throwable $exception) {
+            } catch (ValidationException $exception) {
+                $skipped++;
+                $errors[] = "Row {$rowNumber}: ".$exception->getMessage();
+            } catch (Throwable) {
                 $skipped++;
                 $errors[] = "Row {$rowNumber}: Unable to create user.";
             }
@@ -320,18 +333,54 @@ class UserManagementController extends Controller
 
         fclose($handle);
 
+        $batch = (string) Str::uuid();
+        $credentialsUrl = null;
+        if ($credentials !== []) {
+            try {
+                $stored = Cache::put($this->importCredentialsKey($request, $batch), Crypt::encrypt($credentials), now()->addMinutes(15));
+                if ($stored) {
+                    $credentialsUrl = route('admin.users.export-credentials', ['import' => $batch]);
+                }
+            } catch (Throwable) {
+                // Completed rows remain recoverable through an individual administrator reset.
+            }
+        }
+
         return redirect()
             ->route('admin.users.index')
             ->with('import_result', [
                 'imported' => $imported,
                 'skipped' => $skipped,
                 'errors' => array_slice($errors, 0, 15),
+                'credentials_url' => $credentialsUrl,
+                'credentials_unavailable' => $credentials !== [] && $credentialsUrl === null,
             ]);
     }
 
     public function exportCredentials(Request $request): StreamedResponse
     {
         $this->authorizeAdmin($request);
+
+        $batch = $request->query('import');
+        if ($batch !== null) {
+            abort_unless(is_string($batch) && Str::isUuid($batch), 404);
+            $encrypted = Cache::get($this->importCredentialsKey($request, $batch));
+            abort_unless(is_string($encrypted), 404, 'This import download is unavailable.');
+            $credentials = Crypt::decrypt($encrypted);
+
+            return response()->streamDownload(function () use ($credentials) {
+                $file = fopen('php://output', 'w');
+                fwrite($file, "\xEF\xBB\xBF");
+                fputcsv($file, ['Username', 'Temporary Password'], escape: '');
+                foreach ($credentials as $row) {
+                    fputcsv($file, $row, escape: '');
+                }
+                fclose($file);
+            }, 'Gateway_CMS_Imported_Credentials.csv', [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                'Cache-Control' => 'no-store, private',
+            ]);
+        }
 
         return response()->streamDownload(function () {
             $file = fopen('php://output', 'w');
@@ -347,23 +396,19 @@ class UserManagementController extends Controller
                 'Primary Branch Code',
                 'Account Status',
                 'Password Status',
-                'Temporary Password',
-            ]);
+            ], escape: '');
 
             User::with(['area', 'branch'])
                 ->orderBy('name')
                 ->chunk(200, function ($users) use ($file) {
                     foreach ($users as $user) {
-                        $passwordStatus = $user->must_change_password
-                            ? 'Change required'
-                            : 'Password already changed';
+                        $passwordStatus = match (true) {
+                            $user->requiresLegacyPasswordReplacement() => 'Reset required',
+                            $user->must_change_password => 'Change required',
+                            default => 'Password already changed',
+                        };
 
-                        $temporaryPassword = $user->must_change_password
-                            && $user->imported_default_password
-                            ? self::IMPORT_DEFAULT_PASSWORD
-                            : '';
-
-                        fputcsv($file, [
+                        $values = [
                             $user->name,
                             $user->username,
                             $user->system_role,
@@ -372,15 +417,51 @@ class UserManagementController extends Controller
                             $user->branch?->code ?? 'ALL-BRANCHES',
                             $user->account_status,
                             $passwordStatus,
-                            $temporaryPassword,
-                        ]);
+                        ];
+                        fputcsv($file, array_map($this->spreadsheetText(...), $values), escape: '');
                     }
                 });
 
             fclose($file);
-        }, 'Gateway_CMS_User_Credentials_'.now()->format('Y-m-d_His').'.csv', [
+        }, 'Gateway_CMS_Users_'.now()->format('Y-m-d_His').'.csv', [
             'Content-Type' => 'text/csv; charset=UTF-8',
+            'Cache-Control' => 'no-store, private',
         ]);
+    }
+
+    private function importCredentialsKey(Request $request, string $batch): string
+    {
+        return 'admin-user-import:'.hash('sha256', $request->user()->id.'|'.$request->session()->getId().'|'.$batch);
+    }
+
+    private function spreadsheetText(?string $value): ?string
+    {
+        return $value !== null && preg_match('/^\s*[=+@-]|^[\t\r\n]/u', $value) ? "'".$value : $value;
+    }
+
+    private function lockBranches(?int $areaId, ?int $branchId, array $assignedIds = [], string $errorBag = 'default'): ?Branch
+    {
+        $ids = array_unique(array_filter([$branchId, ...$assignedIds]));
+        if ($ids === []) {
+            return null;
+        }
+
+        $branches = Branch::whereKey($ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $primaryBranch = $branchId === null ? null : $branches->get($branchId);
+
+        if ($branchId !== null && ($primaryBranch === null || ($areaId !== null && (int) $primaryBranch->area_id !== $areaId))) {
+            throw ValidationException::withMessages([
+                'branch_id' => 'Choose a primary branch in the selected area.',
+            ])->errorBag($errorBag);
+        }
+
+        if ($branches->count() !== count($ids)) {
+            throw ValidationException::withMessages([
+                'assigned_branch_ids' => 'An additional branch is no longer available. Select a current branch.',
+            ])->errorBag($errorBag);
+        }
+
+        return $primaryBranch;
     }
 
     public function show(Request $request, User $user): View
@@ -414,23 +495,26 @@ class UserManagementController extends Controller
     {
         $data = $request->validated();
         $isAllAccess = $data['system_role'] === User::ROLE_SYSTEM_ADMIN;
-
-        $primaryBranch = ! $isAllAccess && isset($data['branch_id'])
-            ? Branch::find($data['branch_id'])
-            : null;
         $temporaryPassword = Str::password(12);
 
         $defaultDepartment = $data['system_role'] === User::ROLE_DND
             ? 'Dealers Network Development'
             : 'Information Technology Department';
 
-        $user = DB::transaction(function () use ($request, $data, $isAllAccess, $primaryBranch, $temporaryPassword, $defaultDepartment) {
+        $user = DB::transaction(function () use ($request, $data, $isAllAccess, $temporaryPassword, $defaultDepartment) {
+            $primaryBranch = $isAllAccess ? null : $this->lockBranches(
+                $data['area_id'] ?? null,
+                $data['branch_id'] ?? null,
+                $data['assigned_branch_ids'] ?? [],
+                'createUser',
+            );
             $user = User::create([
                 'name' => $data['name'],
                 'username' => strtolower($data['username']),
+                'email' => $data['email'] ?? null,
                 'password' => Hash::make($temporaryPassword),
                 'area_id' => $isAllAccess ? null : ($primaryBranch?->area_id ?? $data['area_id'] ?? null),
-                'branch_id' => $isAllAccess ? null : ($data['branch_id'] ?? null),
+                'branch_id' => $primaryBranch?->id,
                 'system_role' => $data['system_role'],
                 'department' => filled($data['department'] ?? null) ? $data['department'] : $defaultDepartment,
                 'account_status' => User::STATUS_ACTIVE,
@@ -445,7 +529,7 @@ class UserManagementController extends Controller
             $accounts->audit($request, $user, 'user_created', null, $accounts->snapshot($user));
 
             return $user;
-        });
+        }, 3);
 
         return redirect()->route('admin.users.index')->with('temporary_credentials', [
             'name' => $user->name,
@@ -459,31 +543,46 @@ class UserManagementController extends Controller
         $data = $request->validated();
         $isAllAccess = $data['system_role'] === User::ROLE_SYSTEM_ADMIN;
 
-        $primaryBranch = ! $isAllAccess && isset($data['branch_id'])
-            ? Branch::find($data['branch_id'])
-            : null;
-
         $defaultDepartment = $data['system_role'] === User::ROLE_DND
             ? 'Dealers Network Development'
             : 'Information Technology Department';
 
-        DB::transaction(function () use ($request, $user, $data, $isAllAccess, $primaryBranch, $defaultDepartment) {
+        DB::transaction(function () use ($request, $user, $data, $isAllAccess, $defaultDepartment) {
+            $primaryBranch = $isAllAccess ? null : $this->lockBranches(
+                $data['area_id'] ?? null,
+                $data['branch_id'] ?? null,
+                $data['assigned_branch_ids'] ?? [],
+            );
             $accounts = app(AccountAdministration::class);
             $user = $accounts->lockForChange($user, $data['system_role'], $data['account_status']);
             $oldValues = $accounts->snapshot($user);
-            $user->update([
+            $attributes = [
                 'name' => $data['name'],
                 'username' => strtolower($data['username']),
                 'area_id' => $isAllAccess ? null : ($primaryBranch?->area_id ?? $data['area_id'] ?? null),
-                'branch_id' => $isAllAccess ? null : ($data['branch_id'] ?? null),
+                'branch_id' => $primaryBranch?->id,
                 'system_role' => $data['system_role'],
                 'department' => filled($data['department'] ?? null) ? $data['department'] : $defaultDepartment,
                 'account_status' => $data['account_status'],
-            ]);
+            ];
 
-            $user->assignedBranches()->sync($isAllAccess ? [] : ($data['assigned_branch_ids'] ?? []));
+            if (array_key_exists('email', $data) && $data['email'] !== $user->recoveryEmail()) {
+                Password::deleteToken($user);
+                $attributes['email'] = $data['email'] ?? User::unconfiguredRecoveryAddress();
+            }
+
+            $user->fill($attributes);
+            if ($user->isDirty('email')) {
+                $user->email_verified_at = null;
+            }
+            $user->save();
+
+            if ($isAllAccess || isset($data['assigned_branches_present']) || array_key_exists('assigned_branch_ids', $data)) {
+                $user->assignedBranches()->sync($isAllAccess ? [] : ($data['assigned_branch_ids'] ?? []));
+            }
+
             $accounts->audit($request, $user, 'user_updated', $oldValues, $accounts->snapshot($user));
-        });
+        }, 3);
 
         return redirect()->route('admin.users.index')->with('success', 'User updated successfully.');
     }
@@ -491,6 +590,12 @@ class UserManagementController extends Controller
     public function resetPassword(Request $request, User $user): RedirectResponse
     {
         $this->authorizeAdmin($request);
+
+        if ($request->user()->is($user)) {
+            return back()->withErrors([
+                'self_reset' => 'Use My Profile to change your own password.',
+            ]);
+        }
 
         $temporaryPassword = Str::password(12);
 
@@ -507,6 +612,7 @@ class UserManagementController extends Controller
                 'imported_default_password' => false,
             ])->save();
 
+            Password::deleteToken($user);
             app(UserSessionRevoker::class)->revoke($user);
             $accounts->audit($request, $user, 'user_password_reset', $oldValues, $accounts->snapshot($user));
         });
@@ -528,13 +634,20 @@ class UserManagementController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($request, $user) {
+        $photoPath = DB::transaction(function () use ($request, $user) {
             $accounts = app(AccountAdministration::class);
             $user = $accounts->lockForChange($user, null, null, 'delete_user');
             $accounts->audit($request, $user, 'user_deleted', $accounts->snapshot($user), null);
+            Password::deleteToken($user);
             $user->assignedBranches()->detach();
             $user->delete();
+
+            return $user->profile_photo_path;
         });
+
+        if ($photoPath) {
+            Storage::disk('public')->delete($photoPath);
+        }
 
         return redirect()->route('admin.users.index')->with('success', 'User deleted successfully.');
     }

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\User;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Hash;
 
 class DemoLoginAccounts
 {
@@ -28,7 +29,9 @@ class DemoLoginAccounts
             $users = User::whereIn('username', array_keys($credentials))
                 ->where('account_status', User::STATUS_ACTIVE)
                 ->with(['area:id,name', 'branch:id,name'])
-                ->get(['id', 'name', 'username', 'system_role', 'area_id', 'branch_id', 'department'])
+                ->get(['id', 'name', 'username', 'password', 'system_role', 'area_id', 'branch_id', 'department', 'account_status', 'must_change_password', 'imported_default_password'])
+                ->filter(fn (User $user) => $user->signInBlockReason() === null
+                    && Hash::check($credentials[$user->username], $user->password))
                 ->keyBy('username');
 
             if ($admin = $users->get('admin')) {

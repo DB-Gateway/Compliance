@@ -53,7 +53,15 @@ class ShellAccessTest extends TestCase
             ->assertSee('System Admin Dashboard')
             ->assertSee('Full Access — All Areas')
             ->assertSee('User Management')
+            ->assertSee('Areas & Branches')
+            ->assertDontSee('Dealer Network')
             ->assertSee('Reset Database');
+
+        $this->get(route('compliance.index'))->assertOk()
+            ->assertSee(route('admin.areas-branches.index'))
+            ->assertDontSee('Dealer Network');
+
+        $this->get(route('dealer-network.index'))->assertRedirect(route('admin.areas-branches.index'));
     }
 
     public function test_compliance_hub_dealer_network_and_notifications_render(): void

@@ -1,39 +1,53 @@
 <x-guest-layout>
-    <form method="POST" action="{{ route('password.store') }}">
-        @csrf
-
-        <!-- Password Reset Token -->
-        <input type="hidden" name="token" value="{{ $request->route('token') }}">
-
-        <!-- Username -->
-        <div>
-            <x-input-label for="username" :value="__('Username')" />
-            <x-text-input id="username" class="block mt-1 w-full" type="text" name="username" :value="old('username', $request->username)" required autofocus autocomplete="username" />
-            <x-input-error :messages="$errors->get('username')" class="mt-2" />
+    <section class="gateway-auth-card" aria-labelledby="reset-heading">
+        <div class="gateway-brand">
+            <div class="gateway-logo-wrap">
+                <img src="{{ asset('images/gateway-logo.png') }}" alt="Gateway Logo">
+            </div>
+            <h1 id="reset-heading">Reset Password</h1>
         </div>
 
-        <!-- Password -->
-        <div class="mt-4">
-            <x-input-label for="password" :value="__('Password')" />
-            <x-text-input id="password" class="block mt-1 w-full" type="password" name="password" required autocomplete="new-password" />
-            <x-input-error :messages="$errors->get('password')" class="mt-2" />
-        </div>
+        <form method="POST" action="{{ route('password.store') }}">
+            @csrf
+            <input type="hidden" name="token" value="{{ $request->route('token') }}">
 
-        <!-- Confirm Password -->
-        <div class="mt-4">
-            <x-input-label for="password_confirmation" :value="__('Confirm Password')" />
+            @error('token')
+                <p class="gateway-error" role="alert">{{ $message }}</p>
+            @enderror
 
-            <x-text-input id="password_confirmation" class="block mt-1 w-full"
-                                type="password"
-                                name="password_confirmation" required autocomplete="new-password" />
+            <div class="gateway-field">
+                <label class="gateway-label" for="username">Username</label>
+                @php($username = old('username', $request->query('username')))
+                <input class="gateway-input" id="username" name="username" type="text"
+                    value="{{ is_string($username) ? $username : '' }}"
+                    required autofocus autocomplete="username"
+                    @error('username') aria-invalid="true" aria-describedby="username-error" @enderror>
 
-            <x-input-error :messages="$errors->get('password_confirmation')" class="mt-2" />
-        </div>
+                @error('username')
+                    <p class="gateway-error" id="username-error" role="alert">{{ $message }}</p>
+                @enderror
+            </div>
 
-        <div class="flex items-center justify-end mt-4">
-            <x-primary-button>
-                {{ __('Reset Password') }}
-            </x-primary-button>
-        </div>
-    </form>
+            <div class="gateway-field">
+                <label class="gateway-label" for="password">New Password</label>
+                <input class="gateway-input" id="password" name="password" type="password"
+                    required autocomplete="new-password"
+                    @error('password') aria-invalid="true" aria-describedby="password-error" @enderror>
+
+                @error('password')
+                    <p class="gateway-error" id="password-error" role="alert">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div class="gateway-field">
+                <label class="gateway-label" for="password_confirmation">Confirm New Password</label>
+                <input class="gateway-input" id="password_confirmation" name="password_confirmation" type="password"
+                    required autocomplete="new-password">
+            </div>
+
+            <button class="gateway-submit" type="submit">Reset Password</button>
+        </form>
+
+        <p class="gateway-footer"><a class="gateway-link" href="{{ route('login') }}">Back to sign in</a></p>
+    </section>
 </x-guest-layout>

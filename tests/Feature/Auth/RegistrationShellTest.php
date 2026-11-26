@@ -3,8 +3,10 @@
 namespace Tests\Feature\Auth;
 
 use App\Models\Area;
+use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use RuntimeException;
 use Tests\TestCase;
 
 class RegistrationShellTest extends TestCase
@@ -71,6 +73,23 @@ class RegistrationShellTest extends TestCase
         $response->assertSessionHasErrors('system_role');
         $this->assertGuest();
         $this->assertDatabaseMissing('users', ['username' => 'fakeadmin']);
+    }
+
+    public function test_signup_rolls_back_the_account_if_the_required_audit_write_fails(): void
+    {
+        AuditLog::creating(static function (): never {
+            throw new RuntimeException('Simulated audit write failure');
+        });
+
+        $this->post('/register', [
+            'name' => 'Audit Rollback',
+            'username' => 'audit.rollback',
+            'password' => 'SecurePass@2026',
+            'password_confirmation' => 'SecurePass@2026',
+        ])->assertServerError();
+
+        $this->assertGuest();
+        $this->assertDatabaseMissing('users', ['username' => 'audit.rollback']);
     }
 
     public function test_signup_shell_respects_approval_required_business_rule(): void

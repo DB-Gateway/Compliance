@@ -5,72 +5,10 @@
             margin: 0 auto;
         }
 
-        .audit-eyebrow {
-            margin: 0 0 6px;
-            color: #f21f3a;
-            font-size: 11px;
-            font-weight: 800;
-            letter-spacing: 1px;
-        }
-
-        .audit-title {
-            margin: 0;
-            color: #12213d;
-            font-size: 26px;
-            font-weight: 800;
-        }
-
         .audit-description {
             margin: 8px 0 20px;
             color: #6b7a90;
             font-size: 13px;
-        }
-
-        .audit-toolbar {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            margin-bottom: 16px;
-            padding: 14px;
-            border: 1px solid #dbe5f1;
-            border-radius: 10px;
-            background: #fff;
-        }
-
-        .audit-search {
-            flex: 1;
-            min-width: 180px;
-            height: 40px;
-            padding: 0 12px;
-            border: 1px solid #cbd8e8;
-            border-radius: 7px;
-            color: #24354e;
-            font-size: 13px;
-        }
-
-        .audit-button {
-            height: 40px;
-            padding: 0 15px;
-            border: 0;
-            border-radius: 7px;
-            background: #246bfd;
-            color: #fff;
-            font-size: 12px;
-            font-weight: 800;
-            cursor: pointer;
-        }
-
-        .audit-reset {
-            display: inline-flex;
-            align-items: center;
-            height: 40px;
-            padding: 0 14px;
-            border: 1px solid #cbd8e8;
-            border-radius: 7px;
-            color: #3f536e;
-            font-size: 12px;
-            font-weight: 800;
-            text-decoration: none;
         }
 
         .audit-table-wrap {
@@ -141,42 +79,34 @@
         .audit-pagination {
             margin-top: 16px;
         }
-
-        @media (max-width: 650px) {
-            .audit-toolbar {
-                align-items: stretch;
-                flex-direction: column;
-            }
-        }
     </style>
 
     <section class="audit-page" data-filter-region="results">
-        <p class="audit-eyebrow">ADMINISTRATION</p>
-        <h2 class="audit-title">Audit Logs</h2>
+        <x-ui.page-header eyebrow="Administration" title="Audit Logs" />
         <p class="audit-description">
             Review recorded system activities and administrative actions across the Compliance Management System.
         </p>
 
-        <form method="GET" action="{{ route('admin.audit-logs.index') }}" class="audit-toolbar">
-            <input type="text" name="search" class="audit-search" value="{{ request('search') }}"
-                placeholder="Search activity, user, or description...">
-            @if ($hasCreatedAt)
-                <x-ui.input name="month" type="month" aria-label="Audit event month" :value="$month" />
-            @endif
-
-            <button type="submit" class="audit-button">Search</button>
-
-            @if (request()->filled('search') || $month)
-                <a href="{{ route('admin.audit-logs.index') }}" class="audit-reset">Reset</a>
-            @endif
-        </form>
+        <x-ui.panel class="mb-4">
+            <x-ui.filter-toolbar :action="route('admin.audit-logs.index')"
+                :reset-url="($search !== '' || $month) ? route('admin.audit-logs.index') : null"
+                aria-label="Filter audit logs">
+                <x-ui.filter-search id="audit-search" label="Search Audit Logs" :value="$search"
+                    placeholder="Search activity, user, or description…" />
+                @if ($hasCreatedAt)
+                    <x-ui.field label="Audit Event Month" for="audit-month">
+                        <x-ui.input id="audit-month" name="month" type="month" :value="$month" />
+                    </x-ui.field>
+                @endif
+            </x-ui.filter-toolbar>
+        </x-ui.panel>
 
         <section class="audit-table-wrap">
             @if ($logs->count())
                 <table class="audit-table">
                     <thead>
                         <tr>
-                            <th>Date &amp; Time</th>
+                            <th>Date &amp; Time ({{ $auditTimezone }})</th>
                             <th>User</th>
                             <th>Activity</th>
                             <th>Details</th>
@@ -189,7 +119,8 @@
                             <tr>
                                 <td>
                                     @if (data_get($log, 'created_at'))
-                                        {{ \Carbon\Carbon::parse(data_get($log, 'created_at'))->format('M d, Y h:i A') }}
+                                        @php($timestamp = \Illuminate\Support\Carbon::parse(data_get($log, 'created_at'), 'UTC')->setTimezone($auditTimezone))
+                                        <time datetime="{{ $timestamp->toIso8601String() }}">{{ $timestamp->format('M d, Y h:i A') }}</time>
                                     @else
                                         —
                                     @endif

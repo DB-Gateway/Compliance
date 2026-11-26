@@ -385,7 +385,7 @@ body {
 }
 
 .gateway-page {
-    padding: 5px 20px 10px;
+    padding: 10px 20px 10px;
 }
 
 .gateway-shell.is-collapsed .gateway-sidebar {
@@ -488,11 +488,14 @@ body {
         width: min(258px, 85vw);
         height: 100dvh;
         transform: translateX(-100%);
-        transition: transform .22s ease;
+        visibility: hidden;
+        transition: transform .22s ease, visibility 0s linear .22s;
     }
 
     .gateway-shell.is-mobile-open .gateway-sidebar {
         transform: translateX(0);
+        visibility: visible;
+        transition-delay: 0s;
     }
 
     .gateway-main,
@@ -519,7 +522,7 @@ body {
     }
 
     .gateway-page {
-        padding: 5px 16px 20px;
+        padding: 10px 16px 20px;
     }
 
     .gateway-user-role {

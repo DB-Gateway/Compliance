@@ -7,6 +7,7 @@
     'titleId' => null,
     'variant' => 'default',
     'filled' => false,
+    'footerClass' => null,
 ])
 
 @php
@@ -52,7 +53,7 @@
     </div>
 
     @isset($footer)
-        <div class="ui-panel-footer">
+        <div @class(['ui-panel-footer', $footerClass])>
             {{ $footer }}
         </div>
     @endisset

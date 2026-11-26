@@ -19,9 +19,9 @@ class AccountAdministration
 
         if ($user->isSystemAdministrator() && $user->isActive()
             && ($role !== User::ROLE_SYSTEM_ADMIN || $status !== User::STATUS_ACTIVE)
-            && ! $administrators->contains(fn (User $admin) => ! $admin->is($user) && $admin->isActive())) {
+            && ! $administrators->contains(fn (User $admin) => ! $admin->is($user) && $admin->signInBlockReason() === null)) {
             throw ValidationException::withMessages([
-                $field => 'At least one active System Administrator must remain. Activate another administrator before changing or deleting this account.',
+                $field => 'At least one active System Administrator who can sign in must remain.',
             ])->errorBag($errorBag);
         }
 

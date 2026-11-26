@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests;
 
-use App\Models\Branch;
 use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -19,6 +18,10 @@ class UpdateSystemUserRequest extends FormRequest
         if (is_string($this->input('username'))) {
             $this->merge(['username' => strtolower(trim($this->input('username')))]);
         }
+
+        if (is_string($this->input('email'))) {
+            $this->merge(['email' => strtolower(trim($this->input('email')))]);
+        }
     }
 
     public function rules(): array
@@ -28,6 +31,7 @@ class UpdateSystemUserRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:255'],
             'username' => [...User::USERNAME_RULES, Rule::unique('users', 'username')->ignore($user)],
+            'email' => ['nullable', 'email:rfc', 'max:255', Rule::unique('users', 'email')->ignore($user)],
             'system_role' => [
                 'required',
                 Rule::in(array_keys(User::ROLES)),
@@ -38,27 +42,7 @@ class UpdateSystemUserRequest extends FormRequest
             'account_status' => ['required', Rule::in([User::STATUS_ACTIVE, User::STATUS_INACTIVE, User::STATUS_SUSPENDED])],
             'assigned_branch_ids' => ['nullable', 'array'],
             'assigned_branch_ids.*' => ['integer', 'exists:branches,id'],
-        ];
-    }
-
-    public function after(): array
-    {
-        return [
-            function ($validator): void {
-                $areaId = $this->input('area_id');
-                $branchId = $this->input('branch_id');
-
-                if ($branchId && $areaId) {
-                    $branch = Branch::find($branchId);
-
-                    if ($branch && (int) $branch->area_id !== (int) $areaId) {
-                        $validator->errors()->add(
-                            'branch_id',
-                            'The selected branch does not belong to the selected area.'
-                        );
-                    }
-                }
-            },
+            'assigned_branches_present' => ['sometimes', 'accepted'],
         ];
     }
 }
