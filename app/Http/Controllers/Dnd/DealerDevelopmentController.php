@@ -7,6 +7,7 @@ use App\Models\Site;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -866,7 +867,7 @@ class DealerDevelopmentController extends Controller
                 $date = '';
             } elseif ($status !== $previousDocuments[$group][$fields['status']]) {
                 $event = $validated['status_changed_at'][$group] ?? null;
-                $changedAt = $event ? \Illuminate\Support\Carbon::parse($event)->setTimezone($timezone) : $savedMoment;
+                $changedAt = $event ? Carbon::parse($event)->setTimezone($timezone) : $savedMoment;
                 $date = $changedAt->min($savedMoment)->toDateString();
             }
             $documentsState[$group][$fields['date']] = $date;

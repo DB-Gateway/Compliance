@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class DealerDevelopmentCreateTest extends TestCase
@@ -39,7 +40,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertDontSee('aria-label="Breadcrumb"', false)
             ->assertDontSee('Create an initial dealer development record and complete the required sections progressively.');
 
-        // Sticky horizontal stepper with SPEC-002 5 sections
+        // Sticky horizontal stepper with 3 available sections and 2 upcoming
         $response
             ->assertSeeInOrder([
                 'Dealer Information',
@@ -48,7 +49,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Project Plan &amp; Billing',
                 'Review',
             ], false)
-            ->assertSee('of 2 available sections completed')
+            ->assertSee('of 3 available sections completed')
             ->assertSee('0%');
 
         // Existing Dealer Information fields remain intact (without hint texts)
@@ -93,15 +94,40 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->assertSame(3, substr_count($response->getContent(), 'class="dd-dropzone-input"'));
         $response->assertDontSee('class="dd-inline-upload"', false);
 
+        // Lease Details section (Section 3)
+        $response
+            ->assertSee('id="section-lease-details"', false)
+            ->assertSee('href="#section-lease-details"', false)
+            ->assertSeeInOrder([
+                'Primary Property Documents',
+                'Lease Contract',
+                'Tax Declaration',
+                'Real Property Tax',
+                'Physical Site Address',
+                'Total Lot Area (sqm)',
+                'City / Municipality',
+                'Region',
+                'Official Site Plan Blueprint',
+                'Lease Term &amp; Commercial Terms',
+                'Lease Start Date',
+                'Lease End Date',
+                'Starting Monthly Rent (PHP)',
+                'Annual Escalation (%)',
+                'Calculated automatically',
+                'Total Agreed Term',
+                'Remaining Period',
+                'Save Lease Details',
+            ], false)
+            ->assertSee('South Luzon')
+            ->assertSee('NCR District 1');
+
         // Upcoming sections are informational only.
         $response
-            ->assertDontSee('id="section-lease-details"', false)
             ->assertDontSee('id="section-project-plan-billing"', false)
             ->assertDontSee('id="section-review"', false)
             ->assertSee('Upcoming')
             ->assertDontSee('href="#section-review"', false)
-            ->assertSee('Business Plan status')
-            ->assertSee('Save Documents');
+            ->assertSee('Business Plan status');
     }
 
     public function test_system_admin_can_also_access_dealer_development_create_page(): void
@@ -184,14 +210,75 @@ class DealerDevelopmentCreateTest extends TestCase
             'section' => 'documents',
             'submit_action' => 'continue',
             'documents' => ['business_plan' => ['status' => 'approved']],
-        ])->assertOk()->assertJsonPath('documents_completed', false)->assertJsonPath('next_section', null);
+        ])->assertOk()->assertJsonPath('documents_completed', false)->assertJsonPath('next_section', 'lease-details');
     }
 
-    public function test_save_and_continue_succeeds_for_dealer_info_and_documents_and_updates_completion(): void
+    public function test_lease_details_validates_on_save_and_allows_incomplete_draft(): void
+    {
+        $this->actingAs(User::factory()->dnd()->create());
+        $route = route('dnd.dealer-development.store');
+
+        // Partial draft is allowed without blocking on required lease fields
+        $this->postJson($route, [
+            'section' => 'lease-details',
+            'submit_action' => 'draft',
+            'lease' => [
+                'site_address' => 'Km. 72 Pres. Jose P. Laurel Hwy, Brgy. Marawoy',
+                'city' => 'Lipa City',
+            ],
+        ])->assertOk()
+            ->assertJsonPath('status', 'draft')
+            ->assertJsonPath('lease_details_completed', false);
+
+        // Save Lease Details requires site identity, area, region, dates and rent
+        $this->postJson($route, [
+            'section' => 'lease-details',
+            'submit_action' => 'continue',
+            'lease' => [
+                'site_address' => '',
+                'lot_area' => '0',
+                'city' => '',
+                'region' => 'Invalid Region',
+                'start_date' => '2025-03-01',
+                'end_date' => '2025-03-01',
+                'monthly_rent' => '-100',
+                'annual_escalation' => '150',
+            ],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'lease.site_address',
+                'lease.lot_area',
+                'lease.city',
+                'lease.region',
+                'lease.end_date',
+                'lease.monthly_rent',
+                'lease.annual_escalation',
+            ]);
+
+        // Valid commercial/site fields save cleanly even before property documents are uploaded
+        $this->postJson($route, [
+            'section' => 'lease-details',
+            'submit_action' => 'continue',
+            'lease' => [
+                'site_address' => 'Km. 72 Pres. Jose P. Laurel Hwy, Brgy. Marawoy',
+                'lot_area' => '4500',
+                'city' => 'Lipa City',
+                'region' => 'South Luzon',
+                'start_date' => '2025-03-01',
+                'end_date' => '2035-02-28',
+                'monthly_rent' => '450000.00',
+                'annual_escalation' => '5.0',
+            ],
+        ])->assertOk()
+            ->assertJsonPath('lease_details_completed', false)
+            ->assertJsonPath('next_section', null);
+    }
+
+    public function test_save_and_continue_succeeds_for_dealer_info_documents_and_lease_details_and_updates_completion(): void
     {
         $dnd = User::factory()->dnd()->create();
 
-        // Step 1: Dealer Information completed (1 of 2 = 50%)
+        // Step 1: Dealer Information completed (1 of 3 = 33%)
         $this->actingAs($dnd)
             ->postJson(route('dnd.dealer-development.store'), [
                 'submit_action' => 'continue',
@@ -212,12 +299,13 @@ class DealerDevelopmentCreateTest extends TestCase
                 'status' => 'in_progress',
                 'dealer_information_completed' => true,
                 'documents_completed' => false,
+                'lease_details_completed' => false,
                 'completed_count' => 1,
-                'completion_percent' => 50,
+                'completion_percent' => 33,
                 'next_section' => 'documents',
             ]);
 
-        // Step 2: Documents milestones completed (2 of 2 = 100%)
+        // Step 2: Documents milestones completed (2 of 3 = 67%)
         $this->actingAs($dnd)
             ->postJson(route('dnd.dealer-development.store'), [
                 'submit_action' => 'continue',
@@ -251,7 +339,41 @@ class DealerDevelopmentCreateTest extends TestCase
                 'section' => 'documents',
                 'dealer_information_completed' => true,
                 'documents_completed' => true,
+                'lease_details_completed' => false,
                 'completed_count' => 2,
+                'completion_percent' => 67,
+                'next_section' => 'lease-details',
+            ]);
+
+        // Step 3: Lease Details completed (3 of 3 = 100%)
+        $this->actingAs($dnd)
+            ->postJson(route('dnd.dealer-development.store'), [
+                'submit_action' => 'continue',
+                'section' => 'lease-details',
+                'lease' => [
+                    'lease_contract_file' => 'Lease_Contract_Lipa_2025.pdf',
+                    'tax_declaration_file' => 'Tax_Declaration_Lipa_2025.pdf',
+                    'rpt_file' => 'RPT_Receipt_2026.pdf',
+                    'site_address' => 'Km. 72 Pres. Jose P. Laurel Hwy, Brgy. Marawoy',
+                    'lot_area' => '4500',
+                    'city' => 'Lipa City',
+                    'region' => 'South Luzon',
+                    'site_plan_file' => 'Site_Plan_Lipa_Rev3.pdf',
+                    'start_date' => '2025-03-01',
+                    'end_date' => '2035-02-28',
+                    'monthly_rent' => '450000.00',
+                    'annual_escalation' => '5.0',
+                ],
+            ])
+            ->assertOk()
+            ->assertJson([
+                'ok' => true,
+                'action' => 'continue',
+                'section' => 'lease-details',
+                'dealer_information_completed' => true,
+                'documents_completed' => true,
+                'lease_details_completed' => true,
+                'completed_count' => 3,
                 'completion_percent' => 100,
                 'next_section' => null,
             ]);
@@ -260,13 +382,15 @@ class DealerDevelopmentCreateTest extends TestCase
             ->get(route('dnd.dealer-development.create'))
             ->assertOk()
             ->assertSee('100%')
-            ->assertSee('Gateway Motors Lipa');
+            ->assertSee('Gateway Motors Lipa')
+            ->assertSee('Km. 72 Pres. Jose P. Laurel Hwy, Brgy. Marawoy')
+            ->assertSee('Site_Plan_Lipa_Rev3.pdf');
     }
 
     public function test_document_dates_follow_status_transitions_in_manila(): void
     {
         $this->actingAs(User::factory()->dnd()->create());
-        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-28 01:00:00', 'Asia/Manila'));
+        $this->travelTo(Carbon::parse('2026-11-28 01:00:00', 'Asia/Manila'));
         $url = route('dnd.dealer-development.store');
         $base = ['submit_action' => 'draft', 'section' => 'documents'];
         $key = 'dnd_dealer_development_draft.documents.';

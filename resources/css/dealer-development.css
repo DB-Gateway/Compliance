@@ -1281,6 +1281,372 @@
         text-transform: uppercase;
     }
 
+    /* 6. Lease Details Section (Section 3 — Gateway Token Alignment) */
+    .dd-lease-layout {
+        container: lease-form / inline-size;
+    }
+
+    .dd-lease-doc-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+        gap: 12px;
+    }
+
+    .dd-lease-doc-card {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 76px;
+        padding: 12px 14px;
+        border: 1px solid var(--ui-border);
+        border-radius: 10px;
+        background: var(--ui-input-bg, #f8fafc);
+        transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .dd-lease-doc-card:hover {
+        border-color: var(--ui-cobalt-600);
+        background: var(--ui-surface);
+        box-shadow: 0 4px 14px rgba(11, 36, 71, 0.06);
+    }
+
+    .dd-lease-doc-card:focus-within {
+        border-color: var(--ui-cobalt-600);
+        background: var(--ui-surface);
+        box-shadow: 0 0 0 3px var(--ui-focus-ring);
+    }
+
+    .dd-lease-doc-card.has-file {
+        border-color: var(--ui-status-done-accent);
+        background: #f3fbf6;
+    }
+
+    .dd-lease-doc-trigger {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex: 1 1 auto;
+        min-height: 44px;
+        min-width: 0;
+        cursor: pointer;
+    }
+
+    .dd-lease-doc-input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        cursor: pointer;
+    }
+
+    .dd-lease-doc-icon {
+        display: inline-grid;
+        place-items: center;
+        flex: 0 0 38px;
+        width: 38px;
+        height: 38px;
+        border: 1px solid var(--ui-divider);
+        border-radius: 9px;
+        background: var(--ui-surface);
+        color: var(--ui-cobalt-600);
+    }
+
+    .dd-lease-doc-card.has-file .dd-lease-doc-icon {
+        border-color: var(--ui-status-done-border);
+        background: var(--ui-status-done-bg);
+        color: var(--ui-status-done);
+    }
+
+    .dd-lease-doc-body {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+
+    .dd-lease-doc-title {
+        color: var(--ui-ink-strong);
+        font-size: var(--ui-type-control);
+        font-weight: 700;
+        line-height: 1.3;
+    }
+
+    .dd-lease-doc-cta {
+        color: var(--ui-cobalt-700);
+        font-size: var(--ui-type-body);
+        font-weight: 600;
+        line-height: 1.35;
+    }
+
+    .dd-lease-doc-filename {
+        color: var(--ui-status-done);
+        font-size: var(--ui-type-body);
+        font-weight: 600;
+        line-height: 1.35;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .dd-lease-doc-remove {
+        position: relative;
+        z-index: 2;
+        display: inline-grid;
+        place-items: center;
+        flex: 0 0 auto;
+        min-width: 44px;
+        min-height: 44px;
+        margin: -6px -8px -6px 0;
+        padding: 0;
+        border: 0;
+        border-radius: var(--ui-radius-sm);
+        background: transparent;
+        color: var(--ui-crimson-600);
+        cursor: pointer;
+        transition: background-color 0.14s ease, color 0.14s ease;
+    }
+
+    .dd-lease-doc-remove:hover {
+        background: var(--ui-crimson-soft);
+        color: var(--ui-crimson-700);
+    }
+
+    .dd-lease-doc-remove:focus-visible {
+        outline: 3px solid var(--ui-focus-outline);
+        outline-offset: 2px;
+    }
+
+    .dd-blueprint-card {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        flex-wrap: wrap;
+        padding: 14px 16px;
+        border: 1px solid var(--ui-border);
+        border-radius: 10px;
+        background: var(--ui-input-bg, #f8fafc);
+        transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .dd-blueprint-card:hover {
+        border-color: var(--ui-input-hover-border, #94a3b8);
+        background: var(--ui-surface);
+    }
+
+    .dd-blueprint-card:focus-within {
+        border-color: var(--ui-cobalt-600);
+        background: var(--ui-surface);
+        box-shadow: 0 0 0 3px var(--ui-focus-ring);
+    }
+
+    .dd-blueprint-card.has-file {
+        border-color: var(--ui-status-done-accent);
+        background: #f3fbf6;
+    }
+
+    .dd-blueprint-main {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        min-width: 0;
+        flex: 1 1 260px;
+    }
+
+    .dd-blueprint-icon {
+        display: inline-grid;
+        place-items: center;
+        flex: 0 0 40px;
+        width: 40px;
+        height: 40px;
+        border-radius: 9px;
+        background: var(--ui-cobalt-soft);
+        color: var(--ui-cobalt-600);
+    }
+
+    .dd-blueprint-card.has-file .dd-blueprint-icon {
+        background: var(--ui-status-done-bg);
+        color: var(--ui-status-done);
+    }
+
+    .dd-blueprint-copy {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+    }
+
+    .dd-blueprint-title {
+        color: var(--ui-ink-strong);
+        font-size: var(--ui-type-control);
+        font-weight: 700;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+    }
+
+    .dd-blueprint-sub {
+        color: var(--ui-ink-subtle);
+        font-size: var(--ui-type-body);
+        line-height: 1.4;
+    }
+
+    .dd-blueprint-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+    }
+
+    .dd-blueprint-btn {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 0 12px;
+        border-radius: var(--ui-radius-sm);
+        color: var(--ui-cobalt-700);
+        font-size: var(--ui-type-control);
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background-color 0.14s ease, color 0.14s ease;
+    }
+
+    .dd-blueprint-btn:hover {
+        background: var(--ui-cobalt-soft);
+        color: var(--ui-cobalt-600);
+    }
+
+    .dd-blueprint-input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        cursor: pointer;
+    }
+
+    .dd-lease-results {
+        display: grid;
+        gap: 8px;
+    }
+
+    .dd-lease-results-label {
+        margin: 0;
+        color: var(--ui-ink-muted);
+        font-size: var(--ui-type-body);
+        line-height: 1.5;
+    }
+
+    .dd-lease-summary-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+    }
+
+    .dd-lease-stat {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 16px 18px;
+        border: 1px solid var(--ui-border);
+        border-radius: 10px;
+        background: var(--ui-surface-subtle);
+    }
+
+    .dd-lease-stat.is-term {
+        border-color: var(--ui-status-review-border);
+        background: var(--ui-cobalt-soft);
+    }
+
+    .dd-lease-stat.is-remaining {
+        border-color: var(--ui-status-done-border);
+        background: #ecfdf5;
+    }
+
+    .dd-lease-stat.is-expired {
+        border-color: var(--ui-crimson-border);
+        background: var(--ui-crimson-soft);
+    }
+
+    .dd-lease-stat.is-pending {
+        border-color: var(--ui-border);
+        background: var(--ui-surface-subtle);
+    }
+
+    .dd-lease-stat-copy {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+    }
+
+    .dd-lease-stat-label {
+        font-size: var(--ui-type-body);
+        font-weight: 700;
+        line-height: 1.3;
+        color: var(--ui-ink-muted);
+    }
+
+    .dd-lease-stat.is-term .dd-lease-stat-label {
+        color: var(--ui-status-review);
+    }
+
+    .dd-lease-stat.is-remaining .dd-lease-stat-label {
+        color: var(--ui-status-done);
+    }
+
+    .dd-lease-stat.is-expired .dd-lease-stat-label {
+        color: var(--ui-crimson-500);
+    }
+
+    .dd-lease-stat-value {
+        color: var(--ui-ink-strong);
+        font-size: 1.125rem;
+        font-weight: 800;
+        line-height: 1.25;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .dd-lease-stat.is-term .dd-lease-stat-value {
+        color: var(--ui-navy-800);
+    }
+
+    .dd-lease-stat.is-expired .dd-lease-stat-value {
+        color: var(--ui-crimson-700);
+    }
+
+    .dd-lease-stat-icon {
+        display: inline-grid;
+        place-items: center;
+        flex: 0 0 auto;
+        color: var(--ui-ink-subtle);
+    }
+
+    .dd-lease-stat.is-term .dd-lease-stat-icon {
+        color: var(--ui-cobalt-600);
+    }
+
+    .dd-lease-stat.is-remaining .dd-lease-stat-icon {
+        color: var(--ui-status-done);
+    }
+
+    .dd-lease-stat.is-expired .dd-lease-stat-icon {
+        color: var(--ui-crimson-500);
+    }
+
+    @container lease-form (min-width: 54rem) {
+        .dd-lease-terms-grid {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+    }
+
     @media (max-width: 768px) {
         .dd-part-grid-2 {
             grid-template-columns: minmax(0, 1fr);
@@ -1288,6 +1654,12 @@
 
         .dd-dispatch-date {
             width: 100% !important;
+        }
+    }
+
+    @container lease-form (max-width: 34rem) {
+        .dd-lease-summary-grid {
+            grid-template-columns: minmax(0, 1fr);
         }
     }
 
@@ -1350,7 +1722,9 @@
         .ui-sticky-stepper-btn,
         .ui-sticky-stepper-bar-fill,
         .ui-sticky-stepper-connector,
-        .dd-section-panel {
+        .dd-section-panel,
+        .dd-lease-doc-card,
+        .dd-blueprint-card {
             transition: none !important;
         }
     }

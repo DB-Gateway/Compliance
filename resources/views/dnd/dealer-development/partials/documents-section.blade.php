@@ -283,7 +283,8 @@
                     x-on:click="submitSection('continue', 'documents')"
                     x-bind:disabled="isSubmitting"
                 >
-                    <span>Save Documents</span>
+                    <span>Save &amp; Continue</span>
+                    <x-slot:trailing><x-icons.arrow-right width="15" height="15" /></x-slot:trailing>
                 </x-ui.button>
             </div>
         </div>

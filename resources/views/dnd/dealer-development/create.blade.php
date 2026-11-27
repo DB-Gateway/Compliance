@@ -10,6 +10,7 @@
         'cancelUrl' => $dealerDevelopmentIndexRoute,
         'initial' => $formState,
         'statusDates' => $statusDates,
+        'todayDate' => $todayDate,
         'timezone' => config('compliance.sla.timezone', 'Asia/Manila'),
         'hasServerErrors' => $errors->any(),
         'serverErrors' => [
@@ -415,6 +416,8 @@
             </form>
 
             @include('dnd.dealer-development.partials.documents-section')
+
+            @include('dnd.dealer-development.partials.lease-details-section')
 
             @if ($upcomingSteps)
                 <section class="ui-panel px-5 py-4" aria-labelledby="upcoming-heading">

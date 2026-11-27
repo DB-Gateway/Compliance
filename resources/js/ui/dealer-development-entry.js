@@ -36,10 +36,42 @@ export function registerDealerDevelopmentEntry(Alpine) {
         savedStatuses: {},
         previewDoc: null,
 
+        // Section 3: Lease Details
+        todayDate: config.todayDate || new Intl.DateTimeFormat('en-CA', {
+            timeZone: config.timezone || 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit',
+        }).format(new Date()),
+        lease: {
+            lease_contract_file: '',
+            tax_declaration_file: '',
+            rpt_file: '',
+            site_address: '',
+            lot_area: '',
+            city: '',
+            region: '',
+            site_plan_file: '',
+            start_date: '',
+            end_date: '',
+            monthly_rent: '',
+            annual_escalation: '',
+            ...(config.initial?.lease || {}),
+        },
+        leaseErrors: {
+            site_address: '',
+            lot_area: '',
+            city: '',
+            region: '',
+            start_date: '',
+            end_date: '',
+            monthly_rent: '',
+            annual_escalation: '',
+        },
+        leaseValidationSummary: '',
+
         // UI & Stepper state
         activeStepId: 'dealer-information',
         dealerInfoVisited: Boolean(config.hasServerErrors),
         documentsVisited: false,
+        leaseVisited: false,
         isStepperStuck: false,
         isProgrammaticScroll: false,
         scrollTimer: null,
@@ -184,10 +216,159 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return this.remainingDocumentMilestones.length === 0;
         },
 
+        // ---- Section 3: Lease Details helpers & auto-calculations ----
+        parseIsoDate(value) {
+            const text = String(value || '').trim();
+            const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+            if (!match) {
+                return null;
+            }
+            const year = Number(match[1]);
+            const month = Number(match[2]);
+            const day = Number(match[3]);
+            const utc = Date.UTC(year, month - 1, day);
+            const date = new Date(utc);
+            if (
+                date.getUTCFullYear() !== year
+                || date.getUTCMonth() + 1 !== month
+                || date.getUTCDate() !== day
+            ) {
+                return null;
+            }
+            return { year, month, day, utc };
+        },
+
+        diffCalendarSpan(startDate, endDateInclusive) {
+            const endExclusive = new Date(endDateInclusive.utc + 86400000);
+            let years = endExclusive.getUTCFullYear() - startDate.year;
+            let months = (endExclusive.getUTCMonth() + 1) - startDate.month;
+            let days = endExclusive.getUTCDate() - startDate.day;
+
+            if (days < 0) {
+                months -= 1;
+                const prevMonthDays = new Date(
+                    Date.UTC(endExclusive.getUTCFullYear(), endExclusive.getUTCMonth(), 0)
+                ).getUTCDate();
+                days += prevMonthDays;
+            }
+            if (months < 0) {
+                years -= 1;
+                months += 12;
+            }
+
+            const totalMonths = Math.max(0, years * 12 + months);
+            const totalDays = Math.max(0, Math.round((endExclusive.getTime() - startDate.utc) / 86400000));
+
+            return { years: Math.max(0, years), months: Math.max(0, months), days: Math.max(0, days), totalMonths, totalDays };
+        },
+
+        formatDurationParts(span, includeTotalMonths = false) {
+            const parts = [];
+            if (span.years > 0) {
+                parts.push(`${span.years} ${span.years === 1 ? 'Year' : 'Years'}`);
+            }
+            if (span.months > 0) {
+                parts.push(`${span.months} ${span.months === 1 ? 'Month' : 'Months'}`);
+            }
+            if (!parts.length) {
+                parts.push(`${span.totalDays} ${span.totalDays === 1 ? 'Day' : 'Days'}`);
+            }
+            const base = parts.join(', ');
+            if (includeTotalMonths && span.years > 0) {
+                return `${base} (${span.totalMonths} ${span.totalMonths === 1 ? 'Month' : 'Months'})`;
+            }
+            return base;
+        },
+
+        get leaseAgreedTermLabel() {
+            const start = this.parseIsoDate(this.lease?.start_date);
+            const end = this.parseIsoDate(this.lease?.end_date);
+            if (!start || !end) {
+                return 'Enter start & end dates';
+            }
+            if (end.utc <= start.utc) {
+                return 'End date must follow start';
+            }
+            return this.formatDurationParts(this.diffCalendarSpan(start, end), true);
+        },
+
+        get leaseRemainingPeriodMeta() {
+            const start = this.parseIsoDate(this.lease?.start_date);
+            const end = this.parseIsoDate(this.lease?.end_date);
+            if (!start || !end || end.utc <= start.utc) {
+                return { label: 'Pending valid dates', tone: 'is-pending' };
+            }
+            const today = this.parseIsoDate(this.todayDate);
+            if (!today) {
+                return { label: 'Pending valid dates', tone: 'is-pending' };
+            }
+            if (today.utc > end.utc) {
+                return { label: 'Expired', tone: 'is-expired' };
+            }
+            const anchor = today.utc < start.utc ? start : today;
+            const span = this.diffCalendarSpan(anchor, end);
+            return {
+                label: this.formatDurationParts(span, false),
+                tone: 'is-remaining',
+            };
+        },
+
+        get leaseRemainingPeriodLabel() {
+            return this.leaseRemainingPeriodMeta.label;
+        },
+
+        get leaseRemainingPeriodTone() {
+            return this.leaseRemainingPeriodMeta.tone;
+        },
+
+        get hasLeaseActivity() {
+            const lease = this.lease || {};
+            return Object.values(lease).some((val) => String(val || '').trim() !== '');
+        },
+
+        get remainingLeaseMilestones() {
+            const lease = this.lease || {};
+            const remaining = [];
+            if (!String(lease.lease_contract_file || '').trim()) {
+                remaining.push('Attach the Lease Contract PDF.');
+            }
+            if (!String(lease.tax_declaration_file || '').trim()) {
+                remaining.push('Attach the Tax Declaration PDF.');
+            }
+            if (!String(lease.rpt_file || '').trim()) {
+                remaining.push('Attach the Real Property Tax receipt.');
+            }
+            const lotArea = Number(lease.lot_area);
+            if (
+                !String(lease.site_address || '').trim()
+                || !String(lease.city || '').trim()
+                || !String(lease.region || '').trim()
+                || !Number.isFinite(lotArea)
+                || lotArea <= 0
+            ) {
+                remaining.push('Complete physical site address, lot area, city and region.');
+            }
+            if (!String(lease.site_plan_file || '').trim()) {
+                remaining.push('Attach the Official Site Plan Blueprint.');
+            }
+            const start = this.parseIsoDate(lease.start_date);
+            const end = this.parseIsoDate(lease.end_date);
+            const rent = Number(lease.monthly_rent);
+            if (!start || !end || end.utc <= start.utc || !Number.isFinite(rent) || rent <= 0) {
+                remaining.push('Enter valid lease start/end dates and starting monthly rent.');
+            }
+            return remaining;
+        },
+
+        get isLeaseDetailsComplete() {
+            return this.remainingLeaseMilestones.length === 0;
+        },
+
         get completedCount() {
             let count = 0;
             if (this.isDealerInfoComplete) count += 1;
             if (this.isDocumentsComplete) count += 1;
+            if (this.isLeaseDetailsComplete) count += 1;
             return count;
         },
 
@@ -285,6 +466,14 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 return this.activeStepId === stepId ? 'active' : 'pending';
             }
 
+            if (stepId === 'lease-details') {
+                if (this.isLeaseDetailsComplete) return 'completed';
+                if (this.leaseVisited || this.hasLeaseActivity) {
+                    return 'incomplete';
+                }
+                return this.activeStepId === stepId ? 'active' : 'pending';
+            }
+
             return this.activeStepId === stepId ? 'active' : 'pending';
         },
 
@@ -316,8 +505,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
             return {
                 'is-active-section': isActive,
-                'is-completed-section': (stepId === 'dealer-information' || stepId === 'documents') && status === 'completed',
-                'is-incomplete-section': (stepId === 'dealer-information' || stepId === 'documents') && status === 'incomplete',
+                'is-completed-section': (stepId === 'dealer-information' || stepId === 'documents' || stepId === 'lease-details') && status === 'completed',
+                'is-incomplete-section': (stepId === 'dealer-information' || stepId === 'documents' || stepId === 'lease-details') && status === 'incomplete',
             };
         },
 
@@ -332,6 +521,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }
             if (this.activeStepId === 'documents' && stepId !== 'documents' && !this.isDocumentsComplete) {
                 this.documentsVisited = true;
+            }
+            if (this.activeStepId === 'lease-details' && stepId !== 'lease-details' && !this.isLeaseDetailsComplete) {
+                this.leaseVisited = true;
             }
 
             this.activeStepId = stepId;
@@ -402,6 +594,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     }
                     if (this.activeStepId === 'documents' && !this.isDocumentsComplete) {
                         this.documentsVisited = true;
+                    }
+                    if (this.activeStepId === 'lease-details' && !this.isLeaseDetailsComplete) {
+                        this.leaseVisited = true;
                     }
                     this.activeStepId = currentId;
                 }
@@ -631,6 +826,124 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }
         },
 
+        // ---- Section 3: Lease Details handlers ----
+        onLeaseFileSelected(fieldKey, event) {
+            const files = event?.target?.files;
+            if (files && files.length) {
+                this.lease[fieldKey] = files[0].name;
+                this.isDirty = true;
+            }
+        },
+
+        clearLeaseFile(fieldKey, inputId) {
+            this.lease[fieldKey] = '';
+            this.isDirty = true;
+            const input = document.getElementById(inputId);
+            if (input) {
+                input.value = '';
+                input.focus();
+            }
+        },
+
+        onLeaseFieldChange(fieldName, value) {
+            this.isDirty = true;
+            if (String(value || '').trim() !== '') {
+                this.leaseErrors[fieldName] = '';
+            }
+            if (fieldName === 'start_date' && this.leaseErrors.end_date) {
+                const start = this.parseIsoDate(this.lease.start_date);
+                const end = this.parseIsoDate(this.lease.end_date);
+                if (start && end && end.utc > start.utc) {
+                    this.leaseErrors.end_date = '';
+                }
+            }
+            this.refreshLeaseValidationSummary();
+        },
+
+        refreshLeaseValidationSummary() {
+            const hasAny = Object.values(this.leaseErrors).some((msg) => Boolean(msg));
+            if (!hasAny) {
+                this.leaseValidationSummary = '';
+            }
+        },
+
+        clearLeaseErrors() {
+            Object.keys(this.leaseErrors).forEach((key) => {
+                this.leaseErrors[key] = '';
+            });
+            this.leaseValidationSummary = '';
+        },
+
+        validateLeaseDetails() {
+            this.clearLeaseErrors();
+
+            let firstInvalidId = null;
+
+            if (String(this.lease.site_address || '').trim() === '') {
+                this.leaseErrors.site_address = 'Physical Site Address is required before saving Lease Details.';
+                firstInvalidId = firstInvalidId || 'lease_site_address';
+            }
+
+            const lotArea = Number(this.lease.lot_area);
+            if (String(this.lease.lot_area || '').trim() === '' || !Number.isFinite(lotArea) || lotArea <= 0) {
+                this.leaseErrors.lot_area = 'Enter a valid Total Lot Area greater than zero.';
+                firstInvalidId = firstInvalidId || 'lease_lot_area';
+            }
+
+            if (String(this.lease.city || '').trim() === '') {
+                this.leaseErrors.city = 'City / Municipality is required before saving Lease Details.';
+                firstInvalidId = firstInvalidId || 'lease_city';
+            }
+
+            if (String(this.lease.region || '').trim() === '') {
+                this.leaseErrors.region = 'Please select a Region.';
+                firstInvalidId = firstInvalidId || 'lease_region';
+            }
+
+            const start = this.parseIsoDate(this.lease.start_date);
+            if (!start) {
+                this.leaseErrors.start_date = 'Lease Start Date is required before saving Lease Details.';
+                firstInvalidId = firstInvalidId || 'lease_start_date';
+            }
+
+            const end = this.parseIsoDate(this.lease.end_date);
+            if (!end) {
+                this.leaseErrors.end_date = 'Lease End Date is required before saving Lease Details.';
+                firstInvalidId = firstInvalidId || 'lease_end_date';
+            } else if (start && end.utc <= start.utc) {
+                this.leaseErrors.end_date = 'Lease End Date must be after the Lease Start Date.';
+                firstInvalidId = firstInvalidId || 'lease_end_date';
+            }
+
+            const rent = Number(this.lease.monthly_rent);
+            if (String(this.lease.monthly_rent || '').trim() === '' || !Number.isFinite(rent) || rent <= 0) {
+                this.leaseErrors.monthly_rent = 'Enter a Starting Monthly Rent greater than zero.';
+                firstInvalidId = firstInvalidId || 'lease_monthly_rent';
+            }
+
+            const escRaw = String(this.lease.annual_escalation ?? '').trim();
+            if (escRaw !== '') {
+                const esc = Number(escRaw);
+                if (!Number.isFinite(esc) || esc < 0 || esc > 100) {
+                    this.leaseErrors.annual_escalation = 'Annual Escalation (%) must be between 0 and 100.';
+                    firstInvalidId = firstInvalidId || 'lease_annual_escalation';
+                }
+            }
+
+            if (firstInvalidId) {
+                this.leaseVisited = true;
+                this.leaseValidationSummary = 'Please complete the required fields in Lease Details before saving.';
+                this.$nextTick(() => {
+                    const target = document.getElementById(firstInvalidId);
+                    target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    target?.focus();
+                });
+                return false;
+            }
+
+            return true;
+        },
+
         // ---- Validation & Save ----
         refreshValidationSummary() {
             const hasAny = Object.values(this.errors).some((msg) => Boolean(msg));
@@ -703,9 +1016,14 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 this.businessPlanStatusError = 'Choose a Business Plan status before saving Documents.';
                 this.$root.querySelector('#bp_status')?.focus();
                 return;
+            } else if (action === 'continue' && section === 'lease-details') {
+                if (!this.validateLeaseDetails()) {
+                    return;
+                }
             } else if (action === 'draft') {
                 this.businessPlanStatusError = '';
                 this.clearAllErrors();
+                this.clearLeaseErrors();
             }
 
             this.isSubmitting = true;
@@ -731,6 +1049,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         facility_classification: this.facilityClassification.trim(),
                         facility_type: this.facilityType.trim(),
                         documents: this.documents,
+                        lease: this.lease,
                         status_changed_at: this.statusChangedAt,
                     }),
                 });
@@ -741,6 +1060,33 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     if (payload.errors['documents.business_plan.status']) {
                         this.businessPlanStatusError = payload.errors['documents.business_plan.status'][0];
                         this.$root.querySelector('#bp_status')?.focus();
+                        return;
+                    }
+                    const leaseFieldMap = {
+                        'lease.site_address': ['site_address', 'lease_site_address'],
+                        'lease.lot_area': ['lot_area', 'lease_lot_area'],
+                        'lease.city': ['city', 'lease_city'],
+                        'lease.region': ['region', 'lease_region'],
+                        'lease.start_date': ['start_date', 'lease_start_date'],
+                        'lease.end_date': ['end_date', 'lease_end_date'],
+                        'lease.monthly_rent': ['monthly_rent', 'lease_monthly_rent'],
+                        'lease.annual_escalation': ['annual_escalation', 'lease_annual_escalation'],
+                    };
+                    let firstLeaseErrorId = null;
+                    for (const [errorKey, [field, elId]] of Object.entries(leaseFieldMap)) {
+                        if (payload.errors[errorKey]?.[0]) {
+                            this.leaseErrors[field] = payload.errors[errorKey][0];
+                            firstLeaseErrorId = firstLeaseErrorId || elId;
+                        }
+                    }
+                    if (firstLeaseErrorId) {
+                        this.leaseVisited = true;
+                        this.leaseValidationSummary = 'Please review the highlighted fields in Lease Details before saving.';
+                        this.$nextTick(() => {
+                            const target = document.getElementById(firstLeaseErrorId);
+                            target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            target?.focus();
+                        });
                         return;
                     }
                     this.dealerInfoVisited = true;
@@ -784,6 +1130,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         this.dealerInfoVisited = true;
                     } else if (section === 'documents') {
                         this.documentsVisited = true;
+                    } else if (section === 'lease-details') {
+                        this.leaseVisited = true;
                     }
                     this.showToast(
                         'Section Saved',
