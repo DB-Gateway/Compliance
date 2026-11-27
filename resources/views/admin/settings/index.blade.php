@@ -6,7 +6,7 @@
         }
 
         .settings-description {
-            margin: 8px 0 22px;
+            margin: 8px 0 20px;
             color: #6b7a90;
             font-size: 13px;
         }
@@ -18,7 +18,7 @@
         }
 
         .settings-card {
-            padding: 19px;
+            padding: 20px;
             border: 1px solid #dbe5f1;
             border-radius: 12px;
             background: #fff;
@@ -28,13 +28,13 @@
         .settings-card h2 {
             margin: 0 0 14px;
             color: #132342;
-            font-size: 15px;
+            font-size: 16px;
             font-weight: 800;
         }
 
         .settings-list {
             display: grid;
-            gap: 11px;
+            gap: 12px;
             margin: 0;
             padding: 0;
             list-style: none;
@@ -110,12 +110,10 @@
 
         <section class="settings-grid">
             <article class="settings-card">
-                <h2>Registration Shell Policy</h2>
+                <h2>Account Creation</h2>
                 <ul class="settings-list">
-                    <li><span>Self-Registration</span><strong>{{ ($complianceConfig['registration']['enabled'] ?? true) ? 'Enabled' : 'Disabled' }}</strong></li>
-                    <li><span>Default Role</span><strong>{{ \App\Models\User::ROLES[$complianceConfig['registration']['default_role'] ?? 'dnd'] ?? 'DND' }}</strong></li>
-                    <li><span>Admin Approval Gate</span><strong>{{ ($complianceConfig['registration']['require_approval'] ?? false) ? 'Required' : 'Immediate Access' }}</strong></li>
-                    <li><span>Self-Signup Admin Elevation</span><strong>Blocked (Server-Enforced)</strong></li>
+                    <li><span>Who can add users</span><strong>System Administrators</strong></li>
+                    <li><span>User Management</span><strong>Create User or Import Users</strong></li>
                 </ul>
             </article>
 
@@ -124,8 +122,8 @@
                 <ul class="settings-list">
                     <li><span>System Administrator</span><strong>Full Enterprise Control</strong></li>
                     <li><span>DND (Dealers Network Dev.)</span><strong>Compliance Workspace</strong></li>
+                    <li><span>Permits &amp; Licenses</span><strong>Network-Wide Permits &amp; Corporate Docs</strong></li>
                     <li><span>Role Storage</span><strong>Extensible String Column</strong></li>
-                    <li><span>Future Roles</span><strong>Ready for Business Rules</strong></li>
                 </ul>
             </article>
 

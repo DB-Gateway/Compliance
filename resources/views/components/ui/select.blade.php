@@ -18,7 +18,12 @@
     }
 
     $isFilled = $filled || $variant === 'filled';
-    $classes = trim('ui-select'.($isFilled ? ' ui-select-filled' : ''));
+    $isSurface = $variant === 'surface';
+    $classes = trim(implode(' ', array_filter([
+        'ui-select',
+        $isFilled ? 'ui-select-filled' : null,
+        $isSurface ? 'ui-select-surface' : null,
+    ])));
 @endphp
 
 <select

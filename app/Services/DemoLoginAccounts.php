@@ -17,6 +17,7 @@ class DemoLoginAccounts
         $credentials = array_filter([
             'admin' => config('auth.admin_bootstrap_password'),
             'dnd' => config('auth.dnd_bootstrap_password'),
+            'permits' => config('auth.permits_licenses_bootstrap_password'),
         ], fn ($password) => is_string($password) && $password !== '');
 
         if ($credentials === []) {
@@ -53,6 +54,17 @@ class DemoLoginAccounts
                     'type' => 'DND (Dealers Network Development)',
                     'scope' => $dnd->department ?: 'Dealers Network Development',
                     'accent' => '#93c5fd',
+                ];
+            }
+
+            if ($permits = $users->get('permits')) {
+                $groups['Permits & Licenses'][] = [
+                    'username' => $permits->username,
+                    'password' => $credentials['permits'],
+                    'name' => $permits->name,
+                    'type' => 'Permits & Licenses',
+                    'scope' => 'Network-Wide Permits & Corporate Docs',
+                    'accent' => '#6ee7b7',
                 ];
             }
         } catch (QueryException $exception) {

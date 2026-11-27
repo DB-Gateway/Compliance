@@ -10,6 +10,11 @@ Laravel 12 Compliance Management System shell built on the GW-IRMS stack and Gat
 - `DESIGN.md`: canonical Gateway design tokens, `<x-ui.*>` primitives, icons, and layout conventions.
 - `docs/specs/_template.md`: template for specifying upcoming compliance workflows before implementation.
 
+## Workflow
+
+- Use spec-driven development (SDD) and test-driven development (TDD) for functional work under the existing specification and test conventions.
+- Use [Frontend Prototype Mode](docs/agent/frontend-prototype-mode.md) with `@Product Design` for UI-only exploration, mockups, and interactive prototypes. Return to SDD and TDD when implementing production behavior or integrating the backend.
+
 ## Implementation Rules
 
 - Enforce authentication, account-status checks, role authorization, and validation server-side.

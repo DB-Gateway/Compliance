@@ -18,28 +18,32 @@ class ShellAccessTest extends TestCase
         $this->get('/')->assertRedirect(route('login'));
     }
 
-    public function test_login_page_shows_compliance_branding_and_signup_link(): void
+    public function test_login_page_offers_password_recovery_without_public_signup(): void
     {
         $this->get('/login')
             ->assertOk()
             ->assertSee('Compliance Management System')
-            ->assertSee(route('register'));
+            ->assertSee(route('password.request'))
+            ->assertDontSee('/register')
+            ->assertDontSee('Sign up');
     }
 
-    public function test_dashboard_renders_for_active_dnd_user(): void
+    public function test_dnd_dashboard_has_an_empty_workspace_and_dashboard_link(): void
     {
         $user = User::factory()->dnd()->create(['name' => 'DND Officer']);
 
-        $this->actingAs($user)
+        $response = $this->actingAs($user)
             ->get('/dashboard')
             ->assertOk()
-            ->assertSee('DND Compliance Dashboard')
-            ->assertSee('Compliance Hub')
-            ->assertSee('Dealer Network')
-            ->assertDontSee('User Management');
+            ->assertSee('<title>DND Compliance Dashboard</title>', false)
+            ->assertSee('class="gateway-menu-link is-active" href="'.route('dashboard').'"', false)
+            ->assertSeeInOrder(['<span>Dashboard</span>', '<span>Notifications</span>', '<span>My Profile</span>', '<span>Log Out</span>'], false)
+            ->assertDontSee(['Compliance Hub', 'Dealer Network', 'User Management']);
+
+        $this->assertMatchesRegularExpression('/<div class="gateway-page">\s*<\/div>/', $response->getContent());
     }
 
-    public function test_system_admin_redirects_to_admin_dashboard_with_admin_shell(): void
+    public function test_admin_dashboard_has_an_empty_workspace_and_dashboard_link(): void
     {
         $admin = User::factory()->admin()->create(['name' => 'System Administrator']);
 
@@ -47,15 +51,15 @@ class ShellAccessTest extends TestCase
             ->get('/dashboard')
             ->assertRedirect(route('admin.dashboard'));
 
-        $this->actingAs($admin)
+        $response = $this->actingAs($admin)
             ->get('/admin/dashboard')
             ->assertOk()
-            ->assertSee('System Admin Dashboard')
-            ->assertSee('Full Access — All Areas')
-            ->assertSee('User Management')
-            ->assertSee('Areas & Branches')
-            ->assertDontSee('Dealer Network')
-            ->assertSee('Reset Database');
+            ->assertSee('<title>System Admin Dashboard</title>', false)
+            ->assertSee('class="gateway-menu-link is-active" href="'.route('admin.dashboard').'"', false)
+            ->assertSeeInOrder(['<span>Dashboard</span>', '<span>Notifications</span>', '<span>My Profile</span>', '<span>Log Out</span>'], false)
+            ->assertDontSee(['Compliance Hub', 'User Management', 'Areas & Branches', 'Role Management', 'Audit Logs', 'System Settings', 'Reset Database']);
+
+        $this->assertMatchesRegularExpression('/<div class="gateway-page">\s*<\/div>/', $response->getContent());
 
         $this->get(route('compliance.index'))->assertOk()
             ->assertSee(route('admin.areas-branches.index'))
@@ -128,12 +132,9 @@ class ShellAccessTest extends TestCase
             ->assertOk();
     }
 
-    public function test_master_data_and_account_seeders_run_with_system_admin_and_dnd(): void
+    public function test_seed_creates_master_data_and_only_the_initial_system_administrator(): void
     {
-        config([
-            'auth.admin_bootstrap_password' => 'AdminBootstrap@2026',
-            'auth.dnd_bootstrap_password' => 'DndBootstrap@2026',
-        ]);
+        config(['auth.admin_bootstrap_password' => 'AdminBootstrap@2026']);
 
         $this->seed();
 
@@ -144,13 +145,7 @@ class ShellAccessTest extends TestCase
             'must_change_password' => true,
         ]);
 
-        $this->assertDatabaseHas('users', [
-            'username' => 'dnd',
-            'email' => 'dnd@gateway.ph',
-            'system_role' => User::ROLE_DND,
-            'department' => 'Dealers Network Development',
-            'account_status' => User::STATUS_ACTIVE,
-        ]);
+        $this->assertDatabaseCount('users', 1);
 
         $this->assertDatabaseHas('departments', [
             'code' => 'DND',
@@ -160,5 +155,14 @@ class ShellAccessTest extends TestCase
         $this->assertDatabaseCount('areas', 5);
         $this->assertGreaterThan(0, Branch::count());
         $this->assertGreaterThan(0, Department::count());
+    }
+
+    public function test_existing_administrator_prevents_creating_another_bootstrap_account(): void
+    {
+        User::factory()->admin()->create(['username' => 'existing.admin', 'email' => 'existing@example.com']);
+
+        $this->seed(\Database\Seeders\AdminUserSeeder::class);
+
+        $this->assertDatabaseCount('users', 1);
     }
 }

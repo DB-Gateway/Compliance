@@ -1,6 +1,8 @@
 @import './tokens.css';
 @import './shell.css';
+@import './dashboard-cards.css';
 @import './ui.css';
+@import './dealer-development.css';
 
 @tailwind base;
 @tailwind components;
@@ -10,4 +12,8 @@
     display: inline-block;
     vertical-align: middle;
     flex-shrink: 0;
+}
+
+[x-cloak] {
+    display: none !important;
 }

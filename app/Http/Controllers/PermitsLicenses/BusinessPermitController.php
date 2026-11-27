@@ -1,0 +1,449 @@
+<?php
+
+namespace App\Http\Controllers\PermitsLicenses;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\PermitsLicenses\ConfirmPermitAddressRequest;
+use App\Http\Requests\PermitsLicenses\IssueBusinessPermitRequest;
+use App\Http\Requests\PermitsLicenses\RecordPermitCtcRequest;
+use App\Http\Requests\PermitsLicenses\RecordPermitReceiptRequest;
+use App\Http\Requests\PermitsLicenses\StartBusinessPermitRequest;
+use App\Models\BusinessPermitApplication;
+use App\Models\BusinessPermitSubmission;
+use App\Models\Site;
+use App\Models\SitePermit;
+use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
+use App\Services\PermitsLicenses\PermitAddressComparator;
+use App\Services\PermitsLicenses\PermitComplianceStorage;
+use App\Services\PermitsLicenses\PermitsAuditLogger;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class BusinessPermitController extends Controller
+{
+    public function store(
+        StartBusinessPermitRequest $request,
+        Site $site,
+        GreenPrerequisiteEvaluator $evaluator,
+        PermitsAuditLogger $audit
+    ): RedirectResponse {
+        $data = $request->validated();
+        $check = $evaluator->evaluateForStart($site, $data['application_type']);
+
+        if (! $check['allowed']) {
+            return redirect()
+                ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+                ->withErrors(['green_gate' => $check['message']], 'startBusinessPermit');
+        }
+
+        $application = DB::transaction(function () use ($request, $site, $data, $audit): BusinessPermitApplication {
+            $application = BusinessPermitApplication::create([
+                'site_id' => $site->id,
+                'application_reference' => BusinessPermitApplication::nextReference((int) $data['permit_year']),
+                'application_type' => $data['application_type'],
+                'permit_year' => (int) $data['permit_year'],
+                'status' => BusinessPermitApplication::STATUS_PREPARING,
+                'started_by' => $request->user()->id,
+                'started_at' => now(),
+                'ctc_status' => BusinessPermitApplication::CTC_PENDING,
+                'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null,
+            ]);
+
+            $audit->log(
+                $request,
+                $application,
+                'business_permit_started',
+                "Started {$application->application_type} Business Permit application {$application->application_reference} ({$application->permit_year}) for {$site->operating_name}.",
+                null,
+                $application->only(['application_reference', 'application_type', 'permit_year', 'status'])
+            );
+
+            return $application;
+        });
+
+        return redirect()
+            ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+            ->with('success', "Business Permit application {$application->application_reference} started.");
+    }
+
+    public function submit(
+        Request $request,
+        Site $site,
+        BusinessPermitApplication $application,
+        GreenPrerequisiteEvaluator $evaluator,
+        PermitsAuditLogger $audit
+    ): RedirectResponse {
+        abort_unless((int) $application->site_id === (int) $site->id, 404);
+
+        if (! in_array($application->status, [
+            BusinessPermitApplication::STATUS_PREPARING,
+            BusinessPermitApplication::STATUS_LGU_CORRECTION,
+        ], true)) {
+            return redirect()
+                ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+                ->withErrors(['business_permit' => 'Only applications in Preparing or LGU Correction Required status can be submitted.']);
+        }
+
+        $validated = $request->validate([
+            'lgu_reference_number' => ['nullable', 'string', 'max:120'],
+            'submission_notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $check = $evaluator->evaluateForSubmission($application);
+        if (! $check['allowed']) {
+            return redirect()
+                ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+                ->withErrors(['business_permit' => $check['message']]);
+        }
+
+        $snapshot = $evaluator->buildSubmissionSnapshot($site, $check['evaluation']);
+
+        $submission = DB::transaction(function () use ($request, $site, $application, $validated, $snapshot, $audit): BusinessPermitSubmission {
+            $oldStatus = $application->status;
+            $nextNumber = ((int) $application->submissions()->lockForUpdate()->max('submission_number')) + 1;
+
+            $submission = BusinessPermitSubmission::create([
+                'business_permit_application_id' => $application->id,
+                'submission_number' => $nextNumber,
+                'submitted_at' => now(),
+                'submitted_by' => $request->user()->id,
+                'lgu_reference_number' => filled($validated['lgu_reference_number'] ?? null)
+                    ? trim((string) $validated['lgu_reference_number'])
+                    : null,
+                'submission_notes' => filled($validated['submission_notes'] ?? null)
+                    ? trim((string) $validated['submission_notes'])
+                    : null,
+                'checklist_snapshot' => $snapshot,
+            ]);
+
+            $application->update([
+                'status' => BusinessPermitApplication::STATUS_SUBMITTED,
+            ]);
+
+            $audit->log(
+                $request,
+                $application,
+                $nextNumber === 1 ? 'business_permit_submitted' : 'business_permit_resubmitted',
+                "Recorded submission #{$nextNumber} for Business Permit {$application->application_reference} ({$site->operating_name}).",
+                ['status' => $oldStatus],
+                [
+                    'status' => $application->status,
+                    'submission_number' => $nextNumber,
+                    'lgu_reference_number' => $submission->lgu_reference_number,
+                ]
+            );
+
+            return $submission;
+        });
+
+        return redirect()
+            ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+            ->with('success', "Recorded submission #{$submission->submission_number} for {$application->application_reference} with preserved checklist snapshot.");
+    }
+
+    public function flagCorrection(
+        Request $request,
+        Site $site,
+        BusinessPermitApplication $application,
+        PermitsAuditLogger $audit
+    ): RedirectResponse {
+        abort_unless((int) $application->site_id === (int) $site->id, 404);
+
+        if ($application->status !== BusinessPermitApplication::STATUS_SUBMITTED) {
+            return redirect()
+                ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+                ->withErrors(['business_permit' => 'Only submitted applications can be flagged for LGU correction.']);
+        }
+
+        $validated = $request->validate([
+            'lgu_correction_notes' => ['required', 'string', 'min:5', 'max:2000'],
+        ], [
+            'lgu_correction_notes.required' => 'Describe the LGU correction requested before flagging this application.',
+        ]);
+
+        DB::transaction(function () use ($request, $site, $application, $validated, $audit): void {
+            $latestSubmission = $application->submissions()->orderByDesc('submission_number')->lockForUpdate()->first();
+            $notes = trim((string) $validated['lgu_correction_notes']);
+
+            if ($latestSubmission) {
+                $latestSubmission->update([
+                    'lgu_correction_notes' => $notes,
+                    'lgu_correction_flagged_at' => now(),
+                    'lgu_correction_flagged_by' => $request->user()->id,
+                ]);
+            }
+
+            $application->update([
+                'status' => BusinessPermitApplication::STATUS_LGU_CORRECTION,
+            ]);
+
+            $audit->log(
+                $request,
+                $application,
+                'business_permit_lgu_correction_flagged',
+                "Recorded LGU correction request on {$application->application_reference} ({$site->operating_name}).",
+                ['status' => BusinessPermitApplication::STATUS_SUBMITTED],
+                ['status' => BusinessPermitApplication::STATUS_LGU_CORRECTION, 'lgu_correction_notes' => $notes]
+            );
+        });
+
+        return redirect()
+            ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+            ->with('warning', "Flagged {$application->application_reference} for LGU correction. Resolve items and resubmit under the same application.");
+    }
+
+    public function issue(
+        IssueBusinessPermitRequest $request,
+        Site $site,
+        BusinessPermitApplication $application,
+        PermitAddressComparator $comparator,
+        PermitComplianceStorage $storage,
+        PermitsAuditLogger $audit
+    ): RedirectResponse {
+        abort_unless((int) $application->site_id === (int) $site->id, 404);
+
+        if ($application->status !== BusinessPermitApplication::STATUS_SUBMITTED) {
+            return redirect()
+                ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+                ->withErrors(['business_permit' => 'Only submitted applications can record an issued Business Permit.']);
+        }
+
+        $data = $request->validated();
+        $defaultDec31 = sprintf('%04d-12-31', (int) $application->permit_year);
+        $printedExpiry = filled($data['printed_expiry_date'] ?? null)
+            ? CarbonImmutable::parse((string) $data['printed_expiry_date'])->toDateString()
+            : $defaultDec31;
+
+        $printedAddress = (string) $data['printed_address'];
+        $addressComparison = $comparator->compare($site->lease_reference_address, $printedAddress);
+
+        $storedFile = $storage->store(
+            $request->file('permit_file'),
+            "business-permits/site-{$site->id}/app-{$application->id}"
+        );
+
+        DB::transaction(function () use (
+            $request,
+            $site,
+            $application,
+            $data,
+            $defaultDec31,
+            $printedExpiry,
+            $printedAddress,
+            $addressComparison,
+            $storedFile,
+            $audit
+        ): void {
+            $application->update([
+                'status' => BusinessPermitApplication::STATUS_ISSUED,
+                'issued_permit_number' => trim($data['issued_permit_number']),
+                'issued_date' => $data['issued_date'],
+                'printed_expiry_date' => $printedExpiry,
+                'confirmed_expiry_date' => $printedExpiry,
+                'expiry_override_confirmed' => $printedExpiry !== $defaultDec31 && (bool) ($data['expiry_override_confirmed'] ?? false),
+                'permit_file_path' => $storedFile['file_path'],
+                'permit_original_file_name' => $storedFile['original_file_name'],
+                'permit_file_sha256' => $storedFile['file_sha256'],
+                'printed_address' => $printedAddress,
+                'compared_reference_address' => $site->lease_reference_address,
+                'address_check_status' => $addressComparison['status'],
+                'address_check_message' => $addressComparison['message'],
+                'address_reviewed_by' => null,
+                'address_reviewed_at' => null,
+                'address_review_reason' => null,
+                'issued_by' => $request->user()->id,
+                'issued_recorded_at' => now(),
+                'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : $application->notes,
+            ]);
+
+            $audit->log(
+                $request,
+                $application,
+                'business_permit_issued',
+                "Recorded issued Business Permit {$application->issued_permit_number} for {$site->operating_name} (valid until {$printedExpiry}).",
+                ['status' => BusinessPermitApplication::STATUS_SUBMITTED],
+                $application->only([
+                    'status', 'issued_permit_number', 'issued_date', 'printed_expiry_date',
+                    'confirmed_expiry_date', 'expiry_override_confirmed', 'address_check_status', 'permit_file_sha256',
+                ])
+            );
+        });
+
+        $flashType = $addressComparison['status'] === SitePermit::ADDRESS_MATERIAL_MISMATCH ? 'warning' : 'success';
+        $flashMessage = $addressComparison['status'] === SitePermit::ADDRESS_MATERIAL_MISMATCH
+            ? "Business Permit {$application->issued_permit_number} issued, but address discrepancy requires confirmation. Receipt and CTC may be recorded separately."
+            : "Business Permit {$application->issued_permit_number} recorded as Issued (valid until {$printedExpiry}). Receipt and CTC may be recorded separately.";
+
+        return redirect()
+            ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+            ->with($flashType, $flashMessage);
+    }
+
+    public function confirmAddress(
+        ConfirmPermitAddressRequest $request,
+        Site $site,
+        BusinessPermitApplication $application,
+        PermitsAuditLogger $audit
+    ): RedirectResponse {
+        abort_unless((int) $application->site_id === (int) $site->id, 404);
+
+        if ($application->address_check_status !== SitePermit::ADDRESS_MATERIAL_MISMATCH) {
+            return redirect()
+                ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+                ->with('success', 'This Business Permit does not have a pending material address discrepancy.');
+        }
+
+        $reason = trim((string) $request->validated()['reason']);
+
+        DB::transaction(function () use ($request, $site, $application, $reason, $audit): void {
+            $oldValues = $application->only(['address_check_status', 'address_reviewed_by', 'address_review_reason']);
+
+            $application->update([
+                'address_check_status' => SitePermit::ADDRESS_CONFIRMED_SAME_SITE,
+                'address_reviewed_by' => $request->user()->id,
+                'address_reviewed_at' => now(),
+                'address_review_reason' => $reason,
+            ]);
+
+            $audit->log(
+                $request,
+                $application,
+                'business_permit_address_confirmed',
+                "Confirmed same-site address override on Business Permit {$application->issued_permit_number} ({$site->operating_name}).",
+                $oldValues,
+                $application->only(['address_check_status', 'address_reviewed_by', 'address_review_reason'])
+            );
+        });
+
+        return redirect()
+            ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+            ->with('success', 'Confirmed same-site address on issued Business Permit.');
+    }
+
+    public function recordReceipt(
+        RecordPermitReceiptRequest $request,
+        Site $site,
+        BusinessPermitApplication $application,
+        PermitComplianceStorage $storage,
+        PermitsAuditLogger $audit
+    ): RedirectResponse {
+        abort_unless((int) $application->site_id === (int) $site->id, 404);
+
+        if (! $application->isIssued()) {
+            return redirect()
+                ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+                ->withErrors(['business_permit' => 'Record Business Permit issuance before uploading its official receipt.']);
+        }
+
+        $data = $request->validated();
+        $storedFile = $storage->store(
+            $request->file('receipt_file'),
+            "business-permits/site-{$site->id}/app-{$application->id}/receipt"
+        );
+
+        DB::transaction(function () use ($request, $site, $application, $data, $storedFile, $audit): void {
+            $oldValues = $application->only(['receipt_number', 'receipt_file_path']);
+
+            $application->update([
+                'receipt_number' => trim($data['receipt_number']),
+                'receipt_file_path' => $storedFile['file_path'],
+                'receipt_original_file_name' => $storedFile['original_file_name'],
+                'receipt_recorded_at' => now(),
+            ]);
+
+            $audit->log(
+                $request,
+                $application,
+                'business_permit_receipt_recorded',
+                "Recorded official receipt {$application->receipt_number} for {$application->application_reference} ({$site->operating_name}).",
+                $oldValues,
+                $application->only(['receipt_number', 'receipt_original_file_name'])
+            );
+        });
+
+        return redirect()
+            ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+            ->with('success', "Official receipt {$application->receipt_number} recorded.");
+    }
+
+    public function recordCtc(
+        RecordPermitCtcRequest $request,
+        Site $site,
+        BusinessPermitApplication $application,
+        PermitComplianceStorage $storage,
+        PermitsAuditLogger $audit
+    ): RedirectResponse {
+        abort_unless((int) $application->site_id === (int) $site->id, 404);
+
+        if (! $application->isIssued()) {
+            return redirect()
+                ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+                ->withErrors(['business_permit' => 'Record Business Permit issuance before updating Certified True Copy (CTC) status.']);
+        }
+
+        $data = $request->validated();
+        $storedFile = $request->hasFile('ctc_file')
+            ? $storage->store(
+                $request->file('ctc_file'),
+                "business-permits/site-{$site->id}/app-{$application->id}/ctc"
+            )
+            : null;
+
+        DB::transaction(function () use ($request, $site, $application, $data, $storedFile, $audit): void {
+            $oldValues = $application->only(['ctc_status', 'ctc_file_path']);
+
+            $attributes = [
+                'ctc_status' => $data['ctc_status'],
+            ];
+
+            if ($data['ctc_status'] === BusinessPermitApplication::CTC_OBTAINED && $storedFile !== null) {
+                $attributes['ctc_file_path'] = $storedFile['file_path'];
+                $attributes['ctc_original_file_name'] = $storedFile['original_file_name'];
+                $attributes['ctc_recorded_at'] = now();
+            } elseif ($data['ctc_status'] === BusinessPermitApplication::CTC_PENDING) {
+                $attributes['ctc_file_path'] = null;
+                $attributes['ctc_original_file_name'] = null;
+                $attributes['ctc_recorded_at'] = null;
+            }
+
+            $application->update($attributes);
+
+            $audit->log(
+                $request,
+                $application,
+                'business_permit_ctc_updated',
+                "Updated Certified True Copy (CTC) status to {$application->ctc_status} for {$application->application_reference} ({$site->operating_name}).",
+                $oldValues,
+                $application->only(['ctc_status', 'ctc_original_file_name'])
+            );
+        });
+
+        return redirect()
+            ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
+            ->with('success', 'Certified True Copy (CTC) status updated.');
+    }
+
+    public function downloadFile(
+        Request $request,
+        Site $site,
+        BusinessPermitApplication $application,
+        string $fileType,
+        PermitComplianceStorage $storage
+    ): StreamedResponse {
+        abort_unless((int) $application->site_id === (int) $site->id, 404);
+
+        [$path, $name] = match ($fileType) {
+            'permit' => [$application->permit_file_path, $application->permit_original_file_name],
+            'receipt' => [$application->receipt_file_path, $application->receipt_original_file_name],
+            'ctc' => [$application->ctc_file_path, $application->ctc_original_file_name],
+            default => abort(404),
+        };
+
+        abort_unless(filled($path) && filled($name), 404);
+
+        return $storage->download((string) $path, (string) $name);
+    }
+}

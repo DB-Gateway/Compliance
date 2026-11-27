@@ -38,4 +38,6 @@ return [
 
     'dnd_bootstrap_password' => env('CMS_DND_BOOTSTRAP_PASSWORD'),
 
+    'permits_licenses_bootstrap_password' => env('CMS_PERMITS_LICENSES_BOOTSTRAP_PASSWORD'),
+
 ];

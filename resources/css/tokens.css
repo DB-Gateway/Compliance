@@ -32,12 +32,19 @@
     --ui-border-strong: #cfdceb;
     --ui-divider: #e8eef6;
 
-    /* Filled Form Controls Tokens */
-    --ui-input-filled-bg: #f8fafc;
-    --ui-input-filled-border: #cbd5e1;
-    --ui-input-filled-hover-bg: #f1f5f9;
-    --ui-input-filled-hover-border: #94a3b8;
-    --ui-input-filled-focus-bg: #ffffff;
+    /* Form Controls Surface Tokens (Default Subtle Tint) */
+    --ui-input-bg: #f8fafc;
+    --ui-input-border: #cbd5e1;
+    --ui-input-hover-bg: #f1f5f9;
+    --ui-input-hover-border: #94a3b8;
+    --ui-input-focus-bg: #ffffff;
+
+    /* Filled Form Controls Token Aliases */
+    --ui-input-filled-bg: var(--ui-input-bg);
+    --ui-input-filled-border: var(--ui-input-border);
+    --ui-input-filled-hover-bg: var(--ui-input-hover-bg);
+    --ui-input-filled-hover-border: var(--ui-input-hover-border);
+    --ui-input-filled-focus-bg: var(--ui-input-focus-bg);
 
     /* Semantic Status Tokens (Source of Truth) */
     --ui-status-new: #174ea6;
@@ -70,5 +77,10 @@
     --ui-radius-pill: 999px;
     --ui-shadow-card: 0 8px 22px rgba(13, 39, 77, 0.04);
     --ui-shadow-dialog: 0 24px 60px rgba(3, 17, 30, 0.32);
+    --ui-type-page-title: 1.5rem;
+    --ui-type-panel-title: 1rem;
+    --ui-type-control: 0.875rem;
+    --ui-type-body: 0.8125rem;
+    --ui-type-caption: 0.75rem;
     --ui-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
 }

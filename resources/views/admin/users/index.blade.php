@@ -97,15 +97,16 @@
             <x-ui.alert variant="error" title="Action Could Not Be Completed" :messages="$pageErrors->all()" />
         @endif
 
-        <dl class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <dl class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             @foreach ([
                 'active' => 'Active Users',
                 'system_admins' => 'System Administrators',
                 'dnd' => 'DND Accounts',
+                'permits_licenses' => 'Permits & Licenses',
                 'password_change_required' => 'Pending Password Change',
             ] as $key => $label)
                 <div class="rounded-xl border border-[var(--ui-border)] bg-white px-4 py-3">
-                    <dt class="text-sm font-semibold text-[var(--ui-ink-muted)]">{{ $label }}</dt>
+                    <dt class="text-xs font-semibold text-[var(--ui-ink-muted)]">{{ $label }}</dt>
                     <dd class="mt-1 text-2xl font-bold text-[var(--ui-ink-strong)]">{{ $counts[$key] }}</dd>
                 </div>
             @endforeach
@@ -144,17 +145,17 @@
                             </span>
                             <span class="min-w-0 break-words">
                                 <span class="block font-semibold">{{ $user->name }}</span>
-                                <span class="text-sm text-[var(--ui-ink-muted)]">{{ $user->username }}</span>
+                                <span class="text-xs text-[var(--ui-ink-muted)]">{{ $user->username }}</span>
                             </span>
                         </div>
                     </td>
                     <td data-label="Role">
                         <div class="min-w-0">
-                            <x-ui.badge :variant="$user->isSystemAdministrator() ? 'brand' : 'info'">
+                            <x-ui.badge :variant="$user->isSystemAdministrator() ? 'brand' : ($user->isPermitsLicenses() ? 'resolved' : 'info')">
                                 {{ $user->role_display_name }}
                             </x-ui.badge>
                             @if ($user->department)
-                                <span class="mt-1 block text-sm text-[var(--ui-ink-muted)]">{{ $user->department }}</span>
+                                <span class="mt-1 block text-xs text-[var(--ui-ink-muted)]">{{ $user->department }}</span>
                             @endif
                         </div>
                     </td>

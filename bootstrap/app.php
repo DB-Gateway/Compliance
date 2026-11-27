@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnsureAccountIsActive;
+use App\Http\Middleware\EnsureComplianceFeature;
 use App\Http\Middleware\EnsurePasswordHasBeenChanged;
 use App\Http\Middleware\EnsureRole;
 use Illuminate\Foundation\Application;
@@ -22,24 +23,17 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'active' => EnsureAccountIsActive::class,
+            'feature' => EnsureComplianceFeature::class,
             'password.changed' => EnsurePasswordHasBeenChanged::class,
             'role' => EnsureRole::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->render(function (HttpException $exception, Request $request) {
-            if ($exception->getPrevious() instanceof TokenMismatchException && ! $request->expectsJson()) {
-                if ($request->routeIs('login.store')) {
-                    return redirect()->route('login', status: 303)->withErrors([
-                        'username' => 'Your sign-in page expired. Please sign in again.',
-                    ]);
-                }
-
-                if ($request->routeIs('register.store')) {
-                    return redirect()->route('register', status: 303)->withErrors([
-                        'username' => 'Your sign-up page expired. Please submit again.',
-                    ]);
-                }
+            if ($exception->getPrevious() instanceof TokenMismatchException && ! $request->expectsJson() && $request->routeIs('login.store')) {
+                return redirect()->route('login', status: 303)->withErrors([
+                    'username' => 'Your sign-in page expired. Please sign in again.',
+                ]);
             }
         });
     })->create();

@@ -20,7 +20,8 @@ class AdminUserSeeder extends Seeder
 
     public function run(): void
     {
-        if (User::where('username', self::USERNAME)->orWhere('email', self::EMAIL)->exists()) {
+        if (User::where('system_role', User::ROLE_SYSTEM_ADMIN)
+            ->orWhere('username', self::USERNAME)->orWhere('email', self::EMAIL)->exists()) {
             return;
         }
 

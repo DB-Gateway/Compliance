@@ -36,6 +36,50 @@ document.addEventListener('DOMContentLoaded', () => {
         trigger.setAttribute('aria-expanded', String(open));
     }
 
+    function renderEntries(entries) {
+        if (!entries.length) {
+            const empty = document.createElement('p');
+            empty.className = 'gw-notification-empty';
+            empty.textContent = 'No notifications yet.';
+            list.replaceChildren(empty);
+            return;
+        }
+
+        const fragment = document.createDocumentFragment();
+        for (const item of entries) {
+            const link = document.createElement('a');
+            link.href = item.action_url || @json(route('notifications.index'));
+            link.style.display = 'block';
+            link.style.padding = '10px 14px';
+            link.style.borderBottom = '1px solid var(--ui-divider, #E8EEF6)';
+            link.style.textDecoration = 'none';
+            link.style.background = item.is_unread ? 'rgba(36, 107, 253, 0.05)' : '#fff';
+
+            const title = document.createElement('div');
+            title.style.fontSize = '12.5px';
+            title.style.fontWeight = item.is_unread ? '700' : '600';
+            title.style.color = 'var(--ui-ink-strong, #0B2447)';
+            title.textContent = item.title || 'Compliance Notification';
+
+            const msg = document.createElement('div');
+            msg.style.fontSize = '12px';
+            msg.style.color = 'var(--ui-ink-muted, #526482)';
+            msg.style.marginTop = '2px';
+            msg.textContent = item.message || '';
+
+            const time = document.createElement('div');
+            time.style.fontSize = '11px';
+            time.style.color = 'var(--ui-ink-subtle, #64748B)';
+            time.style.marginTop = '4px';
+            time.textContent = item.created_at_human || '';
+
+            link.append(title, msg, time);
+            fragment.append(link);
+        }
+
+        list.replaceChildren(fragment);
+    }
+
     async function refresh() {
         try {
             const response = await fetch(@json(route('notifications.count')), {
@@ -51,12 +95,7 @@ document.addEventListener('DOMContentLoaded', () => {
             readAll.disabled = count === 0;
 
             const entries = Array.isArray(data.notifications) ? data.notifications : [];
-            if (!entries.length) {
-                const empty = document.createElement('p');
-                empty.className = 'gw-notification-empty';
-                empty.textContent = 'No notifications yet.';
-                list.replaceChildren(empty);
-            }
+            renderEntries(entries);
         } catch (_) {
             // Silently defer if network polling is unavailable.
         }

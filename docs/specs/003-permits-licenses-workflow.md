@@ -1,0 +1,100 @@
+# SPEC-003: Permits & Licenses Account and Compliance Workflow
+
+## Status
+Approved — Implementing
+
+## Summary
+Introduces the **Permits & Licenses** team account role (`permits_licenses`), removes public self-registration in favor of System Administrator and code-seeded provisioning per [001-compliance-workflows-v0.3.md](001-compliance-workflows-v0.3.md) §2, establishes the shared `companies` and `sites` relational foundation, and implements the database-backed Permits & Licenses compliance module (§3e–g, §4):
+
+- Legal-company **Corporate Document Repository** (VAT Registration Form 2303, SEC Registration, General Information Sheet) with version history and DND read/download access.
+- Site-level **Permit Address Verification** comparing printed permit addresses verbatim against the site's lease reference address.
+- **Green Prerequisite Gate** enforcing mandatory and conditional/local-applicability rules (with recorded N/A reasons) before starting or submitting a Business Permit application.
+- **DTI Permit, CGLI Insurance, 5-Star Performance Bond, and Site BIR OCN / TIN** tracking.
+- **Business Permit Lifecycle** with renewals, expiry-during-preparation submission blocks, immutable submission snapshots, LGU resubmission history, Dec 31 default expiry with override confirmation, and separate Receipt and Certified True Copy (CTC) tracking feeding LTO readiness.
+- **Live Expiry Reminders & In-App Notifications** via Laravel's database notification channel and a deduplicated scheduled Artisan command (`compliance:dispatch-permit-reminders`).
+
+## Roles & Authorization
+
+| Role | Access & Responsibilities |
+|---|---|
+| `permits_licenses` (**Permits & Licenses**) | Network-wide access across all legal companies and dealership sites. Maintains corporate VAT Form 2303, SEC Registration, and GIS versions; onboards existing operating sites and supplies their baseline lease/permit records for renewals; maintains site permits, applicability decisions, address reviews, DTI/CGLI/Bond, Site BIR OCN/TIN, and Business Permit applications. Denied `/admin/*` and `/dnd/*` with HTTP 403. |
+| `system_admin` (**System Administrator**) | Sole UI account creator (public sign-up removed). Full access to user provisioning, audit logs, master data, and the Permits & Licenses workspace (including baseline DND handoff documents on `dnd_proposal` sites). |
+| `dnd` (**DND**) | Read/download access to corporate VAT Form 2303, SEC Registration, and GIS files via the shared download route. Denied Permits & Licenses management screens and mutations with HTTP 403. |
+
+- Feature-gated behind `config('compliance.features.permits_licenses')` (`CMS_PERMITS_LICENSES_ENABLED`, default `true`) via `EnsureComplianceFeature` middleware (returns HTTP 404 when disabled).
+- All uploaded compliance documents are stored on the private `local` disk (`storage/app/private/compliance-evidence/...`) and streamed only through authenticated, role-authorized download routes.
+
+## Workflow & State Transitions
+
+### 1. Site Origin & Baseline Document Ownership
+- **`dnd_proposal` sites:** DND-supplied prerequisites (`lease_contract`, `tax_declaration`, `rpt_document`, `building_permit`, `occupancy_permit`) are read-only for `permits_licenses` users (editable by `system_admin` or future DND persistence).
+- **`existing_operating_site` sites:** Legacy operating sites onboarded directly for compliance/renewals allow `permits_licenses` and `system_admin` to maintain site identity, lease reference address, and baseline lease/permit evidence without recreating historical DND workflows.
+- **Property tenure:** v1 supports `leased` sites only; `sites.property_tenure` is stored as an extensible string column for future company-owned rules.
+
+### 2. Permit Address Verification (`PermitAddressComparator`)
+Applies to all **site-location permits**: `bfp_fsic`, `sanitary_permit`, `building_inspection_certificate`, `dti_permit`, `dealer_denr_certificate`, `pco_denr_accreditation`, `dealer_hwgr_certificate`, `bir_registration_ocn`, and issued `business_permit`. Excludes `cgli_insurance`, `performance_bond`, and corporate head-office VAT/SEC/GIS files.
+
+Both `lease_reference_address` and `printed_address` are preserved verbatim:
+1. `matched` — Exact case-insensitive match (nonblocking).
+2. `spacing_notice` — Whitespace/spacing-only difference (nonblocking notice).
+3. `postal_code_warning` — 4-digit Philippine postal code omitted from one otherwise matching address (nonblocking warning).
+4. `material_mismatch` — Conflicting postal codes or differing street number, street, unit, barangay, or city. Keeps the item **Pending** (blocks green gate) until:
+   - Any active `permits_licenses` user or `system_admin` confirms **Same Site** with a required written reason (`confirmed_same_site`, recording reviewer ID, timestamp, reason, and audit log), OR
+   - Staff uploads a corrected replacement permit for the right site.
+
+### 3. Green Prerequisite Gate (`GreenPrerequisiteEvaluator`)
+Starting a Business Permit application (`new` or `renewal`) requires all 12 green items resolved (`valid` or explicitly `not_applicable` with a recorded reason where permitted). Blank/undecided items always block starting.
+
+| Key | Source | Mandatory vs Exception Rule | Validity & Reminder |
+|---|---|---|---|
+| `lease_contract` | DND / Baseline | Never waivable (leased v1) | Checked if expiry set |
+| `tax_declaration` | DND / Baseline | Never waivable (leased v1) | No expiry |
+| `rpt_document` | DND / Baseline | Never waivable (leased v1) | Checked if expiry set |
+| `building_permit` | DND / Baseline | Mandatory for new construction; waivable with reason only for `existing_operating_site` or `renovation` | No expiry |
+| `occupancy_permit` | DND / Baseline | Mandatory for new construction; waivable with reason only for `existing_operating_site` or `renovation` | No expiry |
+| `bfp_fsic` | Permits & Licenses | **Critical — Never waivable** | 1-year validity; 2-month reminder |
+| `sanitary_permit` | Permits & Licenses | Local requirement — allows explicit `Not applicable` + reason | 1-year validity; 2-month reminder |
+| `building_inspection_certificate` | Permits & Licenses | Auto-`Not applicable` for `ground_up` construction (reason displayed); team assesses for `renovation` / existing sites | Checked if expiry set |
+| `dti_permit` | Permits & Licenses | Auto-`Not applicable` unless `3S` or `has_workshop`; **LGU Business Permit applicability decided separately** (+ reason if N/A) | Dec 31 expiry; 2-month reminder; star rating 1–5 |
+| `dealer_denr_certificate` | Permits & Licenses | Local BP applicability decided explicitly (+ reason if N/A) | No expiry |
+| `pco_denr_accreditation` | Permits & Licenses | Local BP applicability decided explicitly (+ reason if N/A); tracks PCO name & covered site | 3-year validity; **6-month** initial reminder + **2-month** follow-up if pending |
+| `dealer_hwgr_certificate` | Permits & Licenses | Local BP applicability decided explicitly (+ reason if N/A) | No expiry |
+
+#### Separate Non-Gate Trackers
+- **DTI Renewal Requirements:**
+  - `cgli_insurance` (policy number, file, 1-year validity, 2-month reminder).
+  - `performance_bond` (policy number, file, 1-year validity, 2-month reminder) — required for DTI renewal when DTI `star_rating === 5`. Displays `Rating needed` when DTI star rating is not yet recorded.
+- **Site BIR OCN / Registration Certificate / TIN:** `bir_registration_ocn` — site-level record capturing OCN, branch TIN, registration certificate upload, and address check; no expiry for OCN; separate from corporate VAT Form 2303.
+
+### 4. Business Permit Lifecycle
+`preparing` -> `submitted` <-> `lgu_correction_required` -> `issued`
+- **Start (`preparing`):** Blocked if any applicable green item is undecided, missing, pending address review, or expired. Renewals automatically reuse still-valid site permits; expired items must be replaced before starting.
+- **Submit (`submitted`):** Re-validates all applicable green items on the live date (`Asia/Manila`). If a requirement expired during preparation, the application is retained and submission is blocked until resolved. On submission, creates an immutable `business_permit_submissions` snapshot recording exact document IDs, file paths, SHA-256 hashes, dates, and applicability decisions/reasons.
+- **LGU Correction & Resubmission:** Flagging `lgu_correction_required` records LGU notes on the latest submission; resubmitting creates `submission_number + 1` with a fresh immutable snapshot under the same application.
+- **Issuance (`issued`):** Records `issued_permit_number`, `permit_file`, `printed_address` (+ address check), and `confirmed_expiry_date` defaulting to `{$permit_year}-12-31`. If `printed_expiry_date` differs from December 31, requires explicit confirmation (`expiry_override_confirmed = true`) and uses the confirmed date for validity checks.
+- **Receipt & CTC:** Recorded independently after issuance. A permit can be `issued` while Receipt or CTC is still pending. `isLtoBusinessPermitReady()` returns `true` only when status is `issued`, not expired, receipt is uploaded, and `ctc_status === 'obtained'` with CTC file uploaded.
+
+### 5. Expiry Reminders & Auditability
+- Daily scheduled command `compliance:dispatch-permit-reminders` (`08:00 Asia/Manila`) evaluates all active site permits and issued business permits, deduplicating via `permit_reminder_dispatches` so each window (`2_months`, `6_months`, `2_months_followup`) fires once per expiry date.
+- Broadcasts `PermitExpiryReminderNotification` to all active `permits_licenses` users (falling back to active `system_admin` users if none exist).
+- Every corporate document upload, site onboarding, permit upload, applicability change, address override, and business permit transition writes an `audit_logs` record under module `Permits & Licenses` in the same database transaction.
+
+## Data Model & Migrations
+- `2026_11_27_000001_create_compliance_companies_and_sites_tables.php`: `companies`, `sites`.
+- `2026_11_27_000002_create_permits_and_licenses_tables.php`: `corporate_documents`, `site_prerequisite_decisions`, `site_permits`, `business_permit_applications`, `business_permit_submissions`.
+- `2026_11_27_000003_create_notifications_and_permit_reminders_tables.php`: `notifications`, `permit_reminder_dispatches`.
+
+## UI & Design System
+- Reuses Gateway `<x-ui.*>` primitives (`page-header`, `dashboard-cards`, `dashboard-card`, `panel`, `filter-toolbar`, `filter-search`, `filter-select`, `table`, `badge`, `button`, `alert`, `dialog`, `field`, `input`, `select`, `textarea`, `file-input`) and `<x-icons.*>` components per [DESIGN.md](../../DESIGN.md).
+- Navigation: `PERMITS & LICENSES` sidebar group (`Site Permits`, `Corporate Documents`) plus live Permits & Licenses dashboard on `/dashboard`.
+- Live topbar notification bell popup and `/notifications` center wired to database notifications.
+
+## Verification Checklist
+- `tests/Unit/PermitAddressComparatorTest.php`
+- `tests/Feature/Auth/PublicRegistrationRemovedTest.php`
+- `tests/Feature/ShellAccessTest.php` & `tests/Feature/AdminManagementTest.php`
+- `tests/Feature/PermitsLicenses/CorporateDocumentsTest.php`
+- `tests/Feature/PermitsLicenses/SitePermitsAndGreenGateTest.php`
+- `tests/Feature/PermitsLicenses/BusinessPermitLifecycleTest.php`
+- `tests/Feature/PermitsLicenses/PermitExpiryRemindersTest.php`
+- `php artisan test`, `php artisan view:cache`, `vendor\bin\pint --test`, `npm run build`

@@ -6,7 +6,7 @@
         }
 
         .admin-description {
-            margin: 8px 0 22px;
+            margin: 8px 0 20px;
             color: #6b7a90;
             font-size: 13px;
         }
@@ -59,7 +59,7 @@
 
         .permission-list {
             display: grid;
-            gap: 9px;
+            gap: 8px;
             margin: 0;
             padding: 0;
             list-style: none;

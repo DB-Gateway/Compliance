@@ -19,7 +19,7 @@
     @endphp
 
     <div class="mx-auto grid max-w-[1600px] min-w-0 gap-4">
-        <x-ui.page-header title="Areas & Branches">
+        <x-ui.page-header class="mb-0" title="Areas & Branches">
             <x-slot:actions>
                 <x-ui.button type="button" variant="secondary" data-dialog-open="add-area">Add Area</x-ui.button>
                 <x-ui.button type="button" variant="secondary" data-dialog-open="add-brand">Add Brand</x-ui.button>
@@ -110,7 +110,7 @@
                                     </span>
                                     <div class="min-w-0">
                                         <a class="{{ $branchLink }}" href="{{ route('admin.branches.show', $branch) }}">{{ $branch->name }}</a>
-                                        <span class="block text-sm text-[var(--ui-ink-muted)]">{{ $branch->code }}</span>
+                                        <span class="block text-xs text-[var(--ui-ink-muted)]">{{ $branch->code }}</span>
                                     </div>
                                 </div>
                             </td>

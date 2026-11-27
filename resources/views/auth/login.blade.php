@@ -115,13 +115,6 @@
                 <button type="submit" class="login-button">Log in</button>
             </form>
 
-            @if (config('compliance.registration.enabled') && Route::has('register'))
-                <p class="auth-switch">
-                    Need a compliance account?
-                    <a href="{{ route('register') }}">Sign up</a>
-                </p>
-            @endif
-
             <p class="copyright">&copy; {{ date('Y') }} Gateway Motors. All Rights Reserved.</p>
         </section>
         @yield('demoAccountPanel')

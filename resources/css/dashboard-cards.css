@@ -1,0 +1,493 @@
+/* Modular dashboard summary card grid, semantic tones, substats, dropdown menus, and compact stacks. */
+.branch-dashboard {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+}
+
+.branch-dashboard .branch-summary-stack {
+    min-width: 0;
+}
+
+.branch-dashboard .branch-card {
+    transition: box-shadow 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.branch-dashboard .branch-card:not(.branch-card-static):hover,
+.branch-dashboard .branch-card:not(.branch-card-static):focus-within {
+    transform: none;
+}
+
+.branch-summary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.branch-summary.branch-summary-cols-1 {
+    grid-template-columns: 1fr;
+}
+
+.branch-summary.branch-summary-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.branch-summary.branch-summary-cols-3,
+.branch-summary.without-concerns {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.branch-summary.branch-summary-cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.branch-summary.branch-summary-cols-5 {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.branch-card {
+    --card-accent: var(--ui-status-review-accent, #246bfd);
+    --card-icon-fg: var(--ui-status-review, #174ea6);
+    --card-icon-bg: var(--ui-status-review-bg, #e8f0ff);
+    --card-icon-border: var(--ui-status-review-border, #bfdbfe);
+    position: relative;
+    overflow: hidden;
+    border: 1px solid #cbd8ea;
+    border-top: 4px solid var(--card-accent);
+    border-radius: 14px;
+    padding: 14px;
+    background: var(--ui-surface, #ffffff);
+    box-shadow: 0 4px 12px rgba(11, 36, 71, 0.04);
+    min-width: 0;
+    font-family: var(--ui-font-sans);
+    transition: box-shadow 0.16s ease, transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.branch-card::after {
+    content: '';
+    position: absolute;
+    width: 100px;
+    height: 100px;
+    right: -20px;
+    bottom: -55px;
+    border-radius: 50%;
+    background: #eef3f9;
+    pointer-events: none;
+}
+
+.branch-card > * {
+    position: relative;
+    z-index: 1;
+}
+
+.branch-card:not(.branch-card-static):hover,
+.branch-card:not(.branch-card-static):focus-within {
+    box-shadow: 0 5px 16px rgba(11, 36, 71, 0.12);
+    transform: translateY(-2px);
+}
+
+[data-filter-region] .branch-card:not(.branch-card-static):is(:hover, :focus-within) {
+    transform: none;
+}
+
+.branch-card.is-active {
+    background: color-mix(in srgb, var(--card-accent) 8%, #ffffff);
+    border-color: var(--card-accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--card-accent) 22%, transparent), 0 6px 16px rgba(11, 36, 71, 0.08);
+}
+
+.branch-card.is-active .branch-card-heading :is(h2, h3, h4) {
+    color: var(--ui-ink-strong, #0b2447);
+}
+
+.branch-card-hint {
+    margin: 6px 0 0;
+    color: var(--ui-ink-muted, #526482);
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1.35;
+}
+
+.branch-card.is-active .branch-card-hint {
+    color: #33465f;
+}
+
+/* Semantic Card Tones */
+.branch-card-submitted,
+.branch-card-new,
+.branch-card-review,
+.branch-card-request,
+.branch-card-info {
+    --card-accent: var(--ui-status-review-accent, #246bfd);
+    --card-icon-fg: var(--ui-status-review, #174ea6);
+    --card-icon-bg: var(--ui-status-review-bg, #e8f0ff);
+    --card-icon-border: var(--ui-status-review-border, #bfdbfe);
+}
+
+.branch-card-all,
+.branch-card-concern,
+.branch-card-pending,
+.branch-card-warning {
+    --card-accent: var(--ui-status-current-accent, #d97706);
+    --card-icon-fg: #b45309;
+    --card-icon-bg: #fef3c7;
+    --card-icon-border: #fde68a;
+}
+
+.branch-card-progress,
+.branch-card-current {
+    --card-accent: var(--ui-status-current-accent, #d97706);
+    --card-icon-fg: var(--ui-status-current, #a14812);
+    --card-icon-bg: var(--ui-status-current-bg, #ffeadb);
+    --card-icon-border: var(--ui-status-current-border, #fed7aa);
+}
+
+.branch-card-completed,
+.branch-card-resolved,
+.branch-card-done,
+.branch-card-success {
+    --card-accent: var(--ui-status-done-accent, #16a34a);
+    --card-icon-fg: var(--ui-status-done, #08713a);
+    --card-icon-bg: var(--ui-status-done-bg, #e3f5e9);
+    --card-icon-border: var(--ui-status-done-border, #bbf7d0);
+}
+
+.branch-card-closed {
+    --card-accent: var(--ui-status-closed-accent, #7c3aed);
+    --card-icon-fg: var(--ui-status-closed, #6d28d9);
+    --card-icon-bg: var(--ui-status-closed-bg, #ede9fe);
+    --card-icon-border: var(--ui-status-closed-border, #ddd6fe);
+}
+
+.branch-card-danger,
+.branch-card-overdue,
+.branch-card-error {
+    --card-accent: #dc2626;
+    --card-icon-fg: var(--ui-status-danger, #b42338);
+    --card-icon-bg: #ffe4e6;
+    --card-icon-border: #fecdd3;
+}
+
+.branch-card-neutral {
+    --card-accent: var(--ui-ink-subtle, #64748b);
+    --card-icon-fg: var(--ui-status-pending, #526174);
+    --card-icon-bg: var(--ui-status-pending-bg, #edf1f5);
+    --card-icon-border: #cbd5e1;
+}
+
+.branch-card-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.branch-card-heading :is(h2, h3, h4) {
+    margin: 0;
+    color: #33465f;
+    font-size: var(--ui-type-body);
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.branch-card-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    color: var(--card-icon-fg);
+    background: var(--card-icon-bg);
+    border: 1px solid var(--card-icon-border);
+}
+
+.branch-total {
+    display: block;
+    color: var(--ui-ink-strong, #0b2447);
+    font-size: 30px;
+    font-weight: 800;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Substats & Dropdown Filter Menu */
+.branch-substats {
+    display: grid;
+    gap: 6px;
+    position: relative;
+    z-index: 3;
+    pointer-events: none;
+}
+
+.branch-substat {
+    --stat-accent: #d97706;
+    --stat-fg: #9a5900;
+    --stat-active-bg: #fef3c7;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 9px;
+    border: 1px solid #cbd8ea;
+    border-radius: 8px;
+    background: var(--ui-surface-subtle, #f8fafc);
+    font-size: 13px;
+    font-weight: 600;
+    color: #1e293b;
+    text-decoration: none;
+    pointer-events: auto;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.branch-substat:hover {
+    background: #eaf1fc;
+    border-color: #8eb3f7;
+}
+
+.branch-substat.is-active {
+    background: var(--stat-active-bg);
+    border-color: var(--stat-accent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--stat-accent) 26%, transparent);
+}
+
+.branch-substat:focus-visible {
+    outline: 2px solid var(--ui-focus-outline, #246bfd);
+    outline-offset: 2px;
+}
+
+.branch-substat > span {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+}
+
+.branch-substat i {
+    width: 9px;
+    height: 9px;
+    flex: 0 0 9px;
+    border-radius: 50%;
+    background: var(--stat-accent);
+}
+
+.branch-substat strong {
+    color: var(--stat-fg);
+    font-variant-numeric: tabular-nums;
+}
+
+.branch-card.has-substat-menu {
+    overflow: visible;
+}
+
+.branch-card.has-substat-menu:hover,
+.branch-card.has-substat-menu:focus-within {
+    z-index: 25;
+}
+
+.branch-card.has-substat-menu::after {
+    display: none;
+}
+
+.branch-substat-wrap {
+    position: relative;
+    pointer-events: auto;
+}
+
+.branch-substat-menu {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    margin-top: 4px;
+    z-index: 30;
+    display: none;
+    gap: 2px;
+    padding: 6px;
+    border: 1px solid #cbd8ea;
+    border-radius: 10px;
+    background: var(--ui-surface, #ffffff);
+    box-shadow: 0 10px 24px rgba(11, 36, 71, 0.14);
+}
+
+.branch-substat-menu::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -8px;
+    height: 8px;
+}
+
+.branch-substat-wrap:hover .branch-substat-menu,
+.branch-substat-wrap:focus-within .branch-substat-menu {
+    display: grid;
+}
+
+.branch-substat-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    color: #1e293b;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.branch-substat-option:hover,
+.branch-substat-option:focus-visible {
+    background: var(--ui-status-current-bg, #ffeadb);
+    color: var(--ui-status-current, #a14812);
+    outline: none;
+}
+
+.branch-substat-option.is-active {
+    background: var(--ui-status-current-bg, #ffeadb);
+    color: var(--ui-status-current, #a14812);
+    font-weight: 700;
+}
+
+.branch-substat-option strong {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ui-ink-subtle, #64748b);
+    font-variant-numeric: tabular-nums;
+}
+
+.branch-substat-option:hover strong,
+.branch-substat-option.is-active strong {
+    color: var(--ui-status-current, #a14812);
+}
+
+/* Semantic Substat States */
+.branch-substat.state-pending {
+    --stat-accent: #d97706;
+    --stat-fg: #9a5900;
+    --stat-active-bg: #fef3c7;
+}
+
+.branch-substat.state-under_review,
+.branch-substat.state-for_assessment,
+.branch-substat.state-review {
+    --stat-accent: var(--ui-status-review-accent, #246bfd);
+    --stat-fg: var(--ui-status-review, #174ea6);
+    --stat-active-bg: var(--ui-status-review-bg, #e8f0ff);
+}
+
+.branch-substat.state-in_progress,
+.branch-substat.state-current {
+    --stat-accent: var(--ui-status-current-accent, #d97706);
+    --stat-fg: var(--ui-status-current, #a14812);
+    --stat-active-bg: var(--ui-status-current-bg, #ffeadb);
+}
+
+.branch-substat.state-for_revision,
+.branch-substat.state-overdue,
+.branch-substat.state-danger {
+    --stat-accent: #dc2626;
+    --stat-fg: var(--ui-status-danger, #b42338);
+    --stat-active-bg: var(--ui-status-danger-bg, #fff1f2);
+}
+
+.branch-substat.state-resolved,
+.branch-substat.state-completed,
+.branch-substat.state-compliant,
+.branch-substat.state-done {
+    --stat-accent: var(--ui-status-done-accent, #16a34a);
+    --stat-fg: var(--ui-status-done, #08713a);
+    --stat-active-bg: var(--ui-status-done-bg, #e3f5e9);
+}
+
+.branch-substat.state-closed {
+    --stat-accent: var(--ui-status-closed-accent, #7c3aed);
+    --stat-fg: var(--ui-status-closed, #6d28d9);
+    --stat-active-bg: var(--ui-status-closed-bg, #ede9fe);
+}
+
+.branch-substat.state-neutral,
+.branch-substat.state-cancelled {
+    --stat-accent: var(--ui-ink-subtle, #64748b);
+    --stat-fg: var(--ui-status-pending, #526174);
+    --stat-active-bg: var(--ui-status-pending-bg, #edf1f5);
+}
+
+/* Compact Stacked Cards */
+.branch-summary-stack {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+}
+
+.branch-card-small {
+    padding: 9px 12px;
+}
+
+.branch-card-small .branch-card-heading {
+    margin-bottom: 6px;
+}
+
+.branch-card-small .branch-card-icon {
+    flex-basis: 32px;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+}
+
+.branch-card-small .branch-total {
+    font-size: 24px;
+}
+
+.branch-card > .branch-card-link {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border-radius: inherit;
+}
+
+.branch-card-link:focus-visible {
+    outline: 2px solid var(--ui-cobalt-600, #246bfd);
+    outline-offset: -3px;
+}
+
+.branch-dashboard > .ui-page-header {
+    margin-bottom: 0;
+}
+
+@media (max-width: 1000px) {
+    .branch-summary,
+    .branch-summary.branch-summary-cols-3,
+    .branch-summary.branch-summary-cols-4,
+    .branch-summary.branch-summary-cols-5,
+    .branch-summary.without-concerns {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .branch-summary,
+    .branch-summary.branch-summary-cols-2,
+    .branch-summary.branch-summary-cols-3,
+    .branch-summary.branch-summary-cols-4,
+    .branch-summary.branch-summary-cols-5,
+    .branch-summary.without-concerns {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .branch-dashboard .branch-card,
+    .branch-card,
+    .branch-substat,
+    .branch-substat-option {
+        transition: none;
+    }
+
+    .branch-card:hover,
+    .branch-card:focus-within {
+        transform: none;
+    }
+}

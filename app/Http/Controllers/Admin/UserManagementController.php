@@ -71,6 +71,7 @@ class UserManagementController extends Controller
                 'active' => User::where('account_status', User::STATUS_ACTIVE)->count(),
                 'system_admins' => User::where('system_role', User::ROLE_SYSTEM_ADMIN)->count(),
                 'dnd' => User::where('system_role', User::ROLE_DND)->count(),
+                'permits_licenses' => User::where('system_role', User::ROLE_PERMITS_LICENSES)->count(),
                 'password_change_required' => User::where('must_change_password', true)->count(),
             ],
         ]);
@@ -127,6 +128,16 @@ class UserManagementController extends Controller
                 User::ROLE_DND,
                 'Dealers Network Development',
                 'NCR',
+                '',
+                'active',
+            ], escape: '');
+
+            fputcsv($file, [
+                'Permits & Licenses Officer',
+                'permits.officer',
+                User::ROLE_PERMITS_LICENSES,
+                'Permits And Licenses',
+                '',
                 '',
                 'active',
             ], escape: '');
@@ -225,7 +236,7 @@ class UserManagementController extends Controller
             $username = strtolower(trim((string) ($data['username'] ?? '')));
             $role = trim((string) ($data['user_role'] ?? ''));
             $department = trim((string) ($data['department'] ?? ''))
-                ?: ($role === User::ROLE_DND ? 'Dealers Network Development' : 'Information Technology Department');
+                ?: User::defaultDepartmentForRole($role);
             $areaCode = strtoupper(trim((string) ($data['area_code'] ?? '')));
             $branchCode = strtoupper(trim((string) ($data['primary_branch_code'] ?? '')));
             $status = strtolower(trim((string) ($data['status'] ?? 'active'))) ?: 'active';
@@ -497,9 +508,7 @@ class UserManagementController extends Controller
         $isAllAccess = $data['system_role'] === User::ROLE_SYSTEM_ADMIN;
         $temporaryPassword = Str::password(12);
 
-        $defaultDepartment = $data['system_role'] === User::ROLE_DND
-            ? 'Dealers Network Development'
-            : 'Information Technology Department';
+        $defaultDepartment = User::defaultDepartmentForRole($data['system_role']);
 
         $user = DB::transaction(function () use ($request, $data, $isAllAccess, $temporaryPassword, $defaultDepartment) {
             $primaryBranch = $isAllAccess ? null : $this->lockBranches(
@@ -543,9 +552,7 @@ class UserManagementController extends Controller
         $data = $request->validated();
         $isAllAccess = $data['system_role'] === User::ROLE_SYSTEM_ADMIN;
 
-        $defaultDepartment = $data['system_role'] === User::ROLE_DND
-            ? 'Dealers Network Development'
-            : 'Information Technology Department';
+        $defaultDepartment = User::defaultDepartmentForRole($data['system_role']);
 
         DB::transaction(function () use ($request, $user, $data, $isAllAccess, $defaultDepartment) {
             $primaryBranch = $isAllAccess ? null : $this->lockBranches(

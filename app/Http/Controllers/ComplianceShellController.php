@@ -15,6 +15,12 @@ class ComplianceShellController extends Controller
 
         $modules = [
             [
+                'key' => 'permits_licenses',
+                'title' => 'Permits & Licenses',
+                'description' => 'Legal company VAT/SEC/GIS repository, dealership site permits, address verification, green prerequisite gate, and business permit applications.',
+                'enabled' => (bool) config('compliance.features.permits_licenses', true),
+            ],
+            [
                 'key' => 'compliance_audits',
                 'title' => 'Compliance Audits',
                 'description' => 'Scheduled and ad-hoc dealership compliance inspections, scoring criteria, and evidence review.',

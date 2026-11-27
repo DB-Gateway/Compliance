@@ -18,7 +18,12 @@
     }
 
     $isFilled = $filled || $variant === 'filled';
-    $classes = trim('ui-textarea'.($isFilled ? ' ui-textarea-filled' : ''));
+    $isSurface = $variant === 'surface';
+    $classes = trim(implode(' ', array_filter([
+        'ui-textarea',
+        $isFilled ? 'ui-textarea-filled' : null,
+        $isSurface ? 'ui-textarea-surface' : null,
+    ])));
 @endphp
 
 <textarea

@@ -126,7 +126,7 @@
 
         .gateway-input {
             width: 100%;
-            height: 52px;
+            min-height: 52px;
             border: 1px solid #cbd5e1;
             border-radius: 8px;
             background: #f8fafc;
@@ -200,6 +200,12 @@
             text-align: center;
             line-height: 1.7;
             margin-top: 26px;
+        }
+
+        @media (max-width: 640px) {
+            .gateway-input {
+                font-size: 1rem;
+            }
         }
 
         @media (max-width: 520px) {

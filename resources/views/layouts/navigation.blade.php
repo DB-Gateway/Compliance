@@ -1,9 +1,3 @@
-@php
-    $user = auth()->user();
-    $isAdmin = $user->isSystemAdministrator();
-    $dashboardRoute = $isAdmin ? route('admin.dashboard') : route('dashboard');
-@endphp
-
 <button type="button" class="gateway-mobile-menu-button" id="mobileMenuButton"
     aria-label="Open navigation" aria-expanded="false" aria-controls="gatewaySidebar"><x-icons.menu /></button>
 <button type="button" class="gateway-mobile-menu-overlay" id="mobileMenuOverlay"
@@ -25,60 +19,57 @@
         </div>
     </div>
 
-    <nav class="gateway-menu">
-        <a class="gateway-menu-link {{ request()->routeIs('dashboard', 'admin.dashboard') ? 'is-active' : '' }}" href="{{ $dashboardRoute }}">
+    <nav class="gateway-menu" aria-label="Main">
+        @php
+            $dashboardRoute = $user->isSystemAdministrator() ? 'admin.dashboard' : 'dashboard';
+            $dashboardActive = request()->routeIs($dashboardRoute);
+        @endphp
+
+        <a class="gateway-menu-link {{ $dashboardActive ? 'is-active' : '' }}" href="{{ route($dashboardRoute) }}"
+            @if ($dashboardActive) aria-current="page" @endif>
             <span class="gateway-menu-icon"><x-icons.house /></span><span>Dashboard</span>
         </a>
 
-        <span class="gateway-menu-label">COMPLIANCE</span>
+        @if ($user->hasRole(\App\Models\User::ROLE_DND, \App\Models\User::ROLE_SYSTEM_ADMIN))
+            @php
+                $dealerDevActive = request()->routeIs('dnd.dealer-development.*');
+            @endphp
+            <span class="gateway-menu-label">DND</span>
 
-        <a class="gateway-menu-link {{ request()->routeIs('compliance.*') ? 'is-active' : '' }}" href="{{ route('compliance.index') }}">
-            <span class="gateway-menu-icon"><x-icons.clipboard-list /></span><span>Compliance Hub</span>
-        </a>
-
-        @unless ($isAdmin)
-            <a class="gateway-menu-link {{ request()->routeIs('dealer-network.*') ? 'is-active' : '' }}" href="{{ route('dealer-network.index') }}">
-                <span class="gateway-menu-icon"><x-icons.map-pin /></span><span>Dealer Network</span>
+            <a
+                class="gateway-menu-link {{ $dealerDevActive ? 'is-active' : '' }}"
+                href="{{ route('dnd.dealer-development.index') }}"
+                @if ($dealerDevActive) aria-current="page" @endif
+            >
+                <span class="gateway-menu-icon"><x-icons.building-2 /></span>
+                <span>Dealer Development</span>
             </a>
-        @endunless
+        @endif
 
-        @if ($isAdmin)
-            <span class="gateway-menu-label">ADMINISTRATION</span>
+        @if (config('compliance.features.permits_licenses', true) && $user->hasRole(\App\Models\User::ROLE_PERMITS_LICENSES, \App\Models\User::ROLE_SYSTEM_ADMIN))
+            @php
+                $sitePermitsActive = request()->routeIs('permits-licenses.sites.*');
+                $corporateDocsActive = request()->routeIs('permits-licenses.corporate-documents.*');
+            @endphp
+            <span class="gateway-menu-label">PERMITS &amp; LICENSES</span>
 
-            <a class="gateway-menu-link {{ request()->routeIs('admin.areas-branches.*', 'admin.branches.*') ? 'is-active' : '' }}"
-                href="{{ route('admin.areas-branches.index') }}">
-                <span class="gateway-menu-icon"><x-icons.map-pin /></span>
-                <span>Areas &amp; Branches</span>
-            </a>
-
-            <a class="gateway-menu-link {{ request()->routeIs('admin.users.*') ? 'is-active' : '' }}"
-                href="{{ route('admin.users.index') }}">
-                <span class="gateway-menu-icon"><x-icons.users /></span>
-                <span>User Management</span>
-            </a>
-
-            <a class="gateway-menu-link {{ request()->routeIs('admin.roles.*') ? 'is-active' : '' }}"
-                href="{{ route('admin.roles.index') }}">
+            <a
+                class="gateway-menu-link {{ $sitePermitsActive ? 'is-active' : '' }}"
+                href="{{ route('permits-licenses.sites.index') }}"
+                @if ($sitePermitsActive) aria-current="page" @endif
+            >
                 <span class="gateway-menu-icon"><x-icons.shield /></span>
-                <span>Role Management</span>
+                <span>Site Permits</span>
             </a>
 
-            <a class="gateway-menu-link {{ request()->routeIs('admin.audit-logs.*') ? 'is-active' : '' }}"
-                href="{{ route('admin.audit-logs.index') }}">
+            <a
+                class="gateway-menu-link {{ $corporateDocsActive ? 'is-active' : '' }}"
+                href="{{ route('permits-licenses.corporate-documents.index') }}"
+                @if ($corporateDocsActive) aria-current="page" @endif
+            >
                 <span class="gateway-menu-icon"><x-icons.scroll-text /></span>
-                <span>Audit Logs</span>
+                <span>Corporate Documents</span>
             </a>
-
-            <a class="gateway-menu-link {{ request()->routeIs('admin.settings.*') ? 'is-active' : '' }}"
-                href="{{ route('admin.settings.index') }}">
-                <span class="gateway-menu-icon"><x-icons.settings /></span>
-                <span>System Settings</span>
-            </a>
-
-            <button type="button" class="gateway-menu-link gateway-reset-db-btn" id="openResetDbModalBtn" onclick="openResetDatabaseModal()" title="Reset Database">
-                <span class="gateway-menu-icon gateway-reset-db-icon"><x-icons.database-backup /></span>
-                <span>Reset Database</span>
-            </button>
         @endif
 
         <span class="gateway-menu-label">ACCOUNT</span>

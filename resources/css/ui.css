@@ -242,7 +242,7 @@
         gap: 4px;
         margin-bottom: 6px;
         color: #33465f;
-        font-size: 12px;
+        font-size: var(--ui-type-caption);
         font-weight: 700;
         line-height: 1.35;
     }
@@ -259,19 +259,26 @@
         width: 100%;
         min-height: 40px;
         padding: 8px 11px;
-        border: 1px solid var(--ui-border-strong);
+        border: 1px solid var(--ui-input-border, #cbd5e1);
         border-radius: 7px;
-        background-color: var(--ui-surface);
+        background-color: var(--ui-input-bg, #f8fafc);
         color: var(--ui-ink);
         font-family: var(--ui-font-sans);
-        font-size: 13px;
+        font-size: var(--ui-type-control);
         line-height: 1.45;
         box-sizing: border-box;
-        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .ui-input:hover,
+    .ui-select:hover,
+    .ui-textarea:hover {
+        background-color: var(--ui-input-hover-bg, #f1f5f9);
+        border-color: var(--ui-input-hover-border, #94a3b8);
     }
 
     .ui-select {
-        height: 40px;
+        height: auto;
         appearance: none;
         -webkit-appearance: none;
         padding-right: 34px;
@@ -285,11 +292,27 @@
     .ui-select:focus,
     .ui-textarea:focus {
         outline: none;
+        background-color: var(--ui-input-focus-bg, #ffffff);
         border-color: var(--ui-cobalt-600);
         box-shadow: 0 0 0 3px var(--ui-focus-ring);
     }
 
-    .ui-filter-control-active {
+    .ui-input-surface,
+    .ui-select-surface,
+    .ui-textarea-surface {
+        background-color: var(--ui-surface);
+        border-color: var(--ui-border-strong);
+    }
+
+    .ui-input-surface:hover,
+    .ui-select-surface:hover,
+    .ui-textarea-surface:hover {
+        background-color: var(--ui-surface);
+        border-color: var(--ui-input-hover-border, #94a3b8);
+    }
+
+    .ui-filter-control-active,
+    .ui-filter-control-active:hover {
         border-color: var(--ui-cobalt-600);
         background-color: var(--ui-cobalt-soft);
         color: var(--ui-cobalt-700);
@@ -308,6 +331,14 @@
     .ui-file-input[aria-invalid="true"] {
         border-color: var(--ui-crimson-500);
         background: #fffafb;
+    }
+
+    @media (max-width: 640px) {
+        .ui-input,
+        .ui-select,
+        .ui-textarea {
+            font-size: 1rem;
+        }
     }
 
     .ui-textarea {
@@ -350,16 +381,16 @@
     }
 
     .ui-field-hint {
-        margin: 5px 0 0;
+        margin: 4px 0 0;
         color: var(--ui-ink-subtle);
-        font-size: 11.5px;
+        font-size: var(--ui-type-caption);
         line-height: 1.45;
     }
 
     .ui-field-error {
-        margin: 5px 0 0;
+        margin: 4px 0 0;
         color: var(--ui-crimson-500);
-        font-size: 11.5px;
+        font-size: var(--ui-type-caption);
         font-weight: 600;
         line-height: 1.4;
     }
@@ -949,7 +980,7 @@
     .ui-page-header-title {
         margin: 0;
         color: var(--ui-ink-strong);
-        font-size: 24px;
+        font-size: var(--ui-type-page-title);
         font-weight: 800;
         letter-spacing: -0.35px;
         line-height: 1.2;
@@ -1177,8 +1208,8 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 14px;
-        padding: 10px 15px;
+        gap: 12px;
+        padding: 12px 20px;
         border-bottom: 1px solid var(--ui-divider);
         background: var(--ui-surface);
     }
@@ -1216,16 +1247,17 @@
     .ui-panel-title {
         margin: 0;
         color: var(--ui-ink-strong);
-        font-size: 16px;
+        font-size: var(--ui-type-panel-title);
         font-weight: 800;
         line-height: 1.3;
     }
 
     .ui-panel-subtitle {
-        margin: 3px 0 0;
+        margin: 4px 0 0;
         color: var(--ui-ink-muted);
-        font-size: 13px;
-        line-height: 1.45;
+        max-width: 70ch;
+        font-size: var(--ui-type-body);
+        line-height: 1.5;
     }
 
     .ui-panel-actions {

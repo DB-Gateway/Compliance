@@ -1,6 +1,6 @@
 # Gateway Compliance Management System (GW-CMS)
 
-Laravel application shell for the **Gateway Compliance Management System**. It currently provides **System Administrator** and **DND (Dealers Network Development)** accounts, the Gateway login and sign-up shell, the navy sidebar shell, full `<x-ui.*>` / `<x-icons.*>` design system, organization master data, and administration tools—with compliance business rules structured cleanly for upcoming domain specs.
+Laravel application shell for the **Gateway Compliance Management System**. It currently provides **System Administrator** and **DND (Dealers Network Development)** accounts, the Gateway login page, the navy sidebar shell, full `<x-ui.*>` / `<x-icons.*>` design system, organization master data, and administration tools—with compliance business rules structured cleanly for upcoming domain specs.
 
 ## Stack
 
@@ -14,9 +14,9 @@ Laravel application shell for the **Gateway Compliance Management System**. It c
 
 ## What Is Included
 
-- **Gateway Login & Sign-Up Shell**:
+- **Gateway Login**
   - Animated dark Gateway login page (`public/css/login-des.css`) with lowercase unique username authentication, password visibility toggle, remember me, forgot/reset password, and local-only Demo Accounts quick-fill panel.
-  - Matching Gateway Sign Up shell (`GET /register`, `POST /register`) scoped to allowed registration roles (currently `dnd`), never permitting self-registration as `system_admin`, with configurable approval and feature-enable switches in `config/compliance.php`.
+  - System Administrators create and import accounts in User Management (`/admin/users`).
 - **Accounts & Security Rules**:
   - Active roles: `system_admin` (**System Administrator**) and `dnd` (**DND (Dealers Network Development)**), stored in an extensible `string(50)` column so additional compliance roles can be added without schema changes.
   - Forced first-login password change (`must_change_password` + `password.changed` middleware).
@@ -39,7 +39,7 @@ composer install
 npm install
 copy .env.example .env          # skip if .env already exists
 php artisan key:generate
-# Set CMS_ADMIN_BOOTSTRAP_PASSWORD and CMS_DND_BOOTSTRAP_PASSWORD in .env
+# Set CMS_ADMIN_BOOTSTRAP_PASSWORD in .env
 # Create the MySQL database `gateway_cms`
 php artisan migrate --seed
 php artisan storage:link
@@ -61,17 +61,16 @@ For hot reload + queue + log tail:
 composer dev
 ```
 
-## Default Accounts (Seeded via `.env` bootstrap passwords)
+## Initial administrator
 
 | Role | Username | Email | Department | First-Login Password Change |
 |---|---|---|---|---|
 | **System Administrator** | `admin` | `admin@gateway.ph` | Information Technology Department | Required (`must_change_password = true`) |
-| **DND (Dealers Network Development)** | `dnd` | `dnd@gateway.ph` | Dealers Network Development | Ready (`must_change_password = false`) |
 
 ## Business Rules & Extension Points
 
 Upcoming Compliance Management business rules are intentionally separated into:
-- `config/compliance.php` — registration shell toggles, role metadata, SLA defaults, and feature gates (`compliance_audits`, `dealer_checklists`, `corrective_actions`, `workflow_notifications`, `document_exports`).
+- `config/compliance.php` — role metadata, SLA defaults, and feature gates (`compliance_audits`, `dealer_checklists`, `corrective_actions`, `workflow_notifications`, `document_exports`).
 - `docs/agent/business-rules.md` — active baseline rules and pending domain rule slots.
 - `docs/specs/_template.md` — specification template for upcoming compliance increments.
 

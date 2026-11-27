@@ -12,7 +12,12 @@ class DatabaseSeeder extends Seeder
             AreaBranchMasterSeeder::class,
             DepartmentMasterSeeder::class,
             AdminUserSeeder::class,
-            DndUserSeeder::class,
         ]);
+
+        if (filled(config('auth.permits_licenses_bootstrap_password'))) {
+            $this->call([
+                PermitsLicensesUserSeeder::class,
+            ]);
+        }
     }
 }

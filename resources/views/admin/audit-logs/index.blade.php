@@ -25,22 +25,22 @@
         }
 
         .audit-table th {
-            padding: 13px 14px;
+            padding: 12px 16px;
             border-bottom: 1px solid #e7edf5;
             color: #657895;
             background: #f8fafc;
-            font-size: 11px;
+            font-size: 10px;
             font-weight: 800;
-            letter-spacing: .4px;
+            letter-spacing: .45px;
             text-align: left;
             text-transform: uppercase;
         }
 
         .audit-table td {
-            padding: 14px;
+            padding: 13px 16px;
             border-bottom: 1px solid #edf1f6;
             color: #33455f;
-            font-size: 13px;
+            font-size: 12.5px;
             vertical-align: top;
         }
 
@@ -70,7 +70,7 @@
         }
 
         .audit-empty {
-            padding: 45px 20px;
+            padding: 36px 20px;
             color: #8290a4;
             font-size: 13px;
             text-align: center;

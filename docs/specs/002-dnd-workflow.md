@@ -1,0 +1,118 @@
+# SPEC-002 — Dealer Network Development workflow
+
+**Status:** In review. Extracted from the [GW-CMS v0.3 requirements baseline](001-compliance-workflows-v0.3.md). The primary workbook is `compliance workfile_2_organized.xlsx`, Sheet1 rows 2–51, with billing examples on Sheet3 and rent examples on the lease escalation sheet.
+
+## 1. Workflow at a glance
+
+| Track | First action | What follows |
+|---|---|---|
+| Dealership application | DND opens the site with the operating name and applicant company. | Submit the business plan, record distributor approval and receipt of the Notice of Award, submit the complete company package, then track the executed Dealer Agreement. Documents can be collected as they arrive. |
+| Lease | Enter available site and lease details. | Track terms, rent increases, expiry and renewal independently of distributor approval. |
+| Project Plan & Billing | Record project type and inspections. | Track bids, award and building permit before construction starts. Record progress billings during construction. Gateway acceptance of the Certificate of Completion gates final billing. |
+
+## 2. Access and ownership
+
+DND provisionally has network-wide access to create, view and update proposals, browse the Dealer Network and download applicant-company documents. DND may create a company with its legal name and address and immediately use it. BIR maintains financial statements. Permits & Licenses maintains VAT, SEC and GIS records. Personal IDs in the company folder are restricted to Sales Support.
+
+Only a System Administrator creates accounts. Each has one role. Each distributor organization has one active login and may view or download only the exact versions explicitly submitted to it. DND records decisions communicated outside GW-CMS.
+
+The DND creator becomes the responsible staff member for the site. The owner can transfer responsibility to another active DND user. Record who transferred it and when. Future project and lease reminders follow the new owner. If the owner is deactivated or suspended, flag the site for reassignment and route reminders that fall due to System Administrators until reassignment. Network-wide proposal editing and individual reminder ownership are separate rules.
+
+## 3. DND site entry
+
+The DND entry has four sections in display order: **Dealer Info, Documents, Lease Details, Project Plan & Billing**. Dealer Info and Documents together cover the Dealership Application. DND first identifies the site, then tracks the distributor milestones in Documents. Once the site exists, lease and project work can progress independently while distributor work is pending. Only the prerequisites for a particular action gate that action. Permits & Licenses, BIR, Inventory and Sales Support retain their own responsibilities.
+
+### Dealer Info
+
+Group the fields under site identity and ownership, company profile and facility details. Show the responsible DND user and handover recorded under section 2.
+
+**Identity.** DND may create a site using only its dealership operating name and applicant legal company, before any branch directory entry or business plan exists. Start in whichever section has information ready. Each site has one applicant company. A company may cover many sites. A satellite at a second address gets its own entry. It may begin as a draft before its parent exists, but must link to one main facility before leaving draft. A main facility can have several satellites. Parent and satellite must share the applicant company and may have different operating names or areas.
+
+DND records main/satellite type and facility classification. Workbook choices are 3S, 2S, 1S, Mall Inline, Car Display only, Service only and Stock Yard. The distributor approves 3S, 2S and 1S classifications. DND records workshop presence for non-3S sites and may add remarks.
+
+### Documents
+
+#### a. Business Plan
+
+DND may start during preparation. For each submission, DND selects the receiving distributor and attaches the exact copy sent. The distributor communicates decisions outside GW-CMS. DND tracks Submitted, Revision requested and Approved by distributor. Record requested changes against the submitted version and preserve each resubmission on the same site entry. DND may record approval before the final copy arrives. Designate an unchanged approved version as final or upload the approved copy. Decline and reapplication are outside initial scope.
+
+#### b. Notice of Award
+
+After distributor approval, DND confirms receipt and uploads the notice. A pending final business plan upload does not block this milestone or submission of the complete company package.
+
+#### c. Secretary’s Certificate or Board Resolution
+
+DND uploads either a signed, notarized Secretary’s Certificate or a signed, notarized Board Resolution to satisfy this single authorization requirement. For a Secretary’s Certificate, GW-CMS generates the draft with the applicant company and authorized signatory’s full name for signing and notarization outside the system. When reusing either document, DND confirms it belongs to the same legal company and its wording covers the application and signatory.
+
+#### d. Financial Statement
+
+BIR maintains the applicant company’s statements by reporting period end date. The latest period determines the latest statement. BIR explicitly marks a correction for the same period as a replacement. If a selected statement is replaced before submission, alert DND and record the version actually sent.
+
+#### e. VAT Registration (Form 2303)
+
+Permits & Licenses maintains the file for the legal company. DND selects the applicable version for the site’s distributor submission.
+
+#### f. SEC Registration
+
+Permits & Licenses maintains the applicant company’s SEC registration. DND selects its version for the submission.
+
+#### g. General Information Sheet (GIS)
+
+Permits & Licenses maintains the applicant company’s GIS. DND selects its version separately from the SEC registration.
+
+#### h. Requirement Submission to Distributor
+
+This part records the submission milestone. DND may assemble documents as they arrive. Following receipt of the Notice of Award, record submission once the complete package has actually been sent. The package requires one executed authorization from part c and each document in parts d through g. Confirm the recipient and preserve the exact versions sent. The receiving distributor gets an in-app notice for each submission or resubmission, including revised business plans. Whether the package must go to the business plan recipient remains open.
+
+#### i. Dealer Agreement
+
+DND records receipt of the final draft. Complete the item after authorized signature, notarization and upload of the executed agreement. Lease work, project planning and the initial inspection may proceed while it is pending.
+
+### Create New Entry availability
+
+Dealer Information and Documents are available now. Show Lease Details, Project Plan & Billing, and Review together as Upcoming. Only available sections contribute to progress or accept navigation. Saving Documents keeps the officer in Documents. A draft may omit Business Plan status. Saving Documents requires its status, and approval may be recorded before attaching the final copy. Show the remaining document milestones while the officer works.
+
+All three file fields on Create New Entry use the same full-width dropzone. Each shows its accepted formats, supports the native file chooser and displays the selected filename with a remove action. The final Business Plan field follows the existing approval visibility rule.
+
+Business Plan, distributor dispatch and Dealer Agreement dates are read-only and follow their status changes in the configured compliance timezone. Clearing Business Plan status, choosing Not Yet, or returning an agreement to Pending Final Draft clears its date. Saving other edits preserves existing dates.
+
+### Lease Details
+
+Lease-expiry and construction-deadline reminders use in-app notifications only for the initial release.
+
+**Lease record.** Capture the contract, tax declaration, real property tax (RPT) document, lease-based site address, city, region, lot area in square metres, site plan, start and end dates, and initial monthly rent. Workbook regions are NCR Districts 1–4, North and South Luzon, Visayas, and North and South Mindanao. Calculate lease duration and remaining period. The company’s legal address and the site’s permit reference address serve different purposes.
+
+DND records each increase’s percentage and effective lease month. Count months from the lease start date and apply each percentage to the monthly rent immediately before that increase. Show the applicable rent over the lease term, including split-rate years. For a lease beginning 15 January 2026, month five of year two begins 15 May 2027. The example sheet’s 5% annual increase is illustrative.
+
+Send in-app reminders to the site owner 12, 9, 6 and 3 months before expiry. DND records Renew, Extend or End. An intention to renew or extend leaves reminders tied to the current term until the signed agreement and new end date are recorded. A signed renewal or extension creates a term on the same site and retains prior documents, dates, rates and increases. End keeps the term active through its end date and preserves the site and its history afterward.
+
+### Project Plan & Billing
+
+#### Project Plan
+
+Choose Renovation or Ground-up construction. Gateway or the architect conducts the initial site inspection. DND records who conducted it, completion and the uploaded report. Record architectural approval by Gateway or the distributor, as applicable, and upload final plans. Track participating contractors, contractor site inspections and reports, bid proposals, bid comparison, selected contractor and award reason. The winner must have a proposal on file. One bid is sufficient when the single-bid circumstance and selection reason are recorded. Attach the comparison for multiple bids. Provisionally, each project has at most one award.
+
+**Construction milestones.** Starting construction requires the recorded contractor award plus the building permit number, permit date and uploaded permit. DND records the target completion date at start and the actual end date when work finishes. A revised target requires a reason and preserves the original target. Use the revised date for reminders and overdue status. Send the responsible DND user an in-app reminder two calendar months before target completion, or immediately if the target is entered inside that window. Skip it when actual completion is already recorded. An unfinished project shows Overdue after its target passes, without daily notices.
+
+Turnover follows the actual project end date and requires all punch-list items resolved. DND can record turnover while the occupancy permit is pending. Record the occupancy permit number, date and file for the business permit prerequisite. Mechanical, electrical, structural, plumbing and electronics each have a compliance check and plan upload. Gateway acceptance of the Certificate of Completion requires all applicable disciplines complete with plans on file. Upload the certificate and record acceptance before final billing.
+
+#### Billing
+
+DND records each contractor Statement of Account (SOA), its date, newly billed amount and document. Progress billing can occur during construction. For a cumulative statement enter only the increment. Track paid and outstanding amounts per SOA and across the project. An SOA can receive instalments. Record payment evidence. One voucher can cover several SOAs of the same contractor on the same project, allocating the payment across them and counting the payment once. After certificate acceptance, the final statement may have zero newly billed. Outstanding amounts remain on their original SOAs.
+
+## Review (site overview)
+
+Recommended contents for review: show the saved site information, document and milestone status, and any prerequisites blocking a specific action. Link back to the section that owns the item. For example, Billing can show that final billing is waiting for Gateway acceptance and link to the Certificate of Completion within Project Plan & Billing. Review introduces no site-wide completion or approval gate.
+
+## Handoffs and open decisions
+
+The lease contract, tax declaration, RPT document, building permit and occupancy permit feed the business permit checklist. Permits & Licenses can collect other requirements in parallel. Starting the business permit application requires every applicable green item to be complete and each permitted exception resolved. Sales Support reuses the DND site address. See the system baseline for permit address comparisons, document access and downstream submission rules.
+
+Confirm whether company-owned sites are in scope and whether the company package must go to the distributor that received the business plan. The initial defaults are network-wide DND coverage and one contractor award per project. Neither formal acceptance of the package before agreement issuance nor return delivery of the executed agreement has been confirmed. The milestone for designating the dealership itself distributor-approved also remains open.
+
+## Verification scenarios
+
+- Create a proposed site using only the dealer name and applicant company. Open Lease Details or Project Plan & Billing while distributor work is pending. Check satellite parent rules and owner handover.
+- Exercise revision, unchanged approved plans, award receipt while the final plan upload is pending, exact-version sharing, corrected financial statements and distributor isolation.
+- Check mid-year rent escalation, reminders during pending renewal, term history and reminder reassignment when an owner is inactive.
+- Check single-bid award, construction start prerequisites, revised targets, turnover with an outstanding occupancy permit, instalments, voucher allocations and final billing after certificate acceptance.

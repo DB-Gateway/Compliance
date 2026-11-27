@@ -24,8 +24,8 @@
             padding: 6px 0;
             border-bottom: 1px solid var(--ui-divider, #e8eef6);
         }
-        .coverage-list li > span { font-size: 12px; line-height: 1.4; }
-        .coverage-list small { color: #547a9a; font-size: 10px; line-height: 1.4; text-align: right; }
+        .coverage-list li > span { font-size: 12.5px; line-height: 1.4; }
+        .coverage-list small { color: #547a9a; font-size: 11.5px; line-height: 1.4; text-align: right; }
         .coverage-empty { color: var(--ui-ink-muted, #526482); font-size: 0.8125rem; }
     </style>
 

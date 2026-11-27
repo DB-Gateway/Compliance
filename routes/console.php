@@ -1,9 +1,11 @@
 <?php
 
 use App\Services\DatabaseResetService;
+use App\Services\PermitsLicenses\PermitReminderDispatcher;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
@@ -24,3 +26,14 @@ Artisan::command('database-reset:retry-cleanup {resetId}', function (DatabaseRes
 
     return 1;
 })->purpose('Retry file cleanup for one committed database reset');
+
+Artisan::command('compliance:dispatch-permit-reminders', function (PermitReminderDispatcher $dispatcher): int {
+    $result = $dispatcher->dispatch();
+    $this->info("Dispatched {$result['dispatched']} permit reminder(s) to {$result['recipients']} recipient(s).");
+
+    return 0;
+})->purpose('Dispatch deduplicated Permits & Licenses expiry reminder notifications');
+
+Schedule::command('compliance:dispatch-permit-reminders')
+    ->dailyAt('08:00')
+    ->timezone(config('compliance.sla.timezone', 'Asia/Manila'));

@@ -5,21 +5,16 @@ use App\Models\User;
 return [
     /*
     |--------------------------------------------------------------------------
-    | Self-Registration Shell Policy
+    | Account Provisioning Policy (SPEC-001 §2)
     |--------------------------------------------------------------------------
     |
-    | Controls how the public Sign Up shell behaves. Business rules (such as
-    | mandatory administrator approval, allowed signup roles, or disabling
-    | self-registration) can be tightened here once policies are finalized.
+    | Public self-registration is removed. System Administrators and bootstrap
+    | code seeders are the sole account creators.
     |
     */
-    'registration' => [
-        'enabled' => filter_var(env('CMS_REGISTRATION_ENABLED', true), FILTER_VALIDATE_BOOL),
-        'default_role' => User::ROLE_DND,
-        'allowed_roles' => [
-            User::ROLE_DND,
-        ],
-        'require_approval' => filter_var(env('CMS_REGISTRATION_REQUIRE_APPROVAL', false), FILTER_VALIDATE_BOOL),
+    'provisioning' => [
+        'mode' => 'admin_only',
+        'public_signup_enabled' => false,
     ],
 
     /*
@@ -37,24 +32,25 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Planned Compliance Feature Gates (Business Rules Pending)
+    | Compliance Module Feature Gates
     |--------------------------------------------------------------------------
     |
-    | Each compliance module stays gated off until its domain specification,
-    | schema, authorization policy, and approval workflow are approved.
+    | Modules remain gated until their domain specification, schema,
+    | authorization policy, and workflows are approved.
     |
     */
     'features' => [
+        'permits_licenses' => filter_var(env('CMS_PERMITS_LICENSES_ENABLED', true), FILTER_VALIDATE_BOOL),
         'compliance_audits' => filter_var(env('CMS_COMPLIANCE_AUDITS_ENABLED', false), FILTER_VALIDATE_BOOL),
         'dealer_checklists' => filter_var(env('CMS_DEALER_CHECKLISTS_ENABLED', false), FILTER_VALIDATE_BOOL),
         'corrective_actions' => filter_var(env('CMS_CORRECTIVE_ACTIONS_ENABLED', false), FILTER_VALIDATE_BOOL),
-        'workflow_notifications' => filter_var(env('CMS_WORKFLOW_NOTIFICATIONS_ENABLED', false), FILTER_VALIDATE_BOOL),
+        'workflow_notifications' => filter_var(env('CMS_WORKFLOW_NOTIFICATIONS_ENABLED', true), FILTER_VALIDATE_BOOL),
         'document_exports' => filter_var(env('CMS_DOCUMENT_EXPORTS_ENABLED', false), FILTER_VALIDATE_BOOL),
     ],
 
     /*
     |--------------------------------------------------------------------------
-    | Default Operational & SLA Placeholders
+    | Default Operational & SLA Configuration
     |--------------------------------------------------------------------------
     */
     'sla' => [
@@ -75,22 +71,32 @@ return [
     'roles' => [
         User::ROLE_SYSTEM_ADMIN => [
             'name' => 'System Administrator',
-            'scope' => 'Full enterprise access across all areas, branches, user accounts, and system administration.',
+            'scope' => 'Full enterprise access across all areas, branches, user accounts, compliance modules, and system administration.',
             'permissions' => [
                 'Manage user accounts, reset temporary passwords, and configure area/branch assignments',
                 'Maintain organization master data (Areas, Brands, Branches, and Departments)',
-                'Review role definitions, audit trails, and system configuration policies',
+                'Review role definitions, audit trails, system configuration policies, and Permits & Licenses records',
                 'Clear designated compliance files while preserving audit history, master data, and accounts',
             ],
         ],
         User::ROLE_DND => [
             'name' => 'DND (Dealers Network Development)',
-            'scope' => 'Dealers Network Development workspace for dealership network oversight and upcoming compliance workflows.',
+            'scope' => 'Dealers Network Development workspace for dealership network oversight and distributor application workflows.',
             'permissions' => [
-                'Access the DND Compliance Dashboard and Compliance Hub shell',
+                'Access the DND Compliance Dashboard, Dealer Development workspace, and Compliance Hub',
                 'Browse the Gateway dealer network directory across areas, branches, and brands',
-                'Receive compliance alerts and notifications once workflow rules are enabled',
-                'Manage personal profile information and account password',
+                'Read and download corporate VAT Form 2303, SEC Registration, and GIS files for distributor submissions',
+                'Receive compliance alerts and manage personal profile information and account password',
+            ],
+        ],
+        User::ROLE_PERMITS_LICENSES => [
+            'name' => 'Permits & Licenses',
+            'scope' => 'Network-wide legal company document repository, dealership site permits, green prerequisite gate, and business permit applications.',
+            'permissions' => [
+                'Maintain versioned legal company VAT Registration (Form 2303), SEC Registration, and GIS files',
+                'Manage dealership site permits, address verification reviews, applicability decisions, DTI/CGLI/Bond, and Site BIR OCN/TIN',
+                'Start, submit, resubmit, and record issued Business Permits with separate Receipt and CTC tracking',
+                'Receive automated permit expiry notifications (2-month prompts and 6-month/2-month PCO renewal reminders)',
             ],
         ],
     ],

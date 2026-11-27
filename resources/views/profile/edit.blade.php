@@ -4,14 +4,14 @@
             max-width: 980px;
             margin: 0 auto;
             display: grid;
-            gap: 18px;
+            gap: 16px;
             font-family: var(--ui-font-sans, 'Inter', sans-serif);
         }
 
         .profile-photo-row {
             display: flex;
             align-items: center;
-            gap: 18px;
+            gap: 16px;
             margin-bottom: 22px;
         }
 
@@ -61,7 +61,7 @@
     </style>
 
     <section class="profile-page">
-        <x-ui.page-header
+        <x-ui.page-header class="mb-0"
             eyebrow="ACCOUNT SETTINGS"
             title="My Profile"
             subtitle="Update your account information and profile photo."

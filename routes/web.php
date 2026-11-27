@@ -6,7 +6,11 @@ use App\Http\Controllers\Admin\UserManagementController;
 use App\Http\Controllers\Auth\ChangePasswordController;
 use App\Http\Controllers\ComplianceShellController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Dnd\DealerDevelopmentController;
 use App\Http\Controllers\NotificationsController;
+use App\Http\Controllers\PermitsLicenses\BusinessPermitController;
+use App\Http\Controllers\PermitsLicenses\CorporateDocumentController;
+use App\Http\Controllers\PermitsLicenses\SitePermitWorkspaceController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
 
@@ -56,7 +60,102 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
 
     /*
     |--------------------------------------------------------------------------
-    | Notifications Shell
+    | DND — Dealer Development
+    |--------------------------------------------------------------------------
+    */
+
+    Route::middleware('role:dnd,system_admin')
+        ->prefix('dnd/dealer-development')
+        ->name('dnd.dealer-development.')
+        ->group(function () {
+            Route::get('/', [DealerDevelopmentController::class, 'index'])
+                ->name('index');
+
+            Route::get('/create', [DealerDevelopmentController::class, 'create'])
+                ->name('create');
+
+            Route::post('/', [DealerDevelopmentController::class, 'store'])
+                ->name('store');
+
+            Route::post('/companies', [DealerDevelopmentController::class, 'storeCompany'])
+                ->name('companies.store');
+        });
+
+    /*
+    |--------------------------------------------------------------------------
+    | Permits & Licenses (SPEC-003)
+    |--------------------------------------------------------------------------
+    */
+
+    Route::middleware(['feature:permits_licenses', 'role:permits_licenses,system_admin'])
+        ->prefix('permits-licenses')
+        ->name('permits-licenses.')
+        ->group(function () {
+            Route::get('/corporate-documents', [CorporateDocumentController::class, 'index'])
+                ->name('corporate-documents.index');
+
+            Route::post('/corporate-documents/companies', [CorporateDocumentController::class, 'storeCompany'])
+                ->name('corporate-documents.companies.store');
+
+            Route::post('/corporate-documents', [CorporateDocumentController::class, 'store'])
+                ->name('corporate-documents.store');
+
+            Route::get('/sites', [SitePermitWorkspaceController::class, 'index'])
+                ->name('sites.index');
+
+            Route::post('/sites', [SitePermitWorkspaceController::class, 'store'])
+                ->name('sites.store');
+
+            Route::get('/sites/{site}', [SitePermitWorkspaceController::class, 'show'])
+                ->name('sites.show');
+
+            Route::put('/sites/{site}', [SitePermitWorkspaceController::class, 'update'])
+                ->name('sites.update');
+
+            Route::put('/sites/{site}/prerequisites/{prerequisiteKey}', [SitePermitWorkspaceController::class, 'updateDecision'])
+                ->name('sites.prerequisites.update');
+
+            Route::post('/sites/{site}/permits', [SitePermitWorkspaceController::class, 'storePermit'])
+                ->name('sites.permits.store');
+
+            Route::post('/sites/{site}/permits/{sitePermit}/confirm-address', [SitePermitWorkspaceController::class, 'confirmPermitAddress'])
+                ->name('sites.permits.confirm-address');
+
+            Route::get('/sites/{site}/permits/{sitePermit}/download', [SitePermitWorkspaceController::class, 'downloadPermit'])
+                ->name('sites.permits.download');
+
+            Route::post('/sites/{site}/business-permits', [BusinessPermitController::class, 'store'])
+                ->name('sites.business-permits.store');
+
+            Route::post('/sites/{site}/business-permits/{application}/submit', [BusinessPermitController::class, 'submit'])
+                ->name('sites.business-permits.submit');
+
+            Route::post('/sites/{site}/business-permits/{application}/lgu-correction', [BusinessPermitController::class, 'flagCorrection'])
+                ->name('sites.business-permits.lgu-correction');
+
+            Route::post('/sites/{site}/business-permits/{application}/issue', [BusinessPermitController::class, 'issue'])
+                ->name('sites.business-permits.issue');
+
+            Route::post('/sites/{site}/business-permits/{application}/confirm-address', [BusinessPermitController::class, 'confirmAddress'])
+                ->name('sites.business-permits.confirm-address');
+
+            Route::post('/sites/{site}/business-permits/{application}/receipt', [BusinessPermitController::class, 'recordReceipt'])
+                ->name('sites.business-permits.receipt');
+
+            Route::post('/sites/{site}/business-permits/{application}/ctc', [BusinessPermitController::class, 'recordCtc'])
+                ->name('sites.business-permits.ctc');
+
+            Route::get('/sites/{site}/business-permits/{application}/files/{fileType}', [BusinessPermitController::class, 'downloadFile'])
+                ->name('sites.business-permits.download');
+        });
+
+    Route::middleware(['feature:permits_licenses', 'role:permits_licenses,dnd,system_admin'])
+        ->get('/corporate-documents/{corporateDocument}/download', [CorporateDocumentController::class, 'download'])
+        ->name('corporate-documents.download');
+
+    /*
+    |--------------------------------------------------------------------------
+    | Notifications
     |--------------------------------------------------------------------------
     */
 
@@ -64,6 +163,8 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->name('notifications.index');
     Route::get('/notifications/count', [NotificationsController::class, 'count'])
         ->name('notifications.count');
+    Route::post('/notifications/{notificationId}/read', [NotificationsController::class, 'markRead'])
+        ->name('notifications.item-read');
     Route::post('/notifications/read', [NotificationsController::class, 'markAllRead'])
         ->name('notifications.read');
 

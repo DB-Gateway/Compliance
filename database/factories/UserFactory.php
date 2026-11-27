@@ -50,6 +50,14 @@ class UserFactory extends Factory
         ]);
     }
 
+    public function permitsLicenses(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'system_role' => User::ROLE_PERMITS_LICENSES,
+            'department' => 'Permits And Licenses',
+        ]);
+    }
+
     public function mustChangePassword(): static
     {
         return $this->state(fn (array $attributes) => [

@@ -23,6 +23,12 @@
 
         <main class="gateway-main">
             <header class="gateway-topbar">
+                @isset($topbarHeader)
+                    <div class="gateway-topbar-leading">
+                        {{ $topbarHeader }}
+                    </div>
+                @endisset
+
                 @include('layouts.notifications-popup')
                 <a href="{{ route('profile.edit') }}" class="gateway-user" title="Open My Profile">
                     <div class="gateway-user-avatar">
@@ -162,14 +168,14 @@
         });
     </script>
 
-    @if (auth()->check() && auth()->user()->isSystemAdministrator())
+    @if ($user->isSystemAdministrator() && ($errors->has('reset_password') || session('open_reset_db_modal')))
         <x-ui.dialog
             id="gwResetDatabaseModal"
             eyebrow="DATABASE ADMINISTRATION"
             title="Reset System Database"
             size="sm"
             variant="danger"
-            :open="$errors->has('reset_password') || (bool) session('open_reset_db_modal')"
+            :open="true"
         >
             <x-slot:icon>
                 <x-icons.triangle-alert width="20" height="20" />
@@ -219,23 +225,6 @@
         </x-ui.dialog>
 
         <script>
-            function openResetDatabaseModal() {
-                const modal = document.getElementById('gwResetDatabaseModal');
-                if (!modal) return;
-                if (typeof window.closeMobileMenu === 'function') {
-                    window.closeMobileMenu();
-                }
-                if (typeof modal.showModal === 'function' && !modal.open) {
-                    modal.showModal();
-                } else {
-                    modal.setAttribute('open', 'open');
-                }
-                const pwdInput = document.getElementById('gw_admin_password');
-                if (pwdInput) {
-                    setTimeout(function () { pwdInput.focus(); }, 60);
-                }
-            }
-
             document.addEventListener('DOMContentLoaded', function () {
                 const modal = document.getElementById('gwResetDatabaseModal');
                 const togglePwdBtn = document.getElementById('toggleResetPwdBtn');

@@ -1,6 +1,6 @@
 <x-app-layout :page-title="$pageTitle">
-    <div style="max-width: 1400px; margin: 0 auto; display: grid; gap: 18px;">
-        <x-ui.page-header
+    <div style="max-width: 1400px; margin: 0 auto; display: grid; gap: 16px;">
+        <x-ui.page-header class="mb-0"
             eyebrow="COMPLIANCE WORKSPACE"
             title="Compliance Hub"
         >
@@ -17,7 +17,7 @@
             Compliance modules below are gated in <code>config/compliance.php</code> pending domain business rules.
         </x-ui.alert>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 16px;">
             @foreach ($modules as $module)
                 <x-ui.panel :title="$module['title']">
                     <x-slot:actions>

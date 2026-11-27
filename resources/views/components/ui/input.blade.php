@@ -20,7 +20,12 @@
     }
 
     $isFilled = $filled || $variant === 'filled';
-    $classes = trim('ui-input'.($isFilled ? ' ui-input-filled' : ''));
+    $isSurface = $variant === 'surface';
+    $classes = trim(implode(' ', array_filter([
+        'ui-input',
+        $isFilled ? 'ui-input-filled' : null,
+        $isSurface ? 'ui-input-surface' : null,
+    ])));
 @endphp
 
 <input
