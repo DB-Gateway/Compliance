@@ -3,6 +3,7 @@
 @import './dashboard-cards.css';
 @import './ui.css';
 @import './dealer-development.css';
+@import './permits-licenses-prototype.css';
 
 @tailwind base;
 @tailwind components;

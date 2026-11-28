@@ -1,6 +1,7 @@
 <x-ui.panel
     id="section-documents"
     data-dd-section="documents"
+    disclosure="documents"
     class="dd-section-anchor dd-section-panel"
     x-bind:class="sectionPanelClasses('documents')"
     title="Documents"
@@ -61,12 +62,11 @@
                     </div>
 
                     <div class="ui-field">
-                        <label for="bp_date" class="ui-field-label">Date Updated</label>
-                        <x-ui.input
-                            id="bp_date"
-                            type="date"
-                            x-bind:value="documents.business_plan.date" readonly
-                        />
+                        <label for="bp_date" class="ui-field-label">Date &amp; Time</label>
+                        <p id="bp_date" class="dd-auto-date" aria-live="polite">
+                            <span x-show="statusDateDisplay('business_plan')" x-text="statusDateDisplay('business_plan')" x-cloak></span>
+                            <em class="dd-auto-date-placeholder" x-show="!statusDateDisplay('business_plan')">Auto-Updated</em>
+                        </p>
                     </div>
                 </div>
 
@@ -76,23 +76,64 @@
                     model="documents.business_plan.final_plan_file"
                     accept=".pdf,.ppt,.pptx,.xlsx,.doc,.docx"
                     formats="PDF, PowerPoint, Excel or Word"
+                    on-change="onDocumentFileSelected('business_plan', 'final_plan_file', $event)"
+                    on-remove="clearDocumentFile('business_plan', 'final_plan_file', 'bp_final_file_input')"
                     x-show="isBusinessPlanApproved || documents.business_plan.final_plan_file"
                     x-cloak
                 />
             </div>
         </section>
 
-        <section class="dd-part" aria-labelledby="part-b-secretary-certificate">
+        <section class="dd-part" aria-labelledby="part-b-notice-of-award">
             <div class="dd-part-head">
-                <h3 id="part-b-secretary-certificate" class="dd-part-title">Part B. Secretary Certificate</h3>
-                <button
-                    type="button"
-                    class="dd-template-btn"
-                    @click="openSecretaryCertTemplateModal()"
-                >
-                    <x-icons.download width="14" height="14" />
-                    <span>Download Word Template</span>
-                </button>
+                <h3 id="part-b-notice-of-award" class="dd-part-title">Part B. Notice of Award</h3>
+            </div>
+
+            <div class="dd-part-box">
+                <div class="dd-part-grid-2">
+                    <div class="ui-field">
+                        <label for="noa_status" class="ui-field-label">Notice of Award status</label>
+                        <x-ui.select
+                            id="noa_status"
+                            x-model="documents.notice_of_award.status"
+                            x-bind:disabled="!isNoticeOfAwardUnlocked && documents.notice_of_award.status !== 'received'"
+                            x-bind:aria-describedby="!isNoticeOfAwardUnlocked ? 'noa-status-help' : null"
+                            x-on:change="businessPlanStatusError = ''; updateStatusDate('notice_of_award', $event.target.value)"
+                        >
+                            <option value="pending">Pending Receipt</option>
+                            <option value="received">Received</option>
+                        </x-ui.select>
+                        <p id="noa-status-help" class="text-sm" x-show="!isNoticeOfAwardUnlocked" x-cloak>
+                            Record Business Plan approval and upload the final Business Plan to confirm receipt and attach the notice.
+                        </p>
+                    </div>
+
+                    <div class="ui-field">
+                        <label for="noa_date" class="ui-field-label">Date &amp; Time</label>
+                        <p id="noa_date" class="dd-auto-date" aria-live="polite">
+                            <span x-show="statusDateDisplay('notice_of_award')" x-text="statusDateDisplay('notice_of_award')" x-cloak></span>
+                            <em class="dd-auto-date-placeholder" x-show="!statusDateDisplay('notice_of_award')">Auto-Updated</em>
+                        </p>
+                    </div>
+                </div>
+
+                <x-ui.file-dropzone
+                    id="noa_award_file_input"
+                    title="Upload Notice of Award"
+                    model="documents.notice_of_award.award_file"
+                    accept=".pdf,.png,.jpg,.jpeg"
+                    formats="PDF, PNG or JPEG"
+                    on-change="onDocumentFileSelected('notice_of_award', 'award_file', $event)"
+                    on-remove="clearDocumentFile('notice_of_award', 'award_file', 'noa_award_file_input')"
+                    x-show="isNoticeOfAwardUnlocked || documents.notice_of_award.award_file"
+                    x-cloak
+                />
+            </div>
+        </section>
+
+        <section class="dd-part" aria-labelledby="part-c-secretary-certificate">
+            <div class="dd-part-head">
+                <h3 id="part-c-secretary-certificate" class="dd-part-title">Part C. Secretary Certificate</h3>
             </div>
 
             <div class="dd-part-box">
@@ -102,6 +143,7 @@
                         <x-ui.input
                             id="sc_signatory_name"
                             type="text"
+                            maxlength="200"
                             x-model="documents.secretary_certificate.signatory_name"
                             x-on:input="isDirty = true"
                         />
@@ -118,17 +160,48 @@
                     </div>
 
                     <div class="ui-field">
-                        <label for="sc_notarization_status" class="ui-field-label">Notarization Status</label>
+                        <label for="sc_status" class="ui-field-label">Status</label>
                         <x-ui.select
-                            id="sc_notarization_status"
+                            id="sc_status"
                             x-model="documents.secretary_certificate.notarization_status"
-                            x-on:change="isDirty = true"
+                            x-bind:aria-describedby="!hasSecretaryCertFile && !isSecretaryCertificateCreating ? 'sc-status-help' : null"
+                            x-on:change="updateStatusDate('secretary_certificate', $event.target.value)"
                         >
-                            <option value="pending_notarization">Pending Notarization (In Legal)</option>
-                            <option value="draft_generated">Draft Generated</option>
-                            <option value="notarized">Notarized &amp; Executed</option>
-                            <option value="reused">Reused Same-Company File</option>
+                            <option value="draft_generated">Create</option>
+                            <option value="pending_notarization" selected>Pending</option>
+                            <option value="notarized" x-bind:disabled="!hasSecretaryCertFile && documents.secretary_certificate.notarization_status !== 'notarized'">Signed &amp; notarized</option>
                         </x-ui.select>
+                        <p id="sc-status-help" class="text-sm" x-show="!hasSecretaryCertFile && !isSecretaryCertificateCreating" x-cloak>
+                            Upload the notarized document before marking it Signed &amp; notarized.
+                        </p>
+                    </div>
+
+                    <div class="ui-field">
+                        <label for="sc_date" class="ui-field-label">Date &amp; Time</label>
+                        <p id="sc_date" class="dd-auto-date" aria-live="polite">
+                            <span x-show="statusDateDisplay('secretary_certificate')" x-text="statusDateDisplay('secretary_certificate')" x-cloak></span>
+                            <em class="dd-auto-date-placeholder" x-show="!statusDateDisplay('secretary_certificate')">Auto-Updated</em>
+                        </p>
+                    </div>
+
+                    <div class="ui-field-full dd-repo-list" x-show="isSecretaryCertificateCreating" x-cloak>
+                        <div class="dd-repo-row">
+                            <div class="dd-repo-row-main">
+                                <x-icons.file-text width="18" height="18" class="shrink-0" />
+                                <span class="dd-repo-title min-w-0 break-words">{{ $secretaryCertificateFilename }}</span>
+                            </div>
+
+                            <div class="dd-repo-row-actions flex-wrap">
+                                <x-ui.button type="button" variant="secondary" size="sm" data-dialog-open="secCertDraftDialog" aria-haspopup="dialog">
+                                    <x-slot:icon><x-icons.eye width="15" height="15" /></x-slot:icon>
+                                    Preview
+                                </x-ui.button>
+                                <x-ui.button type="button" variant="secondary" size="sm" data-filename="{{ $secretaryCertificateFilename }}" x-on:click="downloadSecretaryCertificate($el.dataset.filename)" x-bind:disabled="isDownloadingSecretaryCertificate">
+                                    <x-slot:icon><x-icons.download width="15" height="15" /></x-slot:icon>
+                                    Download
+                                </x-ui.button>
+                            </div>
+                        </div>
                     </div>
 
                     <x-ui.file-dropzone
@@ -137,14 +210,18 @@
                         model="documents.secretary_certificate.notarized_file"
                         accept=".pdf,.png,.jpg,.jpeg"
                         formats="PDF, PNG or JPEG"
+                        on-change="onDocumentFileSelected('secretary_certificate', 'notarized_file', $event)"
+                        on-remove="clearDocumentFile('secretary_certificate', 'notarized_file', 'sc_notarized_file_input')"
+                        x-show="!isSecretaryCertificateCreating"
+                        x-cloak
                     />
                 </div>
             </div>
         </section>
 
-        <section class="dd-part" aria-labelledby="part-c-other-documents">
+        <section class="dd-part" aria-labelledby="part-d-other-documents">
             <div class="dd-part-head">
-                <h3 id="part-c-other-documents" class="dd-part-title">Part C. Other Documents</h3>
+                <h3 id="part-d-other-documents" class="dd-part-title">Part D. Other Documents</h3>
             </div>
 
             <div class="dd-repo-list" role="list" aria-label="Verified corporate documents">
@@ -175,7 +252,7 @@
                 </template>
             </div>
 
-            <div class="dd-dispatch-bar">
+            <div class="dd-part-box dd-dispatch-bar">
                 <div class="dd-dispatch-label">
                     <strong>Have all corporate documents been dispatched to the Distributor?</strong>
                 </div>
@@ -203,21 +280,22 @@
                         <span>Not Yet</span>
                     </label>
 
-                    <x-ui.input
+                    <p
                         id="other_docs_dispatched_date"
-                        type="date"
-                        class="dd-dispatch-date"
+                        class="dd-auto-date dd-dispatch-auto-date"
                         aria-label="Date dispatched to distributor"
-                        x-bind:value="documents.other_documents.dispatched_date"
-                        x-bind:disabled="documents.other_documents.dispatched !== 'yes'" readonly
-                    />
+                        aria-live="polite"
+                    >
+                        <span x-show="statusDateDisplay('other_documents')" x-text="statusDateDisplay('other_documents')" x-cloak></span>
+                        <em class="dd-auto-date-placeholder" x-show="!statusDateDisplay('other_documents')">Auto-Updated</em>
+                    </p>
                 </div>
             </div>
         </section>
 
-        <section class="dd-part" aria-labelledby="part-d-dealer-agreement">
+        <section class="dd-part" aria-labelledby="part-e-dealer-agreement">
             <div class="dd-part-head">
-                <h3 id="part-d-dealer-agreement" class="dd-part-title">Part D. Dealer Agreement</h3>
+                <h3 id="part-e-dealer-agreement" class="dd-part-title">Part E. Dealer Agreement</h3>
             </div>
 
             <div class="dd-part-box">
@@ -236,12 +314,11 @@
                     </div>
 
                     <div class="ui-field">
-                        <label for="da_date" class="ui-field-label">Date Received / Executed</label>
-                        <x-ui.input
-                            id="da_date"
-                            type="date"
-                            x-bind:value="documents.dealer_agreement.date" readonly
-                        />
+                        <label for="da_date" class="ui-field-label">Date &amp; Time</label>
+                        <p id="da_date" class="dd-auto-date" aria-live="polite">
+                            <span x-show="statusDateDisplay('dealer_agreement')" x-text="statusDateDisplay('dealer_agreement')" x-cloak></span>
+                            <em class="dd-auto-date-placeholder" x-show="!statusDateDisplay('dealer_agreement')">Auto-Updated</em>
+                        </p>
                     </div>
                 </div>
 
@@ -251,6 +328,8 @@
                     model="documents.dealer_agreement.executed_file"
                     accept=".pdf,.png,.jpg,.jpeg"
                     formats="PDF, PNG or JPEG"
+                    on-change="onDocumentFileSelected('dealer_agreement', 'executed_file', $event)"
+                    on-remove="clearDocumentFile('dealer_agreement', 'executed_file', 'da_executed_file_input')"
                 />
             </div>
         </section>

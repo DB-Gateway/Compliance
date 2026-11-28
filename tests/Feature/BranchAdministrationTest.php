@@ -67,16 +67,23 @@ class BranchAdministrationTest extends TestCase
             ->assertSee(route($index, ['brand_id' => $brand->id, 'layout' => 'horizontal']));
 
         $searchFilters = ['search' => '  mG-oTiS  ', 'region' => 'ncr-district-1', 'brand_id' => $brand->id];
-        $this->get(route($index, $searchFilters))->assertOk()
+        $response = $this->get(route($index, $searchFilters))->assertOk()
             ->assertSee(route('admin.branches.show', $branch))
             ->assertDontSee('<tr class="bg-[var(--ui-cobalt-soft)]', false)
-            ->assertSee('ui-input ui-filter-control-active')
             ->assertDontSee(route('admin.branches.show', $branches['ncr-district-2']))
             ->assertSee('Showing 1 of 7 branches')
             ->assertSee('· mG-oTiS')
             ->assertSee('· NCR District 1')
             ->assertSee('· MG')
             ->assertSee(route($index, ['search' => 'mG-oTiS', 'region' => 'ncr-district-1', 'brand_id' => $brand->id, 'layout' => 'horizontal']));
+        $html = new \DOMDocument;
+        $html->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $input = $html->getElementById('directory-search');
+        $this->assertSame('input', $input?->tagName);
+        $classes = preg_split('/\s+/', $input->getAttribute('class'));
+        $this->assertContains('ui-input', $classes);
+        $this->assertContains('ui-filter-control-active', $classes);
+
         $this->get(route($index, ['search' => 'cainta', 'layout' => 'horizontal']))->assertOk()
             ->assertSee(route('admin.branches.show', $branches['south-luzon']))
             ->assertDontSee(route('admin.branches.show', $branch));

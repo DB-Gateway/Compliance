@@ -37,6 +37,26 @@
         margin-bottom: 8px;
     }
 
+    .ui-sticky-stepper-top-with-action {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    }
+
+    .ui-sticky-stepper-action {
+        justify-self: end;
+    }
+
+    @media (max-width: 640px) {
+        .ui-sticky-stepper-top-with-action {
+            grid-template-columns: minmax(0, 1fr) auto;
+        }
+
+        .ui-sticky-stepper-top-with-action .ui-sticky-stepper-progress {
+            grid-area: 2 / 1 / 3 / -1;
+            justify-self: center;
+        }
+    }
+
     .ui-sticky-stepper-meta {
         display: inline-flex;
         align-items: center;
@@ -980,13 +1000,23 @@
     }
 
     .dd-part-box {
+        --ui-input-bg: var(--ui-surface);
+        --ui-input-hover-bg: var(--ui-surface);
+        --ui-input-focus-bg: var(--ui-surface);
+        --ui-input-filled-bg: var(--ui-surface);
+        --ui-input-filled-hover-bg: var(--ui-surface);
+        --ui-input-filled-focus-bg: var(--ui-surface);
         padding: 16px;
         border: 1px solid var(--ui-border);
         border-radius: 10px;
-        background: var(--ui-surface);
+        background: var(--ui-surface-subtle);
         display: flex;
         flex-direction: column;
         gap: 14px;
+    }
+
+    .dd-part-box .ui-readonly {
+        background-color: var(--ui-surface);
     }
 
     .dd-part-grid-2 {
@@ -1056,6 +1086,21 @@
         line-height: 1.5;
     }
 
+    .dd-dropzone.is-compact {
+        min-height: 100px;
+        padding: 14px 16px;
+        gap: 6px;
+    }
+
+    .dd-dropzone.is-compact .dd-dropzone-title {
+        font-size: var(--ui-type-control);
+    }
+
+    .dd-dropzone.is-compact .dd-dropzone-sub {
+        font-size: var(--ui-type-caption);
+        line-height: 1.4;
+    }
+
     .dd-dropzone-file-row {
         display: inline-flex;
         align-items: center;
@@ -1073,6 +1118,166 @@
         font-weight: 700;
     }
 
+    .dd-dropzone-file-row.is-compact {
+        display: flex;
+        justify-content: space-between;
+        width: 100%;
+        padding: 4px 10px;
+        font-size: 0.75rem;
+    }
+
+    .dd-dropzone-file-trigger {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        flex: 1 1 auto;
+        padding: 2px 0;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .dd-dropzone-file-trigger:hover .dd-dropzone-filename {
+        text-decoration: underline;
+    }
+
+    .dd-dropzone-file-trigger:focus-visible {
+        outline: 2px solid var(--ui-focus-outline);
+        outline-offset: 2px;
+        border-radius: 4px;
+    }
+
+    .dd-dropzone-file-trigger > svg {
+        flex-shrink: 0;
+    }
+
+    .dd-dropzone-filename {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+    }
+
+    /* Uploaded File & Document Preview Modals */
+    .dd-file-preview-dialog {
+        width: min(94vw, 960px);
+    }
+
+    .dd-preview-header-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-width: 0;
+    }
+
+    .dd-preview-header-copy {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+
+    .dd-preview-header-filename {
+        overflow-wrap: anywhere;
+    }
+
+    .dd-preview-header-size {
+        flex-shrink: 0;
+        margin-left: auto;
+        padding: 3px 9px;
+        border: 1px solid var(--ui-border);
+        border-radius: var(--ui-radius-pill);
+        background: var(--ui-surface);
+        color: var(--ui-ink-muted);
+        font-size: var(--ui-type-caption);
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .dd-file-preview-shell {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .dd-file-preview-stage {
+        border: 1px solid var(--ui-border);
+        border-radius: var(--ui-radius-md);
+        background: var(--ui-surface-subtle);
+        overflow: hidden;
+        min-height: 62vh;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .dd-file-preview-frame {
+        width: 100%;
+        height: 66vh;
+        border: 0;
+        background: #ffffff;
+        display: block;
+    }
+
+    .dd-file-preview-image-wrap {
+        flex: 1 1 auto;
+        display: grid;
+        place-items: center;
+        padding: 16px;
+        background: #f1f5f9;
+        max-height: 66vh;
+        overflow: auto;
+    }
+
+    .dd-file-preview-image {
+        max-width: 100%;
+        max-height: 62vh;
+        object-fit: contain;
+        border-radius: 6px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+        background: #ffffff;
+    }
+
+    .dd-file-preview-fallback {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 36px 24px;
+        text-align: center;
+    }
+
+    .dd-file-preview-fallback-icon {
+        display: inline-grid;
+        place-items: center;
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        background: var(--ui-cobalt-soft);
+        color: var(--ui-cobalt-600);
+    }
+
+    .dd-file-preview-fallback-name {
+        color: var(--ui-ink-strong);
+        font-size: var(--ui-type-control);
+        font-weight: 700;
+        overflow-wrap: anywhere;
+    }
+
+    .dd-file-preview-fallback-copy {
+        margin: 0;
+        max-width: 440px;
+        color: var(--ui-ink-muted);
+        font-size: var(--ui-type-body);
+        line-height: 1.5;
+    }
+
     .dd-dropzone-input {
         position: absolute;
         inset: 0;
@@ -1087,32 +1292,14 @@
         padding-inline: 8px;
         color: var(--ui-crimson-600);
         text-decoration: underline;
+        flex-shrink: 0;
     }
 
-    .dd-template-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 5px 11px;
-        border: 1px solid var(--ui-status-review-border);
-        border-radius: var(--ui-radius-sm);
-        background: var(--ui-cobalt-soft);
-        color: var(--ui-cobalt-700);
-        font-family: var(--ui-font-sans);
-        font-size: 11.5px;
+    .dd-dropzone-file-row.is-compact .dd-dropzone-remove {
+        min-height: 28px;
+        padding-inline: 4px;
+        font-size: 0.75rem;
         font-weight: 700;
-        cursor: pointer;
-        transition: background-color 0.14s ease, border-color 0.14s ease;
-    }
-
-    .dd-template-btn:hover {
-        background: #e0ecff;
-        border-color: var(--ui-cobalt-600);
-    }
-
-    .dd-template-btn:focus-visible {
-        outline: 3px solid var(--ui-focus-outline);
-        outline-offset: 2px;
     }
 
     .dd-repo-list {
@@ -1200,15 +1387,10 @@
     }
 
     .dd-dispatch-bar {
-        display: flex;
+        flex-direction: row;
         align-items: center;
         justify-content: space-between;
-        gap: 14px;
         flex-wrap: wrap;
-        padding: 13px 16px;
-        border: 1px solid var(--ui-border);
-        border-radius: 10px;
-        background: var(--ui-surface-subtle);
     }
 
     .dd-dispatch-label {
@@ -1259,6 +1441,38 @@
         min-height: 36px !important;
         padding: 5px 9px !important;
         font-size: 12px !important;
+    }
+
+    .dd-auto-date {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        min-height: 40px;
+        margin: 0;
+        padding: 8px 12px;
+        border: 1px solid var(--ui-input-border, #cbd5e1);
+        border-radius: 7px;
+        background-color: var(--ui-surface);
+        color: var(--ui-ink);
+        font-size: var(--ui-type-control);
+        font-weight: 500;
+        line-height: 1.45;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .dd-auto-date-placeholder {
+        color: var(--ui-ink-subtle);
+        font-style: italic;
+        font-weight: 400;
+    }
+
+    .dd-dispatch-auto-date {
+        width: auto;
+        min-width: 168px;
+        min-height: 36px;
+        padding: 5px 10px;
+        font-size: 12.5px;
+        white-space: nowrap;
     }
 
     .dd-template-preview {
@@ -1644,6 +1858,242 @@
     @container lease-form (min-width: 54rem) {
         .dd-lease-terms-grid {
             grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+    }
+
+    /* 7. Project Plan section layout */
+    .dd-project-layout {
+        container: project-form / inline-size;
+    }
+
+    .dd-project-timeline-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px 20px;
+    }
+
+    .dd-project-milestones-bar {
+        padding: 14px 16px;
+        border: 1px solid var(--ui-border);
+        border-radius: 10px;
+        background: var(--ui-surface-subtle);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .dd-project-milestones-bar .ui-input,
+    .dd-project-milestones-bar .ui-select {
+        background-color: var(--ui-surface);
+        border-color: var(--ui-input-border, #cbd5e1);
+    }
+
+    .dd-project-milestones-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    .dd-project-milestones-label {
+        margin: 0;
+        color: var(--ui-ink-muted);
+        font-size: var(--ui-type-caption);
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+    }
+
+    .dd-project-checkbox-row {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 36px;
+        color: var(--ui-ink);
+        font-size: var(--ui-type-body);
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .dd-project-checkbox-row input[type="checkbox"] {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        border-color: var(--ui-border-strong);
+        color: var(--ui-cobalt-600);
+    }
+
+    .dd-contractor-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .dd-contractor-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
+        gap: 14px 18px;
+    }
+
+    .dd-contractor-meta-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding-top: 12px;
+        border-top: 1px solid var(--ui-divider);
+    }
+
+    .dd-contractor-uploads {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+        gap: 12px;
+        flex: 1 1 320px;
+    }
+
+    .dd-permit-group {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+    }
+
+    .dd-permit-subrow {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 12px;
+        align-items: start;
+    }
+
+    .dd-disciplines-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+        gap: 12px;
+    }
+
+    .dd-discipline-card {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .dd-discipline-dropzone {
+        flex: 1 1 auto;
+        min-height: 112px;
+    }
+
+    .dd-acceptance-field {
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--ui-divider);
+    }
+
+    .dd-acceptance-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+
+    .dd-acceptance-question {
+        color: var(--ui-ink-strong);
+        font-size: var(--ui-type-control);
+        font-weight: 700;
+        line-height: 1.35;
+    }
+
+    .dd-choice-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .dd-choice-pill {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 72px;
+        min-height: 36px;
+        padding: 0 16px;
+        border: 1px solid var(--ui-border-strong);
+        border-radius: var(--ui-radius-pill);
+        background: var(--ui-surface);
+        color: var(--ui-ink);
+        font-size: var(--ui-type-body);
+        font-weight: 700;
+        cursor: pointer;
+        user-select: none;
+        transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .dd-choice-pill:hover {
+        border-color: var(--ui-cobalt-600);
+        color: var(--ui-cobalt-700);
+    }
+
+    .dd-choice-pill:focus-within {
+        box-shadow: 0 0 0 3px var(--ui-focus-ring);
+    }
+
+    .dd-choice-pill.is-selected.is-yes {
+        border-color: var(--ui-status-done-accent);
+        background: var(--ui-status-done-bg);
+        color: var(--ui-status-done);
+    }
+
+    .dd-choice-pill.is-selected.is-no {
+        border-color: var(--ui-cobalt-600);
+        background: var(--ui-cobalt-soft);
+        color: var(--ui-cobalt-700);
+    }
+
+    .dd-choice-input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        margin: 0;
+        cursor: pointer;
+    }
+
+    .dd-coc-field {
+        width: 100%;
+        align-items: center;
+    }
+
+    .dd-coc-field > .ui-field-label {
+        align-self: center;
+    }
+
+    .dd-coc-field > .ui-field {
+        width: 100%;
+    }
+
+    @container project-form (min-width: 54rem) {
+        .dd-project-timeline-grid {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+
+        .dd-disciplines-grid {
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+        }
+    }
+
+    @container project-form (max-width: 44rem) {
+        .dd-contractor-grid,
+        .dd-permit-subrow {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    @container project-form (max-width: 34rem) {
+        .dd-project-timeline-grid {
+            grid-template-columns: minmax(0, 1fr);
         }
     }
 

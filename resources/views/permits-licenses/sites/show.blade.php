@@ -37,7 +37,7 @@
     >
         <div class="flex flex-wrap items-center justify-between gap-2">
             <x-ui.button :href="route('permits-licenses.sites.index')" variant="secondary" size="sm">
-                &larr; Back to Site Permits
+                &larr; Back to Permits
             </x-ui.button>
 
             <div class="flex flex-wrap items-center gap-2">

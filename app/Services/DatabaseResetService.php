@@ -21,7 +21,7 @@ class DatabaseResetService
      */
     private const STORAGE_DIRECTORIES = [
         'public' => ['compliance-attachments'],
-        'local' => ['compliance-records', 'compliance-evidence', 'compliance-exports'],
+        'local' => ['compliance-records', 'compliance-exports'],
     ];
 
     /** Return the ID of a committed reset whose files still need cleanup. */
@@ -93,7 +93,14 @@ class DatabaseResetService
             if (! is_array($files[$disk]) || ! array_is_list($files[$disk])) {
                 throw new RuntimeException('The database reset cleanup manifest is invalid.');
             }
-            foreach ($files[$disk] as $path) {
+            foreach ($files[$disk] as $index => $path) {
+                // Older pending manifests can include evidence that now belongs to retained records.
+                if ($disk === 'local' && is_string($path) && Str::startsWith($path, 'compliance-evidence/')) {
+                    unset($files[$disk][$index]);
+
+                    continue;
+                }
+
                 if (! is_string($path) || ! Str::startsWith($path, $prefixes) || str_contains($path, '\\')
                     || array_intersect(['.', '..'], explode('/', $path))) {
                     throw new RuntimeException('The database reset cleanup manifest is invalid.');

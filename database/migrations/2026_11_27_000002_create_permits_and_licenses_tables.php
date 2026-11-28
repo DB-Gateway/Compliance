@@ -148,7 +148,7 @@ return new class extends Migration
         Schema::create('business_permit_submissions', function (Blueprint $table) {
             $table->id();
             $table->foreignId('business_permit_application_id')
-                ->constrained('business_permit_applications')
+                ->constrained('business_permit_applications', indexName: 'bp_submissions_application_fk')
                 ->cascadeOnDelete();
             $table->unsignedInteger('submission_number');
             $table->timestamp('submitted_at');

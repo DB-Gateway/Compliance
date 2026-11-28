@@ -31,7 +31,7 @@ This document records **active baseline rules** and marks **pending compliance b
 - Recovery email can be set from User Management. Self-service reset email requires a delivery-capable mailer.
 - Moving a branch updates the assigned area of its primary users. Branch deletion is blocked while any primary or additional assignment exists.
 - Branch edits preserve contact details omitted from the submitted form; explicitly submitted empty values clear the corresponding details.
-- Database Reset clears designated compliance files (`compliance-attachments`, `compliance-records`, `compliance-evidence`, `compliance-exports`) and records the operation while preserving users, master data, and previous audit history.
+- Database Reset clears designated compliance files (`compliance-attachments`, `compliance-records`, `compliance-exports`) and records the operation while preserving permit evidence, users, master data, and previous audit history.
 
 ### 1.4 Permits & Licenses Compliance Rules (`SPEC-003`)
 - Controlled by `compliance.features.permits_licenses` (`CMS_PERMITS_LICENSES_ENABLED`, default `true`) via `EnsureComplianceFeature` middleware.

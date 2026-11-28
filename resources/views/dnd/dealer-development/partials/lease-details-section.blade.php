@@ -1,6 +1,7 @@
 <x-ui.panel
     id="section-lease-details"
     data-dd-section="lease-details"
+    disclosure="lease-details"
     class="dd-section-anchor dd-section-panel"
     x-bind:class="sectionPanelClasses('lease-details')"
     title="Lease Details"
@@ -51,92 +52,57 @@
                 <h3 id="lease-primary-docs-heading" class="dd-part-title">Primary Property Documents</h3>
             </div>
 
-            <div class="dd-lease-doc-grid">
-                @foreach ([
-                    [
-                        'id' => 'lease_contract_file_input',
-                        'key' => 'lease_contract_file',
-                        'title' => 'Lease Contract',
-                        'cta' => 'Upload or view PDF',
-                        'accept' => '.pdf,.png,.jpg,.jpeg',
-                        'icon' => 'file-text',
-                    ],
-                    [
-                        'id' => 'tax_declaration_file_input',
-                        'key' => 'tax_declaration_file',
-                        'title' => 'Tax Declaration',
-                        'cta' => 'Upload or view PDF',
-                        'accept' => '.pdf,.png,.jpg,.jpeg',
-                        'icon' => 'scroll-text',
-                    ],
-                    [
-                        'id' => 'rpt_file_input',
-                        'key' => 'rpt_file',
-                        'title' => 'Real Property Tax',
-                        'cta' => 'Upload current receipt',
-                        'accept' => '.pdf,.png,.jpg,.jpeg',
-                        'icon' => 'banknote',
-                    ],
-                ] as $docCard)
-                    <div
-                        class="dd-lease-doc-card"
-                        :class="{ 'has-file': Boolean(lease.{{ $docCard['key'] }}) }"
-                    >
-                        <label for="{{ $docCard['id'] }}" class="dd-lease-doc-trigger">
-                            <input
-                                id="{{ $docCard['id'] }}"
-                                type="file"
-                                class="dd-lease-doc-input"
-                                accept="{{ $docCard['accept'] }}"
-                                aria-labelledby="{{ $docCard['id'] }}-title"
-                                aria-describedby="{{ $docCard['id'] }}-meta"
-                                @change="onLeaseFileSelected('{{ $docCard['key'] }}', $event)"
-                            >
-
-                            <span class="dd-lease-doc-icon" aria-hidden="true">
-                                <span x-show="!lease.{{ $docCard['key'] }}">
-                                    @if ($docCard['icon'] === 'file-text')
-                                        <x-icons.file-text width="18" height="18" />
-                                    @elseif ($docCard['icon'] === 'scroll-text')
-                                        <x-icons.scroll-text width="18" height="18" />
-                                    @else
-                                        <x-icons.banknote width="18" height="18" />
-                                    @endif
-                                </span>
-                                <span x-show="Boolean(lease.{{ $docCard['key'] }})" x-cloak>
-                                    <x-icons.circle-check width="18" height="18" />
-                                </span>
-                            </span>
-
-                            <span class="dd-lease-doc-body">
-                                <span id="{{ $docCard['id'] }}-title" class="dd-lease-doc-title">{{ $docCard['title'] }}</span>
-                                <span
-                                    id="{{ $docCard['id'] }}-meta"
-                                    class="dd-lease-doc-cta"
-                                    x-show="!lease.{{ $docCard['key'] }}"
-                                >{{ $docCard['cta'] }}</span>
-                                <span
-                                    class="dd-lease-doc-filename"
-                                    x-show="Boolean(lease.{{ $docCard['key'] }})"
-                                    x-text="lease.{{ $docCard['key'] }}"
-                                    :title="lease.{{ $docCard['key'] }}"
-                                    x-cloak
-                                ></span>
-                            </span>
-                        </label>
-
-                        <button
-                            type="button"
-                            class="dd-lease-doc-remove"
-                            aria-label="Remove {{ $docCard['title'] }}"
-                            x-show="Boolean(lease.{{ $docCard['key'] }})"
-                            @click="clearLeaseFile('{{ $docCard['key'] }}', '{{ $docCard['id'] }}')"
-                            x-cloak
+            <div class="dd-part-box">
+                <div class="dd-lease-doc-grid">
+                    @foreach ([
+                        [
+                            'id' => 'lease_contract_file_input',
+                            'key' => 'lease_contract_file',
+                            'title' => 'Lease Contract',
+                            'accept' => '.pdf,.png,.jpg,.jpeg',
+                            'formats' => 'PDF, PNG or JPEG',
+                            'icon' => 'file-text',
+                        ],
+                        [
+                            'id' => 'tax_declaration_file_input',
+                            'key' => 'tax_declaration_file',
+                            'title' => 'Tax Declaration',
+                            'accept' => '.pdf,.png,.jpg,.jpeg',
+                            'formats' => 'PDF, PNG or JPEG',
+                            'icon' => 'scroll-text',
+                        ],
+                        [
+                            'id' => 'rpt_file_input',
+                            'key' => 'rpt_file',
+                            'title' => 'Real Property Tax',
+                            'accept' => '.pdf,.png,.jpg,.jpeg',
+                            'formats' => 'PDF, PNG or JPEG',
+                            'icon' => 'banknote',
+                        ],
+                    ] as $docCard)
+                        <x-ui.file-dropzone
+                            :id="$docCard['id']"
+                            :title="$docCard['title']"
+                            :model="'lease.' . $docCard['key']"
+                            :accept="$docCard['accept']"
+                            :formats="$docCard['formats']"
+                            :full="false"
+                            :compact="true"
+                            :on-change="'onLeaseFileSelected(\'' . $docCard['key'] . '\', $event)'"
+                            :on-remove="'clearLeaseFile(\'' . $docCard['key'] . '\', \'' . $docCard['id'] . '\')'"
                         >
-                            <x-icons.x width="15" height="15" />
-                        </button>
-                    </div>
-                @endforeach
+                            <x-slot:icon>
+                                @if ($docCard['icon'] === 'file-text')
+                                    <x-icons.file-text width="20" height="20" />
+                                @elseif ($docCard['icon'] === 'scroll-text')
+                                    <x-icons.scroll-text width="20" height="20" />
+                                @else
+                                    <x-icons.banknote width="20" height="20" />
+                                @endif
+                            </x-slot:icon>
+                        </x-ui.file-dropzone>
+                    @endforeach
+                </div>
             </div>
         </section>
 
@@ -270,61 +236,19 @@
                 <div class="ui-field">
                     <span id="lease_site_plan_label" class="ui-field-label">Official Site Plan Blueprint</span>
 
-                    <div
-                        class="dd-blueprint-card"
-                        :class="{ 'has-file': Boolean(lease.site_plan_file) }"
+                    <x-ui.file-dropzone
+                        id="lease_site_plan_input"
+                        title="Upload Official Site Plan Blueprint"
+                        model="lease.site_plan_file"
+                        accept=".pdf,.dwg,.dxf,.png,.jpg,.jpeg"
+                        formats="PDF, DWG, DXF, PNG or JPEG"
+                        on-change="onLeaseFileSelected('site_plan_file', $event)"
+                        on-remove="clearLeaseFile('site_plan_file', 'lease_site_plan_input')"
                     >
-                        <div class="dd-blueprint-main">
-                            <span class="dd-blueprint-icon" aria-hidden="true">
-                                <span x-show="!lease.site_plan_file">
-                                    <x-icons.map width="20" height="20" />
-                                </span>
-                                <span x-show="Boolean(lease.site_plan_file)" x-cloak>
-                                    <x-icons.circle-check width="20" height="20" />
-                                </span>
-                            </span>
-
-                            <div class="dd-blueprint-copy">
-                                <span
-                                    class="dd-blueprint-title"
-                                    x-text="lease.site_plan_file || 'Upload Official Site Plan Blueprint'"
-                                >Upload Official Site Plan Blueprint</span>
-                                <span
-                                    id="lease_site_plan_hint"
-                                    class="dd-blueprint-sub"
-                                    x-text="lease.site_plan_file
-                                        ? 'Site plan blueprint attached · PDF, DWG, DXF, PNG or JPEG'
-                                        : 'Drop or choose CAD / blueprint file · PDF, DWG, DXF, PNG or JPEG'"
-                                >Drop or choose CAD / blueprint file · PDF, DWG, DXF, PNG or JPEG</span>
-                            </div>
-                        </div>
-
-                        <div class="dd-blueprint-actions">
-                            <label for="lease_site_plan_input" class="dd-blueprint-btn">
-                                <input
-                                    id="lease_site_plan_input"
-                                    type="file"
-                                    class="dd-blueprint-input"
-                                    accept=".pdf,.dwg,.dxf,.png,.jpg,.jpeg"
-                                    aria-labelledby="lease_site_plan_label"
-                                    aria-describedby="lease_site_plan_hint"
-                                    @change="onLeaseFileSelected('site_plan_file', $event)"
-                                >
-                                <span x-text="lease.site_plan_file ? 'Change Plan' : 'Upload Plan'">Upload Plan</span>
-                            </label>
-
-                            <button
-                                type="button"
-                                class="dd-dropzone-remove"
-                                aria-label="Remove Official Site Plan Blueprint"
-                                x-show="Boolean(lease.site_plan_file)"
-                                @click="clearLeaseFile('site_plan_file', 'lease_site_plan_input')"
-                                x-cloak
-                            >
-                                Remove
-                            </button>
-                        </div>
-                    </div>
+                        <x-slot:icon>
+                            <x-icons.map width="20" height="20" />
+                        </x-slot:icon>
+                    </x-ui.file-dropzone>
                 </div>
             </div>
         </section>
@@ -511,7 +435,8 @@
                     x-on:click="submitSection('continue', 'lease-details')"
                     x-bind:disabled="isSubmitting"
                 >
-                    <span>Save Lease Details</span>
+                    <span>Save &amp; Continue</span>
+                    <x-slot:trailing><x-icons.arrow-right width="15" height="15" /></x-slot:trailing>
                 </x-ui.button>
             </div>
         </div>

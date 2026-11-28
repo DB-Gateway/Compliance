@@ -17,6 +17,78 @@ class BusinessPermitLifecycleTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_expiring_business_permit_appears_in_dashboard_and_filtered_sites(): void
+    {
+        $user = User::factory()->permitsLicenses()->create();
+        $site = $this->createReadySite($user);
+        $site->businessPermitApplications()->create([
+            'application_reference' => 'BP-TEST-001',
+            'application_type' => BusinessPermitApplication::TYPE_NEW,
+            'permit_year' => now()->year,
+            'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'confirmed_expiry_date' => now()->addWeek()->toDateString(),
+        ]);
+        $this->actingAs($user)->get(route('dashboard'))->assertViewHas('metrics', fn ($metrics) => $metrics['expiring_total'] === 1);
+        $this->get(route('permits-licenses.sites.index', ['readiness' => 'expiring']))
+            ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$site->id]);
+    }
+
+    public function test_stale_correction_request_cannot_reopen_an_issued_permit(): void
+    {
+        $user = User::factory()->permitsLicenses()->create();
+        $site = $this->createReadySite($user);
+        $application = $site->businessPermitApplications()->create([
+            'application_reference' => 'BP-TEST-002',
+            'application_type' => BusinessPermitApplication::TYPE_NEW,
+            'permit_year' => now()->year,
+            'status' => BusinessPermitApplication::STATUS_SUBMITTED,
+        ]);
+
+        // Model the competing issuance committing immediately after route binding.
+        $issued = false;
+        BusinessPermitApplication::retrieved(function ($bound) use ($application, &$issued): void {
+            if (! $issued && $bound->is($application)) {
+                $issued = true;
+                BusinessPermitApplication::whereKey($bound->id)->update(['status' => BusinessPermitApplication::STATUS_ISSUED]);
+            }
+        });
+        $this->actingAs($user)->post(route('permits-licenses.sites.business-permits.lgu-correction', [$site, $application]), [
+            'lgu_correction_notes' => 'Review the corrected filing.',
+        ])->assertSessionHasErrors('business_permit');
+        $this->assertTrue($application->fresh()->isIssued());
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'business_permit_lgu_correction_flagged']);
+    }
+
+    public function test_address_repair_preserves_reviews_against_the_current_reference(): void
+    {
+        $user = User::factory()->permitsLicenses()->create();
+        $site = $this->createReadySite($user);
+        $attributes = [
+            'application_reference' => 'BP-TEST-003',
+            'application_type' => BusinessPermitApplication::TYPE_NEW,
+            'permit_year' => now()->year,
+            'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'printed_address' => 'Old Street, Manila',
+            'compared_reference_address' => 'Old Street, Manila',
+            'address_check_status' => SitePermit::ADDRESS_MATCHED,
+        ];
+        $stale = $site->businessPermitApplications()->create($attributes);
+        $reviewed = $site->businessPermitApplications()->create([
+            ...$attributes,
+            'application_reference' => 'BP-TEST-004',
+            'compared_reference_address' => $site->lease_reference_address,
+            'address_check_status' => SitePermit::ADDRESS_CONFIRMED_SAME_SITE,
+            'address_reviewed_by' => $user->id,
+        ]);
+
+        $migration = require database_path('migrations/2026_11_28_000001_recheck_issued_permit_addresses.php');
+        $migration->up();
+        $this->assertSame(SitePermit::ADDRESS_MATERIAL_MISMATCH, $stale->fresh()->address_check_status);
+        $this->assertSame($site->lease_reference_address, $stale->fresh()->compared_reference_address);
+        $this->assertSame(SitePermit::ADDRESS_CONFIRMED_SAME_SITE, $reviewed->fresh()->address_check_status);
+        $this->assertEquals($user->id, $reviewed->fresh()->address_reviewed_by);
+    }
+
     private function createReadySite(User $actor): Site
     {
         Storage::fake('local');
@@ -260,6 +332,13 @@ class BusinessPermitLifecycleTest extends TestCase
         $app->refresh();
         $this->assertTrue($app->hasCtc());
         $this->assertTrue($app->isLtoBusinessPermitReady());
+
+        $this->put(route('permits-licenses.sites.update', $site), [
+            ...$site->only(['company_id', 'operating_name', 'facility_type', 'facility_classification']),
+            'lease_reference_address' => '45 Different Street, Manila',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(SitePermit::ADDRESS_MATERIAL_MISMATCH, $app->fresh()->address_check_status);
+        $this->assertFalse($app->fresh()->isLtoBusinessPermitReady());
 
         // Downloads succeed for permit, receipt, and ctc
         $this->actingAs($user)->get(route('permits-licenses.sites.business-permits.download', [$site, $app, 'permit']))->assertOk();

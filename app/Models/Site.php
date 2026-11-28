@@ -2,10 +2,12 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
 class Site extends Model
 {
@@ -193,6 +195,21 @@ class Site extends Model
         }
 
         return $this->currentPermits()->where('permit_type', $permitType)->first();
+    }
+
+    public function expiringPermits(CarbonInterface $today): Collection
+    {
+        $due = $this->currentPermits->toBase()->filter(function (SitePermit $permit) use ($today): bool {
+            $months = $permit->permit_type === SitePermit::TYPE_PCO_DENR_ACCREDITATION ? 6 : 2;
+
+            return $permit->isExpired($today) || $permit->isExpiringWithinMonths($months, $today);
+        });
+        $businessPermit = $this->latestIssuedBusinessPermit();
+        if ($businessPermit && ($businessPermit->isExpired($today) || $businessPermit->isExpiringWithinMonths(2, $today))) {
+            $due->push($businessPermit);
+        }
+
+        return $due;
     }
 
     public function latestIssuedBusinessPermit(): ?BusinessPermitApplication

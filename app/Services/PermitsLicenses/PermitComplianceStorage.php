@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Private compliance file storage under storage/app/private/compliance-evidence/
- * (local disk, compatible with DatabaseResetService cleanup).
+ * (local disk, retained during database reset).
  */
 class PermitComplianceStorage
 {

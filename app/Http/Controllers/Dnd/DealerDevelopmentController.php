@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Dnd;
 
 use App\Http\Controllers\Controller;
 use App\Models\Site;
+use App\Support\DndDashboard;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,6 +18,8 @@ class DealerDevelopmentController extends Controller
 {
     private const STATUS_DATES = [
         'business_plan' => ['status' => 'status', 'date' => 'date', 'empty' => ''],
+        'notice_of_award' => ['status' => 'status', 'date' => 'date', 'empty' => 'pending'],
+        'secretary_certificate' => ['status' => 'notarization_status', 'date' => 'date', 'empty' => ''],
         'other_documents' => ['status' => 'dispatched', 'date' => 'dispatched_date', 'empty' => 'not_yet'],
         'dealer_agreement' => ['status' => 'status', 'date' => 'date', 'empty' => 'pending'],
     ];
@@ -65,8 +69,8 @@ class DealerDevelopmentController extends Controller
                 'label' => 'Project Plan & Billing',
                 'anchor' => 'section-project-plan-billing',
                 'icon' => 'briefcase',
-                'implemented' => false,
-                'description' => 'This section will be completed in the next phase.',
+                'implemented' => true,
+                'description' => 'Civil works, architectural compliance, contractor awards, and building permits.',
             ],
             [
                 'id' => 'review',
@@ -200,7 +204,7 @@ class DealerDevelopmentController extends Controller
     }
 
     /**
-     * Default Documents section state (Parts A–D).
+     * Default Documents section state (Parts A–E).
      *
      * @return array<string, mixed>
      */
@@ -212,9 +216,15 @@ class DealerDevelopmentController extends Controller
                 'date' => '',
                 'final_plan_file' => '',
             ],
+            'notice_of_award' => [
+                'status' => 'pending',
+                'date' => '',
+                'award_file' => '',
+            ],
             'secretary_certificate' => [
                 'signatory_name' => '',
-                'notarization_status' => 'pending_notarization', // pending_notarization | draft_generated | notarized | reused
+                'notarization_status' => 'pending_notarization',
+                'date' => '',
                 'notarized_file' => '',
             ],
             'other_documents' => [
@@ -227,6 +237,15 @@ class DealerDevelopmentController extends Controller
                 'executed_file' => '',
             ],
         ];
+    }
+
+    private function normalizeSecretaryCertificateStatus(array $documents): array
+    {
+        if (($documents['secretary_certificate']['notarization_status'] ?? '') === 'reused') {
+            $documents['secretary_certificate']['notarization_status'] = 'notarized';
+        }
+
+        return $documents;
     }
 
     /**
@@ -260,6 +279,129 @@ class DealerDevelopmentController extends Controller
     public static function regionOptions(): array
     {
         return Site::REGIONS;
+    }
+
+    /**
+     * Project Plan construction type options (SPEC-001 §3 Project Plan).
+     *
+     * @return array<string, string>
+     */
+    public static function projectTypeOptions(): array
+    {
+        return [
+            'ground_up' => 'Ground-Up Construction',
+            'renovation' => 'Renovation',
+        ];
+    }
+
+    /**
+     * Project Plan lifecycle status options.
+     *
+     * @return array<string, string>
+     */
+    public static function projectStatusOptions(): array
+    {
+        return [
+            'design_permitting' => 'Design & Permitting',
+            'bidding_award' => 'Bidding & Contractor Award',
+            'under_construction' => 'Under Construction',
+            'completed' => 'Construction Completed',
+            'turned_over' => 'Turned Over',
+        ];
+    }
+
+    /**
+     * Initial site inspection status options (SPEC-001: Gateway or architect).
+     *
+     * @return array<string, string>
+     */
+    public static function ocularInspectionOptions(): array
+    {
+        return [
+            'pending' => 'Pending Initial Inspection',
+            'completed_gateway' => 'Completed by Gateway',
+            'completed_architect' => 'Completed by Gateway Architect',
+        ];
+    }
+
+    /**
+     * Architectural design approval options (SPEC-001: Gateway or distributor).
+     *
+     * @return array<string, string>
+     */
+    public static function architecturalApprovalOptions(): array
+    {
+        return [
+            'pending' => 'Pending Approval',
+            'approved_gateway' => 'Approved by Gateway Internal Engineering',
+            'approved_distributor' => 'Approved by Distributor',
+            'approved_both' => 'Approved by Gateway & Distributor',
+        ];
+    }
+
+    /**
+     * Engineering disciplines requiring compliance checks and plan uploads (SPEC-001).
+     *
+     * @return array<string, array{label: string, icon: string}>
+     */
+    public static function engineeringDisciplines(): array
+    {
+        return [
+            'mechanical' => ['label' => 'Mechanical', 'icon' => 'wrench'],
+            'electrical' => ['label' => 'Electrical', 'icon' => 'zap'],
+            'structural' => ['label' => 'Structural', 'icon' => 'landmark'],
+            'plumbing' => ['label' => 'Plumbing', 'icon' => 'droplets'],
+            'electronics' => ['label' => 'Electronics', 'icon' => 'cpu'],
+        ];
+    }
+
+    /**
+     * Default Project Plan section state (Section 4 — Construction / Project Plan).
+     *
+     * @return array<string, mixed>
+     */
+    public static function defaultProjectPlanState(): array
+    {
+        return [
+            'project_type' => '',
+            'project_status' => '',
+            'start_date' => '',
+            'target_completion_date' => '',
+            'revised_target_date' => '',
+            'target_revision_reason' => '',
+            'actual_end_date' => '',
+            'punch_list_resolved' => false,
+            'turnover_date' => '',
+            'ocular_inspection_status' => '',
+            'ocular_inspection_report_file' => '',
+            'architectural_approval_status' => '',
+            'final_architectural_plan_file' => '',
+            'contractors' => [
+                [
+                    'name' => '',
+                    'awarded' => 'no',
+                    'award_reason' => '',
+                    'proposal_file' => '',
+                    'inspection_report_file' => '',
+                ],
+            ],
+            'bid_comparison_file' => '',
+            'building_permit_number' => '',
+            'building_permit_date' => '',
+            'building_permit_file' => '',
+            'occupancy_permit_number' => '',
+            'occupancy_permit_date' => '',
+            'occupancy_permit_file' => '',
+            'disciplines' => [
+                'mechanical' => ['status' => 'pending', 'plan_file' => ''],
+                'electrical' => ['status' => 'pending', 'plan_file' => ''],
+                'structural' => ['status' => 'pending', 'plan_file' => ''],
+                'plumbing' => ['status' => 'pending', 'plan_file' => ''],
+                'electronics' => ['status' => 'pending', 'plan_file' => ''],
+            ],
+            'certificate_of_completion_file' => '',
+            'gateway_acceptance_status' => 'pending',
+        ];
     }
 
     /**
@@ -478,23 +620,33 @@ class DealerDevelopmentController extends Controller
         $draft = $request->session()->get(self::SESSION_DRAFT_KEY);
 
         if (is_array($draft) && (
-            filled($draft['dealer_name'] ?? null)
+            filled($draft['saved_at'] ?? null)
+            || filled($draft['lease']['end_date'] ?? null)
+            || filled($draft['dealer_name'] ?? null)
             || filled($draft['company_name'] ?? null)
             || filled($draft['proposed_location'] ?? null)
             || filled($draft['lease']['site_address'] ?? null)
+            || filled($draft['project_plan']['project_type'] ?? null)
+            || filled($draft['project_plan']['building_permit_number'] ?? null)
         )) {
             $totalSteps = count(self::availableSteps());
             $completedList = is_array($draft['completed_sections'] ?? null) ? $draft['completed_sections'] : [];
+            if (! $this->isDocumentsSectionComplete($draft['documents'] ?? [])) {
+                $completedList = array_diff($completedList, ['documents']);
+            }
             $completedSections = count(array_intersect(array_column(self::availableSteps(), 'id'), $completedList));
             $completionPercent = (int) round(($completedSections / $totalSteps) * 100);
             $isDealerInfoDone = in_array('dealer-information', $completedList, true);
             $isDocumentsDone = in_array('documents', $completedList, true);
+            $isLeaseDone = in_array('lease-details', $completedList, true);
             $stageId = match (true) {
+                $isDealerInfoDone && $isDocumentsDone && $isLeaseDone => 'project-plan-billing',
                 $isDealerInfoDone && $isDocumentsDone => 'lease-details',
                 $isDealerInfoDone => 'documents',
                 default => 'dealer-information',
             };
             $stageLabel = match ($stageId) {
+                'project-plan-billing' => 'Project Plan & Billing',
                 'lease-details' => 'Lease Details',
                 'documents' => 'Documents',
                 default => 'Dealer Information',
@@ -502,6 +654,7 @@ class DealerDevelopmentController extends Controller
 
             array_unshift($entries, [
                 'id' => 'dd-session-draft',
+                'completed_section_ids' => $completedList,
                 'reference' => 'DD-2026-007',
                 'dealer_name' => filled($draft['dealer_name'] ?? null) ? $draft['dealer_name'] : 'Untitled Dealer Entry',
                 'company_name' => filled($draft['company_name'] ?? null) ? $draft['company_name'] : 'Company not yet selected',
@@ -521,6 +674,25 @@ class DealerDevelopmentController extends Controller
         }
 
         return $entries;
+    }
+
+    public function dashboard(Request $request): View
+    {
+        $draft = $request->session()->get(self::SESSION_DRAFT_KEY);
+        $draft = is_array($draft) ? $draft : [];
+        $filter = $request->query('activity', 'all');
+
+        return view('dashboard', [
+            'pageTitle' => 'DND Compliance Dashboard',
+            'hasDealerDraft' => $draft !== [],
+            'workflow' => DndDashboard::build(
+                $this->entriesForSession($request), $draft, self::workflowSteps(),
+                is_string($filter) ? $filter : 'all',
+                CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila')),
+                is_string($request->query('search')) ? trim($request->query('search')) : '',
+                is_string($request->query('region')) ? trim($request->query('region')) : '',
+            ),
+        ]);
     }
 
     public function index(Request $request): View
@@ -604,20 +776,22 @@ class DealerDevelopmentController extends Controller
     }
 
     /**
-     * Evaluate whether the Documents section (Parts A–D) has all core milestones completed.
+     * Evaluate whether the Documents section (Parts A–E) has all core milestones completed.
      *
      * @param  array<string, mixed>  $documents
      */
     private function isDocumentsSectionComplete(array $documents): bool
     {
         $bpApproved = ($documents['business_plan']['status'] ?? '') === 'approved';
+        $noticeReceived = ($documents['notice_of_award']['status'] ?? '') === 'received'
+            && filled($documents['notice_of_award']['award_file'] ?? '');
         $secCertDone = in_array($documents['secretary_certificate']['notarization_status'] ?? '', ['notarized', 'reused'], true)
             && filled($documents['secretary_certificate']['notarized_file'] ?? '');
         $docsDispatched = ($documents['other_documents']['dispatched'] ?? '') === 'yes';
         $agreementExecuted = ($documents['dealer_agreement']['status'] ?? '') === 'executed'
             && filled($documents['dealer_agreement']['executed_file'] ?? '');
 
-        return $bpApproved && $secCertDone && $docsDispatched && $agreementExecuted;
+        return $bpApproved && $noticeReceived && $secCertDone && $docsDispatched && $agreementExecuted;
     }
 
     /**
@@ -651,6 +825,128 @@ class DealerDevelopmentController extends Controller
         return $hasPrimaryDocs && $hasSiteDetails && $hasCommercialTerms;
     }
 
+    /**
+     * Normalize Project Plan payload against defaults, preserving contractor rows and discipline maps.
+     *
+     * @param  array<string, mixed>  $base
+     * @param  array<string, mixed>  $incoming
+     * @return array<string, mixed>
+     */
+    private function normalizeProjectPlanState(array $base, array $incoming = []): array
+    {
+        $defaults = self::defaultProjectPlanState();
+        $state = [];
+
+        foreach ($defaults as $key => $default) {
+            if ($key === 'contractors' || $key === 'disciplines') {
+                continue;
+            }
+            $raw = array_key_exists($key, $incoming) ? $incoming[$key] : ($base[$key] ?? $default);
+            if (is_bool($default)) {
+                $state[$key] = filter_var($raw, FILTER_VALIDATE_BOOL);
+            } else {
+                $state[$key] = trim((string) ($raw ?? ''));
+            }
+        }
+
+        $rawContractors = array_key_exists('contractors', $incoming) && is_array($incoming['contractors'])
+            ? $incoming['contractors']
+            : (is_array($base['contractors'] ?? null) ? $base['contractors'] : $defaults['contractors']);
+
+        $contractors = [];
+        foreach ($rawContractors as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $contractors[] = [
+                'name' => trim((string) ($row['name'] ?? '')),
+                'awarded' => ($row['awarded'] ?? 'no') === 'yes' ? 'yes' : 'no',
+                'award_reason' => trim((string) ($row['award_reason'] ?? '')),
+                'proposal_file' => trim((string) ($row['proposal_file'] ?? '')),
+                'inspection_report_file' => trim((string) ($row['inspection_report_file'] ?? '')),
+            ];
+        }
+
+        if ($contractors === []) {
+            $contractors = $defaults['contractors'];
+        }
+        $state['contractors'] = array_values($contractors);
+
+        $baseDisciplines = is_array($base['disciplines'] ?? null) ? $base['disciplines'] : [];
+        $incomingDisciplines = is_array($incoming['disciplines'] ?? null) ? $incoming['disciplines'] : [];
+        $disciplines = [];
+        foreach (array_keys(self::engineeringDisciplines()) as $disciplineKey) {
+            $baseRow = is_array($baseDisciplines[$disciplineKey] ?? null) ? $baseDisciplines[$disciplineKey] : [];
+            $incomingRow = is_array($incomingDisciplines[$disciplineKey] ?? null) ? $incomingDisciplines[$disciplineKey] : [];
+            $status = trim((string) ($incomingRow['status'] ?? $baseRow['status'] ?? 'pending'));
+            if (! in_array($status, ['pending', 'compliant', 'not_applicable'], true)) {
+                $status = 'pending';
+            }
+            $disciplines[$disciplineKey] = [
+                'status' => $status,
+                'plan_file' => trim((string) ($incomingRow['plan_file'] ?? $baseRow['plan_file'] ?? '')),
+            ];
+        }
+        $state['disciplines'] = $disciplines;
+
+        return $state;
+    }
+
+    /**
+     * Evaluate whether the Project Plan section has all SPEC-001 milestones completed.
+     *
+     * @param  array<string, mixed>  $projectPlan
+     */
+    private function isProjectPlanComplete(array $projectPlan): bool
+    {
+        $hasScope = array_key_exists((string) ($projectPlan['project_type'] ?? ''), self::projectTypeOptions())
+            && array_key_exists((string) ($projectPlan['project_status'] ?? ''), self::projectStatusOptions())
+            && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($projectPlan['target_completion_date'] ?? '')) === 1;
+
+        $hasInspection = in_array($projectPlan['ocular_inspection_status'] ?? '', ['completed_gateway', 'completed_architect'], true)
+            && filled($projectPlan['ocular_inspection_report_file'] ?? '');
+
+        $hasArchitectural = in_array($projectPlan['architectural_approval_status'] ?? '', ['approved_gateway', 'approved_distributor', 'approved_both'], true)
+            && filled($projectPlan['final_architectural_plan_file'] ?? '');
+
+        $contractors = is_array($projectPlan['contractors'] ?? null) ? $projectPlan['contractors'] : [];
+        $namedContractors = array_values(array_filter($contractors, fn (array $row) => filled($row['name'] ?? '')));
+        $awardedContractors = array_values(array_filter($contractors, fn (array $row) => ($row['awarded'] ?? 'no') === 'yes'));
+        $hasAward = count($awardedContractors) === 1
+            && filled($awardedContractors[0]['name'] ?? '')
+            && filled($awardedContractors[0]['proposal_file'] ?? '')
+            && filled($awardedContractors[0]['award_reason'] ?? '')
+            && (count($namedContractors) <= 1 || filled($projectPlan['bid_comparison_file'] ?? ''));
+
+        $hasBuildingPermit = filled($projectPlan['building_permit_number'] ?? '')
+            && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($projectPlan['building_permit_date'] ?? '')) === 1
+            && filled($projectPlan['building_permit_file'] ?? '');
+
+        $disciplines = is_array($projectPlan['disciplines'] ?? null) ? $projectPlan['disciplines'] : [];
+        $allDisciplinesDone = true;
+        foreach (array_keys(self::engineeringDisciplines()) as $key) {
+            $row = $disciplines[$key] ?? ['status' => 'pending', 'plan_file' => ''];
+            if (($row['status'] ?? 'pending') === 'not_applicable') {
+                continue;
+            }
+            if (($row['status'] ?? 'pending') !== 'compliant' || ! filled($row['plan_file'] ?? '')) {
+                $allDisciplinesDone = false;
+                break;
+            }
+        }
+
+        $hasAcceptance = filled($projectPlan['certificate_of_completion_file'] ?? '')
+            && ($projectPlan['gateway_acceptance_status'] ?? '') === 'accepted';
+
+        return $hasScope
+            && $hasInspection
+            && $hasArchitectural
+            && $hasAward
+            && $hasBuildingPermit
+            && $allDisciplinesDone
+            && $hasAcceptance;
+    }
+
     public function create(Request $request): View
     {
         $steps = self::availableSteps();
@@ -670,12 +966,17 @@ class DealerDevelopmentController extends Controller
 
         $documentsState = array_replace_recursive(
             self::defaultDocumentsState(),
-            is_array($draft['documents'] ?? null) ? $draft['documents'] : []
+            $this->normalizeSecretaryCertificateStatus(is_array($draft['documents'] ?? null) ? $draft['documents'] : [])
         );
 
         $leaseState = array_replace(
             self::defaultLeaseState(),
             is_array($draft['lease'] ?? null) ? $draft['lease'] : []
+        );
+
+        $projectPlanState = $this->normalizeProjectPlanState(
+            self::defaultProjectPlanState(),
+            is_array($draft['project_plan'] ?? null) ? $draft['project_plan'] : []
         );
 
         $dealerInfoComplete = trim($companyName) !== ''
@@ -685,19 +986,23 @@ class DealerDevelopmentController extends Controller
             && trim($facilityType) !== '';
         $documentsComplete = $this->isDocumentsSectionComplete($documentsState);
         $leaseComplete = $this->isLeaseDetailsComplete($leaseState);
+        $projectPlanComplete = $this->isProjectPlanComplete($projectPlanState);
 
         $completedCount = ($dealerInfoComplete ? 1 : 0)
             + ($documentsComplete ? 1 : 0)
-            + ($leaseComplete ? 1 : 0);
+            + ($leaseComplete ? 1 : 0)
+            + ($projectPlanComplete ? 1 : 0);
         $completionPercent = (int) round(($completedCount / count($steps)) * 100);
 
-        $steps = array_map(function (array $step) use ($dealerInfoComplete, $documentsComplete, $leaseComplete) {
+        $steps = array_map(function (array $step) use ($dealerInfoComplete, $documentsComplete, $leaseComplete, $projectPlanComplete) {
             if ($step['id'] === 'dealer-information') {
                 $step['status'] = $dealerInfoComplete ? 'completed' : 'active';
             } elseif ($step['id'] === 'documents') {
                 $step['status'] = $documentsComplete ? 'completed' : 'pending';
             } elseif ($step['id'] === 'lease-details') {
                 $step['status'] = $leaseComplete ? 'completed' : 'pending';
+            } elseif ($step['id'] === 'project-plan-billing') {
+                $step['status'] = $projectPlanComplete ? 'completed' : 'pending';
             } else {
                 $step['status'] = 'pending';
             }
@@ -719,6 +1024,11 @@ class DealerDevelopmentController extends Controller
             'facilityClassificationOptions' => self::facilityClassificationOptions(),
             'facilityTypeOptions' => self::facilityTypeOptions(),
             'regionOptions' => self::regionOptions(),
+            'projectTypeOptions' => self::projectTypeOptions(),
+            'projectStatusOptions' => self::projectStatusOptions(),
+            'ocularInspectionOptions' => self::ocularInspectionOptions(),
+            'architecturalApprovalOptions' => self::architecturalApprovalOptions(),
+            'engineeringDisciplines' => self::engineeringDisciplines(),
             'formState' => [
                 'dealer_name' => $dealerName,
                 'company_id' => $companyId,
@@ -728,6 +1038,7 @@ class DealerDevelopmentController extends Controller
                 'facility_type' => $facilityType,
                 'documents' => $documentsState,
                 'lease' => $leaseState,
+                'project_plan' => $projectPlanState,
                 'status' => $draft['status'] ?? 'new',
                 'saved_at' => $draft['saved_at'] ?? null,
             ],
@@ -745,16 +1056,21 @@ class DealerDevelopmentController extends Controller
             $action = 'continue';
         }
 
-        if (! in_array($section, ['dealer-information', 'documents', 'lease-details'], true)) {
+        if (! in_array($section, ['dealer-information', 'documents', 'lease-details', 'project-plan-billing'], true)) {
             $section = 'dealer-information';
         }
 
         $classificationRule = Rule::in(array_keys(self::facilityClassificationOptions()));
         $facilityTypeRule = Rule::in(array_keys(self::facilityTypeOptions()));
         $regionRule = Rule::in(array_keys(self::regionOptions()));
+        $projectTypeRule = Rule::in(array_keys(self::projectTypeOptions()));
+        $projectStatusRule = Rule::in(array_keys(self::projectStatusOptions()));
+        $ocularInspectionRule = Rule::in(array_keys(self::ocularInspectionOptions()));
+        $architecturalApprovalRule = Rule::in(array_keys(self::architecturalApprovalOptions()));
 
         $requireDealerInfo = $action === 'continue' && $section === 'dealer-information';
         $requireLeaseDetails = $action === 'continue' && $section === 'lease-details';
+        $requireProjectPlan = $action === 'continue' && $section === 'project-plan-billing';
 
         $rules = [
             'company_id' => ['nullable', 'string', 'max:64'],
@@ -766,7 +1082,8 @@ class DealerDevelopmentController extends Controller
             'remarks' => ['nullable', 'string', 'max:2000'],
             'documents' => ['nullable', 'array'],
             'lease' => ['nullable', 'array'],
-            'status_changed_at' => ['sometimes', 'array:business_plan,other_documents,dealer_agreement'],
+            'project_plan' => ['nullable', 'array'],
+            'status_changed_at' => ['sometimes', 'array:'.implode(',', array_keys(self::STATUS_DATES))],
             'status_changed_at.*' => ['required', 'date_format:Y-m-d\TH:i:s.v\Z'],
         ];
 
@@ -795,6 +1112,17 @@ class DealerDevelopmentController extends Controller
             'lease.annual_escalation.numeric' => 'Annual Escalation (%) must be a valid number.',
             'lease.annual_escalation.min' => 'Annual Escalation (%) cannot be negative.',
             'lease.annual_escalation.max' => 'Annual Escalation (%) cannot exceed 100%.',
+            'project_plan.project_type.required' => 'Please select a Project Type (Ground-Up Construction or Renovation).',
+            'project_plan.project_type.in' => 'Please select a valid Project Type.',
+            'project_plan.project_status.required' => 'Please select a Project Status before saving Project Plan.',
+            'project_plan.project_status.in' => 'Please select a valid Project Status.',
+            'project_plan.start_date.date_format' => 'Enter a valid Project Start Date.',
+            'project_plan.target_completion_date.date_format' => 'Enter a valid Target Turnover Date.',
+            'project_plan.revised_target_date.date_format' => 'Enter a valid Revised Target Date.',
+            'project_plan.actual_end_date.date_format' => 'Enter a valid Actual End Date.',
+            'project_plan.turnover_date.date_format' => 'Enter a valid Turnover Date.',
+            'project_plan.building_permit_date.date_format' => 'Enter a valid Building Permit Date.',
+            'project_plan.occupancy_permit_date.date_format' => 'Enter a valid Occupancy Permit Date.',
         ];
 
         $validated = $request->validate($rules, $messages);
@@ -814,11 +1142,11 @@ class DealerDevelopmentController extends Controller
 
         $previousDocuments = array_replace_recursive(
             self::defaultDocumentsState(),
-            is_array($existingDraft['documents'] ?? null) ? $existingDraft['documents'] : []
+            $this->normalizeSecretaryCertificateStatus(is_array($existingDraft['documents'] ?? null) ? $existingDraft['documents'] : [])
         );
         $documentsState = array_replace_recursive(
             $previousDocuments,
-            is_array($validated['documents'] ?? null) ? $validated['documents'] : []
+            $this->normalizeSecretaryCertificateStatus(is_array($validated['documents'] ?? null) ? $validated['documents'] : [])
         );
 
         $previousLease = array_replace(
@@ -832,11 +1160,30 @@ class DealerDevelopmentController extends Controller
             $leaseState[$key] = trim((string) ($rawValue ?? ''));
         }
 
-        validator(['documents' => $documentsState, 'lease' => $leaseState], [
+        $previousProjectPlan = $this->normalizeProjectPlanState(
+            self::defaultProjectPlanState(),
+            is_array($existingDraft['project_plan'] ?? null) ? $existingDraft['project_plan'] : []
+        );
+        $projectPlanState = $this->normalizeProjectPlanState(
+            $previousProjectPlan,
+            is_array($validated['project_plan'] ?? null) ? $validated['project_plan'] : []
+        );
+
+        $sectionValidator = validator([
+            'documents' => $documentsState,
+            'lease' => $leaseState,
+            'project_plan' => $projectPlanState,
+        ], [
             'documents.business_plan.status' => [
                 $action === 'continue' && $section === 'documents' ? 'required' : 'nullable',
                 Rule::in(['submitted', 'revise', 'approved']),
             ],
+            'documents.notice_of_award' => ['required', 'array:status,date,award_file'],
+            'documents.notice_of_award.status' => ['required', Rule::in(['pending', 'received'])],
+            'documents.notice_of_award.award_file' => ['nullable', 'string', 'max:255'],
+            'documents.secretary_certificate' => ['required', 'array'],
+            'documents.secretary_certificate.notarization_status' => ['required', Rule::in(['draft_generated', 'pending_notarization', 'notarized'])],
+            'documents.secretary_certificate.signatory_name' => ['nullable', 'string', 'max:200'],
             'documents.other_documents.dispatched' => ['required', Rule::in(['yes', 'not_yet'])],
             'documents.dealer_agreement.status' => ['required', Rule::in(['pending', 'final_draft_received', 'executed'])],
             'lease.lease_contract_file' => ['nullable', 'string', 'max:255'],
@@ -855,7 +1202,123 @@ class DealerDevelopmentController extends Controller
             ])),
             'lease.monthly_rent' => [$requireLeaseDetails ? 'required' : 'nullable', 'numeric', 'gt:0'],
             'lease.annual_escalation' => ['nullable', 'numeric', 'min:0', 'max:100'],
-        ], $messages)->validate();
+            'project_plan.project_type' => [$requireProjectPlan ? 'required' : 'nullable', 'string', $projectTypeRule],
+            'project_plan.project_status' => [$requireProjectPlan ? 'required' : 'nullable', 'string', $projectStatusRule],
+            'project_plan.start_date' => ['nullable', 'date_format:Y-m-d'],
+            'project_plan.target_completion_date' => ['nullable', 'date_format:Y-m-d'],
+            'project_plan.revised_target_date' => ['nullable', 'date_format:Y-m-d'],
+            'project_plan.target_revision_reason' => ['nullable', 'string', 'max:500'],
+            'project_plan.actual_end_date' => ['nullable', 'date_format:Y-m-d'],
+            'project_plan.turnover_date' => ['nullable', 'date_format:Y-m-d'],
+            'project_plan.ocular_inspection_status' => ['nullable', 'string', $ocularInspectionRule],
+            'project_plan.ocular_inspection_report_file' => ['nullable', 'string', 'max:255'],
+            'project_plan.architectural_approval_status' => ['nullable', 'string', $architecturalApprovalRule],
+            'project_plan.final_architectural_plan_file' => ['nullable', 'string', 'max:255'],
+            'project_plan.bid_comparison_file' => ['nullable', 'string', 'max:255'],
+            'project_plan.building_permit_number' => ['nullable', 'string', 'max:120'],
+            'project_plan.building_permit_date' => ['nullable', 'date_format:Y-m-d'],
+            'project_plan.building_permit_file' => ['nullable', 'string', 'max:255'],
+            'project_plan.occupancy_permit_number' => ['nullable', 'string', 'max:120'],
+            'project_plan.occupancy_permit_date' => ['nullable', 'date_format:Y-m-d'],
+            'project_plan.occupancy_permit_file' => ['nullable', 'string', 'max:255'],
+            'project_plan.certificate_of_completion_file' => ['nullable', 'string', 'max:255'],
+            'project_plan.gateway_acceptance_status' => ['required', Rule::in(['pending', 'accepted'])],
+        ], $messages);
+
+        $sectionValidator->after(function ($v) use ($documentsState, $requireProjectPlan, $projectPlanState): void {
+            $award = $documentsState['notice_of_award'];
+            $bpReadyForNoa = ($documentsState['business_plan']['status'] ?? '') === 'approved'
+                && filled($documentsState['business_plan']['final_plan_file'] ?? '');
+            if (! $bpReadyForNoa
+                && (($award['status'] ?? '') === 'received' || filled($award['award_file'] ?? ''))) {
+                $v->errors()->add('documents.business_plan.status', 'Record distributor approval and upload the final Business Plan before confirming receipt or attaching the Notice of Award.');
+            }
+
+            $secCert = $documentsState['secretary_certificate'];
+            if (($secCert['notarization_status'] ?? '') === 'notarized'
+                && ! filled($secCert['notarized_file'] ?? '')) {
+                $v->errors()->add('documents.secretary_certificate.notarized_file', 'Upload the notarized Secretary Certificate before marking it Signed & notarized.');
+            }
+
+            if (! $requireProjectPlan) {
+                return;
+            }
+
+            if ($projectPlanState['revised_target_date'] !== '' && $projectPlanState['target_revision_reason'] === '') {
+                $v->errors()->add('project_plan.target_revision_reason', 'Provide a reason whenever revising the target turnover date.');
+            }
+
+            $contractors = $projectPlanState['contractors'];
+            $namedContractors = array_values(array_filter($contractors, fn (array $row) => $row['name'] !== ''));
+            $awardedContractors = array_values(array_filter($contractors, fn (array $row) => $row['awarded'] === 'yes'));
+
+            if (count($awardedContractors) > 1) {
+                $v->errors()->add('project_plan.contractors', 'Provisionally, each project may have at most one awarded contractor.');
+            }
+
+            if (count($awardedContractors) === 1) {
+                $winner = $awardedContractors[0];
+                if ($winner['name'] === '') {
+                    $v->errors()->add('project_plan.contractors', 'Enter the awarded contractor’s name.');
+                }
+                if ($winner['proposal_file'] === '') {
+                    $v->errors()->add('project_plan.contractors', 'The awarded contractor must have a bid proposal on file.');
+                }
+                if ($winner['award_reason'] === '') {
+                    $v->errors()->add('project_plan.contractors', 'Record the award reason (and single-bid circumstance if applicable).');
+                }
+                if (count($namedContractors) > 1 && $projectPlanState['bid_comparison_file'] === '') {
+                    $v->errors()->add('project_plan.bid_comparison_file', 'Attach a Bid Comparison sheet when multiple contractors participate.');
+                }
+            }
+
+            if (in_array($projectPlanState['project_status'], ['under_construction', 'completed', 'turned_over'], true)) {
+                if (count($awardedContractors) !== 1) {
+                    $v->errors()->add('project_plan.contractors', 'Starting construction requires a recorded contractor award.');
+                }
+                if ($projectPlanState['building_permit_number'] === '') {
+                    $v->errors()->add('project_plan.building_permit_number', 'Building Permit Number is required before starting construction.');
+                }
+                if ($projectPlanState['building_permit_date'] === '') {
+                    $v->errors()->add('project_plan.building_permit_date', 'Building Permit Date is required before starting construction.');
+                }
+                if ($projectPlanState['building_permit_file'] === '') {
+                    $v->errors()->add('project_plan.building_permit_file', 'Upload the Building Permit before starting construction.');
+                }
+                if ($projectPlanState['target_completion_date'] === '') {
+                    $v->errors()->add('project_plan.target_completion_date', 'Target Turnover Date is required when starting construction.');
+                }
+            }
+
+            if ($projectPlanState['turnover_date'] !== '' || $projectPlanState['project_status'] === 'turned_over') {
+                if ($projectPlanState['actual_end_date'] === '') {
+                    $v->errors()->add('project_plan.actual_end_date', 'Record the Actual End Date before recording turnover.');
+                } elseif ($projectPlanState['turnover_date'] !== '' && $projectPlanState['turnover_date'] < $projectPlanState['actual_end_date']) {
+                    $v->errors()->add('project_plan.turnover_date', 'Turnover Date cannot precede the Actual End Date.');
+                }
+                if (! $projectPlanState['punch_list_resolved']) {
+                    $v->errors()->add('project_plan.punch_list_resolved', 'All punch-list items must be resolved before recording turnover.');
+                }
+            }
+
+            if ($projectPlanState['gateway_acceptance_status'] === 'accepted') {
+                if ($projectPlanState['certificate_of_completion_file'] === '') {
+                    $v->errors()->add('project_plan.certificate_of_completion_file', 'Upload the Certificate of Completion before recording Gateway acceptance.');
+                }
+                foreach (self::engineeringDisciplines() as $key => $meta) {
+                    $disc = $projectPlanState['disciplines'][$key] ?? ['status' => 'pending', 'plan_file' => ''];
+                    if ($disc['status'] === 'not_applicable') {
+                        continue;
+                    }
+                    if ($disc['status'] !== 'compliant' || $disc['plan_file'] === '') {
+                        $v->errors()->add('project_plan.gateway_acceptance_status', 'Gateway acceptance requires all applicable engineering disciplines to be compliant with plans on file.');
+                        break;
+                    }
+                }
+            }
+        });
+
+        $sectionValidator->validate();
 
         $timezone = config('compliance.sla.timezone', 'Asia/Manila');
         $savedMoment = now($timezone);
@@ -881,6 +1344,7 @@ class DealerDevelopmentController extends Controller
             && $facilityType !== '';
         $documentsComplete = $this->isDocumentsSectionComplete($documentsState);
         $leaseComplete = $this->isLeaseDetailsComplete($leaseState);
+        $projectPlanComplete = $this->isProjectPlanComplete($projectPlanState);
 
         $completedSections = [];
         if ($dealerInfoComplete) {
@@ -891,6 +1355,9 @@ class DealerDevelopmentController extends Controller
         }
         if ($leaseComplete) {
             $completedSections[] = 'lease-details';
+        }
+        if ($projectPlanComplete) {
+            $completedSections[] = 'project-plan-billing';
         }
 
         $totalSteps = count(self::availableSteps());
@@ -908,8 +1375,10 @@ class DealerDevelopmentController extends Controller
             'remarks' => $remarks,
             'documents' => $documentsState,
             'lease' => $leaseState,
+            'project_plan' => $projectPlanState,
             'status' => $action === 'draft' ? 'draft' : 'in_progress',
             'saved_at' => $savedAt,
+            'saved_at_iso' => $savedMoment->toIso8601String(),
             'completed_sections' => $completedSections,
         ];
 
@@ -918,13 +1387,15 @@ class DealerDevelopmentController extends Controller
         $nextSection = match (true) {
             $action === 'continue' && $section === 'dealer-information' => 'documents',
             $action === 'continue' && $section === 'documents' => 'lease-details',
+            $action === 'continue' && $section === 'lease-details' => 'project-plan-billing',
             default => null,
         };
 
         $feedbackMessage = match (true) {
             $action === 'draft' => 'Dealer Development draft saved. You can continue completing the remaining details anytime.',
             $section === 'documents' => 'Documents saved. Proceeding to Lease Details.',
-            $section === 'lease-details' => 'Lease Details saved.',
+            $section === 'lease-details' => 'Lease Details saved. Proceeding to Project Plan.',
+            $section === 'project-plan-billing' => 'Project Plan saved.',
             default => 'Dealer Information saved. Proceeding to Documents.',
         };
 
@@ -940,6 +1411,7 @@ class DealerDevelopmentController extends Controller
                 'dealer_information_completed' => $dealerInfoComplete,
                 'documents_completed' => $documentsComplete,
                 'lease_details_completed' => $leaseComplete,
+                'project_plan_completed' => $projectPlanComplete,
                 'completed_count' => $completedCount,
                 'completion_percent' => $completionPercent,
                 'next_section' => $nextSection,

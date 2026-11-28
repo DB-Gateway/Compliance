@@ -194,4 +194,32 @@ class DashboardCardComponentsTest extends TestCase
             ->assertSee(e(route('dashboard', ['month' => '2026-11', 'area_id' => 2])), false)
             ->assertSee(e(route('dashboard', ['type' => 'audit', 'status' => 'completed', 'month' => '2026-11', 'area_id' => 2])), false);
     }
+
+    public function test_dashboard_card_supports_reactive_alpine_text_bindings(): void
+    {
+        $html = Blade::render(<<<'BLADE'
+            <x-ui.dashboard-cards :columns="4" aria-label="Reactive license summary">
+                <x-ui.dashboard-card
+                    title="Dealership Compliance"
+                    href="http://example.test/dealers"
+                    icon="building-2"
+                    tone="request"
+                    :pending="['label' => 'With Pending', 'count' => 0, 'x_text' => 'summary.dealersPending', 'href' => 'http://example.test/dealers?queue=pending']"
+                    :completed="['label' => 'Up to Date', 'count' => 0, 'x_text' => 'summary.dealersReady', 'href' => 'http://example.test/dealers']"
+                />
+                <x-ui.dashboard-card
+                    title="Pending Requirements"
+                    href="http://example.test/dealers?queue=pending"
+                    value="0"
+                    value-x-text="summary.pendingReqs"
+                    icon="clipboard-list"
+                    tone="progress"
+                />
+            </x-ui.dashboard-cards>
+        BLADE);
+
+        $this->assertStringContainsString('<strong class="branch-total" x-text="summary.pendingReqs">0</strong>', $html);
+        $this->assertStringContainsString('>With Pending</span><strong x-text="summary.dealersPending">0</strong>', $html);
+        $this->assertStringContainsString('>Up to Date</span><strong x-text="summary.dealersReady">0</strong>', $html);
+    }
 }

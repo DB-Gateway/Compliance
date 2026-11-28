@@ -1,0 +1,9 @@
+<!doctype html><html><body style="display:flex;gap:16px;margin:12px"><iframe title="Desktop width" width="690" height="280" style="border:0" src="file:///C:/xampp/htdocs/GW-CMS/upload.html"></iframe><iframe title="Mobile width" width="375" height="280" style="border:0" src="file:///C:/xampp/htdocs/GW-CMS/upload.html"></iframe><script>
+window.addEventListener('load', () => {
+const frames = [...document.querySelectorAll('iframe')];
+document.body.dataset.results = frames.map(frame => {
+const result = frame.contentDocument.body.dataset;
+return result.viewport + ':' + result.check;
+}).join(',');
+});
+</script></body></html>

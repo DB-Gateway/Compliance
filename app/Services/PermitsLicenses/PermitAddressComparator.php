@@ -16,6 +16,20 @@ use Illuminate\Support\Str;
  */
 class PermitAddressComparator
 {
+    public function recheckAttributes(string $reference, ?string $printed): array
+    {
+        $comparison = $this->compare($reference, $printed);
+
+        return [
+            'compared_reference_address' => $reference,
+            'address_check_status' => $comparison['status'],
+            'address_check_message' => $comparison['message'],
+            'address_reviewed_by' => null,
+            'address_reviewed_at' => null,
+            'address_review_reason' => null,
+        ];
+    }
+
     /**
      * @return array{
      *     status: string,

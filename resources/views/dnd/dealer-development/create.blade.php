@@ -1,5 +1,6 @@
 @php
     $dealerDevelopmentIndexRoute = route('dnd.dealer-development.index');
+    $secretaryCertificateFilename = 'Secretary Certificate Template.pdf';
     $alpineConfig = [
         'steps' => $steps,
         'companies' => $companies,
@@ -61,6 +62,7 @@
                 <x-ui.panel
                     id="section-dealer-information"
                     data-dd-section="dealer-information"
+                    disclosure="dealer-information"
                     class="dd-section-anchor dd-section-panel"
                     x-bind:class="sectionPanelClasses('dealer-information')"
                     title="Dealer Information"
@@ -418,6 +420,8 @@
             @include('dnd.dealer-development.partials.documents-section')
 
             @include('dnd.dealer-development.partials.lease-details-section')
+
+            @include('dnd.dealer-development.partials.project-plan-section')
 
             @if ($upcomingSteps)
                 <section class="ui-panel px-5 py-4" aria-labelledby="upcoming-heading">

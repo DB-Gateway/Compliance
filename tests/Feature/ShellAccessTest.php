@@ -28,19 +28,30 @@ class ShellAccessTest extends TestCase
             ->assertDontSee('Sign up');
     }
 
-    public function test_dnd_dashboard_has_an_empty_workspace_and_dashboard_link(): void
+    public function test_dnd_dashboard_links_to_the_dealer_workflow(): void
     {
         $user = User::factory()->dnd()->create(['name' => 'DND Officer']);
 
-        $response = $this->actingAs($user)
+        $this->actingAs($user)
             ->get('/dashboard')
             ->assertOk()
             ->assertSee('<title>DND Compliance Dashboard</title>', false)
             ->assertSee('class="gateway-menu-link is-active" href="'.route('dashboard').'"', false)
             ->assertSeeInOrder(['<span>Dashboard</span>', '<span>Notifications</span>', '<span>My Profile</span>', '<span>Log Out</span>'], false)
+            ->assertDontSee('class="ui-page-header"', false)
+            ->assertSeeInOrder(['aria-label="DND workflow summary"', 'Recent Activity', route('dnd.dealer-development.create'), 'Create New Dealer', route('dnd.dealer-development.index'), 'View Dealer Entries'], false)
+            ->assertDontSee('Resume Draft')
             ->assertDontSee(['Compliance Hub', 'Dealer Network', 'User Management']);
+    }
 
-        $this->assertMatchesRegularExpression('/<div class="gateway-page">\s*<\/div>/', $response->getContent());
+    public function test_dnd_dashboard_offers_to_resume_a_saved_dealer_entry(): void
+    {
+        $this->actingAs(User::factory()->dnd()->create())
+            ->withSession(['dnd_dealer_development_draft' => ['dealer_name' => 'Draft Dealer']])
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSeeInOrder([route('dnd.dealer-development.create'), 'Resume Draft', 'View Dealer Entries'], false)
+            ->assertDontSee('Create New Dealer');
     }
 
     public function test_admin_dashboard_has_an_empty_workspace_and_dashboard_link(): void

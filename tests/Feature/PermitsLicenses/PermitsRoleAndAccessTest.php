@@ -38,9 +38,10 @@ class PermitsRoleAndAccessTest extends TestCase
         $this->actingAs($permitsUser)
             ->get('/dashboard')
             ->assertOk()
-            ->assertSee('Permits & Licenses Dashboard')
-            ->assertSee('Site Permits')
-            ->assertSee('Corporate Documents')
+            ->assertSee('Recent Activity')
+            ->assertSee('<span>Permits</span>', false)
+            ->assertSee('<span>Renewals</span>', false)
+            ->assertSee('<span>Company Documents</span>', false)
             ->assertDontSee('Dealer Development');
 
         $this->actingAs($permitsUser)->get(route('permits-licenses.sites.index'))->assertOk();

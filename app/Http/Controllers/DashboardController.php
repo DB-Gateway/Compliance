@@ -2,18 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Dnd\DealerDevelopmentController;
 use App\Models\BusinessPermitApplication;
 use App\Models\Company;
 use App\Models\Site;
-use App\Models\SitePermit;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
+use App\Support\PermitsLicensesPrototype\PrototypeFixtures;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function index(Request $request, GreenPrerequisiteEvaluator $evaluator): View|RedirectResponse
+    public function index(Request $request, GreenPrerequisiteEvaluator $evaluator, DealerDevelopmentController $dealerDevelopment): View|RedirectResponse
     {
         $user = $request->user();
 
@@ -23,6 +24,10 @@ class DashboardController extends Controller
 
         if ($user->isPermitsLicenses() && config('compliance.features.permits_licenses', true)) {
             return $this->permitsLicensesDashboard($evaluator);
+        }
+
+        if ($user->isDnd()) {
+            return $dealerDevelopment->dashboard($request);
         }
 
         return view('dashboard', ['pageTitle' => 'DND Compliance Dashboard']);
@@ -69,17 +74,18 @@ class DashboardController extends Controller
                     ]);
                 }
 
-                $window = $permit->permit_type === SitePermit::TYPE_PCO_DENR_ACCREDITATION ? 6 : 2;
-                if ($permit->expiry_date !== null && ($permit->isExpired($today) || $permit->isExpiringWithinMonths($window, $today))) {
-                    $expiringItems->push([
-                        'site' => $site,
-                        'label' => $permit->typeLabel(),
-                        'number' => $permit->permit_number,
-                        'expiry_date' => $permit->expiry_date,
-                        'is_expired' => $permit->isExpired($today),
-                        'url' => route('permits-licenses.sites.show', $site),
-                    ]);
-                }
+            }
+
+            foreach ($site->expiringPermits($today) as $permit) {
+                $business = $permit instanceof BusinessPermitApplication;
+                $expiringItems->push([
+                    'site' => $site,
+                    'label' => $business ? "Business Permit ({$permit->permit_year})" : $permit->typeLabel(),
+                    'number' => $business ? ($permit->issued_permit_number ?: $permit->application_reference) : $permit->permit_number,
+                    'expiry_date' => $business ? $permit->confirmed_expiry_date : $permit->expiry_date,
+                    'is_expired' => $permit->isExpired($today),
+                    'url' => route('permits-licenses.sites.show', $business ? ['site' => $site, 'tab' => 'business-permits'] : ['site' => $site]),
+                ]);
             }
         }
 
@@ -97,21 +103,9 @@ class DashboardController extends Controller
         $issuedApps = $applications->where('status', BusinessPermitApplication::STATUS_ISSUED);
         $pendingCtcOrReceiptCount = $issuedApps->filter(fn (BusinessPermitApplication $app) => ! $app->hasReceipt() || ! $app->hasCtc())->count();
 
-        foreach ($issuedApps as $bp) {
-            if ($bp->site && $bp->confirmed_expiry_date !== null && ($bp->isExpired($today) || $bp->isExpiringWithinMonths(2, $today))) {
-                $expiringItems->push([
-                    'site' => $bp->site,
-                    'label' => "Business Permit ({$bp->permit_year})",
-                    'number' => $bp->issued_permit_number ?: $bp->application_reference,
-                    'expiry_date' => $bp->confirmed_expiry_date,
-                    'is_expired' => $bp->isExpired($today),
-                    'url' => route('permits-licenses.sites.show', ['site' => $bp->site_id, 'tab' => 'business-permits']),
-                ]);
-            }
-        }
-
-        return view('permits-licenses.dashboard', [
+        return view('permits-licenses.prototype.dashboard', [
             'pageTitle' => 'Permits & Licenses Dashboard',
+            'prototypeData' => PrototypeFixtures::dataset(),
             'metrics' => [
                 'sites_total' => $sites->count(),
                 'sites_ready' => $readyCount,

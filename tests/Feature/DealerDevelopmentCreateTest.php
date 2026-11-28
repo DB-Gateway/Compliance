@@ -11,6 +11,18 @@ class DealerDevelopmentCreateTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_new_and_resumed_entries_render_four_initially_collapsed_sections(): void
+    {
+        $this->actingAs(User::factory()->dnd()->create());
+        foreach ([[], ['dealer_name' => 'Existing draft']] as $draft) {
+            $page = $this->withSession(['dnd_dealer_development_draft' => $draft])
+                ->get(route('dnd.dealer-development.create'))->assertOk();
+            foreach (['dealer-information', 'documents', 'lease-details', 'project-plan-billing'] as $section) {
+                $page->assertSee('aria-controls="'.$section.'-content" aria-expanded="false"', false);
+            }
+        }
+    }
+
     public function test_guest_is_redirected_to_login(): void
     {
         $this->get(route('dnd.dealer-development.create'))
@@ -40,7 +52,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertDontSee('aria-label="Breadcrumb"', false)
             ->assertDontSee('Create an initial dealer development record and complete the required sections progressively.');
 
-        // Sticky horizontal stepper with 3 available sections and 2 upcoming
+        // Sticky horizontal stepper with 4 available sections and 1 upcoming
         $response
             ->assertSeeInOrder([
                 'Dealer Information',
@@ -49,7 +61,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Project Plan &amp; Billing',
                 'Review',
             ], false)
-            ->assertSee('of 3 available sections completed')
+            ->assertSee('of 4 available sections completed')
             ->assertSee('0%');
 
         // Existing Dealer Information fields remain intact (without hint texts)
@@ -67,7 +79,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSee('3S (Sales, Service, Spare Parts)')
             ->assertSee('Main Dealership');
 
-        // Documents section (Parts A–D)
+        // Documents section (Parts A–E)
         $response
             ->assertSee('id="section-documents"', false)
             ->assertSeeInOrder([
@@ -77,22 +89,47 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Revise',
                 'Approved',
                 'Upload Final Business Plan',
-                'Part B. Secretary Certificate',
-                'Download Word Template',
+                'Part B. Notice of Award',
+                'Notice of Award status',
+                'Pending Receipt',
+                '<label for="noa_date" class="ui-field-label">Date &amp; Time</label>',
+                'Upload Notice of Award',
+                'Part C. Secretary Certificate',
                 'Authorized Signatory Name',
                 'Applying Company',
-                'Notarization Status',
+                '<label for="sc_status" class="ui-field-label">Status</label>',
+                '<option value="draft_generated">Create</option>',
+                '<option value="pending_notarization" selected>Pending</option>',
+                'Signed &amp; notarized</option>',
+                '<label for="sc_date" class="ui-field-label">Date &amp; Time</label>',
+                'Secretary Certificate Template.pdf',
+                'Preview',
+                'Download',
                 'Upload Notarized Document',
-                'Part C. Other Documents',
+                'Part D. Other Documents',
                 'Have all corporate documents been dispatched to the Distributor?',
-                'Part D. Dealer Agreement',
+                'Part E. Dealer Agreement',
                 'Upload Executed Dealer Agreement',
             ], false)
             ->assertDontSee('Business Plan Copy Sent')
-            ->assertDontSee('Receiving Distributor');
+            ->assertDontSee('Receiving Distributor')
+            ->assertDontSee('Download Word Template');
 
-        $this->assertSame(3, substr_count($response->getContent(), 'class="dd-dropzone-input"'));
+        $this->assertSame(21, substr_count($response->getContent(), 'class="dd-dropzone-input"'));
+        $this->assertSame(21, substr_count($response->getContent(), 'class="dd-dropzone-file-trigger"'));
         $response->assertDontSee('class="dd-inline-upload"', false);
+        $response->assertDontSee('class="dd-lease-doc-card"', false);
+        $response->assertDontSee('class="dd-blueprint-card"', false);
+        $response
+            ->assertSee('id="uploadedFilePreviewDialog"', false)
+            ->assertSee('id="uploadedFilePreviewDialog-title"', false)
+            ->assertSee('dd-preview-header-row', false)
+            ->assertSee('dd-preview-header-size', false)
+            ->assertSee('dd-file-preview-frame', false)
+            ->assertSee('printUploadedFile()', false)
+            ->assertSee('downloadUploadedFile()', false)
+            ->assertSee('closeUploadedFileModal()', false);
+        $this->assertSame(3, substr_count($response->getContent(), 'dd-file-preview-dialog'));
 
         // Lease Details section (Section 3)
         $response
@@ -116,14 +153,47 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Calculated automatically',
                 'Total Agreed Term',
                 'Remaining Period',
-                'Save Lease Details',
+                'Save &amp; Continue',
             ], false)
             ->assertSee('South Luzon')
             ->assertSee('NCR District 1');
 
-        // Upcoming sections are informational only.
+        // Project Plan section (Section 4 — SPEC-001 Construction / Project Plan)
         $response
-            ->assertDontSee('id="section-project-plan-billing"', false)
+            ->assertSee('id="section-project-plan-billing"', false)
+            ->assertSee('href="#section-project-plan-billing"', false)
+            ->assertSeeInOrder([
+                'Project Plan',
+                '1. Project Timeline &amp; Scope',
+                'Project Type',
+                'Project Status',
+                'Project Start Date',
+                'Target Turnover Date',
+                '2. Site Inspection &amp; Architectural Plans',
+                'Ocular Inspection Status',
+                'Inspection Report Upload',
+                'Architectural Design Approval',
+                'Final Architectural Blueprint',
+                '3. General Contractors &amp; Bidding',
+                'Add Contractor',
+                'Contractor Name',
+                'Awarded Winning Bid?',
+                'Reason for Award / Note',
+                '4. Government Permits &amp; Engineering Disciplines',
+                'Building Permit Number',
+                'Occupancy Permit Number',
+                'Mechanical',
+                'Electrical',
+                'Structural',
+                'Plumbing',
+                'Electronics',
+                'Accepted by Gateway?',
+                'Certificate of Completion',
+                'Save Project Plan',
+            ], false);
+
+        // Upcoming section is informational only.
+        $response
             ->assertDontSee('id="section-review"', false)
             ->assertSee('Upcoming')
             ->assertDontSee('href="#section-review"', false)
@@ -271,6 +341,94 @@ class DealerDevelopmentCreateTest extends TestCase
             ],
         ])->assertOk()
             ->assertJsonPath('lease_details_completed', false)
+            ->assertJsonPath('next_section', 'project-plan-billing');
+    }
+
+    public function test_project_plan_enforces_spec_001_prerequisites_and_allows_incomplete_draft(): void
+    {
+        $this->actingAs(User::factory()->dnd()->create());
+        $route = route('dnd.dealer-development.store');
+
+        // Partial draft is allowed without blocking on required project plan fields
+        $this->postJson($route, [
+            'section' => 'project-plan-billing',
+            'submit_action' => 'draft',
+            'project_plan' => [
+                'project_type' => 'ground_up',
+                'building_permit_number' => 'BP-2026-0042',
+            ],
+        ])->assertOk()
+            ->assertJsonPath('status', 'draft')
+            ->assertJsonPath('project_plan_completed', false);
+
+        // Saving Project Plan requires type & status, and enforces construction start, revision, turnover, and acceptance gates
+        $this->postJson($route, [
+            'section' => 'project-plan-billing',
+            'submit_action' => 'continue',
+            'project_plan' => [
+                'project_type' => '',
+                'project_status' => 'turned_over',
+                'revised_target_date' => '2027-06-30',
+                'target_revision_reason' => '',
+                'turnover_date' => '2027-06-15',
+                'actual_end_date' => '',
+                'punch_list_resolved' => false,
+                'contractors' => [
+                    ['name' => 'Alpha Builders', 'awarded' => 'yes', 'award_reason' => '', 'proposal_file' => ''],
+                    ['name' => 'Beta Builders', 'awarded' => 'yes', 'award_reason' => 'Second', 'proposal_file' => 'b.pdf'],
+                ],
+                'building_permit_number' => '',
+                'gateway_acceptance_status' => 'accepted',
+                'certificate_of_completion_file' => '',
+            ],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'project_plan.project_type',
+                'project_plan.target_revision_reason',
+                'project_plan.contractors',
+                'project_plan.building_permit_number',
+                'project_plan.building_permit_date',
+                'project_plan.building_permit_file',
+                'project_plan.target_completion_date',
+                'project_plan.actual_end_date',
+                'project_plan.punch_list_resolved',
+                'project_plan.certificate_of_completion_file',
+                'project_plan.gateway_acceptance_status',
+            ]);
+
+        // Turnover succeeds with single bid + resolved punch-list even while occupancy permit is still pending
+        $this->postJson($route, [
+            'section' => 'project-plan-billing',
+            'submit_action' => 'continue',
+            'project_plan' => [
+                'project_type' => 'ground_up',
+                'project_status' => 'turned_over',
+                'start_date' => '2026-02-01',
+                'target_completion_date' => '2026-10-31',
+                'revised_target_date' => '2026-11-15',
+                'target_revision_reason' => 'Typhoon weather delay',
+                'actual_end_date' => '2026-11-10',
+                'punch_list_resolved' => true,
+                'turnover_date' => '2026-11-12',
+                'contractors' => [
+                    [
+                        'name' => 'Vanguard BuildCorp',
+                        'awarded' => 'yes',
+                        'award_reason' => 'Single qualified bidder with proven showroom delivery',
+                        'proposal_file' => 'Vanguard_Proposal.pdf',
+                        'inspection_report_file' => 'Vanguard_Ocular.pdf',
+                    ],
+                ],
+                'building_permit_number' => 'BP-2026-0042',
+                'building_permit_date' => '2026-01-20',
+                'building_permit_file' => 'BP_2026_0042.pdf',
+                'occupancy_permit_number' => '',
+                'occupancy_permit_date' => '',
+                'occupancy_permit_file' => '',
+                'gateway_acceptance_status' => 'pending',
+            ],
+        ])->assertOk()
+            ->assertJsonPath('project_plan_completed', false)
             ->assertJsonPath('next_section', null);
     }
 
@@ -278,7 +436,7 @@ class DealerDevelopmentCreateTest extends TestCase
     {
         $dnd = User::factory()->dnd()->create();
 
-        // Step 1: Dealer Information completed (1 of 3 = 33%)
+        // Step 1: Dealer Information completed (1 of 4 = 25%)
         $this->actingAs($dnd)
             ->postJson(route('dnd.dealer-development.store'), [
                 'submit_action' => 'continue',
@@ -300,12 +458,13 @@ class DealerDevelopmentCreateTest extends TestCase
                 'dealer_information_completed' => true,
                 'documents_completed' => false,
                 'lease_details_completed' => false,
+                'project_plan_completed' => false,
                 'completed_count' => 1,
-                'completion_percent' => 33,
+                'completion_percent' => 25,
                 'next_section' => 'documents',
             ]);
 
-        // Step 2: Documents milestones completed (2 of 3 = 67%)
+        // Step 2: Documents milestones completed (2 of 4 = 50%)
         $this->actingAs($dnd)
             ->postJson(route('dnd.dealer-development.store'), [
                 'submit_action' => 'continue',
@@ -314,7 +473,11 @@ class DealerDevelopmentCreateTest extends TestCase
                     'business_plan' => [
                         'status' => 'approved',
                         'date' => '2026-11-27',
-                        'final_plan_file' => 'Gateway_Motors_Lipa_Final_BP.pdf',
+                        'final_plan_file' => 'Final_Business_Plan.pdf',
+                    ],
+                    'notice_of_award' => [
+                        'status' => 'received',
+                        'award_file' => 'Notice_of_Award.pdf',
                     ],
                     'secretary_certificate' => [
                         'signatory_name' => 'Roberto M. Villanueva',
@@ -340,12 +503,13 @@ class DealerDevelopmentCreateTest extends TestCase
                 'dealer_information_completed' => true,
                 'documents_completed' => true,
                 'lease_details_completed' => false,
+                'project_plan_completed' => false,
                 'completed_count' => 2,
-                'completion_percent' => 67,
+                'completion_percent' => 50,
                 'next_section' => 'lease-details',
             ]);
 
-        // Step 3: Lease Details completed (3 of 3 = 100%)
+        // Step 3: Lease Details completed (3 of 4 = 75%)
         $this->actingAs($dnd)
             ->postJson(route('dnd.dealer-development.store'), [
                 'submit_action' => 'continue',
@@ -373,7 +537,65 @@ class DealerDevelopmentCreateTest extends TestCase
                 'dealer_information_completed' => true,
                 'documents_completed' => true,
                 'lease_details_completed' => true,
+                'project_plan_completed' => false,
                 'completed_count' => 3,
+                'completion_percent' => 75,
+                'next_section' => 'project-plan-billing',
+            ]);
+
+        // Step 4: Project Plan completed (4 of 4 = 100%)
+        $this->actingAs($dnd)
+            ->postJson(route('dnd.dealer-development.store'), [
+                'submit_action' => 'continue',
+                'section' => 'project-plan-billing',
+                'project_plan' => [
+                    'project_type' => 'ground_up',
+                    'project_status' => 'completed',
+                    'start_date' => '2026-01-15',
+                    'target_completion_date' => '2026-10-31',
+                    'actual_end_date' => '2026-10-28',
+                    'punch_list_resolved' => true,
+                    'turnover_date' => '2026-10-30',
+                    'ocular_inspection_status' => 'completed_architect',
+                    'ocular_inspection_report_file' => 'Ocular_Inspection_Lipa.pdf',
+                    'architectural_approval_status' => 'approved_gateway',
+                    'final_architectural_plan_file' => 'Final_Arch_Lipa.pdf',
+                    'contractors' => [
+                        [
+                            'name' => 'Vanguard BuildCorp',
+                            'awarded' => 'yes',
+                            'award_reason' => 'Lowest compliant bid with proven showroom track record',
+                            'proposal_file' => 'Vanguard_Bid.pdf',
+                            'inspection_report_file' => 'Vanguard_Inspection.pdf',
+                        ],
+                    ],
+                    'building_permit_number' => 'BP-2026-0042',
+                    'building_permit_date' => '2026-01-10',
+                    'building_permit_file' => 'BP_2026_0042.pdf',
+                    'occupancy_permit_number' => 'OP-2026-0099',
+                    'occupancy_permit_date' => '2026-11-05',
+                    'occupancy_permit_file' => 'OP_2026_0099.pdf',
+                    'disciplines' => [
+                        'mechanical' => ['status' => 'compliant', 'plan_file' => 'Mech_Plan.pdf'],
+                        'electrical' => ['status' => 'compliant', 'plan_file' => 'Elec_Plan.pdf'],
+                        'structural' => ['status' => 'compliant', 'plan_file' => 'Struct_Plan.pdf'],
+                        'plumbing' => ['status' => 'compliant', 'plan_file' => 'Plumb_Plan.pdf'],
+                        'electronics' => ['status' => 'compliant', 'plan_file' => 'Electronics_Plan.pdf'],
+                    ],
+                    'certificate_of_completion_file' => 'Certificate_of_Completion_Lipa.pdf',
+                    'gateway_acceptance_status' => 'accepted',
+                ],
+            ])
+            ->assertOk()
+            ->assertJson([
+                'ok' => true,
+                'action' => 'continue',
+                'section' => 'project-plan-billing',
+                'dealer_information_completed' => true,
+                'documents_completed' => true,
+                'lease_details_completed' => true,
+                'project_plan_completed' => true,
+                'completed_count' => 4,
                 'completion_percent' => 100,
                 'next_section' => null,
             ]);
@@ -384,7 +606,8 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSee('100%')
             ->assertSee('Gateway Motors Lipa')
             ->assertSee('Km. 72 Pres. Jose P. Laurel Hwy, Brgy. Marawoy')
-            ->assertSee('Site_Plan_Lipa_Rev3.pdf');
+            ->assertSee('Site_Plan_Lipa_Rev3.pdf')
+            ->assertSee('BP-2026-0042');
     }
 
     public function test_document_dates_follow_status_transitions_in_manila(): void
@@ -396,22 +619,113 @@ class DealerDevelopmentCreateTest extends TestCase
         $key = 'dnd_dealer_development_draft.documents.';
         $this->postJson($url, $base + [
             'documents' => [
-                'business_plan' => ['status' => 'approved'],
+                'business_plan' => ['status' => 'approved', 'final_plan_file' => 'Final_Business_Plan.pdf'],
+                'notice_of_award' => ['status' => 'received'],
+                'secretary_certificate' => ['notarization_status' => 'draft_generated'],
                 'other_documents' => ['dispatched' => 'yes'],
                 'dealer_agreement' => ['status' => 'executed'],
             ],
-            'status_changed_at' => ['business_plan' => '2026-11-27T15:59:59.000Z'],
+            'status_changed_at' => [
+                'business_plan' => '2026-11-27T15:59:59.000Z',
+                'notice_of_award' => '2026-11-27T15:59:59.000Z',
+                'secretary_certificate' => '2026-11-27T15:59:59.000Z',
+            ],
         ])->assertOk()->assertSessionHas($key.'business_plan.date', '2026-11-27')
+            ->assertSessionHas($key.'notice_of_award.date', '2026-11-27')
+            ->assertJsonPath('document_dates.secretary_certificate', '2026-11-27')
+            ->assertSessionHas($key.'secretary_certificate.date', '2026-11-27')
             ->assertSessionHas($key.'other_documents.dispatched_date', '2026-11-28')
             ->assertSessionHas($key.'dealer_agreement.date', '2026-11-28');
 
         $this->postJson($url, $base + ['documents' => [
             'business_plan' => ['status' => 'approved', 'date' => '2000-01-01'],
+            'notice_of_award' => ['award_file' => 'Notice_of_Award.pdf'],
+            'secretary_certificate' => ['notarization_status' => 'draft_generated', 'date' => '2000-01-01'],
             'other_documents' => ['dispatched' => 'not_yet'],
             'dealer_agreement' => ['status' => 'pending'],
         ]])->assertOk()->assertSessionHas($key.'business_plan.date', '2026-11-27')
+            ->assertSessionHas($key.'notice_of_award.date', '2026-11-27')
+            ->assertSessionHas($key.'notice_of_award.award_file', 'Notice_of_Award.pdf')
+            ->assertSessionHas($key.'secretary_certificate.date', '2026-11-27')
             ->assertSessionHas($key.'other_documents.dispatched_date', '')
             ->assertSessionHas($key.'dealer_agreement.date', '');
+
+        $this->postJson($url, $base + ['documents' => [
+            'notice_of_award' => ['status' => 'pending'],
+            'secretary_certificate' => ['notarization_status' => 'pending_notarization'],
+        ]])->assertOk()->assertSessionHas($key.'notice_of_award.date', '')
+            ->assertSessionHas($key.'secretary_certificate.date', '2026-11-28');
+    }
+
+    public function test_notice_of_award_requires_distributor_approval_and_both_receipt_details_to_complete(): void
+    {
+        $this->actingAs(User::factory()->dnd()->create());
+        $url = route('dnd.dealer-development.store');
+        $base = ['submit_action' => 'continue', 'section' => 'documents'];
+
+        $this->postJson($url, $base + ['documents' => [
+            'business_plan' => ['status' => 'submitted'],
+            'notice_of_award' => ['status' => 'received', 'award_file' => 'Notice_of_Award.pdf'],
+        ]])->assertJsonValidationErrors('documents.business_plan.status');
+
+        $this->postJson($url, $base + ['documents' => [
+            'business_plan' => ['status' => 'approved', 'final_plan_file' => ''],
+            'notice_of_award' => ['status' => 'received', 'award_file' => 'Notice_of_Award.pdf'],
+        ]])->assertJsonValidationErrors('documents.business_plan.status');
+
+        $this->postJson($url, $base + ['documents' => [
+            'business_plan' => ['status' => 'approved', 'final_plan_file' => 'Final_Business_Plan.pdf'],
+            'notice_of_award' => ['award_file' => 'Notice_of_Award.pdf'],
+            'secretary_certificate' => ['notarization_status' => 'notarized', 'notarized_file' => 'Certificate.pdf'],
+            'other_documents' => ['dispatched' => 'yes'],
+            'dealer_agreement' => ['status' => 'executed', 'executed_file' => 'Agreement.pdf'],
+        ]])->assertOk()->assertJsonPath('documents_completed', false)
+            ->assertJsonPath('next_section', 'lease-details');
+
+        $this->postJson($url, $base + ['documents' => [
+            'notice_of_award' => ['status' => 'received'],
+        ]])->assertOk()->assertJsonPath('documents_completed', true);
+
+        $this->postJson($url, $base + ['documents' => [
+            'notice_of_award' => ['award_file' => ''],
+        ]])->assertOk()->assertJsonPath('documents_completed', false);
+    }
+
+    public function test_secretary_certificate_signed_and_notarized_requires_notarized_file(): void
+    {
+        $this->actingAs(User::factory()->dnd()->create());
+        $url = route('dnd.dealer-development.store');
+        $base = ['submit_action' => 'draft', 'section' => 'documents'];
+
+        $this->postJson($url, $base + ['documents' => [
+            'secretary_certificate' => [
+                'notarization_status' => 'notarized',
+                'notarized_file' => '',
+            ],
+        ]])->assertJsonValidationErrors('documents.secretary_certificate.notarized_file');
+
+        $this->postJson($url, $base + ['documents' => [
+            'secretary_certificate' => [
+                'notarization_status' => 'notarized',
+                'notarized_file' => 'Signed_SecCert.pdf',
+            ],
+        ]])->assertOk();
+    }
+
+    public function test_reused_secretary_certificate_keeps_its_file_under_signed_status(): void
+    {
+        $key = 'dnd_dealer_development_draft.documents.secretary_certificate';
+
+        $this->actingAs(User::factory()->dnd()->create())
+            ->withSession([$key => [
+                'notarization_status' => 'reused',
+                'notarized_file' => 'Existing_Certificate.pdf',
+            ]])
+            ->postJson(route('dnd.dealer-development.store'), ['submit_action' => 'draft', 'section' => 'documents'])
+            ->assertOk()
+            ->assertSessionHas($key.'.notarization_status', 'notarized')
+            ->assertSessionHas($key.'.notarized_file', 'Existing_Certificate.pdf')
+            ->assertSessionHas($key.'.date', '');
     }
 
     public function test_add_new_company_validates_and_persists_to_session(): void

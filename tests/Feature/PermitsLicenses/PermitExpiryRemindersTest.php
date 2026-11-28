@@ -10,6 +10,8 @@ use App\Models\User;
 use App\Services\PermitsLicenses\PermitReminderDispatcher;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Notifications\Events\NotificationSent;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 class PermitExpiryRemindersTest extends TestCase
@@ -85,6 +87,36 @@ class PermitExpiryRemindersTest extends TestCase
         ]);
 
         $dispatcher = app(PermitReminderDispatcher::class);
+        BusinessPermitApplication::create([
+            'site_id' => $site->id,
+            'application_reference' => 'BP-2025-0700',
+            'application_type' => BusinessPermitApplication::TYPE_NEW,
+            'permit_year' => 2025,
+            'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'confirmed_expiry_date' => '2025-12-31',
+        ]);
+        config(['compliance.features.permits_licenses' => false]);
+        $this->assertSame(0, $dispatcher->dispatch($asOf)['dispatched']);
+        config(['compliance.features.permits_licenses' => true]);
+
+        $failDelivery = true;
+        Event::listen(
+            NotificationSent::class,
+            static function () use (&$failDelivery): void {
+                if ($failDelivery) {
+                    throw new \RuntimeException('Interrupted reminder delivery');
+                }
+            }
+        );
+        try {
+            $dispatcher->dispatch($asOf);
+            $this->fail('Expected delivery to be interrupted.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Interrupted reminder delivery', $exception->getMessage());
+        }
+        $this->assertDatabaseCount('permit_reminder_dispatches', 0);
+        $this->assertDatabaseCount('notifications', 0);
+        $failDelivery = false;
         $firstRun = $dispatcher->dispatch($asOf);
 
         $this->assertSame(3, $firstRun['dispatched']); // BFP + PCO 6mo + BP 2mo
@@ -94,6 +126,8 @@ class PermitExpiryRemindersTest extends TestCase
         $this->assertSame(3, $activePermits2->unreadNotifications()->count());
         $this->assertSame(0, $inactivePermits->unreadNotifications()->count());
         $this->assertSame(0, $dndUser->unreadNotifications()->count());
+
+        $this->assertTrue($activePermits1->notifications->contains(fn ($notice) => $notice->data['permit_label'] === 'Business Permit' && $notice->data['expiry_date'] === '2026-12-31'));
 
         // Second run on same date is deduplicated (0 new dispatches)
         $secondRun = $dispatcher->dispatch($asOf);

@@ -32,7 +32,7 @@ class PermitReminderDispatcher
      */
     public function dispatch(?CarbonInterface $asOf = null): array
     {
-        if (! config('compliance.features.workflow_notifications', true)) {
+        if (! config('compliance.features.permits_licenses', true) || ! config('compliance.features.workflow_notifications', true)) {
             return ['dispatched' => 0, 'recipients' => 0];
         }
 
@@ -163,51 +163,50 @@ class PermitReminderDispatcher
         }
 
         // 3. Latest issued Business Permit per site within 2 months of confirmed expiry date
-        $latestIssuedIds = BusinessPermitApplication::query()
-            ->where('status', BusinessPermitApplication::STATUS_ISSUED)
-            ->whereNotNull('confirmed_expiry_date')
-            ->selectRaw('MAX(id) as latest_id')
-            ->groupBy('site_id')
-            ->pluck('latest_id');
+        $expiringBps = BusinessPermitApplication::query()
+            ->with('site')
+            ->where('id', function ($query) {
+                $query->select('candidate.id')
+                    ->from('business_permit_applications as candidate')
+                    ->whereColumn('candidate.site_id', 'business_permit_applications.site_id')
+                    ->where('candidate.status', BusinessPermitApplication::STATUS_ISSUED)
+                    ->orderByDesc('candidate.permit_year')
+                    ->orderByDesc('candidate.id')
+                    ->limit(1);
+            })
+            ->whereDate('confirmed_expiry_date', '<=', $twoMonthCutoff->toDateString())
+            ->get();
 
-        if ($latestIssuedIds->isNotEmpty()) {
-            $expiringBps = BusinessPermitApplication::query()
-                ->with('site')
-                ->whereIn('id', $latestIssuedIds)
-                ->whereDate('confirmed_expiry_date', '<=', $twoMonthCutoff->toDateString())
-                ->get();
+        foreach ($expiringBps as $bp) {
+            if (! $bp->site) {
+                continue;
+            }
 
-            foreach ($expiringBps as $bp) {
-                if (! $bp->site) {
-                    continue;
-                }
-
-                if ($this->recordAndSend(
-                    $bp,
-                    PermitReminderDispatch::WINDOW_TWO_MONTHS,
-                    $bp->confirmed_expiry_date->toDateString(),
-                    $recipients,
-                    [
-                        'title' => "Business Permit Renewal Due ({$bp->permit_year})",
-                        'message' => sprintf(
-                            '%s — Business Permit %s %s on %s.',
-                            $bp->site->operating_name,
-                            $bp->issued_permit_number ?: $bp->application_reference,
-                            $bp->isExpired($today) ? 'expired' : 'expires',
-                            $bp->confirmed_expiry_date->format('M d, Y')
-                        ),
-                        'site_id' => $bp->site_id,
-                        'site_name' => $bp->site->operating_name,
-                        'permit_type' => 'business_permit',
-                        'permit_label' => 'Business Permit',
-                        'reminder_window' => PermitReminderDispatch::WINDOW_TWO_MONTHS,
-                        'expiry_date' => $bp->confirmed_expiry_date->toDateString(),
-                        'severity' => $bp->isExpired($today) ? 'danger' : 'warning',
-                        'action_url' => route('permits-licenses.sites.show', ['site' => $bp->site_id, 'tab' => 'business-permits']),
-                    ]
-                )) {
-                    $dispatched++;
-                }
+            if ($this->recordAndSend(
+                $bp,
+                PermitReminderDispatch::WINDOW_TWO_MONTHS,
+                $bp->confirmed_expiry_date->toDateString(),
+                $recipients,
+                [
+                    'title' => "Business Permit Renewal Due ({$bp->permit_year})",
+                    'message' => sprintf(
+                        '%s — Business Permit %s %s on %s.',
+                        $bp->site->operating_name,
+                        $bp->issued_permit_number ?: $bp->application_reference,
+                        $bp->isExpired($today) ? 'expired' : 'expires',
+                        $bp->confirmed_expiry_date->format('M d, Y')
+                    ),
+                    'site_id' => $bp->site_id,
+                    'site_name' => $bp->site->operating_name,
+                    'permit_type' => 'business_permit',
+                    'permit_label' => 'Business Permit',
+                    'reminder_window' => PermitReminderDispatch::WINDOW_TWO_MONTHS,
+                    'expiry_date' => $bp->confirmed_expiry_date->toDateString(),
+                    'severity' => $bp->isExpired($today) ? 'danger' : 'warning',
+                    'action_url' => route('permits-licenses.sites.show', ['site' => $bp->site_id, 'tab' => 'business-permits']),
+                ]
+            )) {
+                $dispatched++;
             }
         }
 
@@ -248,35 +247,25 @@ class PermitReminderDispatcher
         Collection $recipients,
         array $payload
     ): bool {
-        $shouldNotify = DB::transaction(function () use ($remindable, $window, $expiryDate): bool {
-            $exists = PermitReminderDispatch::query()
-                ->where('remindable_type', $remindable::class)
-                ->where('remindable_id', $remindable->getKey())
-                ->where('reminder_window', $window)
-                ->whereDate('expiry_date', $expiryDate)
-                ->exists();
-
-            if ($exists) {
-                return false;
-            }
-
-            PermitReminderDispatch::create([
+        return DB::transaction(function () use ($remindable, $window, $expiryDate, $recipients, $payload): bool {
+            $remindable->newQuery()->lockForUpdate()->findOrFail($remindable->getKey());
+            $identity = [
                 'remindable_type' => $remindable::class,
                 'remindable_id' => $remindable->getKey(),
                 'reminder_window' => $window,
+            ];
+
+            if (PermitReminderDispatch::where($identity)->whereDate('expiry_date', $expiryDate)->exists()) {
+                return false;
+            }
+
+            PermitReminderDispatch::create($identity + [
                 'expiry_date' => $expiryDate,
                 'dispatched_at' => now(),
             ]);
+            Notification::send($recipients, new PermitExpiryReminderNotification($payload));
 
             return true;
-        });
-
-        if (! $shouldNotify) {
-            return false;
-        }
-
-        Notification::send($recipients, new PermitExpiryReminderNotification($payload));
-
-        return true;
+        }, 3);
     }
 }

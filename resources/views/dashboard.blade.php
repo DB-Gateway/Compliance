@@ -1,6 +1,11 @@
 <x-app-layout>
     <x-slot:page-title>{{ $pageTitle }}</x-slot:page-title>
 
+    @isset($hasDealerDraft)
+        <h1 class="sr-only">{{ $pageTitle }}</h1>
+        @include('dnd.dashboard-workflow', $workflow)
+    @endisset
+
     @if (session('success'))
         <x-ui.alert variant="success">{{ session('success') }}</x-ui.alert>
     @endif

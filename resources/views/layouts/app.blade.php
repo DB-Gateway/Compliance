@@ -185,11 +185,11 @@
                 @csrf
 
                 <x-ui.alert variant="warning" title="Clear Compliance Files">
-                    Pause application writes before starting. This permanently removes files from the compliance attachments, records, evidence, and exports folders.
+                    Pause application writes before starting. This permanently removes files from the compliance attachments, records, and exports folders.
                 </x-ui.alert>
 
                 <p class="gw-modal-description">
-                    Audit history, user accounts, and master data are preserved. Enter your current administrator password to confirm.
+                    Permit evidence, audit history, user accounts, and master data are preserved. Enter your current administrator password to confirm.
                 </p>
 
                 <x-ui.field label="Administrator Password" for="gw_admin_password" name="reset_password" :required="true">

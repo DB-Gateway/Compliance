@@ -1,22 +1,31 @@
 # Gateway CMS Design System
 
-Use Gateway’s navy navigation, light canvas, white panels and crimson primary actions. Build screens with the shared Blade primitives and Lucide icons. This guide records the choices a contributor needs to make. Exact token values, supported props and responsive behavior live in the linked implementation.
+## Overview
 
-## Foundations
+Gateway’s navy navigation frames a light workspace with white panels and crimson primary actions. On a compliance screen, a user should be able to identify the record or task, read its current state, and find the next available action. Give those elements visual priority. Use the same label, component and interaction when the same task appears in another module.
 
-| Decision | Standard |
+Start with the shared Blade component and its supported variants. If several screens need the same refinement, make it in the shared primitive. Keep workflow-specific treatments, such as the Dealer Development entry grid, scoped to that workflow. Exact values and component APIs live in the [design tokens](resources/css/tokens.css), [primitive styles](resources/css/ui.css) and [Blade component library](resources/views/components/ui/).
+
+## Colors
+
+| Role | Application |
 | --- | --- |
-| Color | Use `--ui-canvas` for the workspace, `--ui-surface` for panels, `--ui-surface-subtle` for supporting surfaces and `--ui-divider` for internal boundaries. Use the ink scale for text, crimson for primary actions and cobalt for interactive accents and keyboard focus. |
-| Status | Use a labeled badge and the semantic state tokens. New/review is blue, current work orange, done green, closed violet, pending neutral and danger crimson. Select the component variant for the actual state. Dashboard filter tones have their own meanings. |
-| Typography | Use `--ui-font-sans` and the shared scale: page title 24px, panel title 16px, control 14px, body 13px, caption 12px. Standard mobile form controls use 16px type. Long entry screens use the scale below. |
-| Surfaces | Use the shared small, medium, large and pill radii, card shadow and dialog shadow. Let panels, buttons, badges and dialogs supply their own edges, depth and focus treatment. |
-| Icons | Use `<x-icons.*>` with inherited color. Give icon-only actions an accessible name that identifies the action and record. Pair status icons with visible text. |
+| Workspace | Use `--ui-canvas` behind content, `--ui-surface` for white panels, `--ui-surface-subtle` for supporting groups and `--ui-divider` for boundaries within a panel. Let the shell supply the navy navigation and its active item treatment. |
+| Text | Use `--ui-ink-strong` for headings, `--ui-ink` for values and `--ui-ink-muted` for hints or metadata. Keep required instructions as legible as the fields they explain. |
+| Actions and focus | Use the crimson primary button for the main action in a task group. Use cobalt for inline actions and keyboard focus. A focused control must stay identifiable even when its row is already selected or its value is invalid. |
+| Workflow status | Use a labeled badge and its semantic variant. New or under review is blue, work in progress orange, completed green, closed violet, pending neutral and danger crimson. Keep the actual status in text, including where two states share a color. Dashboard filter tones identify categories within their own component. |
 
-Use the [design tokens](resources/css/tokens.css), [primitive styles](resources/css/ui.css), [Blade component library](resources/views/components/ui/) and [Lucide icons](resources/views/components/icons/) as the implementation references.
+## Typography
+
+Use the Inter-first `--ui-font-sans` stack throughout the authenticated workspace. The shared type roles are page title (24px), panel title (16px), form control (14px), body (13px) and caption or field hint (12px). Use the component’s own sizing for buttons and badges. Standard inputs, selects and textareas use 16px type at 640px and below. Dealer Development uses its entry-specific sizes below.
+
+Use headings to name the task or field group. Add a subtitle when it explains a requirement, consequence or next step. Keep explanatory copy near the shared panel subtitle’s maximum width (`70ch`). Align comparable counts, dates and amounts in tables.
 
 ## Layout
 
 Use the authenticated shell for navigation, the topbar and notifications. Give each screen one visible primary heading. List screens use `<x-ui.page-header>` with the title and optional meta/actions slots. Focused entry screens can put the heading in the layout’s `topbar-header` slot. Use `<x-ui.panel>` to group a task, with a heading, optional description and related actions. Keep primary actions reachable when the header or footer wraps. Authentication pages have a dedicated visual treatment. [Shell styles](resources/css/shell.css) · [Layouts](resources/views/layouts/) · [Login theme](public/css/login-des.css)
+
+On a directory page, place search and filters above the results and record-specific actions on their row. On a detail page, put the record identity and current state together, then group the fields people review together. At 640px and below the shell uses a menu drawer and standard stacked tables display a label beside each value. For a table that needs side-by-side comparison, keep horizontal scrolling inside its table wrapper. [Permits directory](resources/views/permits-licenses/sites/index.blade.php) · [Table primitive](resources/views/components/ui/table.blade.php)
 
 ### Long data-entry forms
 
@@ -26,7 +35,7 @@ Use the authenticated shell for navigation, the topbar and notifications. Give e
 | --- | --- |
 | Between section panels | `.dd-sections` gives a 16px gap. Use the panel’s shared header, body and footer padding. |
 | Between task groups inside a panel | `.dd-parts-stack` gives a 32px gap on desktop and mobile. |
-| Group heading to content | `.dd-part` gives a 12px gap. Use a visible `.dd-part-title` at 17px/700. For grouped fields, put the heading outside `.dd-part-box`, which supplies 16px padding and a 14px internal gap. |
+| Group heading to content | Use a visible `<h3 class="dd-part-title">` for each peer group inside a Dealer Development panel. The shared style uses 17px type, weight 700, 1.35 line height, and `--ui-ink-strong`. Use sentence or title case as written. Wrap the heading and any group actions in `.dd-part-head`. Keep the heading above the content so `.dd-part` supplies the 12px gap. For boxed fields, `.dd-part-box` supplies 16px padding and a 14px internal gap. |
 | Between peer fields | Keep peer fields in one `.dd-form-grid`: 20px between rows, 24px between columns. At 768px and below it becomes one column with a 14px gap. Specialized grids may change column count while inheriting the gutters. Preserve field order as columns collapse. |
 | Labels and controls | Inside `.dd-entry-page`, use 14px field labels, 16px control text and at least 44px control height. Use the existing fluid entry and panel title styles. |
 | Compact uploads | Use 14px/700 document titles and 13px secondary actions or filenames, separated by 4px. Provide at least 44px of target height for upload controls. |
@@ -34,14 +43,28 @@ Use the authenticated shell for navigation, the topbar and notifications. Give e
 
 Use `<x-ui.sticky-stepper>` for navigation between available entry sections and `<x-ui.stepper>` for a record’s lifecycle. Show progress using the section’s actual state. Where drafts are supported, distinguish **Save as Draft** from the primary validated action. Use `.dd-section-footer` for Back/Cancel and save actions. Keep validation with the affected fields and preserve entered values when showing errors.
 
-## Component choices
+Apply `.dd-part-title` consistently across Documents, Lease Details, and Project Plan. Keep each heading’s ID paired with its group’s `aria-labelledby` where the group uses one. [Project Plan](resources/views/dnd/dealer-development/partials/project-plan-section.blade.php)
+
+Use `.dd-part-box` for grouped fields and uploads across these sections. The box uses `--ui-surface-subtle` for its tint. Fields and empty upload controls use the white `--ui-surface` inside the box, with the shared focus, validation, and upload states. Put grids inside the box so they retain their responsive layout. [Entry styles](resources/css/dealer-development.css)
+
+## Elevation & Depth
+
+Panels and tables use `--ui-shadow-card` to separate the white surface from the canvas. Within a panel, use spacing, a divider or the subtle group background to show relationships. Reserve `--ui-shadow-dialog` and the dialog backdrop for a layer that takes focus. Open pickers and menus where their contents and focus outline remain visible at the edge of a panel.
+
+## Shapes
+
+Use the shared silhouettes to distinguish actions from state at a glance. A compact button uses the small radius (6px), a standard button the medium radius (8px), panels and dialogs the large radius (12px), and status badges the pill radius. Form controls and upload zones inherit their own component edges. Use Lucide icons from `<x-icons.*>` with inherited color. Give icon-only actions an accessible name that identifies the action and record. Pair status icons with visible text. [Lucide icons](resources/views/components/icons/)
+
+## Components
+
+In an action group, give the next task one primary button. Use a secondary or ghost button for supporting actions, and the danger variant for a destructive confirmation. Label buttons with the outcome, such as **Save as Draft** or **Register Company**. Keep those labels consistent in headers, dialogs and footers.
 
 | Task | Component and usage |
 | --- | --- |
 | Submit, navigate or open a dialog | `<x-ui.button>` defaults to submit. Use `href` for a destination and `type="button"` for a local trigger. Use a secondary link for a visible Back action. |
 | Enter or display a value | Pair `<x-ui.field>` with `input`, `select` or `textarea` from the same library. Match the label and control IDs, apply required state to the control and associate hints/errors through `aria-describedby`. Use `<x-ui.readonly>` for a displayed value. |
 | Pick from a long directory | Reuse the searchable combobox pattern from Dealer Info. Support arrow keys, Enter, Escape, an empty search result and focus restoration after adding a record. |
-| Attach a document | Use `<x-ui.file-dropzone>` for a full-width upload, the compact Lease Details pattern for parallel document slots, or `<x-ui.file-input>` for a native picker. Show accepted formats, the selected filename and an accessible removal action where supported. |
+| Attach a document | Use `<x-ui.file-dropzone>` for a full-width upload, its `:compact="true"` variant for parallel document slots as in Lease Details, or `<x-ui.file-input>` for a native picker. Show accepted formats, the selected filename and an accessible removal action where supported. |
 | Import or export | Use `<x-ui.import-button>` for a trigger and `<x-ui.export-button>` with the real download URL. Use `size="md"` for both in the User Management header. Defaults are compact for row actions. Use `<x-ui.export-pdf-button>` with `href` and a meaningful `reference`; supply `preview-url` only on a screen with the preview handler. |
 | Display results | `<x-ui.table>` supports caption, toolbar, head, empty and pagination slots. Supply the empty state when the result set is empty. Include `data-label` on cells in stacked mobile tables. |
 | Filter a list | Use `<x-ui.filter-toolbar>` with a GET action and accessible name. Bind `filter-search` and `filter-select` to current query values. Preserve relevant parameters, including the selected layout on reset. For in-place refresh, give each replaced region a stable, unique `data-filter-region`. |
@@ -50,9 +73,19 @@ Use `<x-ui.sticky-stepper>` for navigation between available entry sections and 
 
 For dashboard totals, use `<x-ui.dashboard-cards>` with `<x-ui.dashboard-card>`. Use `dashboard-card-stack` for compact totals sharing a column, `filter-cards` for a data-driven filter group, and `dashboard-summary-card` for request-aware summaries. Cards can show a single value, Pending/Completed counts or custom substats. Preserve the active filter state when following a card or its child link. [Dashboard components](resources/views/components/ui/dashboard-cards.blade.php) · [Card styles](resources/css/dashboard-cards.css)
 
-## Accessibility and verification
+### Interaction states and copy
 
-- Target WCAG 2.2 AA. Check visible keyboard focus, accessible names, labeled states and error recovery on the rendered screen. Honor reduced-motion preferences for animated feedback and programmatic scrolling.
-- Check the narrow layout with the actual labels and long filenames. Keep the reading and tab order usable when grids stack. For a new data-entry section, compare its rendered gaps and insets with Dealer Info and Documents at desktop and mobile widths.
-- Verify interaction states that affect the task: validation errors, disabled and read-only controls, selected files, empty results and focus after a dialog closes or a filter refreshes.
-- Follow working screens for complete integration examples. [User Management and file actions](resources/views/admin/users/index.blade.php) · [Areas & Branches directories](resources/views/admin/areas-branches/index.blade.php) · [Entry interactions](resources/js/ui/dealer-development-entry.js)
+| Situation | What the user should see or be able to do |
+| --- | --- |
+| A directory is empty | Name the missing records and offer the available first action. When filters produce zero matches, keep the query visible and provide a way to clear or change it. |
+| A save or filter refresh is pending | Keep the triggering control in place. For a save, show a specific label such as **Registering…** and prevent repeat submissions while it is pending. For a filter refresh, keep the current rows visible and mark the changing region with `aria-busy`. [Filter interactions](resources/js/ui/page-filters.js) |
+| Validation or a request fails | Name the affected field and the correction. Keep the user’s entries. For a request failure, say which action failed and offer retry when available. Keep information needed for recovery visible until the user can act. |
+| An action is unavailable | If a prerequisite blocks progress, explain it beside the action. For a value the user can inspect but cannot edit, use the read-only treatment. |
+| A state changes | Use brief feedback on the affected control or region. Shared buttons and inputs transition in about 150–160ms. Respect reduced motion for transitions and scrolling, and make the final state clear immediately. |
+
+## Do's and Don'ts
+
+- **Review the rendered task at desktop and narrow widths.** Check the 768px entry-grid change, the 640px shell and table change, and a 320px viewport with long dealer names and filenames. Actions, errors and focused controls must stay reachable. Compare new entry sections with Dealer Info and Documents for spacing and alignment.
+- **Complete the task by keyboard.** Follow the visible focus indicator through the form, open and dismiss a picker or dialog, and check where focus lands after dismissal or a filter refresh. Keep reading and tab order meaningful when columns collapse.
+- **Check the states the task can reach.** Include populated, empty, filtered-empty, pending, invalid, read-only, disabled and successful states where applicable. Target WCAG 2.2 AA. Check text and control contrast, accessible names and labeled states on the rendered backgrounds.
+- **Avoid page-specific copies of shared controls.** Check the implementation references before introducing a new color, font size or component variant. Use working screens to verify integration. [User Management and file actions](resources/views/admin/users/index.blade.php) · [Areas & Branches directories](resources/views/admin/areas-branches/index.blade.php) · [Entry interactions](resources/js/ui/dealer-development-entry.js)

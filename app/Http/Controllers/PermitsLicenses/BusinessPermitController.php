@@ -20,6 +20,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BusinessPermitController extends Controller
@@ -78,30 +79,23 @@ class BusinessPermitController extends Controller
     ): RedirectResponse {
         abort_unless((int) $application->site_id === (int) $site->id, 404);
 
-        if (! in_array($application->status, [
-            BusinessPermitApplication::STATUS_PREPARING,
-            BusinessPermitApplication::STATUS_LGU_CORRECTION,
-        ], true)) {
-            return redirect()
-                ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
-                ->withErrors(['business_permit' => 'Only applications in Preparing or LGU Correction Required status can be submitted.']);
-        }
-
         $validated = $request->validate([
             'lgu_reference_number' => ['nullable', 'string', 'max:120'],
             'submission_notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $check = $evaluator->evaluateForSubmission($application);
-        if (! $check['allowed']) {
-            return redirect()
-                ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
-                ->withErrors(['business_permit' => $check['message']]);
-        }
+        $submission = DB::transaction(function () use ($request, $site, $application, $validated, $evaluator, $audit): BusinessPermitSubmission {
+            $application = $this->lockForTransition($application, [
+                BusinessPermitApplication::STATUS_PREPARING,
+                BusinessPermitApplication::STATUS_LGU_CORRECTION,
+            ], 'Only applications in Preparing or LGU Correction Required status can be submitted.');
+            $check = $evaluator->evaluateForSubmission($application);
+            if (! $check['allowed']) {
+                throw ValidationException::withMessages(['business_permit' => $check['message']])
+                    ->redirectTo(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits']));
+            }
 
-        $snapshot = $evaluator->buildSubmissionSnapshot($site, $check['evaluation']);
-
-        $submission = DB::transaction(function () use ($request, $site, $application, $validated, $snapshot, $audit): BusinessPermitSubmission {
+            $snapshot = $evaluator->buildSubmissionSnapshot($application->site, $check['evaluation']);
             $oldStatus = $application->status;
             $nextNumber = ((int) $application->submissions()->lockForUpdate()->max('submission_number')) + 1;
 
@@ -152,12 +146,6 @@ class BusinessPermitController extends Controller
     ): RedirectResponse {
         abort_unless((int) $application->site_id === (int) $site->id, 404);
 
-        if ($application->status !== BusinessPermitApplication::STATUS_SUBMITTED) {
-            return redirect()
-                ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
-                ->withErrors(['business_permit' => 'Only submitted applications can be flagged for LGU correction.']);
-        }
-
         $validated = $request->validate([
             'lgu_correction_notes' => ['required', 'string', 'min:5', 'max:2000'],
         ], [
@@ -165,6 +153,8 @@ class BusinessPermitController extends Controller
         ]);
 
         DB::transaction(function () use ($request, $site, $application, $validated, $audit): void {
+            $application = $this->lockForTransition($application, [BusinessPermitApplication::STATUS_SUBMITTED],
+                'Only submitted applications can be flagged for LGU correction.');
             $latestSubmission = $application->submissions()->orderByDesc('submission_number')->lockForUpdate()->first();
             $notes = trim((string) $validated['lgu_correction_notes']);
 
@@ -205,12 +195,6 @@ class BusinessPermitController extends Controller
     ): RedirectResponse {
         abort_unless((int) $application->site_id === (int) $site->id, 404);
 
-        if ($application->status !== BusinessPermitApplication::STATUS_SUBMITTED) {
-            return redirect()
-                ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
-                ->withErrors(['business_permit' => 'Only submitted applications can record an issued Business Permit.']);
-        }
-
         $data = $request->validated();
         $defaultDec31 = sprintf('%04d-12-31', (int) $application->permit_year);
         $printedExpiry = filled($data['printed_expiry_date'] ?? null)
@@ -218,25 +202,18 @@ class BusinessPermitController extends Controller
             : $defaultDec31;
 
         $printedAddress = (string) $data['printed_address'];
-        $addressComparison = $comparator->compare($site->lease_reference_address, $printedAddress);
+        $application = DB::transaction(function () use (
+            $request, $site, $application, $data, $defaultDec31, $printedExpiry, $printedAddress, $comparator, $storage, $audit
+        ): BusinessPermitApplication {
+            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            $application = $this->lockForTransition($application, [BusinessPermitApplication::STATUS_SUBMITTED],
+                'Only submitted applications can record an issued Business Permit.');
+            $addressComparison = $comparator->compare($site->lease_reference_address, $printedAddress);
+            $storedFile = $storage->store(
+                $request->file('permit_file'),
+                "business-permits/site-{$site->id}/app-{$application->id}"
+            );
 
-        $storedFile = $storage->store(
-            $request->file('permit_file'),
-            "business-permits/site-{$site->id}/app-{$application->id}"
-        );
-
-        DB::transaction(function () use (
-            $request,
-            $site,
-            $application,
-            $data,
-            $defaultDec31,
-            $printedExpiry,
-            $printedAddress,
-            $addressComparison,
-            $storedFile,
-            $audit
-        ): void {
             $application->update([
                 'status' => BusinessPermitApplication::STATUS_ISSUED,
                 'issued_permit_number' => trim($data['issued_permit_number']),
@@ -270,16 +247,30 @@ class BusinessPermitController extends Controller
                     'confirmed_expiry_date', 'expiry_override_confirmed', 'address_check_status', 'permit_file_sha256',
                 ])
             );
+
+            return $application;
         });
 
-        $flashType = $addressComparison['status'] === SitePermit::ADDRESS_MATERIAL_MISMATCH ? 'warning' : 'success';
-        $flashMessage = $addressComparison['status'] === SitePermit::ADDRESS_MATERIAL_MISMATCH
+        $flashType = $application->address_check_status === SitePermit::ADDRESS_MATERIAL_MISMATCH ? 'warning' : 'success';
+        $flashMessage = $application->address_check_status === SitePermit::ADDRESS_MATERIAL_MISMATCH
             ? "Business Permit {$application->issued_permit_number} issued, but address discrepancy requires confirmation. Receipt and CTC may be recorded separately."
             : "Business Permit {$application->issued_permit_number} recorded as Issued (valid until {$printedExpiry}). Receipt and CTC may be recorded separately.";
 
         return redirect()
             ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
             ->with($flashType, $flashMessage);
+    }
+
+    private function lockForTransition(BusinessPermitApplication $application, array $allowedStatuses, string $message): BusinessPermitApplication
+    {
+        $current = BusinessPermitApplication::query()->lockForUpdate()->findOrFail($application->id);
+
+        if (! in_array($current->status, $allowedStatuses, true)) {
+            throw ValidationException::withMessages(['business_permit' => $message])
+                ->redirectTo(route('permits-licenses.sites.show', ['site' => $current->site_id, 'tab' => 'business-permits']));
+        }
+
+        return $current;
     }
 
     public function confirmAddress(

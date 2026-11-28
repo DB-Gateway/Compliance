@@ -133,7 +133,7 @@ class AdminManagementTest extends TestCase
             'module' => 'User Management',
             'description' => 'Updated account status.',
         ]);
-        Storage::disk('local')->put('compliance-evidence/sample.txt', 'disposable evidence');
+        Storage::disk('local')->put('compliance-evidence/sample.txt', 'retained evidence');
         Storage::disk('public')->put('compliance-attachments/sample.txt', 'disposable attachment');
         Storage::disk('public')->put('profile-photos/sample.txt', 'retained profile photo');
         Cache::put('unrelated-cache-item', 'preserved', 60);
@@ -149,7 +149,7 @@ class AdminManagementTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['id' => $entry->id, 'action' => 'user_updated']);
         $this->assertDatabaseHas('audit_logs', ['action' => 'database_reset']);
         $this->assertSame('preserved', Cache::get('unrelated-cache-item'));
-        Storage::disk('local')->assertMissing('compliance-evidence/sample.txt');
+        Storage::disk('local')->assertExists('compliance-evidence/sample.txt');
         Storage::disk('public')->assertMissing('compliance-attachments/sample.txt');
         Storage::disk('public')->assertExists('profile-photos/sample.txt');
     }
@@ -171,7 +171,9 @@ class AdminManagementTest extends TestCase
             'new_values' => ['reset_id' => $resetId],
         ]);
         Storage::disk('local')->put($path, 'pending evidence');
-        Storage::disk('local')->put($manifest, json_encode(['public' => [], 'local' => [$path]], JSON_THROW_ON_ERROR));
+        $evidence = 'compliance-evidence/business-permits/issued.pdf';
+        Storage::disk('local')->put($evidence, 'issued permit');
+        Storage::disk('local')->put($manifest, json_encode(['public' => [], 'local' => [$path, $evidence]], JSON_THROW_ON_ERROR));
 
         $this->actingAs($admin)->post(route('admin.database.reset'), ['password' => 'password'])
             ->assertRedirect(route('admin.dashboard'))
@@ -179,6 +181,7 @@ class AdminManagementTest extends TestCase
 
         $this->assertDatabaseCount('audit_logs', 1);
         Storage::disk('local')->assertMissing([$path, $manifest]);
+        Storage::disk('local')->assertExists($evidence);
     }
 
     public function test_audit_display_agrees_with_the_operational_month_boundary(): void

@@ -22,7 +22,8 @@
     <nav class="gateway-menu" aria-label="Main">
         @php
             $dashboardRoute = $user->isSystemAdministrator() ? 'admin.dashboard' : 'dashboard';
-            $dashboardActive = request()->routeIs($dashboardRoute);
+            $dashboardActive = request()->routeIs($dashboardRoute)
+                || ($user->isPermitsLicenses() && request()->routeIs('permits-licenses.dashboard'));
         @endphp
 
         <a class="gateway-menu-link {{ $dashboardActive ? 'is-active' : '' }}" href="{{ route($dashboardRoute) }}"
@@ -48,27 +49,49 @@
 
         @if (config('compliance.features.permits_licenses', true) && $user->hasRole(\App\Models\User::ROLE_PERMITS_LICENSES, \App\Models\User::ROLE_SYSTEM_ADMIN))
             @php
-                $sitePermitsActive = request()->routeIs('permits-licenses.sites.*');
-                $corporateDocsActive = request()->routeIs('permits-licenses.corporate-documents.*');
+                $permitsDashboardActive = request()->routeIs('permits-licenses.dashboard');
+                $dealerComplianceActive = request()->routeIs('permits-licenses.dealer-compliance.*', 'permits-licenses.sites.*');
+                $renewalsActive = request()->routeIs('permits-licenses.renewals.*');
+                $companyDocsActive = request()->routeIs('permits-licenses.company-documents.*', 'permits-licenses.corporate-documents.*');
             @endphp
             <span class="gateway-menu-label">PERMITS &amp; LICENSES</span>
 
+            @if ($user->isSystemAdministrator())
+                <a
+                    class="gateway-menu-link {{ $permitsDashboardActive ? 'is-active' : '' }}"
+                    href="{{ route('permits-licenses.dashboard') }}"
+                    @if ($permitsDashboardActive) aria-current="page" @endif
+                >
+                    <span class="gateway-menu-icon"><x-icons.house /></span>
+                    <span>Permits Dashboard</span>
+                </a>
+            @endif
+
             <a
-                class="gateway-menu-link {{ $sitePermitsActive ? 'is-active' : '' }}"
-                href="{{ route('permits-licenses.sites.index') }}"
-                @if ($sitePermitsActive) aria-current="page" @endif
+                class="gateway-menu-link {{ $dealerComplianceActive ? 'is-active' : '' }}"
+                href="{{ route('permits-licenses.dealer-compliance.index') }}"
+                @if ($dealerComplianceActive) aria-current="page" @endif
             >
                 <span class="gateway-menu-icon"><x-icons.shield /></span>
-                <span>Site Permits</span>
+                <span>Permits</span>
             </a>
 
             <a
-                class="gateway-menu-link {{ $corporateDocsActive ? 'is-active' : '' }}"
-                href="{{ route('permits-licenses.corporate-documents.index') }}"
-                @if ($corporateDocsActive) aria-current="page" @endif
+                class="gateway-menu-link {{ $renewalsActive ? 'is-active' : '' }}"
+                href="{{ route('permits-licenses.renewals.index') }}"
+                @if ($renewalsActive) aria-current="page" @endif
+            >
+                <span class="gateway-menu-icon"><x-icons.clock /></span>
+                <span>Renewals</span>
+            </a>
+
+            <a
+                class="gateway-menu-link {{ $companyDocsActive ? 'is-active' : '' }}"
+                href="{{ route('permits-licenses.company-documents.index') }}"
+                @if ($companyDocsActive) aria-current="page" @endif
             >
                 <span class="gateway-menu-icon"><x-icons.scroll-text /></span>
-                <span>Corporate Documents</span>
+                <span>Company Documents</span>
             </a>
         @endif
 

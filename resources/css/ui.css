@@ -1214,6 +1214,10 @@
         background: var(--ui-surface);
     }
 
+    .ui-panel-header:last-child {
+        border-bottom: 0;
+    }
+
     .ui-panel-heading {
         display: flex;
         align-items: center;

@@ -11,7 +11,7 @@
 
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header>
-        <h1 class="gateway-topbar-title">Site Permits</h1>
+        <h1 class="gateway-topbar-title">Permits</h1>
     </x-slot:topbar-header>
 
     <div class="grid gap-4">

@@ -1,6 +1,6 @@
 @props(['id', 'name', 'label', 'options', 'allLabel', 'value' => null, 'highlighted' => false, 'icon' => null])
 
-<x-ui.field :label="$label" :for="$id" {{ $attributes->class(['min-w-0 flex-[1_1_13rem]']) }}>
+<x-ui.field :label="$label" :for="$id" {{ $attributes->class(['min-w-0 flex-[1_1_9.5rem] lg:flex-[1_1_0%]']) }}>
     @if ($icon)
         <div class="relative">
             <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center {{ $highlighted ? 'text-[var(--ui-cobalt-700)]' : 'text-[var(--ui-ink-subtle)]' }}" aria-hidden="true">

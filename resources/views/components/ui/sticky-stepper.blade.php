@@ -4,11 +4,14 @@
     'initialCompletedCount' => 0,
     'initialActiveId' => null,
     'ariaLabel' => 'Form section progress',
+    'heading' => null,
+    'showPercentage' => false,
     'alpineControlled' => true,
 ])
 
 @php
     $totalSteps = count($steps);
+    $statusLabels = ['active' => 'In progress', 'pending' => 'Pending', 'completed' => 'Completed', 'incomplete' => 'Needs attention'];
     $resolvedActiveId = $initialActiveId ?? ($steps[0]['id'] ?? null);
     $activeLabel = $steps[0]['label'] ?? '';
 
@@ -33,14 +36,19 @@
             :class="{ 'is-stuck': isStepperStuck }"
         @endif
     >
-        <div class="ui-sticky-stepper-top">
-            <div class="ui-sticky-stepper-meta">
+        <div @class(['ui-sticky-stepper-top', 'ui-sticky-stepper-top-with-action' => isset($action)])>
+            <div class="ui-sticky-stepper-summary">
+                @if ($heading)
+                    <h2 class="ui-panel-title">{{ $heading }}</h2>
+                @endif
+                <div class="ui-sticky-stepper-meta">
                 <span @if ($alpineControlled) x-text="activeStepLabel" @endif>{{ $activeLabel }}</span>
                 <span class="ui-sticky-stepper-meta-sep" aria-hidden="true">·</span>
                 <span>
                     <span @if ($alpineControlled) x-text="completedCount" @endif>{{ $initialCompletedCount }}</span>
                     of {{ $totalSteps }} available sections completed
                 </span>
+                </div>
             </div>
 
             <div class="ui-sticky-stepper-progress">
@@ -64,7 +72,14 @@
                         @endif
                     ></div>
                 </div>
+                @if ($showPercentage)
+                    <span @class(['ui-sticky-stepper-percent', 'is-complete' => $initialCompletion >= 100]) aria-hidden="true"
+                        @if ($alpineControlled) :class="{ 'is-complete': completionPercent >= 100 }" x-text="completionPercent + '%'" @endif>{{ $initialCompletion }}%</span>
+                @endif
             </div>
+            @isset($action)
+                <div class="ui-sticky-stepper-action">{{ $action }}</div>
+            @endisset
         </div>
 
         <ol class="ui-sticky-stepper-list">
@@ -114,6 +129,9 @@
                             @endif
                         </span>
                         <span class="ui-sticky-stepper-label">{{ $stepLabel }}</span>
+                        <span class="sr-only"
+                            @if ($alpineControlled) x-text="(@js($statusLabels))[getStepStatus('{{ $stepId }}')]" @endif
+                        >{{ $statusLabels[$initialStatus] ?? '' }}</span>
                     </a>
 
                     @if (! $loop->last)

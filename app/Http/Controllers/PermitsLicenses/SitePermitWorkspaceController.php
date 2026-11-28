@@ -9,6 +9,7 @@ use App\Http\Requests\PermitsLicenses\StoreSiteRequest;
 use App\Http\Requests\PermitsLicenses\UpdatePrerequisiteDecisionRequest;
 use App\Http\Requests\PermitsLicenses\UpdateSiteRequest;
 use App\Models\Area;
+use App\Models\BusinessPermitApplication;
 use App\Models\Company;
 use App\Models\Site;
 use App\Models\SitePermit;
@@ -75,13 +76,14 @@ class SitePermitWorkspaceController extends Controller
         $totalCount = $rows->count();
 
         if ($readiness !== '') {
-            $rows = $rows->filter(function (array $row) use ($readiness): bool {
+            $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
+            $rows = $rows->filter(function (array $row) use ($readiness, $today): bool {
                 $eval = $row['evaluation'];
 
                 return match ($readiness) {
                     'ready' => $eval['ready_for_business_permit'],
                     'blocked' => ! $eval['ready_for_business_permit'],
-                    'expiring' => $eval['expiring_count'] > 0 || $eval['expired_count'] > 0,
+                    'expiring' => $row['site']->expiringPermits($today)->isNotEmpty(),
                     'address_pending' => $eval['address_pending_count'] > 0,
                     default => true,
                 };
@@ -89,7 +91,7 @@ class SitePermitWorkspaceController extends Controller
         }
 
         return view('permits-licenses.sites.index', [
-            'pageTitle' => 'Site Permits — Permits & Licenses',
+            'pageTitle' => 'Permits — Permits & Licenses',
             'rows' => $rows,
             'totalCount' => $totalCount,
             'companies' => Company::orderBy('legal_name')->get(['id', 'legal_name']),
@@ -181,7 +183,7 @@ class SitePermitWorkspaceController extends Controller
         $canManageBaseline = $site->canUserManageBaselineDocs($request->user());
 
         return view('permits-licenses.sites.show', [
-            'pageTitle' => "{$site->operating_name} — Site Permits",
+            'pageTitle' => "{$site->operating_name} — Permits",
             'site' => $site,
             'evaluation' => $evaluation,
             'permitHistory' => $permitHistory,
@@ -207,6 +209,7 @@ class SitePermitWorkspaceController extends Controller
         $data = $request->validated();
 
         DB::transaction(function () use ($request, $site, $data, $comparator, $audit): void {
+            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
             $oldValues = $site->only([
                 'company_id', 'area_id', 'operating_name', 'facility_type',
                 'facility_classification', 'has_workshop', 'project_type',
@@ -234,16 +237,11 @@ class SitePermitWorkspaceController extends Controller
                     ->whereIn('permit_type', SitePermit::ADDRESS_CHECKED_TYPES)
                     ->get();
 
-                foreach ($currentChecked as $permit) {
-                    $comparison = $comparator->compare($newAddress, $permit->printed_address);
-                    $permit->update([
-                        'compared_reference_address' => $newAddress,
-                        'address_check_status' => $comparison['status'],
-                        'address_check_message' => $comparison['message'],
-                        'address_reviewed_by' => null,
-                        'address_reviewed_at' => null,
-                        'address_review_reason' => null,
-                    ]);
+                $issued = $site->businessPermitApplications()
+                    ->where('status', BusinessPermitApplication::STATUS_ISSUED)
+                    ->lockForUpdate()->get();
+                foreach ($currentChecked->toBase()->concat($issued) as $permit) {
+                    $permit->update($comparator->recheckAttributes($newAddress, $permit->printed_address));
                 }
             }
 

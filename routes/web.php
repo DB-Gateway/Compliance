@@ -10,6 +10,7 @@ use App\Http\Controllers\Dnd\DealerDevelopmentController;
 use App\Http\Controllers\NotificationsController;
 use App\Http\Controllers\PermitsLicenses\BusinessPermitController;
 use App\Http\Controllers\PermitsLicenses\CorporateDocumentController;
+use App\Http\Controllers\PermitsLicenses\PrototypeWorkspaceController;
 use App\Http\Controllers\PermitsLicenses\SitePermitWorkspaceController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
@@ -91,6 +92,27 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->prefix('permits-licenses')
         ->name('permits-licenses.')
         ->group(function () {
+            Route::get('/dashboard', [PrototypeWorkspaceController::class, 'dashboard'])
+                ->name('dashboard');
+
+            Route::get('/company-documents', [PrototypeWorkspaceController::class, 'companyDocumentsIndex'])
+                ->name('company-documents.index');
+
+            Route::get('/company-documents/{companyKey}', [PrototypeWorkspaceController::class, 'companyDocumentsShow'])
+                ->name('company-documents.show');
+
+            Route::get('/dealer-compliance', [PrototypeWorkspaceController::class, 'dealerComplianceIndex'])
+                ->name('dealer-compliance.index');
+
+            Route::get('/dealer-compliance/{dealerKey}', [PrototypeWorkspaceController::class, 'dealerComplianceShow'])
+                ->name('dealer-compliance.show');
+
+            Route::get('/renewals', [PrototypeWorkspaceController::class, 'renewalsIndex'])
+                ->name('renewals.index');
+
+            Route::get('/renewals/{renewalKey}', [PrototypeWorkspaceController::class, 'renewalsShow'])
+                ->name('renewals.show');
+
             Route::get('/corporate-documents', [CorporateDocumentController::class, 'index'])
                 ->name('corporate-documents.index');
 
@@ -152,6 +174,41 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
     Route::middleware(['feature:permits_licenses', 'role:permits_licenses,dnd,system_admin'])
         ->get('/corporate-documents/{corporateDocument}/download', [CorporateDocumentController::class, 'download'])
         ->name('corporate-documents.download');
+
+    /*
+    |--------------------------------------------------------------------------
+    | Permits & Licenses — Legacy Prototype URL Redirects
+    |--------------------------------------------------------------------------
+    */
+
+    Route::middleware(['feature:permits_licenses', 'role:permits_licenses,system_admin'])
+        ->prefix('permits-licenses/prototype')
+        ->name('permits-licenses.prototype.')
+        ->group(function () {
+            Route::get('/', fn () => redirect()->route('permits-licenses.company-documents.index'))
+                ->name('index');
+
+            Route::get('/dashboard', fn () => redirect()->route('permits-licenses.dashboard'))
+                ->name('dashboard');
+
+            Route::get('/company-documents', fn () => redirect()->route('permits-licenses.company-documents.index'))
+                ->name('company-documents.index');
+
+            Route::get('/company-documents/{companyKey}', fn (string $companyKey) => redirect()->route('permits-licenses.company-documents.show', $companyKey))
+                ->name('company-documents.show');
+
+            Route::get('/dealer-compliance', fn () => redirect()->route('permits-licenses.dealer-compliance.index'))
+                ->name('dealer-compliance.index');
+
+            Route::get('/dealer-compliance/{dealerKey}', fn (string $dealerKey) => redirect()->route('permits-licenses.dealer-compliance.show', $dealerKey))
+                ->name('dealer-compliance.show');
+
+            Route::get('/renewals', fn () => redirect()->route('permits-licenses.renewals.index'))
+                ->name('renewals.index');
+
+            Route::get('/renewals/{renewalKey}', fn (string $renewalKey) => redirect()->route('permits-licenses.renewals.show', $renewalKey))
+                ->name('renewals.show');
+        });
 
     /*
     |--------------------------------------------------------------------------

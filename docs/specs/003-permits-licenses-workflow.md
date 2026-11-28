@@ -79,6 +79,10 @@ Starting a Business Permit application (`new` or `renewal`) requires all 12 gree
 - Broadcasts `PermitExpiryReminderNotification` to all active `permits_licenses` users (falling back to active `system_admin` users if none exist).
 - Every corporate document upload, site onboarding, permit upload, applicability change, address override, and business permit transition writes an `audit_logs` record under module `Permits & Licenses` in the same database transaction.
 
+Reset and cleanup retries preserve private compliance evidence, including historical versions used in submission snapshots. Submission, correction, and issuance check the current application state under a row lock. Changing the lease reference address rechecks issued Business Permits and clears prior address overrides.
+
+The dashboard, site expiry filter, and reminders use the most recent issued Business Permit by permit year, breaking ties by application ID. Reminder delivery requires both feature flags and commits the database notifications and deduplication record together.
+
 ## Data Model & Migrations
 - `2026_11_27_000001_create_compliance_companies_and_sites_tables.php`: `companies`, `sites`.
 - `2026_11_27_000002_create_permits_and_licenses_tables.php`: `corporate_documents`, `site_prerequisite_decisions`, `site_permits`, `business_permit_applications`, `business_permit_submissions`.
