@@ -16,15 +16,13 @@
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
-    <x-slot:topbar-header>
-        <h1 class="gateway-topbar-title">{{ $company['legal_name'] }}</h1>
-    </x-slot:topbar-header>
-
     <div
         class="pl-proto-page"
         x-data="plCompanyDocsShow(@js($protoConfig))"
     >
         @include('permits-licenses.prototype.partials.prototype-shell')
+
+        <x-ui.page-header :title="$company['legal_name']" class="mb-0" />
 
         {{-- Back & Cross-Department Handoff Preview Row --}}
         <div class="pl-proto-nav-row">
@@ -49,7 +47,7 @@
 
         {{-- Read-Only Company Master Summary --}}
         <x-ui.panel
-            :title="$company['legal_name']"
+            title="Company details"
             :subtitle="'Read-only master record from '.$company['source_department']"
         >
             <x-slot:icon><x-icons.building-2 width="17" height="17" /></x-slot:icon>
@@ -66,17 +64,17 @@
                 ></span>
             </x-slot:actions>
 
-            <dl class="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <dl class="grid gap-4 pl-doc-body sm:grid-cols-2 lg:grid-cols-4">
                 <div>
-                    <dt class="text-[11px] font-extrabold uppercase tracking-wide text-[var(--ui-ink-subtle)]">Company Code</dt>
+                    <dt class="pl-doc-caption font-semibold text-[var(--ui-ink-muted)]">Company Code</dt>
                     <dd class="mt-0.5 font-bold text-[var(--ui-ink-strong)]" x-text="company.code"></dd>
                 </div>
                 <div class="sm:col-span-2">
-                    <dt class="text-[11px] font-extrabold uppercase tracking-wide text-[var(--ui-ink-subtle)]">Head Office Legal Address (DND)</dt>
+                    <dt class="pl-doc-caption font-semibold text-[var(--ui-ink-muted)]">Head Office Legal Address (DND)</dt>
                     <dd class="mt-0.5 font-medium text-[var(--ui-ink)]" x-text="company.legal_address"></dd>
                 </div>
                 <div>
-                    <dt class="text-[11px] font-extrabold uppercase tracking-wide text-[var(--ui-ink-subtle)]">Linked Dealerships</dt>
+                    <dt class="pl-doc-caption font-semibold text-[var(--ui-ink-muted)]">Linked Dealerships</dt>
                     <dd class="mt-0.5 text-[var(--ui-ink)]">
                         <template x-if="(company.linked_dealer_names || []).length > 0">
                             <span x-text="company.linked_dealer_names.join(', ')"></span>
@@ -103,7 +101,7 @@
                     <div class="flex flex-col gap-3">
                         <div class="pl-proto-doc-head">
                             <div class="min-w-0">
-                                <span class="pl-proto-doc-code" x-text="`${docTypes[typeKey].code} Ã‚Â· ${docTypes[typeKey].workbook_source}`"></span>
+                                <span class="pl-proto-doc-code" x-text="`${docTypes[typeKey].code} · ${docTypes[typeKey].workbook_source}`"></span>
                                 <h2 class="pl-proto-doc-title" x-text="docTypes[typeKey].label"></h2>
                             </div>
                             <span
@@ -127,7 +125,7 @@
                             <div class="pl-proto-doc-filebox">
                                 <div class="flex flex-wrap items-center justify-between gap-2">
                                     <span class="ui-badge ui-badge-info ui-badge-sm pl-proto-num" x-text="`v${currentDoc(typeKey).version} Current`"></span>
-                                    <span class="text-[11px] text-[var(--ui-ink-subtle)]" x-text="currentDoc(typeKey).file_size"></span>
+                                    <span class="pl-doc-caption pl-proto-num text-[var(--ui-ink-muted)]" x-text="currentDoc(typeKey).file_size"></span>
                                 </div>
 
                                 <div class="pl-proto-filename" x-text="currentDoc(typeKey).file_name"></div>
@@ -139,19 +137,19 @@
                                     </div>
                                     <div class="pl-proto-meta-row" x-show="currentDoc(typeKey).reference_number">
                                         <dt>Ref #:</dt>
-                                        <dd class="font-mono text-[11.5px]" x-text="currentDoc(typeKey).reference_number"></dd>
+                                        <dd class="pl-proto-num" x-text="currentDoc(typeKey).reference_number"></dd>
                                     </div>
                                     <div class="pl-proto-meta-row" x-show="currentDoc(typeKey).filing_date">
                                         <dt>Filing / Issue Date:</dt>
-                                        <dd x-text="formatDate(currentDoc(typeKey).filing_date)"></dd>
+                                        <dd class="pl-proto-num" x-text="formatDate(currentDoc(typeKey).filing_date)"></dd>
                                     </div>
                                     <div class="pl-proto-meta-row" x-show="currentDoc(typeKey).reporting_year">
                                         <dt>Reporting Year:</dt>
-                                        <dd x-text="currentDoc(typeKey).reporting_year"></dd>
+                                        <dd class="pl-proto-num" x-text="currentDoc(typeKey).reporting_year"></dd>
                                     </div>
                                     <div class="pl-proto-meta-row">
                                         <dt>Uploaded:</dt>
-                                        <dd x-text="`${currentDoc(typeKey).uploaded_at} Ã‚Â· ${currentDoc(typeKey).uploaded_by}`"></dd>
+                                        <dd class="pl-proto-num" x-text="`${currentDoc(typeKey).uploaded_at} · ${currentDoc(typeKey).uploaded_by}`"></dd>
                                     </div>
                                 </dl>
                             </div>
@@ -159,13 +157,13 @@
 
                         {{-- Missing Document State --}}
                         <template x-if="!currentDoc(typeKey)">
-                            <div class="rounded-lg border border-dashed border-[var(--ui-border-strong)] bg-[var(--ui-surface-subtle)] p-4 text-xs text-[var(--ui-ink-muted)]">
+                            <div class="rounded-lg border border-dashed border-[var(--ui-border-strong)] bg-[var(--ui-surface-subtle)] p-4 pl-doc-body text-[var(--ui-ink-muted)]">
                                 <p class="font-bold text-[var(--ui-ink-strong)]">No document uploaded yet</p>
                                 <p class="mt-1">Upload the current verified file so DND can download it for distributor application packages.</p>
                             </div>
                         </template>
 
-                        <p class="text-[11.5px] leading-relaxed text-[var(--ui-ink-subtle)]" x-text="docTypes[typeKey].scope_note"></p>
+                        <p class="pl-doc-caption text-[var(--ui-ink-muted)]" x-text="docTypes[typeKey].scope_note"></p>
                     </div>
 
                     <div class="pl-proto-card-footer">
@@ -215,7 +213,7 @@
             </template>
         </section>
 
-        {{-- PL-P11 Ã¢â‚¬â€ Corporate Document Upload / Replacement Modal --}}
+        {{-- PL-P11 — Corporate Document Upload / Replacement Modal --}}
         <x-ui.dialog
             id="plCorpUploadDialog"
             eyebrow="COMPANY DOCUMENTS"
@@ -228,20 +226,20 @@
 
             <form @submit.prevent="submitUpload('complete')" class="grid gap-4">
                 {{-- Read-only Context Banner --}}
-                <div class="grid gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-3 text-xs sm:grid-cols-2">
+                <div class="grid gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-3 pl-doc-body sm:grid-cols-2">
                     <div>
-                        <span class="font-bold uppercase tracking-wide text-[var(--ui-ink-subtle)]">Legal Company</span>
+                        <span class="pl-doc-caption font-semibold text-[var(--ui-ink-muted)]">Legal Company</span>
                         <p class="mt-0.5 font-bold text-[var(--ui-ink-strong)]" x-text="company.legal_name"></p>
                     </div>
                     <div>
-                        <span class="font-bold uppercase tracking-wide text-[var(--ui-ink-subtle)]">Document Type</span>
+                        <span class="pl-doc-caption font-semibold text-[var(--ui-ink-muted)]">Document Type</span>
                         <p class="mt-0.5 font-bold text-[var(--ui-ink-strong)]" x-text="docTypes[uploadModal.docTypeKey]?.label"></p>
                     </div>
                 </div>
 
                 {{-- Current Active Version Notice (when replacing) --}}
                 <template x-if="currentDoc(uploadModal.docTypeKey)">
-                    <div class="rounded-lg border border-[var(--ui-status-review-border)] bg-[var(--ui-cobalt-soft)] p-3 text-xs">
+                    <div class="rounded-lg border border-[var(--ui-status-review-border)] bg-[var(--ui-cobalt-soft)] p-3 pl-doc-body">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <strong class="text-[var(--ui-ink-strong)]">
                                 Replacing Current Version (v<span x-text="currentDoc(uploadModal.docTypeKey).version"></span>)
@@ -266,7 +264,7 @@
                 <div class="ui-field">
                     <div class="dd-field-label-row">
                         <label for="pl-corp-file-input" class="ui-field-label">
-                            <span>Document File (PDF, JPG, PNG Ã¢â‚¬â€ max 10 MB)</span>
+                            <span>Document File (PDF, JPG, PNG — max 10 MB)</span>
                             <span class="ui-field-required" aria-hidden="true">*</span>
                         </label>
                         <button type="button" class="dd-inline-action-link" @click="attachSampleMockFile()">
@@ -297,14 +295,14 @@
                             <span x-show="!uploadModal.fileName"><x-icons.upload width="22" height="22" /></span>
                             <span x-show="Boolean(uploadModal.fileName)" class="text-[var(--ui-status-done)]" x-cloak><x-icons.circle-check width="22" height="22" /></span>
                         </span>
-                        <span class="text-sm font-bold text-[var(--ui-ink-strong)]" x-text="uploadModal.fileName ? 'File selected Ã¢â‚¬â€ click or drop to swap' : 'Drag and drop file here, or click to browse'"></span>
-                        <span class="text-xs text-[var(--ui-ink-muted)]">Accepted: PDF, JPG, PNG up to 10 MB Ã‚Â· Stored privately in production</span>
+                        <span class="text-sm font-bold text-[var(--ui-ink-strong)]" x-text="uploadModal.fileName ? 'File selected — click or drop to swap' : 'Drag and drop file here, or click to browse'"></span>
+                        <span class="text-xs text-[var(--ui-ink-muted)]">Accepted: PDF, JPG, PNG up to 10 MB · Stored privately in production</span>
                     </label>
 
                     <div class="dd-dropzone-file-row mt-2" x-show="Boolean(uploadModal.fileName)" x-cloak>
                         <div class="flex min-w-0 items-center gap-2 text-xs font-semibold text-[var(--ui-ink-strong)]">
                             <x-icons.paperclip width="14" height="14" />
-                            <span class="truncate" x-text="uploadModal.fileName"></span>
+                            <span class="[overflow-wrap:anywhere]" x-text="uploadModal.fileName"></span>
                             <span class="text-[var(--ui-ink-subtle)]" x-text="`(${uploadModal.fileSize})`"></span>
                         </div>
                         <button type="button" class="dd-dropzone-remove" @click="clearSelectedFile()">Remove</button>
@@ -316,7 +314,7 @@
                 {{-- Optional Metadata Fields (per SPEC-004 Decision #8: only the file is mandatory) --}}
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div class="ui-field sm:col-span-2">
-                        <label for="pl-corp-label" class="ui-field-label">Version Label <span class="font-normal text-[var(--ui-ink-subtle)]">(Optional Ã¢â‚¬â€ auto-generated if blank)</span></label>
+                        <label for="pl-corp-label" class="ui-field-label">Version Label <span class="font-normal text-[var(--ui-ink-subtle)]">(Optional — auto-generated if blank)</span></label>
                         <x-ui.input
                             id="pl-corp-label"
                             type="text"
@@ -347,7 +345,7 @@
                     </div>
 
                     <div class="ui-field sm:col-span-2" x-show="docTypes[uploadModal.docTypeKey]?.has_reporting_year" x-cloak>
-                        <label for="pl-corp-year" class="ui-field-label">GIS Reporting Year <span class="font-normal text-[var(--ui-ink-subtle)]">(Optional Ã¢â‚¬â€ no annual expiry deadline enforced)</span></label>
+                        <label for="pl-corp-year" class="ui-field-label">GIS Reporting Year <span class="font-normal text-[var(--ui-ink-subtle)]">(Optional — no annual expiry deadline enforced)</span></label>
                         <x-ui.input
                             id="pl-corp-year"
                             type="text"
@@ -406,7 +404,7 @@
             <x-slot:icon><x-icons.clock width="20" height="20" /></x-slot:icon>
 
             <div class="grid gap-3">
-                <p class="text-xs text-[var(--ui-ink-muted)]">
+                <p class="pl-doc-body text-[var(--ui-ink-muted)]">
                     Showing all recorded versions of <strong class="text-[var(--ui-ink-strong)]" x-text="docTypes[historyModal.docTypeKey]?.label"></strong>. Historical versions remain pinned and read-only for prior DND submissions.
                 </p>
 
@@ -415,14 +413,14 @@
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-2">
                                 <span
-                                    class="ui-badge ui-badge-sm"
+                                    class="ui-badge ui-badge-sm pl-proto-num"
                                     :class="ver.is_current ? 'ui-badge-resolved' : 'ui-badge-neutral'"
-                                    x-text="ver.is_current ? `v${ver.version} Ã‚Â· Current` : `v${ver.version} Ã‚Â· Historical`"
+                                    x-text="ver.is_current ? `v${ver.version} · Current` : `v${ver.version} · Historical`"
                                 ></span>
-                                <span class="text-xs font-bold text-[var(--ui-ink-strong)]" x-text="ver.label"></span>
+                                <span class="pl-doc-body font-semibold text-[var(--ui-ink-strong)]" x-text="ver.label"></span>
                             </div>
-                            <p class="mt-1 pl-proto-filename text-xs" x-text="ver.file_name"></p>
-                            <p class="mt-0.5 text-[11px] text-[var(--ui-ink-subtle)]" x-text="`${ver.uploaded_at} Ã‚Â· ${ver.uploaded_by}`"></p>
+                            <p class="mt-1 pl-proto-filename" x-text="ver.file_name"></p>
+                            <p class="mt-0.5 pl-doc-caption pl-proto-num text-[var(--ui-ink-muted)]" x-text="`${ver.uploaded_at} · ${ver.uploaded_by}`"></p>
                         </div>
 
                         <x-ui.button
@@ -457,10 +455,10 @@
                 <template x-for="typeKey in ['vat_2303', 'sec_registration', 'gis']" :key="`dnd-${typeKey}`">
                     <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-3">
                         <div class="min-w-0 flex-1">
-                            <p class="text-xs font-extrabold text-[var(--ui-ink-strong)]" x-text="docTypes[typeKey].label"></p>
+                            <p class="pl-doc-body font-semibold text-[var(--ui-ink-strong)]" x-text="docTypes[typeKey].label"></p>
                             <p
-                                class="mt-0.5 text-xs text-[var(--ui-ink-muted)] truncate"
-                                x-text="currentDoc(typeKey) ? `v${currentDoc(typeKey).version} Ã‚Â· ${currentDoc(typeKey).file_name}` : 'Waiting for Permits & Licenses upload'"
+                                class="mt-0.5 text-xs text-[var(--ui-ink-muted)] [overflow-wrap:anywhere]"
+                                x-text="currentDoc(typeKey) ? `v${currentDoc(typeKey).version} · ${currentDoc(typeKey).file_name}` : 'Waiting for Permits & Licenses upload'"
                             ></p>
                         </div>
 

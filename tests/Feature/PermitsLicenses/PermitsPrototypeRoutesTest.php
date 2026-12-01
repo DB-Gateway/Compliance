@@ -2,7 +2,10 @@
 
 namespace Tests\Feature\PermitsLicenses;
 
+use App\Models\Company;
+use App\Models\CorporateDocument;
 use App\Models\User;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -13,71 +16,98 @@ class PermitsPrototypeRoutesTest extends TestCase
 
     public function test_gfmc_certificate_is_listed_only_with_its_private_pdf_and_serves_the_same_bytes_for_both_actions(): void
     {
-        $disk = Storage::fake('local');
-        $url = '/permits-licenses/company-documents/gfmc/secretary-certificate';
-        $this->get($url)->assertRedirect(route('login'));
-        $this->actingAs(User::factory()->dnd()->create())->get($url)->assertForbidden();
-        $this->actingAs(User::factory()->permitsLicenses()->create())->get($url)->assertNotFound();
+        Storage::fake('local');
+        $company = Company::create(['legal_name' => 'Gateway Fairview Motors Corp.', 'legal_address' => 'Quezon City', 'document_acronym' => 'GFMC']);
+        $url = route('permits-licenses.company-documents.secretary-certificate');
         $index = route('permits-licenses.company-documents.index');
-        $this->get($index)->assertDontSee('gfmc-secretary-certificate');
+        $this->get($url)->assertRedirect(route('login'));
+        $dnd = User::factory()->dnd()->create();
+        $this->actingAs($dnd)->get($url)->assertNotFound();
+        $this->actingAs(User::factory()->permitsLicenses()->create())->get($url)->assertNotFound();
 
         $bytes = "%PDF-1.4\nTest certificate\n%%EOF";
-        $disk->put('compliance-evidence/company-documents/gfmc/secretary-certificate.pdf', $bytes);
-        $folders = collect($this->get($index)->assertOk()->viewData('prototypeData')['company_document_folders']);
-        $owners = $folders->filter(fn ($folder) => collect($folder['files'])->contains('id', 'gfmc-secretary-certificate'));
-        $this->assertSame(['gfmc'], $owners->pluck('key')->all());
-        $file = collect($owners->first()['files'])->firstWhere('id', 'gfmc-secretary-certificate');
+        $this->post(route('permits-licenses.company-documents.store', $company), [
+            'document_type' => 'secretary_certificate',
+            'document_file' => UploadedFile::fake()->createWithContent('unstructured.pdf', $bytes),
+        ])->assertSessionHasNoErrors()->assertRedirect(route('permits-licenses.company-documents.show', $company));
+
+        $document = CorporateDocument::sole();
+        $name = 'GFMC_Secretary-Certificate_'.now('Asia/Manila')->toDateString().'_v01.pdf';
+        $this->assertSame($name, basename($document->file_path));
+        $this->assertSame('unstructured.pdf', $document->original_file_name);
+        $folders = $this->get($index)->assertOk()
+            ->assertSee('id="viewCurrentFileDialog"', false)->viewData('folders');
+        $this->get(route('permits-licenses.company-documents.show', $company))->assertOk()
+            ->assertSee('id="viewCurrentFileDialog"', false)
+            ->assertSee("dispatch('company-document-preview'", false)
+            ->assertSee('class="dr-pdf-frame"', false)
+            ->assertSeeInOrder(['Cancel', 'printUploadedFile()', 'downloadUploadedFile()'])
+            ->assertSee($document->downloadName());
+        $file = collect($folders)->sole()['files'][0];
+        $this->assertSame($name, $file['file_name']);
         $this->assertSame('corporate', $file['category_key']);
-        $this->assertSame(url($url).'#page=3', $file['preview_url']);
         $preview = $this->get($file['preview_url'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertStringStartsWith('inline;', $preview->headers->get('Content-Disposition'));
         $preview->assertStreamedContent($bytes);
-        $this->get($file['download_url'])->assertDownload("UNDERTAKING SEC CERT ID'S.pdf")->assertStreamedContent($bytes);
+        $this->get($file['download_url'])->assertDownload($name)->assertStreamedContent($bytes);
+        $this->get($url)->assertOk()->assertStreamedContent($bytes);
+        $company->update(['is_active' => false]);
+        $this->post(route('permits-licenses.company-documents.store', $company), [
+            'document_type' => 'secretary_certificate',
+            'document_file' => UploadedFile::fake()->createWithContent('again.pdf', $bytes),
+        ])->assertSessionHasErrors('company_id', null, 'uploadCorporateDocument');
+        $this->assertSame(1, CorporateDocument::count());
+        $this->actingAs($dnd)->get($file['download_url'])->assertDownload($name)->assertStreamedContent($bytes);
+        $this->get($file['preview_url'])->assertOk()->assertStreamedContent($bytes);
+        $folder = collect($this->get($index)->assertOk()->viewData('folders'))->sole();
+        $this->assertSame([$name], array_column($folder['files'], 'file_name'));
+        $this->assertSame(['corporate', 'business_local', 'dti_insurance', 'bir_denr'], array_column($folder['categories'], 'key'));
+        $this->get($folder['details_url'])->assertOk()->assertSee($name)->assertDontSee('Upload document');
 
         config(['compliance.features.permits_licenses' => false]);
         $this->get($url)->assertNotFound();
     }
 
-    public function test_business_permit_sections_start_collapsed_on_each_visit(): void
+    public function test_real_roster_has_five_empty_folders_before_any_uploads(): void
     {
-        $this->actingAs(User::factory()->permitsLicenses()->create());
-        $url = route('permits-licenses.dealer-compliance.show', 'dlr-mg-otis');
-
-        $this->get($url)->assertOk()
-            ->assertSee('Applicable permits')
-            ->assertSee('applicablePermits', false)
-            ->assertSee('pl-permits-panel', false)
-            ->assertSee('pl-prereq-btn', false)
-            ->assertSee('pl-badge-expiring', false)
-            ->assertSee('pl-badge-expired', false)
-            ->assertSee('pl-permit-drawer', false)
-            ->assertSee('pl-optional-btn', false)
-            ->assertDontSee('id="prerequisites-content"', false);
-
-        foreach ([$url.'?tab=business_permit_package', $url.'?tab=business_local'] as $entryUrl) {
-            $page = $this->get($entryUrl)->assertOk();
-            foreach (['prerequisites', 'bfp', 'sanitary', 'building-inspection', 'dti', 'insurance', 'bir', 'denr'] as $section) {
-                $page->assertSee('aria-controls="'.$section.'-content" aria-expanded="false"', false)
-                    ->assertSee('id="'.$section.'-content" x-show=', false);
-            }
-        }
+        $legacy = Company::create(['legal_name' => 'Gatewayfairview Motors Corp. Mantrade Corp.',
+            'legal_address' => 'Fairview', 'document_acronym' => 'GFMC']);
+        $this->seed(\Database\Seeders\CompanyDocumentRosterSeeder::class);
+        $this->assertSame('Gateway Fairview Motors Corp.', $legacy->refresh()->legal_name);
+        $this->seed(\Database\Seeders\CompanyDocumentRosterSeeder::class);
+        $folders = collect($this->actingAs(User::factory()->permitsLicenses()->create())
+            ->get(route('permits-licenses.company-documents.index'))->assertOk()->viewData('folders'));
+        $this->assertEqualsCanonicalizing([
+            'Gateway Motors (Cebu) Inc. (GMCI)', 'MG Gateway Mantrade Corp. (MGGMC)',
+            'MG Gateway South Corp. (MGGSC)', 'Gateway Fairview Motors Corp. (GFMC)', 'Autowelt Inc.',
+        ], $folders->pluck('name')->all());
+        $this->assertEmpty($folders->pluck('files')->flatten());
     }
 
-    public function test_permits_and_admin_users_can_view_all_prototype_screens_with_four_item_menu(): void
+    public function test_empty_account_has_no_fixture_dealers_or_renewals(): void
+    {
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        $this->get(route('permits-licenses.dealer-compliance.index'))->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->isEmpty())
+            ->assertDontSee('Gateway MG Otis Manila');
+        $this->get(route('permits-licenses.renewals.index'))->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
+        $this->get('/permits-licenses/dealer-compliance/dlr-mg-otis')->assertNotFound();
+        $this->get('/permits-licenses/renewals/rnw-sf-fsic-2027')->assertNotFound();
+    }
+
+    public function test_permits_and_admin_users_can_view_the_live_workspace_with_four_item_menu(): void
     {
         $permitsUser = User::factory()->permitsLicenses()->create();
 
+        $company = Company::create(['legal_name' => 'Registered Company', 'legal_address' => 'Cebu City']);
         $routes = [
-            route('dashboard') => 'Recent Activity',
-            route('permits-licenses.dashboard') => 'Recent Activity',
+            route('dashboard') => 'Tracked Dealership Sites',
+            route('permits-licenses.dashboard') => 'Tracked Dealership Sites',
             route('permits-licenses.company-documents.index') => 'Company documents file manager',
-            route('permits-licenses.company-documents.show', 'cmp-gateway-north-luzon') => 'Gateway North Luzon Automotive Corp.',
+            route('permits-licenses.company-documents.show', $company) => 'Registered Company',
             route('permits-licenses.dealer-compliance.index') => 'In-Scope Dealerships',
-            route('permits-licenses.dealer-compliance.show', 'dlr-mg-otis') => 'Gateway MG Otis Manila',
-            route('permits-licenses.renewals.index') => 'Renewal Candidates & Active Drafts',
-            route('permits-licenses.renewals.show', 'rnw-dlr-mg-otis-bfp_fsic-draft') => 'Manage Permit Renewal',
-            route('permits-licenses.renewals.show', 'rnw-dlr-mg-otis-bfp_fsic-draft-2') => 'Manage Permit Renewal',
-            route('permits-licenses.renewals.show', 'rnw-sf-fsic-2027') => 'Manage Permit Renewal',
+            route('permits-licenses.renewals.index') => 'Document Renewals',
         ];
 
         foreach ($routes as $url => $expectedText) {
@@ -97,11 +127,8 @@ class PermitsPrototypeRoutesTest extends TestCase
         $this->actingAs($permitsUser)
             ->get(route('permits-licenses.company-documents.index'))
             ->assertOk()
-            ->assertSee('Gateway Motors (Cebu) Inc. (GMCI)')
-            ->assertSee('MG Gateway Mantrade Corp. (MGGMC)')
-            ->assertSee('MG Gateway South Corp. (MGGSC)')
-            ->assertSee('Gatewayfairview Motors Corp. (GFMC)')
-            ->assertSee('Autowelt Inc.')
+            ->assertSee('Registered Company')
+            ->assertDontSee('MG Gateway Mantrade Corp.')
             ->assertSee('aria-label="Company folders"', false)
             ->assertSee('aria-label="View options"', false)
             ->assertSee('id="pl-fm-search"', false)
@@ -112,33 +139,22 @@ class PermitsPrototypeRoutesTest extends TestCase
             ->assertDontSee('Preview empty registry state');
 
         $this->actingAs($permitsUser)
-            ->get(route('permits-licenses.dealer-compliance.index'))
+            ->get(route('permits-licenses.dealer-compliance.index', ['search' => 'Cebu']))
             ->assertOk()
-            ->assertSee('aria-label="Filter dealer compliance records"', false)
-            ->assertDontSee('class="ui-panel-header"', false)
-            ->assertSee(':data-row-href="detailUrl(dealer)"', false)
-            ->assertSee(':href="detailUrl(dealer)"', false)
-            ->assertDontSee('scope="col">Legal Company</th>', false)
-            ->assertDontSee('data-label="Legal Company"', false)
-            ->assertDontSee('scope="col">Facility &amp; Region</th>', false)
-            ->assertDontSee('data-label="Facility &amp; Region"', false);
+            ->assertViewHas('filters', fn (array $filters) => $filters['search'] === 'Cebu')
+            ->assertSeeInOrder(['href="'.route('permits-licenses.dealer-compliance.index').'"', '<span>Permits</span>'], false);
 
         $this->actingAs($permitsUser)
-            ->get(route('permits-licenses.renewals.index'))
+            ->get(route('permits-licenses.sites.index'))
             ->assertOk()
-            ->assertSeeInOrder([
-                'scope="col">Validity</th>',
-                'scope="col">Expiry Date</th>',
-                ':data-row-href="manageUrl(row)"',
-                'data-label="Permit"',
-                ':href="manageUrl(row)"',
-                'data-label="Validity"',
-                'x-text="row.validity.label"',
-                'data-label="Expiry Date"',
-                'x-text="formatDate(row.validity_date)"',
-            ], false)
-            ->assertDontSee('>Action</th>', false)
-            ->assertDontSee('data-label="Action"', false);
+            ->assertSee('Permits')
+            ->assertSee('Network-wide dealership sites', false)
+            ->assertDontSee('In-Scope Dealerships')
+            ->assertDontSee('Gateway MG Otis Manila');
+
+        $this->actingAs($permitsUser)
+            ->get(route('permits-licenses.prototype.dealer-compliance.index'))
+            ->assertRedirect(route('permits-licenses.dealer-compliance.index'));
 
         // Legacy prototype URLs redirect cleanly to the real frontend routes
         $this->actingAs($permitsUser)
@@ -156,15 +172,18 @@ class PermitsPrototypeRoutesTest extends TestCase
             ->assertOk();
     }
 
-    public function test_dnd_users_cannot_access_permits_prototype_and_feature_gate_is_respected(): void
+    public function test_dnd_can_open_company_documents_from_its_menu_when_the_feature_is_enabled(): void
     {
         $dnd = User::factory()->dnd()->create();
 
-        $this->actingAs($dnd)
-            ->get(route('permits-licenses.company-documents.index'))
-            ->assertForbidden();
+        $index = route('permits-licenses.company-documents.index');
+        $this->actingAs($dnd)->get(route('dashboard'))->assertOk()->assertSee('href="'.$index.'"', false);
+        $this->get($index)->assertOk()->assertSee('Company documents file manager');
+        $this->get(route('permits-licenses.renewals.index'))->assertForbidden();
 
         config(['compliance.features.permits_licenses' => false]);
+        $this->get($index)->assertNotFound();
+        $this->get(route('dashboard'))->assertOk()->assertDontSee('href="'.$index.'"', false);
         $permitsUser = User::factory()->permitsLicenses()->create();
 
         $this->actingAs($permitsUser)
@@ -185,7 +204,7 @@ class PermitsPrototypeRoutesTest extends TestCase
             ->assertNotFound();
 
         $this->actingAs($permitsUser)
-            ->get(route('permits-licenses.renewals.show', 'nonexistent-renewal'))
+            ->get('/permits-licenses/renewals/nonexistent-renewal')
             ->assertNotFound();
     }
 
@@ -200,45 +219,16 @@ class PermitsPrototypeRoutesTest extends TestCase
                 ->assertSee('class="branch-summary branch-summary-cols-4"', false)
                 ->assertSee('class="branch-summary-stack"', false)
                 ->assertDontSee('branch-cards-4', false)
-                ->assertSeeInOrder(['Recent Activity', 'scope="col">Activity', 'scope="col">Type', 'Activity Progress'], false)
-                ->assertDontSee('Daily Compliance Priorities')
-                ->assertDontSee('Requires Attention')
-                ->assertSee('Dealership Compliance')
-                ->assertSee('With Pending')
-                ->assertSee('Up to Date')
-                ->assertSee('Pending Requirements')
-                ->assertSee('Expiring Permits')
-                ->assertSee('Expired Permits')
+                ->assertSee('class="branch-summary branch-summary-cols-4"', false)
+                ->assertSee('Tracked Dealership Sites')
+                ->assertSee('Expiring / Expired Permits')
+                ->assertSee('Pending Address Reviews')
                 ->assertSee('Company Doc Gaps')
-                ->assertSee(e(route('permits-licenses.dealer-compliance.index', ['queue' => 'expiring'])), false)
-                ->assertSee(e(route('permits-licenses.renewals.index', ['window' => 'expired'])), false)
-                ->assertSee(e(route('permits-licenses.company-documents.index', ['status' => 'Pending'])), false);
+                ->assertSee(e(route('permits-licenses.sites.index')), false)
+                ->assertSee(e(route('permits-licenses.company-documents.index', ['status' => 'gaps'])), false)
+                ->assertDontSee('Gateway MG Otis')
+                ->assertDontSee('Simulated reminders');
         }
 
-        $this->actingAs($permitsUser)
-            ->get(route('permits-licenses.dealer-compliance.show', ['dealerKey' => 'dlr-mg-otis', 'tab' => 'business_permit_package']))
-            ->assertOk()
-            ->assertSee('class="pl-permit-page"', false)
-            ->assertDontSee('dd-entry-page', false)
-            ->assertDontSee('dd-entry-title', false)
-            ->assertSee('class="dd-sections"', false)
-            ->assertSee('aria-label="Business Permit compliance sections"', false)
-            ->assertSeeInOrder(['role="progressbar"', 'Save and Continue', 'class="ui-sticky-stepper-list"'], false)
-            ->assertSee("nextStep ? 'Save and Continue' : 'Save changes'", false)
-            ->assertSee('Needs attention')
-            ->assertDontSee('>Save changes</span>', false)
-            ->assertSee('id="section-prerequisites"', false)
-            ->assertSee('class="dd-repo-list"', false)
-            ->assertSee('id="section-bfp"', false)
-            ->assertSee('id="section-sanitary"', false)
-            ->assertSee('id="section-building-inspection"', false)
-            ->assertSee('id="section-dti"', false)
-            ->assertSee('id="section-insurance"', false)
-            ->assertSee('id="section-bir"', false)
-            ->assertSee('id="section-denr"', false)
-            ->assertSee('Mark Optional')
-            ->assertDontSee('DND Reference Site Address (Lease-Derived)', false)
-            ->assertDontSee('pl-proto-metric-strip', false)
-            ->assertDontSee('pl-proto-section-tabs', false);
     }
 }

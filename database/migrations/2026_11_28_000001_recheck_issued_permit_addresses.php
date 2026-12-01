@@ -11,12 +11,12 @@ return new class extends Migration
     public function up(): void
     {
         $comparator = new PermitAddressComparator;
-        $sites = Site::whereHas('businessPermitApplications', fn ($query) => $query
+        $sites = Site::withoutGlobalScopes()->whereHas('businessPermitApplications', fn ($query) => $query
             ->where('status', BusinessPermitApplication::STATUS_ISSUED))->select('id')->lazyById();
 
         foreach ($sites as $candidate) {
             DB::transaction(function () use ($candidate, $comparator): void {
-                $site = Site::query()->lockForUpdate()->find($candidate->id);
+                $site = Site::withoutGlobalScopes()->lockForUpdate()->find($candidate->id);
                 if (! $site) {
                     return;
                 }

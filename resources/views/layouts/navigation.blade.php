@@ -47,12 +47,27 @@
             </a>
         @endif
 
+        @if ($user->hasRole(\App\Models\User::ROLE_BIR, \App\Models\User::ROLE_SYSTEM_ADMIN))
+            @php
+                $birSupportingActive = request()->routeIs('bir.supporting-documents.*');
+            @endphp
+            <span class="gateway-menu-label">BIR</span>
+
+            <a
+                class="gateway-menu-link {{ $birSupportingActive ? 'is-active' : '' }}"
+                href="{{ route('bir.supporting-documents.index') }}"
+                @if ($birSupportingActive) aria-current="page" @endif
+            >
+                <span class="gateway-menu-icon"><x-icons.file-text /></span>
+                <span>Supporting Documents</span>
+            </a>
+        @endif
+
         @if (config('compliance.features.permits_licenses', true) && $user->hasRole(\App\Models\User::ROLE_PERMITS_LICENSES, \App\Models\User::ROLE_SYSTEM_ADMIN))
             @php
                 $permitsDashboardActive = request()->routeIs('permits-licenses.dashboard');
                 $dealerComplianceActive = request()->routeIs('permits-licenses.dealer-compliance.*', 'permits-licenses.sites.*');
                 $renewalsActive = request()->routeIs('permits-licenses.renewals.*');
-                $companyDocsActive = request()->routeIs('permits-licenses.company-documents.*', 'permits-licenses.corporate-documents.*');
             @endphp
             <span class="gateway-menu-label">PERMITS &amp; LICENSES</span>
 
@@ -85,6 +100,12 @@
                 <span>Renewals</span>
             </a>
 
+        @endif
+
+        @if (config('compliance.features.permits_licenses', true) && $user->hasRole(\App\Models\User::ROLE_DND, \App\Models\User::ROLE_PERMITS_LICENSES, \App\Models\User::ROLE_SYSTEM_ADMIN))
+            @php
+                $companyDocsActive = request()->routeIs('permits-licenses.company-documents.*', 'permits-licenses.corporate-documents.*');
+            @endphp
             <a
                 class="gateway-menu-link {{ $companyDocsActive ? 'is-active' : '' }}"
                 href="{{ route('permits-licenses.company-documents.index') }}"

@@ -4,6 +4,8 @@
 
 **Release scenario** DND registers a legal company. In a separate session, Permits uploads its GIS. DND downloads that version for the selected company. After Permits uploads a correction, DND can retrieve both versions by ID. SEC Registration and head-office VAT 2303 follow the same independent lifecycle.
 
+**Current DND read access.** Company Documents exposes all four folder categories to DND, including corporate version history, current site permits, and the latest issued business permit and its receipt and certified true copy. DND can preview and download these files. Uploads and replacements remain with Permits and System Admin. The three-document dealer application package has its own scope.
+
 ## Requirements and repository review
 
 - The [development guide](../requirements/permits-and-licenses-development-guide.md) is the primary planning source. The original compliance workbook, Sheet1 B10:D11, assigns these three company documents to the License Team and provides for DND downloads. Workbook rows 51–74 and the accreditation workbook concern later dealer and permit slices. They introduce no company-document expiry or distributor approval step.
@@ -82,3 +84,9 @@ Follow the [project guide](../../AGENTS.md). Verify the change in isolation befo
 | **PL-S08 · Department dashboard and integrations** | Approve counting units, applicability, expiry thresholds and Sales Support's valid same-period BP/receipt/CTC handoff. Coordinate historical submission references with the DND or Sales Support workflow that owns the submission. | AC38–41 and AC45 |
 
 AC37 and AC42–44 apply across affected slices. For AC08, this release proves that an exact historical version ID continues to retrieve the same evidence. Proof that a named distributor received a pinned version belongs to the later submission workflow. Dealer-directory coverage under AC03 is a PL-S03 acceptance scenario.
+
+## Company Documents file manager — 1 December 2026
+
+The directory reads legal companies, current corporate documents and linked site evidence from the database. The Secretary's Certificate is a separate corporate version series. Permits and System Admin can retrieve these certificates. DND retains its existing access to VAT, SEC registration and GIS. New Company Documents uploads use PRIVATE storage and the name `ACRONYM_Document-Type_YYYY-MM-DD_vNN.ext`. The date is the Manila upload date. The issue or filing date is separate optional metadata. Retain the submitted filename, checksum and immutable previous versions. Use the same naming rule for the older corporate upload form. Existing site permit evidence remains owned by its site workflow.
+
+The DND sidebar includes Company Documents when the Permits & Licenses feature is enabled. DND staff can browse company folders and version history, preview, print and download VAT 2303, SEC Registration and GIS. The DND directory excludes site evidence and Secretary’s Certificates. Upload and replacement remain Permits and System Admin actions.

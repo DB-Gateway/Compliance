@@ -4,10 +4,7 @@
     </x-slot:topbar-header>
 
     <div class="grid gap-5">
-        <x-ui.panel
-            title="Documents Needing Renewal"
-            subtitle="Click any document below to view its current file and submit a renewal."
-        >
+        <x-ui.panel>
             <x-ui.filter-toolbar
                 :action="route('permits-licenses.renewals.index')"
                 :reset-url="route('permits-licenses.renewals.index')"

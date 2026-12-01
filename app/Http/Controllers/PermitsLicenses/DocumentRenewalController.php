@@ -19,19 +19,14 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class DocumentRenewalController extends Controller
 {
     public function index(
         Request $request,
-        DocumentRenewalService $service,
-        PrototypeWorkspaceController $prototypeController
+        DocumentRenewalService $service
     ): View {
-        // Keep legacy prototype fallback only when no live site records exist yet.
-        if (Site::query()->doesntExist()) {
-            return $prototypeController->renewalsIndex($request);
-        }
-
         $filters = [
             'search' => trim((string) $request->query('search', '')),
             'permit_type' => trim((string) $request->query('permit_type', '')),
@@ -173,93 +168,108 @@ class DocumentRenewalController extends Controller
             ? CarbonImmutable::parse((string) $data['issued_date'])
             : CarbonImmutable::now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
         $permitYear = $expiry->year;
-        $printedAddress = trim((string) ($site->lease_reference_address ?? ''));
+        $printedAddress = trim((string) ($data['printed_address'] ?? ''));
+        $writtenPath = null;
 
-        $application = DB::transaction(function () use (
-            $request,
-            $site,
-            $data,
-            $expiry,
-            $issued,
-            $permitYear,
-            $printedAddress,
-            $evaluator,
-            $comparator,
-            $storage,
-            $audit
-        ): BusinessPermitApplication {
-            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
-            $freshEval = $evaluator->evaluate($site);
-            $addressComparison = $comparator->compare($site->lease_reference_address, $printedAddress);
-            $defaultDec31 = sprintf('%04d-12-31', $permitYear);
-
-            $application = BusinessPermitApplication::create([
-                'site_id' => $site->id,
-                'application_reference' => BusinessPermitApplication::nextReference($permitYear),
-                'application_type' => BusinessPermitApplication::TYPE_RENEWAL,
-                'permit_year' => $permitYear,
-                'status' => BusinessPermitApplication::STATUS_PREPARING,
-                'started_by' => $request->user()->id,
-                'started_at' => now(),
-                'ctc_status' => BusinessPermitApplication::CTC_PENDING,
-                'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null,
-            ]);
-
-            BusinessPermitSubmission::create([
-                'business_permit_application_id' => $application->id,
-                'submission_number' => 1,
-                'submitted_at' => now(),
-                'submitted_by' => $request->user()->id,
-                'checklist_snapshot' => $evaluator->buildSubmissionSnapshot($site, $freshEval),
-            ]);
-
-            $storedFile = $storage->store(
-                $request->file('permit_file'),
-                "business-permits/site-{$site->id}/app-{$application->id}"
-            );
-
-            $application->update([
-                'status' => BusinessPermitApplication::STATUS_ISSUED,
-                'issued_permit_number' => trim((string) $data['permit_number']),
-                'issued_date' => $issued->toDateString(),
-                'printed_expiry_date' => $expiry->toDateString(),
-                'confirmed_expiry_date' => $expiry->toDateString(),
-                'expiry_override_confirmed' => $expiry->toDateString() !== $defaultDec31,
-                'permit_file_path' => $storedFile['file_path'],
-                'permit_original_file_name' => $storedFile['original_file_name'],
-                'permit_file_sha256' => $storedFile['file_sha256'],
-                'printed_address' => $printedAddress,
-                'compared_reference_address' => $site->lease_reference_address,
-                'address_check_status' => $addressComparison['status'],
-                'address_check_message' => $addressComparison['message'],
-                'issued_by' => $request->user()->id,
-                'issued_recorded_at' => now(),
-            ]);
-
-            $audit->log(
+        try {
+            $application = DB::transaction(function () use (
                 $request,
-                $application,
-                'business_permit_renewed',
-                "Renewed Business Permit {$application->issued_permit_number} for {$site->operating_name} (valid until {$expiry->toDateString()}).",
-                null,
-                $application->only([
-                    'application_reference',
-                    'issued_permit_number',
-                    'confirmed_expiry_date',
-                    'address_check_status',
-                    'permit_file_sha256',
-                ])
-            );
+                $site,
+                $data,
+                $expiry,
+                $issued,
+                $permitYear,
+                $printedAddress,
+                $evaluator,
+                $comparator,
+                $storage,
+                $audit,
+                &$writtenPath
+            ): BusinessPermitApplication {
+                $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+                $freshEval = $evaluator->evaluate($site);
+                $addressComparison = $comparator->compare($site->lease_reference_address, $printedAddress);
+                $defaultDec31 = sprintf('%04d-12-31', $permitYear);
 
-            return $application;
-        });
+                $application = BusinessPermitApplication::create([
+                    'site_id' => $site->id,
+                    'application_reference' => BusinessPermitApplication::nextReference($permitYear),
+                    'application_type' => BusinessPermitApplication::TYPE_RENEWAL,
+                    'permit_year' => $permitYear,
+                    'status' => BusinessPermitApplication::STATUS_PREPARING,
+                    'started_by' => $request->user()->id,
+                    'started_at' => now(),
+                    'ctc_status' => BusinessPermitApplication::CTC_PENDING,
+                    'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null,
+                ]);
+
+                BusinessPermitSubmission::create([
+                    'business_permit_application_id' => $application->id,
+                    'submission_number' => 1,
+                    'submitted_at' => now(),
+                    'submitted_by' => $request->user()->id,
+                    'checklist_snapshot' => $evaluator->buildSubmissionSnapshot($site, $freshEval),
+                ]);
+
+                $storedFile = $storage->store(
+                    $request->file('permit_file'),
+                    "business-permits/site-{$site->id}/app-{$application->id}"
+                );
+                $writtenPath = $storedFile['file_path'];
+
+                $application->update([
+                    'status' => BusinessPermitApplication::STATUS_ISSUED,
+                    'issued_permit_number' => trim((string) $data['permit_number']),
+                    'issued_date' => $issued->toDateString(),
+                    'printed_expiry_date' => $expiry->toDateString(),
+                    'confirmed_expiry_date' => $expiry->toDateString(),
+                    'expiry_override_confirmed' => $expiry->toDateString() !== $defaultDec31 && (bool) ($data['expiry_override_confirmed'] ?? false),
+                    'permit_file_path' => $storedFile['file_path'],
+                    'permit_original_file_name' => $storedFile['original_file_name'],
+                    'permit_file_sha256' => $storedFile['file_sha256'],
+                    'printed_address' => $printedAddress,
+                    'compared_reference_address' => $site->lease_reference_address,
+                    'address_check_status' => $addressComparison['status'],
+                    'address_check_message' => $addressComparison['message'],
+                    'issued_by' => $request->user()->id,
+                    'issued_recorded_at' => now(),
+                ]);
+
+                $audit->log(
+                    $request,
+                    $application,
+                    'business_permit_renewed',
+                    "Renewed Business Permit {$application->issued_permit_number} for {$site->operating_name} (valid until {$expiry->toDateString()}).",
+                    null,
+                    $application->only([
+                        'application_reference',
+                        'issued_permit_number',
+                        'confirmed_expiry_date',
+                        'address_check_status',
+                        'permit_file_sha256',
+                    ])
+                );
+
+                return $application;
+            });
+        } catch (Throwable $exception) {
+            $storage->deleteStored($writtenPath);
+            throw $exception;
+        }
+
+        $mismatch = $application->address_check_status === SitePermit::ADDRESS_MATERIAL_MISMATCH;
 
         return redirect()
             ->route('permits-licenses.renewals.document.show', [
                 'site' => $site,
                 'documentType' => DocumentRenewalService::TYPE_BUSINESS_PERMIT,
             ])
-            ->with('success', "Business Permit renewed ({$application->issued_permit_number}). Your new file is now saved and active.");
+            ->with(
+                $mismatch ? 'warning' : 'success',
+                $mismatch
+                    ? "Business Permit renewed ({$application->issued_permit_number}), but the printed address does not match the lease reference. Confirm the address or replace the file. Receipt and CTC are recorded separately."
+                    : "Business Permit renewed ({$application->issued_permit_number}). Your new file is now saved and active. Receipt and CTC are recorded separately."
+            );
     }
 
     /**
@@ -275,95 +285,107 @@ class DocumentRenewalController extends Controller
         PermitsAuditLogger $audit
     ): RedirectResponse {
         $requiresAddress = in_array($permitType, SitePermit::ADDRESS_CHECKED_TYPES, true);
-        $printedAddress = $requiresAddress ? trim((string) ($site->lease_reference_address ?? '')) : null;
+        $printedAddress = $requiresAddress ? trim((string) ($data['printed_address'] ?? '')) : null;
 
         $storedFile = $storage->store(
             $request->file('permit_file'),
             "site-permits/site-{$site->id}/{$permitType}"
         );
 
-        $permit = DB::transaction(function () use (
-            $request,
-            $site,
-            $permitType,
-            $data,
-            $printedAddress,
-            $comparator,
-            $storedFile,
-            $audit
-        ): SitePermit {
-            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
-            $addressComparison = $printedAddress !== null
-                ? $comparator->compare($site->lease_reference_address, $printedAddress)
-                : null;
-
-            $previousCurrent = SitePermit::query()
-                ->where('site_id', $site->id)
-                ->where('permit_type', $permitType)
-                ->where('is_current', true)
-                ->lockForUpdate()
-                ->get();
-
-            $maxVersion = (int) SitePermit::query()
-                ->where('site_id', $site->id)
-                ->where('permit_type', $permitType)
-                ->max('version_number');
-
-            $permit = SitePermit::create([
-                'site_id' => $site->id,
-                'permit_type' => $permitType,
-                'version_number' => $maxVersion + 1,
-                'is_current' => true,
-                'permit_number' => trim((string) $data['permit_number']),
-                'issued_date' => $data['issued_date'] ?? now(config('compliance.sla.timezone', 'Asia/Manila'))->toDateString(),
-                'expiry_date' => $data['expiry_date'] ?? null,
-                'dti_star_rating' => $permitType === SitePermit::TYPE_DTI_PERMIT && filled($data['dti_star_rating'] ?? null)
-                    ? (int) $data['dti_star_rating']
-                    : null,
-                'pco_name' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION
-                    ? trim((string) $data['pco_name'])
-                    : null,
-                'pco_covered_site_confirmed' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION
-                    ? (bool) $data['pco_covered_site_confirmed']
-                    : false,
-                'file_path' => $storedFile['file_path'],
-                'original_file_name' => $storedFile['original_file_name'],
-                'mime_type' => $storedFile['mime_type'],
-                'file_size' => $storedFile['file_size'],
-                'file_sha256' => $storedFile['file_sha256'],
-                'printed_address' => $printedAddress,
-                'compared_reference_address' => $addressComparison ? $site->lease_reference_address : null,
-                'address_check_status' => $addressComparison ? $addressComparison['status'] : SitePermit::ADDRESS_NOT_APPLICABLE,
-                'address_check_message' => $addressComparison ? $addressComparison['message'] : null,
-                'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null,
-                'uploaded_by' => $request->user()->id,
-            ]);
-
-            foreach ($previousCurrent as $old) {
-                $old->update([
-                    'is_current' => false,
-                    'superseded_by_id' => $permit->id,
-                ]);
-            }
-
-            $audit->log(
+        try {
+            $permit = DB::transaction(function () use (
                 $request,
-                $permit,
-                'site_permit_renewed',
-                "Renewed {$permit->typeLabel()} (v{$permit->version_number}) for {$site->operating_name}.",
-                $previousCurrent->first()?->only(['id', 'version_number', 'permit_number', 'expiry_date']),
-                $permit->only(['id', 'permit_type', 'version_number', 'permit_number', 'expiry_date', 'address_check_status', 'file_sha256'])
-            );
+                $site,
+                $permitType,
+                $data,
+                $printedAddress,
+                $comparator,
+                $storedFile,
+                $audit
+            ): SitePermit {
+                $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+                $addressComparison = $printedAddress !== null
+                    ? $comparator->compare($site->lease_reference_address, $printedAddress)
+                    : null;
 
-            return $permit;
-        });
+                $previousCurrent = SitePermit::query()
+                    ->where('site_id', $site->id)
+                    ->where('permit_type', $permitType)
+                    ->where('is_current', true)
+                    ->lockForUpdate()
+                    ->get();
+
+                $maxVersion = (int) SitePermit::query()
+                    ->where('site_id', $site->id)
+                    ->where('permit_type', $permitType)
+                    ->max('version_number');
+
+                $permit = SitePermit::create([
+                    'site_id' => $site->id,
+                    'permit_type' => $permitType,
+                    'version_number' => $maxVersion + 1,
+                    'is_current' => true,
+                    'permit_number' => trim((string) $data['permit_number']),
+                    'issued_date' => $data['issued_date'] ?? now(config('compliance.sla.timezone', 'Asia/Manila'))->toDateString(),
+                    'expiry_date' => $data['expiry_date'] ?? null,
+                    'dti_star_rating' => $permitType === SitePermit::TYPE_DTI_PERMIT && filled($data['dti_star_rating'] ?? null)
+                        ? (int) $data['dti_star_rating']
+                        : null,
+                    'pco_name' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION
+                        ? trim((string) $data['pco_name'])
+                        : null,
+                    'pco_covered_site_confirmed' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION
+                        ? (bool) $data['pco_covered_site_confirmed']
+                        : false,
+                    'file_path' => $storedFile['file_path'],
+                    'original_file_name' => $storedFile['original_file_name'],
+                    'mime_type' => $storedFile['mime_type'],
+                    'file_size' => $storedFile['file_size'],
+                    'file_sha256' => $storedFile['file_sha256'],
+                    'printed_address' => $printedAddress,
+                    'compared_reference_address' => $addressComparison ? $site->lease_reference_address : null,
+                    'address_check_status' => $addressComparison ? $addressComparison['status'] : SitePermit::ADDRESS_NOT_APPLICABLE,
+                    'address_check_message' => $addressComparison ? $addressComparison['message'] : null,
+                    'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null,
+                    'uploaded_by' => $request->user()->id,
+                ]);
+
+                foreach ($previousCurrent as $old) {
+                    $old->update([
+                        'is_current' => false,
+                        'superseded_by_id' => $permit->id,
+                    ]);
+                }
+
+                $audit->log(
+                    $request,
+                    $permit,
+                    'site_permit_renewed',
+                    "Renewed {$permit->typeLabel()} (v{$permit->version_number}) for {$site->operating_name}.",
+                    $previousCurrent->first()?->only(['id', 'version_number', 'permit_number', 'expiry_date']),
+                    $permit->only(['id', 'permit_type', 'version_number', 'permit_number', 'expiry_date', 'address_check_status', 'file_sha256'])
+                );
+
+                return $permit;
+            });
+        } catch (Throwable $exception) {
+            $storage->deleteStored($storedFile['file_path']);
+            throw $exception;
+        }
+
+        $mismatch = $permit->address_check_status === SitePermit::ADDRESS_MATERIAL_MISMATCH;
 
         return redirect()
             ->route('permits-licenses.renewals.document.show', [
                 'site' => $site,
                 'documentType' => $permitType,
             ])
-            ->with('success', "{$permit->typeLabel()} renewed ({$permit->permit_number}). Your new file is now saved.");
+            ->with(
+                $mismatch ? 'warning' : 'success',
+                $mismatch
+                    ? "{$permit->typeLabel()} renewed ({$permit->permit_number}), but the printed address does not match the lease reference. Confirm the address or replace the file."
+                    : "{$permit->typeLabel()} renewed ({$permit->permit_number}). Your new file is now saved."
+            );
     }
 
     private function safeBackUrl(mixed $candidate, string $fallback): string

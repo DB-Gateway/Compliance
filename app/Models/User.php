@@ -24,6 +24,8 @@ class User extends Authenticatable
 
     public const ROLE_PERMITS_LICENSES = 'permits_licenses';
 
+    public const ROLE_BIR = 'bir';
+
     /**
      * Active roles currently supported by GW-CMS.
      * Additional compliance roles can be added here as business rules are defined.
@@ -32,6 +34,7 @@ class User extends Authenticatable
         self::ROLE_SYSTEM_ADMIN => 'System Administrator',
         self::ROLE_DND => 'DND (Dealers Network Development)',
         self::ROLE_PERMITS_LICENSES => 'Permits & Licenses',
+        self::ROLE_BIR => 'BIR Team',
     ];
 
     public static function defaultDepartmentForRole(string $role): string
@@ -39,6 +42,7 @@ class User extends Authenticatable
         return match ($role) {
             self::ROLE_DND => 'Dealers Network Development',
             self::ROLE_PERMITS_LICENSES => 'Permits And Licenses',
+            self::ROLE_BIR => 'Financial Reporting And Bir Compliance Department',
             default => 'Information Technology Department',
         };
     }
@@ -179,6 +183,11 @@ class User extends Authenticatable
         return $this->hasRole(self::ROLE_PERMITS_LICENSES);
     }
 
+    public function isBir(): bool
+    {
+        return $this->hasRole(self::ROLE_BIR);
+    }
+
     public function isActive(): bool
     {
         return $this->account_status === self::STATUS_ACTIVE;
@@ -198,6 +207,10 @@ class User extends Authenticatable
 
         if ($this->isPermitsLicenses()) {
             return 'Permits & Licenses — Network-Wide';
+        }
+
+        if ($this->isBir()) {
+            return 'BIR — Network-Wide';
         }
 
         if ($this->isDnd()) {

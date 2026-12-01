@@ -58,6 +58,14 @@ class UserFactory extends Factory
         ]);
     }
 
+    public function bir(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'system_role' => User::ROLE_BIR,
+            'department' => User::defaultDepartmentForRole(User::ROLE_BIR),
+        ]);
+    }
+
     public function mustChangePassword(): static
     {
         return $this->state(fn (array $attributes) => [

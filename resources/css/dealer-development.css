@@ -12,6 +12,7 @@
     }
 
     .ui-sticky-stepper {
+        position: relative;
         border: 1px solid var(--ui-border);
         border-radius: var(--ui-radius-lg);
         background: rgba(255, 255, 255, 0.98);
@@ -251,6 +252,111 @@
         background: #fcd34d;
     }
 
+    .ui-sticky-stepper-popover {
+        position: absolute;
+        z-index: 40;
+        border: 1px solid var(--ui-border);
+        border-radius: var(--ui-radius-lg);
+        background: var(--ui-surface, #ffffff);
+        box-shadow: 0 12px 28px rgba(11, 36, 71, 0.14), 0 2px 6px rgba(11, 36, 71, 0.06);
+        padding: 6px;
+        font-family: var(--ui-font-sans);
+    }
+
+    .ui-sticky-stepper-popover-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    .ui-sticky-stepper-popover-item {
+        margin: 0;
+    }
+
+    .ui-sticky-stepper-popover-btn {
+        display: flex;
+        align-items: flex-start;
+        gap: 7px;
+        width: 100%;
+        padding: 6px 8px;
+        border: 0;
+        border-radius: var(--ui-radius-md);
+        background: transparent;
+        color: inherit;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: inherit;
+        line-height: 1.35;
+        text-align: left;
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+    }
+
+    .ui-sticky-stepper-popover-btn:hover {
+        background: var(--ui-surface-subtle, #f8fafc);
+    }
+
+    .ui-sticky-stepper-popover-btn:focus-visible {
+        outline: 2px solid var(--ui-focus-outline);
+        outline-offset: -2px;
+    }
+
+    .ui-sticky-stepper-popover-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+        width: 15px;
+        height: 15px;
+        margin-top: 1px;
+    }
+
+    .ui-sticky-stepper-popover-icon span {
+        display: inline-flex;
+    }
+
+    .ui-sticky-stepper-popover-item.is-completed {
+        color: var(--ui-status-done, #15803d);
+        font-weight: 600;
+    }
+
+    .ui-sticky-stepper-popover-item.is-completed .ui-sticky-stepper-popover-btn:hover {
+        background: rgba(227, 245, 233, 0.65);
+    }
+
+    .ui-sticky-stepper-popover-item.is-completed .ui-sticky-stepper-popover-icon {
+        color: var(--ui-status-done-accent, #16a34a);
+    }
+
+    .ui-sticky-stepper-popover-item.is-completed .ui-sticky-stepper-popover-icon circle {
+        fill: currentColor;
+    }
+
+    .ui-sticky-stepper-popover-item.is-completed .ui-sticky-stepper-popover-icon path {
+        stroke: #ffffff;
+    }
+
+    .ui-sticky-stepper-popover-item.is-incomplete {
+        color: #92400e;
+        font-weight: 500;
+    }
+
+    .ui-sticky-stepper-popover-item.is-incomplete .ui-sticky-stepper-popover-btn:hover {
+        background: #fffbeb;
+    }
+
+    .ui-sticky-stepper-popover-item.is-incomplete .ui-sticky-stepper-popover-icon {
+        color: #d97706;
+    }
+
+    .ui-sticky-stepper-popover-label {
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+
     /* 2. Searchable Select / Combobox (.ui-combobox) */
     .ui-combobox {
         position: relative;
@@ -430,36 +536,15 @@
     }
 
     .gateway-topbar-title.dd-entry-title {
-        font-size: clamp(1.375rem, 1rem + 1.3vw, 2rem);
-        line-height: 1.15;
-        letter-spacing: -0.025em;
         white-space: normal;
         overflow: visible;
     }
 
-    .dd-entry-page .ui-panel-title {
-        font-size: clamp(1.125rem, 1rem + 0.5vw, 1.375rem);
-        line-height: 1.25;
-    }
-
-    .dd-entry-page .ui-panel-subtitle {
-        margin-top: 4px;
-        max-width: 70ch;
-        font-size: var(--ui-type-control);
-        line-height: 1.5;
-    }
-
-    .dd-entry-page .ui-field-label {
-        font-size: var(--ui-type-control);
-    }
-
     .dd-entry-page :is(.ui-input, .ui-select, .ui-textarea) {
         min-height: 44px;
-        font-size: 1rem;
-        line-height: 1.5;
     }
 
-    .dd-entry-page :is(.ui-sticky-stepper-meta, .ui-sticky-stepper-btn, .dd-inline-action-link) {
+    .dd-entry-page .dd-inline-action-link {
         font-size: var(--ui-type-body);
     }
 
@@ -544,6 +629,33 @@
     .dd-section-panel {
         overflow: visible;
         transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .dd-new-dealer-info {
+        position: relative;
+    }
+
+    .dd-new-dealer-info::before {
+        content: "";
+        position: absolute;
+        inset: -1px auto auto -1px;
+        width: 36px;
+        height: 36px;
+        border-top: 3px solid var(--ui-primary, #246bfd);
+        border-left: 3px solid var(--ui-primary, #246bfd);
+        border-top-left-radius: var(--ui-radius-lg);
+        pointer-events: none;
+        animation: dd-dealer-corner-fade 1s ease-out 3s forwards;
+    }
+
+    @keyframes dd-dealer-corner-fade {
+        to { opacity: 0; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .dd-new-dealer-info::before {
+            animation-timing-function: steps(1, start);
+        }
     }
 
     .dd-section-panel > .ui-panel-header {
@@ -988,7 +1100,7 @@
     .dd-part-title {
         margin: 0;
         color: var(--ui-ink-strong);
-        font-size: 1.0625rem;
+        font-size: var(--ui-type-panel-title);
         line-height: 1.35;
         font-weight: 700;
     }
@@ -2006,6 +2118,34 @@
         line-height: 1.35;
     }
 
+    .dd-project-plan-choice-field {
+        container-type: inline-size;
+    }
+
+    .dd-project-plan-choice-field .dd-acceptance-row {
+        min-height: calc(44px + 6px + 1.35 * var(--ui-type-caption));
+        flex-wrap: nowrap;
+        gap: 8px;
+    }
+
+    .dd-project-plan-choice-field .dd-acceptance-question {
+        display: block;
+        line-height: 1.25;
+    }
+
+    .dd-architectural-approval .dd-acceptance-question {
+        line-height: 1.35;
+        text-wrap: balance;
+        overflow-wrap: anywhere;
+    }
+
+    .dd-project-plan-choice-note {
+        display: block;
+        color: var(--ui-ink-muted);
+        font-size: var(--ui-type-caption);
+        line-height: 1.4;
+    }
+
     .dd-choice-group {
         display: inline-flex;
         align-items: center;
@@ -2031,7 +2171,11 @@
         transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
     }
 
-    .dd-choice-pill:hover {
+    .dd-architectural-approval .dd-choice-pill {
+        line-height: 1.35;
+    }
+
+    .dd-choice-pill:hover:not(:has(.dd-choice-input:disabled)) {
         border-color: var(--ui-cobalt-600);
         color: var(--ui-cobalt-700);
     }
@@ -2040,16 +2184,18 @@
         box-shadow: 0 0 0 3px var(--ui-focus-ring);
     }
 
-    .dd-choice-pill.is-selected.is-yes {
-        border-color: var(--ui-status-done-accent);
-        background: var(--ui-status-done-bg);
-        color: var(--ui-status-done);
-    }
-
-    .dd-choice-pill.is-selected.is-no {
+    .dd-choice-pill.is-selected.is-no,
+    .dd-project-plan-choice-field .dd-choice-pill:has(.dd-choice-input:checked) {
         border-color: var(--ui-cobalt-600);
         background: var(--ui-cobalt-soft);
         color: var(--ui-cobalt-700);
+    }
+
+    .dd-choice-pill.is-selected.is-yes,
+    .dd-project-plan-choice-field .dd-choice-pill.is-yes:has(.dd-choice-input:checked) {
+        border-color: var(--ui-status-done-accent);
+        background: var(--ui-status-done-bg);
+        color: var(--ui-status-done);
     }
 
     .dd-choice-input {
@@ -2060,6 +2206,27 @@
         opacity: 0;
         margin: 0;
         cursor: pointer;
+    }
+
+    .dd-project-plan-choice-field .dd-choice-group {
+        flex: none;
+    }
+
+    .dd-project-plan-choice-field .dd-choice-pill:has(.dd-choice-input:disabled),
+    .dd-project-plan-choice-field .dd-choice-input:disabled {
+        cursor: default;
+    }
+
+    @container (max-width: 23rem) {
+        .dd-project-plan-choice-field .dd-choice-group {
+            display: grid;
+            gap: 4px;
+        }
+
+        .dd-project-plan-choice-field .dd-choice-pill {
+            min-height: 30px;
+            padding-inline: 8px;
+        }
     }
 
     .dd-coc-field {
@@ -2178,5 +2345,43 @@
         .dd-blueprint-card {
             transition: none !important;
         }
+    }
+}
+
+.dd-jump-highlight {
+    border-radius: 10px;
+}
+
+.dd-jump-highlight:focus {
+    outline: none;
+}
+
+.dd-jump-highlight-incomplete {
+    animation: ddJumpHighlightIncomplete 3s ease-out forwards;
+}
+
+.dd-jump-highlight-completed {
+    animation: ddJumpHighlightCompleted 3s ease-out forwards;
+}
+
+@keyframes ddJumpHighlightIncomplete {
+    0% {
+        border-color: #d97706;
+        box-shadow: 0 0 0 2px #d97706, 0 0 0 5px rgba(217, 119, 6, 0.22);
+    }
+    100% {
+        border-color: var(--ui-border);
+        box-shadow: 0 0 0 2px rgba(217, 119, 6, 0), 0 0 0 5px rgba(217, 119, 6, 0);
+    }
+}
+
+@keyframes ddJumpHighlightCompleted {
+    0% {
+        border-color: #16a34a;
+        box-shadow: 0 0 0 2px #16a34a, 0 0 0 5px rgba(22, 163, 74, 0.22);
+    }
+    100% {
+        border-color: var(--ui-border);
+        box-shadow: 0 0 0 2px rgba(22, 163, 74, 0), 0 0 0 5px rgba(22, 163, 74, 0);
     }
 }

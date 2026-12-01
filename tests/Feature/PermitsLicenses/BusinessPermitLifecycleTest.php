@@ -369,5 +369,16 @@ class BusinessPermitLifecycleTest extends TestCase
         $this->actingAs($user)->get(route('permits-licenses.sites.business-permits.download', [$site, $app, 'permit']))->assertOk();
         $this->actingAs($user)->get(route('permits-licenses.sites.business-permits.download', [$site, $app, 'receipt']))->assertOk();
         $this->actingAs($user)->get(route('permits-licenses.sites.business-permits.download', [$site, $app, 'ctc']))->assertOk();
+        $permit = $site->currentPermits()->where('permit_type', SitePermit::TYPE_DTI_PERMIT)->firstOrFail();
+        $bytes = "%PDF-1.4\nDTI permit\n%%EOF";
+        Storage::disk('local')->put($permit->file_path, $bytes);
+        $folders = $this->actingAs(User::factory()->dnd()->create())
+            ->get(route('permits-licenses.company-documents.index'))->assertOk()->viewData('folders');
+        $files = collect($folders[0]['files'])->keyBy('id');
+        $this->get($files["permit-{$permit->id}"]['preview_url'])->assertOk()->assertStreamedContent($bytes);
+        foreach (['permit', 'receipt', 'ctc'] as $type) {
+            $this->get($files["business-{$app->id}-{$type}"]['download_url'])->assertOk()->assertDownload();
+        }
+        $this->post(route('permits-licenses.sites.permits.store', $site), [])->assertForbidden();
     }
 }

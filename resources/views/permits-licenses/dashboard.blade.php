@@ -61,6 +61,14 @@
                     tone="all"
                     :small="true"
                 />
+                <x-ui.dashboard-card
+                    title="Company Doc Gaps"
+                    :href="route('permits-licenses.company-documents.index', ['status' => 'gaps'])"
+                    :value="$metrics['company_doc_gaps']"
+                    icon="scroll-text"
+                    tone="warning"
+                    :small="true"
+                />
             </x-ui.dashboard-card-stack>
         </x-ui.dashboard-cards>
 

@@ -20,8 +20,6 @@
             </div>
         </div>
 
-        <p class="m-0 text-xs text-[var(--ui-ink-muted)]" x-text="formMeta.validity_rule"></p>
-
         {{-- General / Validation / Simulation Error Alert --}}
         <template x-if="reqForm.generalError">
             <div class="ui-alert ui-alert-error" role="alert">
@@ -275,10 +273,6 @@
     <x-slot:icon><x-icons.clock width="20" height="20" /></x-slot:icon>
 
     <div class="grid gap-3">
-        <template x-if="filteredHistory.length === 0">
-            <p class="m-0 text-xs text-[var(--ui-ink-muted)]">No prior superseded permit records recorded yet for this dealership.</p>
-        </template>
-
         <template x-for="(item, idx) in filteredHistory" :key="idx">
             <div class="pl-proto-history-item">
                 <div class="min-w-0 flex-1">

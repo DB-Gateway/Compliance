@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\PermitsLicenses;
 
 use App\Http\Controllers\Controller;
+use App\Services\PermitsLicenses\CompanyDocumentDirectory;
 use App\Http\Requests\PermitsLicenses\ConfirmPermitAddressRequest;
 use App\Http\Requests\PermitsLicenses\IssueBusinessPermitRequest;
 use App\Http\Requests\PermitsLicenses\RecordPermitCtcRequest;
@@ -435,6 +436,13 @@ class BusinessPermitController extends Controller
 
         abort_unless(filled($path) && filled($name), 404);
 
-        return $storage->download((string) $path, (string) $name);
+        if ($request->user()->isDnd()) {
+            abort_unless($site->latestIssuedBusinessPermit()?->is($application)
+                && $application->getAttribute($fileType.'_file_sha256') !== CompanyDocumentDirectory::RENEWAL_SAMPLE_SHA256, 404);
+        }
+
+        return $request->boolean('preview')
+            ? $storage->inline((string) $path, (string) $name)
+            : $storage->download((string) $path, (string) $name);
     }
 }

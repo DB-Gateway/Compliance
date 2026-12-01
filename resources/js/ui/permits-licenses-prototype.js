@@ -1,3 +1,5 @@
+import { printUploadedFile } from './print-uploaded-file';
+
 /**
  * Permits & Licenses Frontend Prototype â€” Modular Alpine.js Layer
  *
@@ -443,11 +445,30 @@ export function registerPermitsLicensesPrototype(Alpine) {
     /* -------------------------------------------------------------------------
      * PL-P09 — Company Documents File Manager
      * ------------------------------------------------------------------------- */
+    Alpine.data('companyDocumentPreview', () => ({
+        uploadedFilePreview: {},
+        openPreview(file) {
+            this.uploadedFilePreview = {
+                title: file.title,
+                name: file.file_name,
+                url: file.preview_url,
+                downloadUrl: file.download_url,
+                kind: /\.(png|jpe?g)$/i.test(file.file_name) ? 'image' : 'pdf',
+            };
+            openNativeDialog('viewCurrentFileDialog');
+        },
+        downloadUploadedFile() {
+            if (this.uploadedFilePreview.downloadUrl) window.location.assign(this.uploadedFilePreview.downloadUrl);
+        },
+        printUploadedFile,
+    }));
+
     Alpine.data('plCompanyDocsIndex', (config) => {
         const rawStatus = (config.initialFilters?.status || '').toLowerCase();
         const mappedStatus = ['expired', 'expiring_soon', 'valid', 'no_expiry'].includes(rawStatus)
             ? rawStatus
             : '';
+        const gapOnly = ['pending', 'gaps'].includes(rawStatus);
 
         const initialCompany = config.initialFilters?.company || '';
         const initialFolder = config.initialFilters?.folder || '';
@@ -458,6 +479,7 @@ export function registerPermitsLicensesPrototype(Alpine) {
         return {
             search: config.initialFilters?.search || '',
             expiryStatus: mappedStatus,
+            gapOnly,
             category: config.initialFilters?.category || '',
             sortBy: config.initialFilters?.sort || (initialCompany ? 'urgency' : 'name_asc'),
             viewMode: initialView,
@@ -465,7 +487,7 @@ export function registerPermitsLicensesPrototype(Alpine) {
             activeCategoryKey: initialCompany && initialFolder ? initialFolder : null,
 
             init() {
-                Alpine.store('plProto').hydrate(config.dataset, config.routes);
+                if (this.activeCompanyKey === 'gfmc') this.activeCompanyKey = this.companyFolders.find(c => c.code === 'GFMC')?.key;
                 if (this.activeCompanyKey && !this.companyFolders.some((c) => c.key === this.activeCompanyKey)) {
                     this.activeCompanyKey = null;
                     this.activeCategoryKey = null;
@@ -473,11 +495,11 @@ export function registerPermitsLicensesPrototype(Alpine) {
             },
 
             get referenceDate() {
-                return Alpine.store('plProto').state?.meta?.reference_date || config.dataset?.meta?.reference_date || '2026-11-28';
+                return config.referenceDate;
             },
 
             get companyFolders() {
-                return config.dataset?.company_document_folders || [];
+                return config.folders;
             },
 
             get activeCompany() {
@@ -537,6 +559,10 @@ export function registerPermitsLicensesPrototype(Alpine) {
                 const q = this.search.trim().toLowerCase();
                 const list = this.companyFolders.filter((company) => {
                     const files = (company.files || []).map((f) => this.evaluateFile(f));
+
+                    if (this.gapOnly && !company.corporate_gap) {
+                        return false;
+                    }
 
                     if (this.expiryStatus || this.category) {
                         const hasMatchingFile = files.some((f) => {
@@ -684,36 +710,11 @@ export function registerPermitsLicensesPrototype(Alpine) {
             },
 
             previewFile(file) {
-                if (file.preview_url) {
-                    window.open(file.preview_url, '_blank', 'noopener');
-                    return;
-                }
-
-                Alpine.store('plProto').openPreview({
-                    title: file.title,
-                    subtitle: `${this.activeCompany?.name || ''} · ${file.category_label}`,
-                    fileName: file.file_name,
-                    fileSize: file.file_size || '1.4 MB',
-                    reference: file.reference_number || 'Not recorded',
-                    recordedAt: formatDisplayDate(file.updated_at),
-                    recordedBy: 'Permits & Licenses',
-                    remarks: file.has_expiry
-                        ? `Validity status: ${file.validity.badgeLabel} (Expiry: ${formatDisplayDate(file.expiry_date)})`
-                        : 'Non-expiring company / license record.',
-                });
+                if (file.available) this.$dispatch('company-document-preview', { ...file, title: file.category_key === 'corporate' ? `${file.title} — ${this.activeCompany.name}` : file.title });
             },
 
             downloadFile(file) {
-                if (file.download_url) {
-                    window.location.assign(file.download_url);
-                    return;
-                }
-
-                Alpine.store('plProto').showToast(
-                    'Download Ready',
-                    `${file.file_name} (${file.file_size}) prepared for download.`,
-                    'info'
-                );
+                if (file.available) window.location.assign(file.download_url);
             },
         };
     });
@@ -938,8 +939,8 @@ export function registerPermitsLicensesPrototype(Alpine) {
         previewVersion(typeKey, ver) {
             const typeMeta = this.docTypes[typeKey];
             Alpine.store('plProto').openPreview({
-                title: `${typeMeta?.label || typeKey} â€” v${ver.version}`,
-                subtitle: `${this.company.legal_name} Â· ${ver.is_current ? 'Current Active Version' : 'Historical Pinned Version'}`,
+                title: `${typeMeta?.label || typeKey} — v${ver.version}`,
+                subtitle: `${this.company.legal_name} · ${ver.is_current ? 'Current Active Version' : 'Historical Pinned Version'}`,
                 fileName: ver.file_name,
                 fileSize: ver.file_size,
                 reference: ver.reference_number || 'Not recorded',

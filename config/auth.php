@@ -40,4 +40,6 @@ return [
 
     'permits_licenses_bootstrap_password' => env('CMS_PERMITS_LICENSES_BOOTSTRAP_PASSWORD'),
 
+    'bir_bootstrap_password' => env('CMS_BIR_BOOTSTRAP_PASSWORD'),
+
 ];

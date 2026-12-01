@@ -24,12 +24,19 @@ class StoreCorporateDocumentRequest extends FormRequest
         return [
             'company_id' => ['required', 'integer', 'exists:companies,id'],
             'document_type' => ['required', 'string', Rule::in(array_keys(CorporateDocument::TYPES))],
-            'document_label' => ['required', 'string', 'max:200'],
+            'document_label' => ['nullable', 'string', 'max:200'],
             'document_number' => ['nullable', 'string', 'max:120'],
             'filing_date' => ['nullable', 'date'],
             'effective_date' => ['nullable', 'date'],
             'document_file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($company = $this->route('company')) {
+            $this->merge(['company_id' => $company]);
+        }
     }
 }

@@ -22,28 +22,21 @@ final class DndDashboard
         ],
     ];
 
-    public static function build(array $entries, array $draft, array $steps, string $filter, CarbonImmutable $today, string $search, string $region): array
+    public static function build(array $entries, array $steps, string $filter, CarbonImmutable $today, string $search, string $region): array
     {
         $rows = collect();
         $missingCounts = ['business' => 0, 'lease' => 0, 'project' => 0, 'missing' => 0];
         $sections = collect($steps)->where('id', '!=', 'review')->pluck('label', 'id');
 
         foreach ($entries as $entry) {
-            $isDraft = $entry['is_session_draft'];
-            $example = DndDashboardExamples::APPLICATIONS[$entry['id']] ?? ['done' => [], 'missing' => []];
+            $state = $entry['state'];
             $groups = self::FILE_GROUPS;
-            if ($isDraft) {
-                $groups['project'] = self::projectFiles($draft);
-                $missing = array_filter(array_unique(array_merge(...array_values($groups))), fn ($key) => blank(data_get($draft, $key)));
-                $done = $entry['completed_section_ids'];
-                $updated = $draft['saved_at_iso'] ?? null;
-            } else {
-                $missing = $example['missing'];
-                $done = $example['done'];
-                $updated = str_replace(' · ', ' ', $entry['updated_at']);
-            }
+            $groups['project'] = self::projectFiles($state);
+            $missing = array_filter(array_unique(array_merge(...array_values($groups))), fn ($key) => blank(data_get($state, $key)));
+            $done = $entry['completed_section_ids'];
+            $updated = $entry['updated_iso'];
 
-            $tags = ['applications', $entry['status'] === 'completed' ? 'completed' : 'pending'];
+            $tags = ['applications', $entry['status'] === 'completed' ? 'completed' : 'incomplete'];
             $visibleMissing = [];
             foreach ($groups as $key => $files) {
                 $outstanding = array_intersect($files, $missing);
@@ -64,14 +57,14 @@ final class DndDashboard
             $dealer = [
                 'reference' => $entry['reference'],
                 'dealer' => $entry['dealer_name'],
-                'region' => ($isDraft ? data_get($draft, 'lease.region') : $example['region'] ?? null) ?: 'Region not recorded',
-                'url' => $isDraft ? route('dnd.dealer-development.create') : route('dnd.dealer-development.index', ['search' => $entry['reference']]),
+                'region' => data_get($state, 'lease.region') ?: 'Region not recorded',
+                'url' => $entry['edit_url'],
             ];
             $progress = [];
             foreach ($sections as $id => $label) {
                 $progress[$label] = match (true) {
                     in_array($id, $done, true) => 'Completed',
-                    $entry['stage_id'] === $id && $entry['status'] !== 'draft' => 'In Progress',
+                    $entry['stage_id'] === $id => 'In Progress',
                     default => 'Pending',
                 };
             }
@@ -83,9 +76,9 @@ final class DndDashboard
                 'missing_files' => array_map(self::fileLabel(...), array_unique($visibleMissing)),
             ]);
 
-            $renewal = DndDashboardExamples::RENEWALS[$entry['id']] ?? null;
-            $leaseEnd = data_get($draft, 'lease.end_date');
-            if ($isDraft && is_string($leaseEnd) && CarbonImmutable::canBeCreatedFromFormat($leaseEnd, 'Y-m-d')) {
+            $renewal = null;
+            $leaseEnd = data_get($state, 'lease.end_date');
+            if (is_string($leaseEnd) && CarbonImmutable::canBeCreatedFromFormat($leaseEnd, 'Y-m-d')) {
                 $end = CarbonImmutable::createFromFormat('!Y-m-d', $leaseEnd, $today->timezone);
                 if ($end && $end->lte($today->addMonthsNoOverflow(12))) {
                     $renewal = [
@@ -101,11 +94,12 @@ final class DndDashboard
         }
 
         $counts = [];
-        foreach (['applications', 'pending', 'completed', 'renewals', 'expiring', 'expired'] as $key) {
+        foreach (['applications', 'incomplete', 'completed', 'renewals', 'expiring', 'expired'] as $key) {
             $counts[$key] = self::matching($rows, $key)->count();
         }
         $counts += $missingCounts;
         $counts['all'] = $rows->count();
+        $filter = $filter === 'pending' ? 'incomplete' : $filter;
         $filter = array_key_exists($filter, $counts) ? $filter : 'all';
 
         $regions = $rows->pluck('region')->unique()->sort()->values();

@@ -1,13 +1,9 @@
+import { printUploadedFile } from './print-uploaded-file';
+
 export function registerDealerDevelopmentEntry(Alpine) {
     Alpine.data('dealerDevelopmentEntry', (config) => ({
         steps: config.steps || [],
         companies: config.companies || [],
-        companyDocs: config.companyDocuments || {
-            financial_statements: [],
-            vat_registrations: [],
-            sec_registrations: [],
-            gis_records: [],
-        },
         companyDocumentsByCompany: config.companyDocumentsByCompany || {},
         dealerApplicationId: config.dealerApplicationId || null,
         storeUrl: config.storeUrl || '',
@@ -23,7 +19,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
         proposedLocation: config.initial?.proposed_location || '',
         facilityClassification: config.initial?.facility_classification || '',
         facilityType: config.initial?.facility_type || '',
-        recordStatus: config.initial?.status || 'new',
+        recordStatus: config.initial?.status || 'incomplete',
         savedAt: config.initial?.saved_at || null,
 
         // Section 2: Documents (Parts A–E)
@@ -143,13 +139,21 @@ export function registerDealerDevelopmentEntry(Alpine) {
         projectPlanValidationSummary: '',
 
         // UI & Stepper state
-        activeStepId: 'dealer-information',
-        openSections: {},
+        readOnlyDnd: Boolean(config.readOnlyDnd),
+        activeStepId: config.initialActiveId || 'dealer-information',
+        openSections: config.initialOpenSections
+            ? { ...config.initialOpenSections }
+            : (config.isNewEntry ? { 'dealer-information': true } : {}),
         dealerInfoVisited: Boolean(config.hasServerErrors),
         documentsVisited: false,
         leaseVisited: false,
         projectPlanVisited: false,
         isStepperStuck: false,
+        hoveredIncompleteStepId: null,
+        incompletePopoverStyle: '',
+        incompletePopoverHideTimer: null,
+        jumpHighlightEl: null,
+        jumpHighlightTimer: null,
         isProgrammaticScroll: false,
         scrollTimer: null,
         isSubmitting: false,
@@ -199,15 +203,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         init() {
-            if (this.companyName && !this.companyId) {
-                const match = this.companies.find(
-                    (company) => company.name.toLowerCase() === this.companyName.trim().toLowerCase()
-                );
-                if (match) {
-                    this.companyId = match.id;
-                }
-            }
-
             if (config.flashStatus) {
                 this.showToast('Saved', config.flashStatus, 'success');
             }
@@ -218,14 +213,14 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     date: this.documents[group][fields.date] || '',
                 };
             }
-            this.setupScrollTracking();
+            this.$nextTick(() => this.setupScrollTracking());
         },
 
         documentUploadDateRules: {
             business_plan: { fileField: 'final_plan_file', uploadStatuses: ['approved'] },
             notice_of_award: { fileField: 'award_file', uploadStatuses: ['received'] },
             secretary_certificate: { fileField: 'notarized_file', uploadStatuses: ['pending_notarization', 'notarized'] },
-            dealer_agreement: { fileField: 'executed_file', uploadStatuses: ['final_draft_received', 'executed'] },
+            dealer_agreement: { fileField: 'executed_file', uploadStatuses: ['executed'] },
         },
 
         stampDocumentDateNow(group) {
@@ -369,6 +364,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         // ---- Completion & Stepper Status ----
+        get hasDealerInfoActivity() {
+            return [this.companyId, this.dealerName, this.proposedLocation, this.facilityClassification, this.facilityType]
+                .some(value => String(value).trim() !== '');
+        },
+
         get isDealerInfoComplete() {
             return (
                 this.companyName.trim() !== '' &&
@@ -643,13 +643,19 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return Object.values(pp.disciplines || {}).some((d) => d.status !== 'pending' || Boolean(d.plan_file));
         },
 
+        get isOcularInspectionCompleted() {
+            return ['completed', 'completed_gateway', 'completed_architect'].includes(this.projectPlan.ocular_inspection_status);
+        },
+
         get remainingProjectPlanMilestones() {
             const pp = this.projectPlan || {};
             const remaining = [];
-            if (!pp.project_type || !pp.project_status || !this.parseIsoDate(pp.target_completion_date)) {
-                remaining.push('Select Project Type, Project Status, and Target Turnover Date.');
+            if (!pp.project_type) remaining.push('Select Project Type.');
+            if (!this.parseIsoDate(pp.turnover_date) || !this.parseIsoDate(pp.actual_end_date)
+                || pp.turnover_date < pp.actual_end_date || !pp.punch_list_resolved) {
+                remaining.push('Record Project End Date, resolve the punch list, and enter Project Turnover Date.');
             }
-            if (!['completed_gateway', 'completed_architect'].includes(pp.ocular_inspection_status) || !pp.ocular_inspection_report_file) {
+            if (!this.isOcularInspectionCompleted || !pp.ocular_inspection_report_file) {
                 remaining.push('Record completed initial ocular inspection and upload the inspection report.');
             }
             if (!['approved_gateway', 'approved_distributor', 'approved_both'].includes(pp.architectural_approval_status) || !pp.final_architectural_plan_file) {
@@ -732,46 +738,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         get corporateDocumentsList() {
-            const scoped = (this.companyId && this.companyDocumentsByCompany?.[this.companyId]) || null;
-            const fs = scoped?.financial_statements?.[0] || this.companyDocs.financial_statements?.[0];
-            const vat = scoped?.vat_registrations?.[0] || this.companyDocs.vat_registrations?.[0];
-            const sec = scoped?.sec_registrations?.[0] || this.companyDocs.sec_registrations?.[0];
-            const gis = scoped?.gis_records?.[0] || this.companyDocs.gis_records?.[0];
-
-            return [
-                {
-                    id: fs?.id || 'fs-2025-v1',
-                    title: 'Latest Audited Financial Statement (AFS)',
-                    subtitle: `Maintained by BIR · Period ending ${fs?.period_end || '2025-12-31'}`,
-                    file_name: fs?.file_name || 'AFS_2025_v1.0_BIR_Stamped.pdf',
-                    owner: 'BIR Compliance Team',
-                    updated_at: fs?.uploaded_at || 'Apr 15, 2026',
-                },
-                {
-                    id: vat?.id || 'vat-2026-v1',
-                    title: 'BIR Certificate of Registration (Form 2303)',
-                    subtitle: 'Maintained by Permits & Licenses · TIN Registered & VAT Compliant',
-                    file_name: vat?.file_name || 'BIR_Form_2303_COR_2026.pdf',
-                    owner: 'Permits & Licenses',
-                    updated_at: vat?.updated_at || 'Jan 18, 2026',
-                },
-                {
-                    id: sec?.id || 'sec-2025-amended',
-                    title: 'SEC Registration Certificate',
-                    subtitle: 'Maintained by Permits & Licenses · Active corporate standing',
-                    file_name: sec?.file_name || 'SEC_Registration_Amended_2025.pdf',
-                    owner: 'Permits & Licenses',
-                    updated_at: sec?.updated_at || 'Aug 12, 2025',
-                },
-                {
-                    id: gis?.id || 'gis-2026',
-                    title: 'General Information Sheet (GIS)',
-                    subtitle: 'Maintained by Permits & Licenses · Latest annual SEC filing',
-                    file_name: gis?.file_name || 'GIS_2026_SEC_Received.pdf',
-                    owner: 'Permits & Licenses',
-                    updated_at: gis?.updated_at || 'May 22, 2026',
-                },
-            ];
+            return this.companyDocumentsByCompany[this.companyId] || [];
         },
 
         getStepStatus(stepId) {
@@ -842,7 +809,324 @@ export function registerDealerDevelopmentEntry(Alpine) {
             };
         },
 
+        getStepChecklist(stepId) {
+            if (stepId === 'dealer-information') {
+                return [
+                    { label: 'Company Name', completed: this.companyName.trim() !== '', focusSelector: '#company_name_search', focusField: true },
+                    { label: 'Dealer Name', completed: this.dealerName.trim() !== '', focusSelector: '#dealer_name', focusField: true },
+                    { label: 'Proposed Location', completed: this.proposedLocation.trim() !== '', focusSelector: '#proposed_location', focusField: true },
+                    { label: 'Facility Classification', completed: this.facilityClassification.trim() !== '', focusSelector: '#facility_classification', focusField: true },
+                    { label: 'Facility Type', completed: this.facilityType.trim() !== '', focusSelector: '#facility_type', focusField: true },
+                ];
+            }
+
+            if (stepId === 'documents') {
+                return [
+                    {
+                        label: 'Business Plan (Approved)',
+                        completed: this.isBusinessPlanApproved,
+                        highlightSelector: 'section[aria-labelledby="part-a-business-plan"] .dd-part-box',
+                    },
+                    {
+                        label: 'Notice of Award (Received & File)',
+                        completed: this.isNoticeOfAwardComplete,
+                        highlightSelector: 'section[aria-labelledby="part-b-notice-of-award"] .dd-part-box',
+                    },
+                    {
+                        label: 'Secretary Certificate (Signed & Notarized)',
+                        completed: this.isSecretaryCertComplete,
+                        highlightSelector: 'section[aria-labelledby="part-c-secretary-certificate"] .dd-part-box',
+                    },
+                    {
+                        label: 'Corporate Documents Dispatched',
+                        completed: this.isOtherDocsDispatched,
+                        highlightSelector: 'section[aria-labelledby="part-d-other-documents"] .dd-dispatch-bar',
+                    },
+                    {
+                        label: 'Dealer Agreement (Executed & File)',
+                        completed: this.isDealerAgreementExecuted,
+                        highlightSelector: 'section[aria-labelledby="part-e-dealer-agreement"] .dd-part-box',
+                    },
+                ];
+            }
+
+            if (stepId === 'lease-details') {
+                const lease = this.lease || {};
+                const lotArea = Number(lease.lot_area);
+                const siteLocationDone = Boolean(
+                    String(lease.site_address || '').trim()
+                    && String(lease.city || '').trim()
+                    && String(lease.region || '').trim()
+                    && Number.isFinite(lotArea)
+                    && lotArea > 0
+                );
+                const start = this.parseIsoDate(lease.start_date);
+                const end = this.parseIsoDate(lease.end_date);
+                const rent = Number(lease.monthly_rent);
+                const leaseTermsDone = Boolean(start && end && end.utc > start.utc && Number.isFinite(rent) && rent > 0);
+
+                return [
+                    {
+                        label: 'Lease Contract PDF',
+                        completed: Boolean(String(lease.lease_contract_file || '').trim()),
+                        focusSelector: '#lease_contract_file_input',
+                    },
+                    {
+                        label: 'Tax Declaration PDF',
+                        completed: Boolean(String(lease.tax_declaration_file || '').trim()),
+                        focusSelector: '#tax_declaration_file_input',
+                    },
+                    {
+                        label: 'Real Property Tax (RPT) Receipt',
+                        completed: Boolean(String(lease.rpt_file || '').trim()),
+                        focusSelector: '#rpt_file_input',
+                    },
+                    {
+                        label: 'Site Address, Lot Area, City & Region',
+                        completed: siteLocationDone,
+                        highlightSelector: 'section[aria-labelledby="lease-site-details-heading"] .dd-form-grid',
+                        focusSelector: '#lease_site_address',
+                        focusField: true,
+                    },
+                    {
+                        label: 'Official Site Plan Blueprint',
+                        completed: Boolean(String(lease.site_plan_file || '').trim()),
+                        focusSelector: '#lease_site_plan_input',
+                    },
+                    {
+                        label: 'Lease Start/End Dates & Monthly Rent',
+                        completed: leaseTermsDone,
+                        highlightSelector: 'section[aria-labelledby="lease-commercial-terms-heading"] .dd-part-box',
+                    },
+                ];
+            }
+
+            if (stepId === 'project-plan-billing') {
+                const pp = this.projectPlan || {};
+                const contractors = pp.contractors || [];
+                const named = contractors.filter((c) => String(c.name || '').trim() !== '');
+                const awarded = contractors.filter((c) => c.awarded === 'yes');
+                const awardValid = awarded.length === 1
+                    && String(awarded[0].name || '').trim() !== ''
+                    && String(awarded[0].proposal_file || '').trim() !== ''
+                    && String(awarded[0].award_reason || '').trim() !== ''
+                    && (named.length <= 1 || String(pp.bid_comparison_file || '').trim() !== '');
+                const allDisciplinesDone = Object.values(pp.disciplines || {}).every(
+                    (d) => d.status === 'not_applicable' || (d.status === 'compliant' && Boolean(d.plan_file))
+                );
+
+                return [
+                    {
+                        label: 'Project Type',
+                        completed: Boolean(pp.project_type),
+                        focusSelector: '#pp_project_type',
+                        focusField: true,
+                    },
+                    {
+                        label: 'End Date, Punch List & Turnover Date',
+                        completed: Boolean(
+                            this.parseIsoDate(pp.turnover_date)
+                            && this.parseIsoDate(pp.actual_end_date)
+                            && pp.turnover_date >= pp.actual_end_date
+                            && pp.punch_list_resolved
+                        ),
+                        highlightSelector: 'section[aria-labelledby="pp-timeline-heading"]',
+                    },
+                    {
+                        label: 'Initial Ocular Inspection & Report',
+                        completed: Boolean(this.isOcularInspectionCompleted && pp.ocular_inspection_report_file),
+                        focusSelector: '#pp_ocular_inspection_report_input',
+                        preferPartBox: true,
+                    },
+                    {
+                        label: 'Architectural Approval & Final Plans',
+                        completed: Boolean(
+                            ['approved_gateway', 'approved_distributor', 'approved_both'].includes(pp.architectural_approval_status)
+                            && pp.final_architectural_plan_file
+                        ),
+                        focusSelector: '#pp_final_architectural_plan_input',
+                        preferPartBox: true,
+                    },
+                    {
+                        label: 'Awarded Contractor & Bid Documents',
+                        completed: awardValid,
+                        highlightSelector: 'section[aria-labelledby="pp-contractors-heading"] .dd-part-box',
+                    },
+                    {
+                        label: 'Building Permit & File',
+                        completed: Boolean(pp.building_permit_number && this.parseIsoDate(pp.building_permit_date) && pp.building_permit_file),
+                        highlightSelector: 'section[aria-labelledby="pp-permits-disciplines-heading"] .dd-part-box',
+                    },
+                    {
+                        label: 'Engineering Disciplines & Plans',
+                        completed: allDisciplinesDone,
+                        focusSelector: '#pp_discipline_mechanical_file',
+                        preferPartBox: true,
+                    },
+                    {
+                        label: 'Certificate of Completion & Acceptance',
+                        completed: Boolean(pp.certificate_of_completion_file && pp.gateway_acceptance_status === 'accepted'),
+                        focusSelector: '#pp_certificate_of_completion_input',
+                        preferPartBox: true,
+                    },
+                ];
+            }
+
+            return [];
+        },
+
+        get hoveredIncompleteChecklist() {
+            if (!this.hoveredIncompleteStepId || this.getStepStatus(this.hoveredIncompleteStepId) !== 'incomplete') {
+                return [];
+            }
+            return this.getStepChecklist(this.hoveredIncompleteStepId);
+        },
+
+        get hoveredIncompleteStepLabel() {
+            const step = this.steps.find((item) => item.id === this.hoveredIncompleteStepId);
+            return step?.label || '';
+        },
+
+        get hoveredIncompleteLackingCount() {
+            return this.hoveredIncompleteChecklist.filter((item) => !item.completed).length;
+        },
+
+        showIncompleteChecklist(stepId, triggerEl) {
+            if (this.incompletePopoverHideTimer) {
+                clearTimeout(this.incompletePopoverHideTimer);
+                this.incompletePopoverHideTimer = null;
+            }
+
+            if (this.getStepStatus(stepId) !== 'incomplete') {
+                this.hoveredIncompleteStepId = null;
+                return;
+            }
+
+            const items = this.getStepChecklist(stepId);
+            if (!items.length) {
+                this.hoveredIncompleteStepId = null;
+                return;
+            }
+
+            this.hoveredIncompleteStepId = stepId;
+
+            const navEl = this.$refs.stickyStepperNav;
+            if (navEl && triggerEl) {
+                const navRect = navEl.getBoundingClientRect();
+                const btnRect = triggerEl.getBoundingClientRect();
+                const popoverWidth = Math.min(320, Math.max(220, navRect.width - 24));
+                const rawLeft = (btnRect.left - navRect.left) + (btnRect.width / 2) - (popoverWidth / 2);
+                const maxLeft = Math.max(12, navRect.width - popoverWidth - 12);
+                const clampedLeft = Math.min(Math.max(12, rawLeft), maxLeft);
+                const top = Math.round(btnRect.bottom - navRect.top + 6);
+                this.incompletePopoverStyle = `left: ${Math.round(clampedLeft)}px; top: ${top}px; width: ${Math.round(popoverWidth)}px;`;
+            }
+        },
+
+        keepIncompleteChecklistOpen() {
+            if (this.incompletePopoverHideTimer) {
+                clearTimeout(this.incompletePopoverHideTimer);
+                this.incompletePopoverHideTimer = null;
+            }
+        },
+
+        scheduleHideIncompleteChecklist() {
+            if (this.incompletePopoverHideTimer) {
+                clearTimeout(this.incompletePopoverHideTimer);
+            }
+            this.incompletePopoverHideTimer = setTimeout(() => {
+                this.hoveredIncompleteStepId = null;
+                this.incompletePopoverHideTimer = null;
+            }, 120);
+        },
+
+        hideIncompleteChecklist() {
+            if (this.incompletePopoverHideTimer) {
+                clearTimeout(this.incompletePopoverHideTimer);
+                this.incompletePopoverHideTimer = null;
+            }
+            this.hoveredIncompleteStepId = null;
+        },
+
+        focusChecklistTarget(stepId, item) {
+            this.hideIncompleteChecklist();
+            if (!stepId || !item) {
+                return;
+            }
+
+            if (this.activeStepId === 'dealer-information' && stepId !== 'dealer-information' && !this.isDealerInfoComplete) {
+                this.dealerInfoVisited = true;
+            }
+            if (this.activeStepId === 'documents' && stepId !== 'documents' && !this.isDocumentsComplete) {
+                this.documentsVisited = true;
+            }
+            if (this.activeStepId === 'lease-details' && stepId !== 'lease-details' && !this.isLeaseDetailsComplete) {
+                this.leaseVisited = true;
+            }
+            if (this.activeStepId === 'project-plan-billing' && stepId !== 'project-plan-billing' && !this.isProjectPlanComplete) {
+                this.projectPlanVisited = true;
+            }
+
+            this.activeStepId = stepId;
+            this.openSections[stepId] = true;
+
+            this.$nextTick(() => {
+                const focusEl = item.focusSelector ? document.querySelector(item.focusSelector) : null;
+                const highlightEl = (item.highlightSelector ? document.querySelector(item.highlightSelector) : null)
+                    || (item.preferPartBox ? focusEl?.closest('.dd-part-box') : null)
+                    || focusEl?.closest('.dd-dropzone, .dd-part-box, .ui-field, .dd-part')
+                    || focusEl;
+
+                if (!highlightEl) {
+                    return;
+                }
+
+                this.isProgrammaticScroll = true;
+                clearTimeout(this.scrollTimer);
+
+                const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                highlightEl.scrollIntoView({
+                    behavior: prefersReducedMotion ? 'auto' : 'smooth',
+                    block: 'center',
+                });
+
+                if (item.focusField && focusEl && !focusEl.disabled && typeof focusEl.focus === 'function') {
+                    focusEl.focus({ preventScroll: true });
+                } else {
+                    if (!highlightEl.hasAttribute('tabindex')) {
+                        highlightEl.setAttribute('tabindex', '-1');
+                    }
+                    highlightEl.focus({ preventScroll: true });
+                }
+
+                if (this.jumpHighlightEl) {
+                    this.jumpHighlightEl.classList.remove('dd-jump-highlight', 'dd-jump-highlight-incomplete', 'dd-jump-highlight-completed');
+                }
+                if (this.jumpHighlightTimer) {
+                    clearTimeout(this.jumpHighlightTimer);
+                }
+
+                void highlightEl.offsetWidth;
+                const toneClass = item.completed ? 'dd-jump-highlight-completed' : 'dd-jump-highlight-incomplete';
+                highlightEl.classList.add('dd-jump-highlight', toneClass);
+                this.jumpHighlightEl = highlightEl;
+
+                this.jumpHighlightTimer = setTimeout(() => {
+                    highlightEl.classList.remove('dd-jump-highlight', 'dd-jump-highlight-incomplete', 'dd-jump-highlight-completed');
+                    if (this.jumpHighlightEl === highlightEl) {
+                        this.jumpHighlightEl = null;
+                    }
+                    this.jumpHighlightTimer = null;
+                }, 3050);
+
+                this.scrollTimer = setTimeout(() => {
+                    this.isProgrammaticScroll = false;
+                }, 650);
+            });
+        },
+
         navigateToStep(stepId, expand = true) {
+            this.hideIncompleteChecklist();
             const step = this.steps.find((item) => item.id === stepId);
             if (!step) {
                 return;
@@ -919,7 +1203,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     }
                 }
 
-                const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
+                const nearBottom = window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
                 if (nearBottom) {
                     currentId = sections[sections.length - 1].dataset.ddSection;
                 }
@@ -1282,73 +1566,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             document.body.removeChild(link);
         },
 
-        printUploadedFile() {
-            const { url, name, kind } = this.uploadedFilePreview;
-            if (!url) return;
-
-            if (kind === 'pdf') {
-                const frame = this.$refs.uploadedFileFrame;
-                if (frame?.contentWindow) {
-                    try {
-                        frame.contentWindow.focus();
-                        frame.contentWindow.print();
-                        return;
-                    } catch {
-                        // Fall back to opening the blob URL in a new tab for printing.
-                    }
-                }
-                const printWin = window.open(url, '_blank');
-                if (printWin) {
-                    printWin.focus();
-                    printWin.addEventListener('load', () => {
-                        try {
-                            printWin.print();
-                        } catch {
-                            // User can print from the browser PDF toolbar.
-                        }
-                    });
-                }
-                return;
-            }
-
-            if (kind === 'image') {
-                const printFrame = document.createElement('iframe');
-                printFrame.style.position = 'fixed';
-                printFrame.style.right = '0';
-                printFrame.style.bottom = '0';
-                printFrame.style.width = '0';
-                printFrame.style.height = '0';
-                printFrame.style.border = '0';
-                document.body.appendChild(printFrame);
-
-                const doc = printFrame.contentDocument || printFrame.contentWindow?.document;
-                if (!doc) {
-                    document.body.removeChild(printFrame);
-                    return;
-                }
-                doc.open();
-                doc.write(`<!doctype html><html><head><title>${String(name || 'Print').replace(/[<>&"]/g, '')}</title><style>body{margin:0;display:grid;place-items:center;min-height:100vh;}img{max-width:100%;max-height:100vh;object-fit:contain;}</style></head><body><img src="${url}" alt=""></body></html>`);
-                doc.close();
-
-                const img = doc.querySelector('img');
-                const triggerPrint = () => {
-                    printFrame.contentWindow?.focus();
-                    printFrame.contentWindow?.print();
-                    setTimeout(() => {
-                        if (printFrame.parentNode) {
-                            printFrame.parentNode.removeChild(printFrame);
-                        }
-                    }, 1000);
-                };
-
-                if (img && !img.complete) {
-                    img.onload = triggerPrint;
-                    img.onerror = triggerPrint;
-                } else {
-                    triggerPrint();
-                }
-            }
-        },
+        printUploadedFile,
 
         // ---- Section 3: Lease Details handlers ----
         onLeaseFileSelected(fieldKey, event) {
@@ -1612,9 +1830,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 firstInvalidId = firstInvalidId || 'pp_project_type';
             }
 
-            if (!pp.project_status) {
-                this.projectPlanErrors.project_status = 'Please select a Project Status before saving Project Plan.';
-                firstInvalidId = firstInvalidId || 'pp_project_status';
+            if (pp.start_date && pp.actual_end_date && pp.actual_end_date < pp.start_date) {
+                this.projectPlanErrors.actual_end_date = 'Project End Date must be on or after Project Start Date.';
+                firstInvalidId = firstInvalidId || 'pp_actual_end_date';
             }
 
             if (String(pp.revised_target_date || '').trim() !== '' && String(pp.target_revision_reason || '').trim() === '') {
@@ -1663,18 +1881,14 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     this.projectPlanErrors.building_permit_file = 'Upload the Building Permit before starting construction.';
                     firstInvalidId = firstInvalidId || 'pp_building_permit_file_input';
                 }
-                if (!String(pp.target_completion_date || '').trim()) {
-                    this.projectPlanErrors.target_completion_date = 'Target Turnover Date is required when starting construction.';
-                    firstInvalidId = firstInvalidId || 'pp_target_completion_date';
-                }
             }
 
             if (String(pp.turnover_date || '').trim() !== '' || pp.project_status === 'turned_over') {
                 if (!String(pp.actual_end_date || '').trim()) {
-                    this.projectPlanErrors.actual_end_date = 'Record the Actual End Date before recording turnover.';
+                    this.projectPlanErrors.actual_end_date = 'Record the Project End Date before recording turnover.';
                     firstInvalidId = firstInvalidId || 'pp_actual_end_date';
                 } else if (String(pp.turnover_date || '').trim() !== '' && pp.turnover_date < pp.actual_end_date) {
-                    this.projectPlanErrors.turnover_date = 'Turnover Date cannot precede the Actual End Date.';
+                    this.projectPlanErrors.turnover_date = 'Project Turnover Date cannot precede the Project End Date.';
                     firstInvalidId = firstInvalidId || 'pp_turnover_date';
                 }
                 if (!pp.punch_list_resolved) {
@@ -1872,7 +2086,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     }
                     const projectPlanFieldMap = {
                         'project_plan.project_type': ['project_type', 'pp_project_type'],
-                        'project_plan.project_status': ['project_status', 'pp_project_status'],
                         'project_plan.target_completion_date': ['target_completion_date', 'pp_target_completion_date'],
                         'project_plan.target_revision_reason': ['target_revision_reason', 'pp_target_revision_reason'],
                         'project_plan.actual_end_date': ['actual_end_date', 'pp_actual_end_date'],
@@ -1919,7 +2132,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     return;
                 }
 
-                this.recordStatus = payload.status || (action === 'draft' ? 'draft' : 'in_progress');
+                this.recordStatus = payload.status || 'incomplete';
                 this.savedAt = payload.saved_at || null;
                 this.isDirty = false;
                 if (payload.dealer_application_id) {

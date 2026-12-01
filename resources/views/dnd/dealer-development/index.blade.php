@@ -8,9 +8,7 @@
     ];
 
     $statusBadgeVariant = [
-        'draft' => 'in-progress',
-        'in_progress' => 'info',
-        'under_review' => 'under-review',
+        'incomplete' => 'in-progress',
         'completed' => 'resolved',
     ];
 @endphp
@@ -29,13 +27,7 @@
 
         <div data-filter-region="dealer-development-list" class="grid min-w-0 gap-4">
             {{-- Filter Panel --}}
-            <x-ui.panel title="Filters" footer-class="ui-panel-footer-compact">
-                <x-slot:actions>
-                    <x-ui.button :href="route('dnd.dealer-development.create')" variant="primary" size="sm">
-                        <x-slot:icon><x-icons.plus width="14" height="14" /></x-slot:icon>
-                        <span>Create New Dealer</span>
-                    </x-ui.button>
-                </x-slot:actions>
+            <x-ui.panel footer-class="ui-panel-footer-compact">
                 <x-ui.filter-toolbar
                     :action="route('dnd.dealer-development.index')"
                     :reset-url="route('dnd.dealer-development.index')"
@@ -119,6 +111,12 @@
                                 @endif
                                 {{ \Illuminate\Support\Str::plural('record', $entries->count()) }}
                             </span>
+                        </div>
+                        <div class="ml-auto">
+                            <x-ui.button :href="route('dnd.dealer-development.create')" variant="primary" size="sm">
+                                <x-slot:icon><x-icons.plus width="14" height="14" /></x-slot:icon>
+                                <span>Create New Dealer</span>
+                            </x-ui.button>
                         </div>
                     </div>
                 </x-slot:toolbar>

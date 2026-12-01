@@ -2,10 +2,10 @@
     $dealerDevelopmentIndexRoute = route('dnd.dealer-development.index');
     $secretaryCertificateFilename = 'Secretary Certificate Template.pdf';
     $alpineConfig = [
+        'isNewEntry' => $isNewEntry,
         'steps' => $steps,
         'companies' => $companies,
         'distributors' => $distributors,
-        'companyDocuments' => $companyDocuments,
         'companyDocumentsByCompany' => $companyDocumentsByCompany ?? [],
         'initialFiles' => $initialFiles ?? [],
         'dealerApplicationId' => $dealerApplicationId ?? null,
@@ -30,7 +30,7 @@
 
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header>
-        <h1 class="gateway-topbar-title dd-entry-title">Create New Entry</h1>
+        <h1 class="gateway-topbar-title dd-entry-title">Dealer Development</h1>
     </x-slot:topbar-header>
 
     <div
@@ -38,12 +38,23 @@
         x-data="dealerDevelopmentEntry(@js($alpineConfig))"
     >
         <x-ui.sticky-stepper
+            class="permit-stepper"
+            heading="Dealer Development Requirements"
+            :show-percentage="true"
+            :show-incomplete-checklist="true"
             :steps="$steps"
             :initial-completion="$initialCompletion"
             :initial-completed-count="$initialCompletedCount"
             initial-active-id="dealer-information"
             aria-label="Dealer Development entry sections"
-        />
+        >
+            <x-slot:action>
+                <x-ui.button type="button" size="sm" @click="submitSection('continue', activeStepId)" x-bind:disabled="!isDirty || isSubmitting" disabled>
+                    <x-slot:icon><x-icons.save width="16" height="16" /></x-slot:icon>
+                    <span x-text="activeStepIndex < steps.length - 1 ? 'Save and Continue' : 'Save changes'">Save and Continue</span>
+                </x-ui.button>
+            </x-slot:action>
+        </x-ui.sticky-stepper>
 
         @if (session('dealer_development_status'))
             <x-ui.alert variant="success" :dismissible="true" class="mb-4">
@@ -66,7 +77,8 @@
                     id="section-dealer-information"
                     data-dd-section="dealer-information"
                     disclosure="dealer-information"
-                    class="dd-section-anchor dd-section-panel"
+                    :initially-open="$isNewEntry"
+                    class="dd-section-anchor dd-section-panel {{ $isNewEntry ? 'dd-new-dealer-info' : '' }}"
                     x-bind:class="sectionPanelClasses('dealer-information')"
                     title="Dealer Information"
                     title-id="dealer-information-heading"
@@ -76,15 +88,7 @@
                     </x-slot:icon>
 
                     <x-slot:actions>
-                        <span x-show="getStepStatus('dealer-information') === 'completed'" @if ($initialCompletedCount === 0) x-cloak @endif>
-                            <x-ui.badge variant="resolved" size="sm" :dot="true">Completed</x-ui.badge>
-                        </span>
-                        <span x-show="getStepStatus('dealer-information') === 'incomplete'" x-cloak>
-                            <x-ui.badge variant="in-progress" size="sm" :dot="true">Incomplete</x-ui.badge>
-                        </span>
-                        <span x-show="getStepStatus('dealer-information') === 'active' || getStepStatus('dealer-information') === 'pending'" @if ($initialCompletedCount > 0) x-cloak @endif>
-                            <x-ui.badge variant="info" size="sm" :dot="true">Step 1 of {{ count($steps) }}</x-ui.badge>
-                        </span>
+                        @include('dnd.dealer-development.partials.section-status', ['complete' => 'isDealerInfoComplete', 'started' => 'hasDealerInfoActivity'])
                     </x-slot:actions>
 
                     <div
@@ -260,6 +264,7 @@
 
                             <x-ui.input
                                 id="dealer_name"
+                                placeholder="e.g., Gateway Lipa Motors"
                                 name="dealer_name"
                                 type="text"
                                 :value="$formState['dealer_name']"
@@ -290,6 +295,7 @@
 
                             <x-ui.input
                                 id="proposed_location"
+                                placeholder="e.g., Barangay Marawoy, Lipa City, Batangas"
                                 name="proposed_location"
                                 type="text"
                                 :value="$formState['proposed_location']"
@@ -380,43 +386,6 @@
 
                     </div>
 
-                    <x-slot:footer>
-                        <div class="dd-section-footer">
-                            <x-ui.button
-                                type="button"
-                                variant="secondary"
-                                x-on:click="handleCancel()"
-                            >
-                                Cancel
-                            </x-ui.button>
-
-                            <div class="dd-section-footer-right">
-                                <x-ui.button
-                                    type="button"
-                                    name="submit_action"
-                                    value="draft"
-                                    variant="secondary"
-                                    x-on:click="submitSection('draft')"
-                                    x-bind:disabled="isSubmitting"
-                                >
-                                    <x-slot:icon><x-icons.save width="15" height="15" /></x-slot:icon>
-                                    <span>Save as Draft</span>
-                                </x-ui.button>
-
-                                <x-ui.button
-                                    type="submit"
-                                    name="submit_action"
-                                    value="continue"
-                                    variant="primary"
-                                    x-on:click.prevent="submitSection('continue')"
-                                    x-bind:disabled="isSubmitting"
-                                >
-                                    <span>Save &amp; Continue</span>
-                                    <x-slot:trailing><x-icons.arrow-right width="15" height="15" /></x-slot:trailing>
-                                </x-ui.button>
-                            </div>
-                        </div>
-                    </x-slot:footer>
                 </x-ui.panel>
             </form>
 
@@ -425,17 +394,6 @@
             @include('dnd.dealer-development.partials.lease-details-section')
 
             @include('dnd.dealer-development.partials.project-plan-section')
-
-            @if ($upcomingSteps)
-                <section class="ui-panel px-5 py-4" aria-labelledby="upcoming-heading">
-                    <h2 id="upcoming-heading" class="ui-panel-title">Upcoming</h2>
-                    <ul class="mt-2 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-                        @foreach ($upcomingSteps as $step)
-                            <li>{{ $step['label'] }}</li>
-                        @endforeach
-                    </ul>
-                </section>
-            @endif
         </div>
 
         @include('dnd.dealer-development.partials.documents-dialogs')
@@ -461,6 +419,7 @@
                         </label>
                         <input
                             id="new_company_name"
+                            placeholder="e.g., Example Automotive Corp."
                             type="text"
                             class="ui-input"
                             x-model="newCompanyName"

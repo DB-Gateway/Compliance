@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Services\PermitsLicenses\CompanyDocumentDirectory;
 use App\Services\PermitsLicenses\PermitReferenceSequence;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -93,10 +95,33 @@ class Site extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::addGlobalScope('renewal_samples', function (Builder $query) {
+            // Historical renewal demos have known site identities and specimen PDFs.
+            // Retain sites that DND adopted or that have since received real evidence.
+            $hash = CompanyDocumentDirectory::RENEWAL_SAMPLE_SHA256;
+            $query->whereNot(function (Builder $sample) use ($hash) {
+                $sample->where('origin_type', self::ORIGIN_EXISTING_OPERATING)
+                    ->where(fn ($sites) => $sites
+                        ->where(['reference_code' => 'SITE-2026-001', 'operating_name' => 'Gateway Fairview Motors (Quezon City)'])
+                        ->orWhere(fn ($cebu) => $cebu->where('reference_code', 'SITE-2026-002')->where('operating_name', 'Gateway Cebu North')))
+                    ->whereDoesntHave('dealerApplication')
+                    ->whereHas('permits', fn ($permit) => $permit->where('file_sha256', $hash))
+                    ->whereDoesntHave('permits', fn ($permit) => $permit
+                        ->whereNull('file_sha256')->orWhere('file_sha256', '!=', $hash)->orWhere('version_number', '>', 1))
+                    ->whereDoesntHave('businessPermitApplications', fn ($app) => $app
+                        ->where('application_reference', '!=', 'BP-2025-04821')
+                        ->orWhereNull('permit_file_sha256')->orWhere('permit_file_sha256', '!=', $hash)
+                        ->orWhereNotNull('receipt_file_path')->orWhereNotNull('ctc_file_path')->orHas('submissions'));
+            });
+        });
+    }
+
     public static function nextReferenceCode(): string
     {
         $year = now(config('compliance.sla.timezone', 'Asia/Manila'))->year;
-        return PermitReferenceSequence::reserve("SITE-{$year}-", 3, static::query()->toBase(), 'reference_code');
+        return PermitReferenceSequence::reserve("SITE-{$year}-", 3, static::withoutGlobalScope('renewal_samples')->toBase(), 'reference_code');
     }
 
     public function company(): BelongsTo

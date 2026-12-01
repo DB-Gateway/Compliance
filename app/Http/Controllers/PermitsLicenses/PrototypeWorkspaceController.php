@@ -5,9 +5,7 @@ namespace App\Http\Controllers\PermitsLicenses;
 use App\Http\Controllers\Controller;
 use App\Support\PermitsLicensesPrototype\PrototypeFixtures;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Fixture-backed frontend controller for the Permits & Licenses workspace.
@@ -17,82 +15,11 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class PrototypeWorkspaceController extends Controller
 {
-    private const CERTIFICATE_PATH = 'compliance-evidence/company-documents/gfmc/secretary-certificate.pdf';
-
-    private const CERTIFICATE_NAME = "UNDERTAKING SEC CERT ID'S.pdf";
-
     public function dashboard(): View
     {
         return view('permits-licenses.prototype.dashboard', [
             'pageTitle' => 'Permits & Licenses Dashboard',
             'prototypeData' => PrototypeFixtures::dataset(),
-        ]);
-    }
-
-    public function companyDocumentsIndex(Request $request): View
-    {
-        $dataset = PrototypeFixtures::dataset();
-        if (Storage::disk('local')->exists(self::CERTIFICATE_PATH)) {
-            $route = 'permits-licenses.company-documents.secretary-certificate';
-            foreach ($dataset['company_document_folders'] as $index => $folder) {
-                if ($folder['key'] === 'gfmc') {
-                    $dataset['company_document_folders'][$index]['files'][] = [
-                        'id' => 'gfmc-secretary-certificate',
-                        'title' => 'Secretary’s Certificate',
-                        'category_key' => 'corporate',
-                        'category_label' => 'Corporate Documents',
-                        'file_name' => self::CERTIFICATE_NAME,
-                        'has_expiry' => false,
-                        'expiry_date' => null,
-                        'preview_url' => route($route).'#page=3',
-                        'download_url' => route($route, ['download' => 1]),
-                    ];
-                    break;
-                }
-            }
-        }
-
-        return view('permits-licenses.prototype.company-documents.index', [
-            'pageTitle' => 'Company Documents — Permits & Licenses',
-            'prototypeData' => $dataset,
-            'initialFilters' => [
-                'search' => trim((string) $request->query('search', '')),
-                'status' => trim((string) $request->query('status', '')),
-                'category' => trim((string) $request->query('category', '')),
-                'sort' => trim((string) $request->query('sort', '')),
-                'view' => trim((string) $request->query('view', '')),
-                'company' => trim((string) $request->query('company', '')),
-                'folder' => trim((string) $request->query('folder', '')),
-            ],
-        ]);
-    }
-
-    public function secretaryCertificate(Request $request): StreamedResponse
-    {
-        $disk = Storage::disk('local');
-        abort_unless($disk->exists(self::CERTIFICATE_PATH), 404);
-
-        return $disk->response(self::CERTIFICATE_PATH, self::CERTIFICATE_NAME, [
-            'Content-Type' => 'application/pdf',
-            'X-Content-Type-Options' => 'nosniff',
-            'Cache-Control' => 'private, no-store',
-        ], $request->boolean('download') ? 'attachment' : 'inline');
-    }
-
-    public function companyDocumentsShow(Request $request, string $companyKey): View
-    {
-        $company = PrototypeFixtures::findCompany($companyKey);
-        abort_if($company === null, 404);
-
-        return view('permits-licenses.prototype.company-documents.show', [
-            'pageTitle' => $company['legal_name'].' — Company Documents',
-            'prototypeData' => PrototypeFixtures::dataset(),
-            'companyKey' => $companyKey,
-            'company' => $company,
-            'backUrl' => $this->safeBackUrl(
-                $request->query('back'),
-                route('permits-licenses.company-documents.index')
-            ),
         ]);
     }
 

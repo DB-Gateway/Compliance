@@ -7,6 +7,7 @@
     'heading' => null,
     'showPercentage' => false,
     'alpineControlled' => true,
+    'showIncompleteChecklist' => false,
 ])
 
 @php
@@ -33,6 +34,7 @@
         class="ui-sticky-stepper"
         aria-label="{{ $ariaLabel }}"
         @if ($alpineControlled)
+            x-ref="stickyStepperNav"
             :class="{ 'is-stuck': isStepperStuck }"
         @endif
     >
@@ -100,6 +102,13 @@
                             @click.prevent="navigateToStep('{{ $stepId }}')"
                             :aria-current="activeStepId === '{{ $stepId }}' ? 'step' : null"
                             :class="stepButtonClasses('{{ $stepId }}')"
+                            @if ($showIncompleteChecklist)
+                                @mouseenter="showIncompleteChecklist('{{ $stepId }}', $el)"
+                                @mouseleave="scheduleHideIncompleteChecklist()"
+                                @focus="showIncompleteChecklist('{{ $stepId }}', $el)"
+                                @blur="scheduleHideIncompleteChecklist()"
+                                @keydown.escape="hideIncompleteChecklist()"
+                            @endif
                         @endif
                     >
                         <span class="ui-sticky-stepper-icon" aria-hidden="true">
@@ -146,5 +155,44 @@
                 </li>
             @endforeach
         </ol>
+
+        @if ($alpineControlled && $showIncompleteChecklist)
+            <div
+                class="ui-sticky-stepper-popover"
+                role="region"
+                :aria-label="hoveredIncompleteStepLabel + ' checklist'"
+                x-show="hoveredIncompleteChecklist.length > 0"
+                x-cloak
+                x-transition.opacity.duration.120ms
+                :style="incompletePopoverStyle"
+                @mouseenter="keepIncompleteChecklistOpen()"
+                @mouseleave="scheduleHideIncompleteChecklist()"
+            >
+                <ul class="ui-sticky-stepper-popover-list">
+                    <template x-for="item in hoveredIncompleteChecklist" :key="item.label">
+                        <li
+                            class="ui-sticky-stepper-popover-item"
+                            :class="item.completed ? 'is-completed' : 'is-incomplete'"
+                        >
+                            <button
+                                type="button"
+                                class="ui-sticky-stepper-popover-btn"
+                                @click="focusChecklistTarget(hoveredIncompleteStepId, item)"
+                            >
+                                <span class="ui-sticky-stepper-popover-icon" aria-hidden="true">
+                                    <span x-show="item.completed">
+                                        <x-icons.circle-check width="14" height="14" />
+                                    </span>
+                                    <span x-show="!item.completed">
+                                        <x-icons.triangle-alert width="14" height="14" />
+                                    </span>
+                                </span>
+                                <span class="ui-sticky-stepper-popover-label" x-text="item.label"></span>
+                            </button>
+                        </li>
+                    </template>
+                </ul>
+            </div>
+        @endif
     </nav>
 </div>

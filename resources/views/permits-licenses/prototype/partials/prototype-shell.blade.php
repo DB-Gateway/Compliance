@@ -91,7 +91,7 @@
     <template x-if="$store.plProto.previewDoc">
         <div class="grid gap-3">
             <div>
-                <h3 class="text-sm font-extrabold text-[var(--ui-ink-strong)]" x-text="$store.plProto.previewDoc.title"></h3>
+                <h3 class="text-base font-bold text-[var(--ui-ink-strong)]" x-text="$store.plProto.previewDoc.title"></h3>
                 <p class="text-xs text-[var(--ui-ink-muted)]" x-text="$store.plProto.previewDoc.subtitle"></p>
             </div>
 
@@ -99,8 +99,8 @@
             <div class="relative overflow-hidden rounded-lg border border-[var(--ui-border-strong)] bg-white p-4 shadow-sm">
                 <div class="flex items-center justify-between border-b border-[var(--ui-divider)] pb-2.5">
                     <div>
-                        <span class="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ui-crimson-600)]">Disposable Mock Certificate Preview</span>
-                        <p class="mt-0.5 text-xs font-extrabold text-[var(--ui-ink-strong)]" x-text="$store.plProto.previewDoc.title"></p>
+                        <span class="pl-doc-caption font-semibold text-[var(--ui-crimson-600)]">Disposable Mock Certificate Preview</span>
+                        <p class="mt-0.5 pl-doc-body font-semibold text-[var(--ui-ink-strong)]" x-text="$store.plProto.previewDoc.title"></p>
                     </div>
                     <x-ui.badge variant="info" size="sm">PDF Mock</x-ui.badge>
                 </div>
@@ -113,15 +113,15 @@
                     <dl class="pl-proto-meta-dl mt-2.5">
                         <div class="pl-proto-meta-row">
                             <dt>Reference #:</dt>
-                            <dd class="font-mono font-semibold" x-text="$store.plProto.previewDoc.reference"></dd>
+                            <dd class="pl-proto-num" x-text="$store.plProto.previewDoc.reference"></dd>
                         </div>
                         <div class="pl-proto-meta-row">
                             <dt>Recorded:</dt>
-                            <dd x-text="$store.plProto.previewDoc.recordedAt + ' · ' + $store.plProto.previewDoc.recordedBy"></dd>
+                            <dd class="pl-proto-num" x-text="$store.plProto.previewDoc.recordedAt + ' · ' + $store.plProto.previewDoc.recordedBy"></dd>
                         </div>
                         <div class="pl-proto-meta-row">
                             <dt>File Size:</dt>
-                            <dd x-text="$store.plProto.previewDoc.fileSize"></dd>
+                            <dd class="pl-proto-num" x-text="$store.plProto.previewDoc.fileSize"></dd>
                         </div>
                         <div class="pl-proto-meta-row">
                             <dt>Remarks:</dt>

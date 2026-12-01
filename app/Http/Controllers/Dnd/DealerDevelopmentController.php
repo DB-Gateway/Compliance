@@ -35,7 +35,7 @@ class DealerDevelopmentController extends Controller
 
     private const SESSION_DRAFT_KEY = 'dnd_dealer_development_draft';
 
-    private const SESSION_COMPANIES_KEY = 'dnd_dealer_development_companies';
+    private const COMPLETED_OCULAR_INSPECTION_STATUSES = ['completed', 'completed_gateway', 'completed_architect'];
 
     /**
      * DND entry sections per SPEC-002 (Dealer Info, Documents, Lease Details, Project Plan & Billing, Review).
@@ -113,106 +113,6 @@ class DealerDevelopmentController extends Controller
     }
 
     /**
-     * Synthetic company document repository (BIR financial statements & Permits & Licenses corporate files).
-     * Personal IDs are intentionally excluded from DND scope per SPEC-002.
-     *
-     * @return array<string, mixed>
-     */
-    public static function companyDocumentRepository(): array
-    {
-        return [
-            'financial_statements' => [
-                [
-                    'id' => 'fs-2025-v1',
-                    'label' => 'Audited Financial Statement — FY Ending Dec 31, 2025 (v1.0)',
-                    'period_end' => '2025-12-31',
-                    'file_name' => 'AFS_2025_v1.0_BIR_Stamped.pdf',
-                    'uploaded_by' => 'BIR Compliance Team',
-                    'uploaded_at' => 'Apr 15, 2026',
-                    'is_latest' => true,
-                    'is_replacement' => false,
-                ],
-                [
-                    'id' => 'fs-2024-v1',
-                    'label' => 'Audited Financial Statement — FY Ending Dec 31, 2024 (v1.0)',
-                    'period_end' => '2024-12-31',
-                    'file_name' => 'AFS_2024_v1.0_BIR_Stamped.pdf',
-                    'uploaded_by' => 'BIR Compliance Team',
-                    'uploaded_at' => 'Apr 14, 2025',
-                    'is_latest' => false,
-                    'is_replacement' => false,
-                ],
-            ],
-            'vat_registrations' => [
-                [
-                    'id' => 'vat-2026-v1',
-                    'label' => 'BIR Form 2303 — Certificate of Registration (Rev. 2026)',
-                    'file_name' => 'BIR_Form_2303_COR_2026.pdf',
-                    'maintained_by' => 'Permits & Licenses',
-                    'updated_at' => 'Jan 18, 2026',
-                ],
-                [
-                    'id' => 'vat-2024-v1',
-                    'label' => 'BIR Form 2303 — Certificate of Registration (2024 Copy)',
-                    'file_name' => 'BIR_Form_2303_COR_2024.pdf',
-                    'maintained_by' => 'Permits & Licenses',
-                    'updated_at' => 'Feb 06, 2024',
-                ],
-            ],
-            'sec_registrations' => [
-                [
-                    'id' => 'sec-2025-amended',
-                    'label' => 'SEC Certificate of Incorporation & Amended Articles (2025)',
-                    'file_name' => 'SEC_Registration_Amended_2025.pdf',
-                    'maintained_by' => 'Permits & Licenses',
-                    'updated_at' => 'Aug 12, 2025',
-                ],
-                [
-                    'id' => 'sec-orig',
-                    'label' => 'SEC Certificate of Incorporation (Original)',
-                    'file_name' => 'SEC_Registration_Original.pdf',
-                    'maintained_by' => 'Permits & Licenses',
-                    'updated_at' => 'Mar 04, 2019',
-                ],
-            ],
-            'gis_records' => [
-                [
-                    'id' => 'gis-2026',
-                    'label' => '2026 General Information Sheet (Filed May 2026)',
-                    'file_name' => 'GIS_2026_SEC_Received.pdf',
-                    'maintained_by' => 'Permits & Licenses',
-                    'updated_at' => 'May 22, 2026',
-                ],
-                [
-                    'id' => 'gis-2025',
-                    'label' => '2025 General Information Sheet (Filed May 2025)',
-                    'file_name' => 'GIS_2025_SEC_Received.pdf',
-                    'maintained_by' => 'Permits & Licenses',
-                    'updated_at' => 'May 19, 2025',
-                ],
-            ],
-            'reusable_authorizations' => [
-                [
-                    'id' => 'auth-reuse-sec-2026',
-                    'type' => 'secretary_certificate',
-                    'label' => 'Secretary’s Certificate — General Dealership Applications (Notarized Mar 2026)',
-                    'signatory' => 'Mark Anthony G. Goho',
-                    'file_name' => 'SecCert_Notarized_Mar2026.pdf',
-                    'notarized_date' => '2026-03-10',
-                ],
-                [
-                    'id' => 'auth-reuse-br-2026',
-                    'type' => 'board_resolution',
-                    'label' => 'Board Resolution No. 2026-04 — Expansion Authorization (Notarized Feb 2026)',
-                    'signatory' => 'Mark Anthony G. Goho',
-                    'file_name' => 'BoardRes_2026-04_Notarized.pdf',
-                    'notarized_date' => '2026-02-18',
-                ],
-            ],
-        ];
-    }
-
-    /**
      * Default Documents section state (Parts A–E).
      *
      * @return array<string, mixed>
@@ -241,17 +141,22 @@ class DealerDevelopmentController extends Controller
                 'dispatched_date' => '',
             ],
             'dealer_agreement' => [
-                'status' => 'pending', // pending | final_draft_received | executed
+                'status' => 'pending', // pending | executed
                 'date' => '',
                 'executed_file' => '',
             ],
         ];
     }
 
-    private function normalizeSecretaryCertificateStatus(array $documents): array
+    private function normalizeDocumentStatuses(array $documents): array
     {
         if (($documents['secretary_certificate']['notarization_status'] ?? '') === 'reused') {
             $documents['secretary_certificate']['notarization_status'] = 'notarized';
+        }
+
+        if (($documents['dealer_agreement']['status'] ?? '') === 'final_draft_received') {
+            $documents['dealer_agreement']['status'] = 'pending';
+            $documents['dealer_agreement']['date'] = '';
         }
 
         return $documents;
@@ -319,18 +224,9 @@ class DealerDevelopmentController extends Controller
         ];
     }
 
-    /**
-     * Initial site inspection status options (SPEC-001: Gateway or architect).
-     *
-     * @return array<string, string>
-     */
-    public static function ocularInspectionOptions(): array
+    public static function isOcularInspectionCompleted(?string $status): bool
     {
-        return [
-            'pending' => 'Pending Initial Inspection',
-            'completed_gateway' => 'Completed by Gateway',
-            'completed_architect' => 'Completed by Gateway Architect',
-        ];
+        return in_array($status, self::COMPLETED_OCULAR_INSPECTION_STATUSES, true);
     }
 
     /**
@@ -414,63 +310,12 @@ class DealerDevelopmentController extends Controller
     }
 
     /**
-     * Synthetic baseline company directory for the initial Dealer Development entry phase.
-     *
-     * @return array<int, array<string, string>>
-     */
-    private function defaultCompanies(): array
-    {
-        return [
-            [
-                'id' => 'cmp-gateway-motors-ncr',
-                'name' => 'Gateway Motors Philippines Inc.',
-                'address' => '1188 EDSA Balintawak, Quezon City, Metro Manila 1106',
-            ],
-            [
-                'id' => 'cmp-gateway-north-luzon',
-                'name' => 'Gateway North Luzon Automotive Corp.',
-                'address' => 'McArthur Highway, Brgy. Dolores, City of San Fernando, Pampanga 2000',
-            ],
-            [
-                'id' => 'cmp-gateway-south-luzon',
-                'name' => 'Gateway South Mobility Holdings Inc.',
-                'address' => 'National Highway, Brgy. Tunasan, Muntinlupa City, Metro Manila 1773',
-            ],
-            [
-                'id' => 'cmp-gateway-visayas',
-                'name' => 'Gateway Visayas Auto Group Inc.',
-                'address' => 'A.S. Fortuna Street, Brgy. Banilad, Mandaue City, Cebu 6014',
-            ],
-            [
-                'id' => 'cmp-gateway-mindanao',
-                'name' => 'Gateway Mindanao Dealership Ventures Corp.',
-                'address' => 'J.P. Laurel Avenue, Bajada, Davao City, Davao del Sur 8000',
-            ],
-            [
-                'id' => 'cmp-premier-fleet-mobility',
-                'name' => 'Premier Fleet & Mobility Enterprises Inc.',
-                'address' => '2450 Chino Roces Avenue Extension, Taguig City, Metro Manila 1632',
-            ],
-        ];
-    }
-
-    /**
-     * @return array<int, array<string, string>>
-     */
-    private function companiesForSession(Request $request): array
-    {
-        return $this->persistence->activeCompanies();
-    }
-
-    /**
      * @return array<string, string>
      */
     public static function statusLabels(): array
     {
         return [
-            'draft' => 'Draft',
-            'in_progress' => 'In Progress',
-            'under_review' => 'Under Review',
+            'incomplete' => 'Incomplete',
             'completed' => 'Completed',
         ];
     }
@@ -502,116 +347,6 @@ class DealerDevelopmentController extends Controller
         ];
     }
 
-    /**
-     * Synthetic baseline Dealer Development records for the initial shell phase.
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    private function defaultEntries(): array
-    {
-        return [
-            [
-                'id' => 'dd-2026-006',
-                'reference' => 'DD-2026-006',
-                'dealer_name' => 'Gateway MG Otis Manila',
-                'company_name' => 'Gateway Motors Philippines Inc.',
-                'company_address' => '1188 EDSA Balintawak, Quezon City, Metro Manila 1106',
-                'stage_id' => 'documents',
-                'stage_label' => 'Documents',
-                'completed_sections' => 1,
-                'total_sections' => 5,
-                'completion_percent' => 20,
-                'status' => 'in_progress',
-                'updated_at' => 'Nov 27, 2026 · 10:40 AM',
-                'updated_by' => 'DND Officer',
-                'is_session_draft' => false,
-            ],
-            [
-                'id' => 'dd-2026-005',
-                'reference' => 'DD-2026-005',
-                'dealer_name' => 'Gateway Geely San Fernando',
-                'company_name' => 'Gateway North Luzon Automotive Corp.',
-                'company_address' => 'McArthur Highway, Brgy. Dolores, City of San Fernando, Pampanga 2000',
-                'stage_id' => 'documents',
-                'stage_label' => 'Documents',
-                'completed_sections' => 2,
-                'total_sections' => 5,
-                'completion_percent' => 40,
-                'status' => 'in_progress',
-                'updated_at' => 'Nov 26, 2026 · 4:15 PM',
-                'updated_by' => 'M. Villanueva',
-                'is_session_draft' => false,
-            ],
-            [
-                'id' => 'dd-2026-004',
-                'reference' => 'DD-2026-004',
-                'dealer_name' => 'Gateway Chery Alabang South',
-                'company_name' => 'Gateway South Mobility Holdings Inc.',
-                'company_address' => 'National Highway, Brgy. Tunasan, Muntinlupa City, Metro Manila 1773',
-                'stage_id' => 'lease-details',
-                'stage_label' => 'Lease Details',
-                'completed_sections' => 3,
-                'total_sections' => 5,
-                'completion_percent' => 60,
-                'status' => 'under_review',
-                'updated_at' => 'Nov 25, 2026 · 2:20 PM',
-                'updated_by' => 'R. Mendoza',
-                'is_session_draft' => false,
-            ],
-            [
-                'id' => 'dd-2026-003',
-                'reference' => 'DD-2026-003',
-                'dealer_name' => 'Gateway Nissan Mandaue Flagship',
-                'company_name' => 'Gateway Visayas Auto Group Inc.',
-                'company_address' => 'A.S. Fortuna Street, Brgy. Banilad, Mandaue City, Cebu 6014',
-                'stage_id' => 'review',
-                'stage_label' => 'Review',
-                'completed_sections' => 5,
-                'total_sections' => 5,
-                'completion_percent' => 100,
-                'status' => 'completed',
-                'updated_at' => 'Nov 22, 2026 · 5:05 PM',
-                'updated_by' => 'A. Reyes',
-                'is_session_draft' => false,
-            ],
-            [
-                'id' => 'dd-2026-002',
-                'reference' => 'DD-2026-002',
-                'dealer_name' => 'Gateway BYD Bajada Davao',
-                'company_name' => 'Gateway Mindanao Dealership Ventures Corp.',
-                'company_address' => 'J.P. Laurel Avenue, Bajada, Davao City, Davao del Sur 8000',
-                'stage_id' => 'project-plan-billing',
-                'stage_label' => 'Project Plan & Billing',
-                'completed_sections' => 3,
-                'total_sections' => 5,
-                'completion_percent' => 60,
-                'status' => 'under_review',
-                'updated_at' => 'Nov 20, 2026 · 11:30 AM',
-                'updated_by' => 'J. Santos',
-                'is_session_draft' => false,
-            ],
-            [
-                'id' => 'dd-2026-001',
-                'reference' => 'DD-2026-001',
-                'dealer_name' => 'Gateway Commercial Fleet Taguig',
-                'company_name' => 'Premier Fleet & Mobility Enterprises Inc.',
-                'company_address' => '2450 Chino Roces Avenue Extension, Taguig City, Metro Manila 1632',
-                'stage_id' => 'dealer-information',
-                'stage_label' => 'Dealer Information',
-                'completed_sections' => 0,
-                'total_sections' => 5,
-                'completion_percent' => 0,
-                'status' => 'draft',
-                'updated_at' => 'Nov 18, 2026 · 9:10 AM',
-                'updated_by' => 'DND Officer',
-                'is_session_draft' => false,
-            ],
-        ];
-    }
-
-    /**
-     * @return array<int, array<string, mixed>>
-     */
     private static function availableSteps(): array
     {
         return array_values(array_filter(self::workflowSteps(), fn (array $step) => $step['implemented']));
@@ -619,7 +354,7 @@ class DealerDevelopmentController extends Controller
 
     private function entriesForSession(Request $request): array
     {
-        $entries = $this->defaultEntries();
+        $entries = [];
         $draft = $request->session()->get(self::SESSION_DRAFT_KEY);
 
         if (is_array($draft) && (
@@ -658,9 +393,11 @@ class DealerDevelopmentController extends Controller
             array_unshift($entries, [
                 'id' => 'dd-session-draft',
                 'completed_section_ids' => $completedList,
-                'reference' => 'DD-2026-007',
+                'reference' => 'Unsaved draft',
+                'state' => $draft,
+                'updated_iso' => $draft['saved_at_iso'] ?? null,
                 'dealer_name' => filled($draft['dealer_name'] ?? null) ? $draft['dealer_name'] : 'Untitled Dealer Entry',
-                'company_name' => filled($draft['company_name'] ?? null) ? $draft['company_name'] : 'Company not yet selected',
+                'company_name' => $this->persistence->resolveCompany((string) ($draft['company_id'] ?? ''))?->legal_name ?? 'Company not yet selected',
                 'company_address' => (string) ($draft['proposed_location'] ?? $draft['company_address'] ?? ''),
                 'stage_id' => $stageId,
                 'stage_label' => $stageLabel,
@@ -669,7 +406,7 @@ class DealerDevelopmentController extends Controller
                 'completion_percent' => $completionPercent,
                 'status' => in_array($draft['status'] ?? '', array_keys(self::statusLabels()), true)
                     ? $draft['status']
-                    : 'draft',
+                    : ($completedSections === $totalSteps ? 'completed' : 'incomplete'),
                 'updated_at' => 'Today · '.($draft['saved_at'] ?? 'Just now'),
                 'updated_by' => $request->user()?->name ?? 'DND Officer',
                 'is_session_draft' => true,
@@ -677,71 +414,92 @@ class DealerDevelopmentController extends Controller
             ]);
         }
 
+        $dbEntries = $this->persistedEntries();
+        if ($dbEntries !== []) {
+            $entries = array_merge($dbEntries, $entries);
+        }
+
+        return $entries;
+    }
+
+    /**
+     * Normalized list of persisted DND dealer applications synced from the database.
+     *
+     * @param  (callable(DealerApplication): string)|null  $urlResolver
+     * @return array<int, array<string, mixed>>
+     */
+    public function persistedEntries(?callable $urlResolver = null): array
+    {
         $dbApplications = DealerApplication::query()
             ->with(['site.company', 'site.lease', 'site.projectPlan.contractors', 'site.files', 'updater', 'creator'])
             ->latest('updated_at')
             ->get();
 
-        if ($dbApplications->isNotEmpty()) {
-            $timezone = config('compliance.sla.timezone', 'Asia/Manila');
-            $totalSteps = count(self::availableSteps());
-            $dbEntries = $dbApplications->map(function (DealerApplication $application) use ($timezone, $totalSteps): array {
-                $state = $this->persistence->toFormState($application);
-                $dealerInfoComplete = trim($state['company_name']) !== ''
-                    && trim($state['dealer_name']) !== ''
-                    && trim($state['proposed_location']) !== ''
-                    && trim($state['facility_classification']) !== ''
-                    && trim($state['facility_type']) !== '';
-                $documentsComplete = $this->isDocumentsSectionComplete($state['documents']);
-                $leaseComplete = $this->isLeaseDetailsComplete($state['lease']);
-                $projectPlanComplete = $this->isProjectPlanComplete($state['project_plan']);
-
-                $completedList = array_values(array_filter([
-                    $dealerInfoComplete ? 'dealer-information' : null,
-                    $documentsComplete ? 'documents' : null,
-                    $leaseComplete ? 'lease-details' : null,
-                    $projectPlanComplete ? 'project-plan-billing' : null,
-                ]));
-                $completedSections = count($completedList);
-                $completionPercent = (int) round(($completedSections / $totalSteps) * 100);
-                $stageId = match (true) {
-                    $dealerInfoComplete && $documentsComplete && $leaseComplete => 'project-plan-billing',
-                    $dealerInfoComplete && $documentsComplete => 'lease-details',
-                    $dealerInfoComplete => 'documents',
-                    default => 'dealer-information',
-                };
-                $stageLabel = match ($stageId) {
-                    'project-plan-billing' => 'Project Plan & Billing',
-                    'lease-details' => 'Lease Details',
-                    'documents' => 'Documents',
-                    default => 'Dealer Information',
-                };
-
-                return [
-                    'id' => 'dd-app-'.$application->id,
-                    'dealer_application_id' => $application->id,
-                    'completed_section_ids' => $completedList,
-                    'reference' => $application->reference_code,
-                    'dealer_name' => $state['dealer_name'] ?: 'Untitled Dealer Entry',
-                    'company_name' => $state['company_name'] ?: 'Company not yet selected',
-                    'company_address' => (string) ($state['proposed_location'] ?: $state['lease']['site_address']),
-                    'stage_id' => $stageId,
-                    'stage_label' => $stageLabel,
-                    'completed_sections' => $completedSections,
-                    'total_sections' => $totalSteps,
-                    'completion_percent' => $completionPercent,
-                    'status' => array_key_exists($application->status, self::statusLabels()) ? $application->status : 'draft',
-                    'updated_at' => $application->updated_at?->timezone($timezone)->format('M d, Y · g:i A') ?? 'Just now',
-                    'updated_by' => $application->updater?->name ?? $application->creator?->name ?? 'DND Officer',
-                    'is_session_draft' => false,
-                    'edit_url' => route('dnd.dealer-development.edit', $application),
-                ];
-            })->all();
-
-            $entries = array_merge($dbEntries, $entries);
+        if ($dbApplications->isEmpty()) {
+            return [];
         }
 
-        return $entries;
+        $timezone = config('compliance.sla.timezone', 'Asia/Manila');
+        $totalSteps = count(self::availableSteps());
+
+        return $dbApplications->map(function (DealerApplication $application) use ($timezone, $totalSteps, $urlResolver): array {
+            $state = $this->persistence->toFormState($application);
+            $dealerInfoComplete = trim($state['company_name']) !== ''
+                && trim($state['dealer_name']) !== ''
+                && trim($state['proposed_location']) !== ''
+                && trim($state['facility_classification']) !== ''
+                && trim($state['facility_type']) !== '';
+            $documentsComplete = $this->isDocumentsSectionComplete($state['documents']);
+            $leaseComplete = $this->isLeaseDetailsComplete($state['lease']);
+            $projectPlanComplete = $this->isProjectPlanComplete($state['project_plan']);
+
+            $completedList = array_values(array_filter([
+                $dealerInfoComplete ? 'dealer-information' : null,
+                $documentsComplete ? 'documents' : null,
+                $leaseComplete ? 'lease-details' : null,
+                $projectPlanComplete ? 'project-plan-billing' : null,
+            ]));
+            $completedSections = count($completedList);
+            $completionPercent = (int) round(($completedSections / $totalSteps) * 100);
+            $stageId = match (true) {
+                $dealerInfoComplete && $documentsComplete && $leaseComplete => 'project-plan-billing',
+                $dealerInfoComplete && $documentsComplete => 'lease-details',
+                $dealerInfoComplete => 'documents',
+                default => 'dealer-information',
+            };
+            $stageLabel = match ($stageId) {
+                'project-plan-billing' => 'Project Plan & Billing',
+                'lease-details' => 'Lease Details',
+                'documents' => 'Documents',
+                default => 'Dealer Information',
+            };
+
+            return [
+                'id' => 'dd-app-'.$application->id,
+                'state' => $state,
+                'updated_iso' => $application->updated_at?->toIso8601String(),
+                'dealer_application_id' => $application->id,
+                'completed_section_ids' => $completedList,
+                'reference' => $application->reference_code,
+                'dealer_name' => $state['dealer_name'] ?: 'Untitled Dealer Entry',
+                'company_name' => $state['company_name'] ?: 'Company not yet selected',
+                'company_address' => (string) ($state['proposed_location'] ?: $state['lease']['site_address']),
+                'stage_id' => $stageId,
+                'stage_label' => $stageLabel,
+                'completed_sections' => $completedSections,
+                'total_sections' => $totalSteps,
+                'completion_percent' => $completionPercent,
+                'status' => array_key_exists($application->status, self::statusLabels())
+                    ? $application->status
+                    : ($completedSections === $totalSteps ? 'completed' : 'incomplete'),
+                'updated_at' => $application->updated_at?->timezone($timezone)->format('M d, Y · g:i A') ?? 'Just now',
+                'updated_by' => $application->updater?->name ?? $application->creator?->name ?? 'DND Officer',
+                'is_session_draft' => false,
+                'edit_url' => $urlResolver
+                    ? $urlResolver($application)
+                    : route('dnd.dealer-development.edit', $application),
+            ];
+        })->all();
     }
 
     public function dashboard(Request $request): View
@@ -754,7 +512,7 @@ class DealerDevelopmentController extends Controller
             'pageTitle' => 'DND Compliance Dashboard',
             'hasDealerDraft' => $draft !== [],
             'workflow' => DndDashboard::build(
-                $this->entriesForSession($request), $draft, self::workflowSteps(),
+                $this->entriesForSession($request), self::workflowSteps(),
                 is_string($filter) ? $filter : 'all',
                 CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila')),
                 is_string($request->query('search')) ? trim($request->query('search')) : '',
@@ -770,7 +528,7 @@ class DealerDevelopmentController extends Controller
         $stageOptions = collect($steps)->pluck('label', 'id')->all();
         $statusOptions = self::statusLabels();
 
-        $companyOptions = collect($this->companiesForSession($request))
+        $companyOptions = collect($this->persistence->activeCompanies())
             ->pluck('name')
             ->merge($allEntries->pluck('company_name'))
             ->filter(fn ($name) => filled($name) && $name !== 'Company not yet selected')
@@ -792,6 +550,9 @@ class DealerDevelopmentController extends Controller
             $stage = '';
         }
 
+        if ($status === 'pending') {
+            $status = 'incomplete';
+        }
         if ($status !== '' && ! array_key_exists($status, $statusOptions)) {
             $status = '';
         }
@@ -968,10 +729,12 @@ class DealerDevelopmentController extends Controller
     private function isProjectPlanComplete(array $projectPlan): bool
     {
         $hasScope = array_key_exists((string) ($projectPlan['project_type'] ?? ''), self::projectTypeOptions())
-            && array_key_exists((string) ($projectPlan['project_status'] ?? ''), self::projectStatusOptions())
-            && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($projectPlan['target_completion_date'] ?? '')) === 1;
+            && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($projectPlan['turnover_date'] ?? '')) === 1
+            && filled($projectPlan['actual_end_date'] ?? '')
+            && $projectPlan['turnover_date'] >= $projectPlan['actual_end_date']
+            && ! empty($projectPlan['punch_list_resolved']);
 
-        $hasInspection = in_array($projectPlan['ocular_inspection_status'] ?? '', ['completed_gateway', 'completed_architect'], true)
+        $hasInspection = self::isOcularInspectionCompleted($projectPlan['ocular_inspection_status'] ?? null)
             && filled($projectPlan['ocular_inspection_report_file'] ?? '');
 
         $hasArchitectural = in_array($projectPlan['architectural_approval_status'] ?? '', ['approved_gateway', 'approved_distributor', 'approved_both'], true)
@@ -1035,7 +798,7 @@ class DealerDevelopmentController extends Controller
     private function renderEntryForm(Request $request, ?DealerApplication $dealerApplication): View
     {
         $steps = self::availableSteps();
-        $companies = $this->companiesForSession($request);
+        $companies = $this->persistence->activeCompanies();
         $draft = $dealerApplication
             ? $this->persistence->toFormState($dealerApplication)
             : $request->session()->get(self::SESSION_DRAFT_KEY, []);
@@ -1046,14 +809,16 @@ class DealerDevelopmentController extends Controller
 
         $dealerName = (string) old('dealer_name', $draft['dealer_name'] ?? '');
         $companyId = (string) old('company_id', $draft['company_id'] ?? '');
-        $companyName = (string) old('company_name', $draft['company_name'] ?? '');
+        $selectedCompany = $this->persistence->resolveCompany($companyId, $dealerApplication?->site?->company_id);
+        $companyId = (string) $selectedCompany?->id;
+        $companyName = (string) $selectedCompany?->legal_name;
         $proposedLocation = (string) old('proposed_location', $draft['proposed_location'] ?? '');
         $facilityClassification = (string) old('facility_classification', $draft['facility_classification'] ?? '');
         $facilityType = (string) old('facility_type', $draft['facility_type'] ?? '');
 
         $documentsState = array_replace_recursive(
             self::defaultDocumentsState(),
-            $this->normalizeSecretaryCertificateStatus(is_array($draft['documents'] ?? null) ? $draft['documents'] : [])
+            $this->normalizeDocumentStatuses(is_array($draft['documents'] ?? null) ? $draft['documents'] : [])
         );
 
         $leaseState = array_replace(
@@ -1108,6 +873,7 @@ class DealerDevelopmentController extends Controller
             'storeUrl' => $dealerApplication
                 ? route('dnd.dealer-development.update', $dealerApplication)
                 : route('dnd.dealer-development.store'),
+            'isNewEntry' => $dealerApplication === null && $draft === [],
             'dealerApplicationId' => $dealerApplication?->id,
             'initialFiles' => $dealerApplication
                 ? $this->persistence->initialFilesMap($dealerApplication)
@@ -1116,14 +882,12 @@ class DealerDevelopmentController extends Controller
             'upcomingSteps' => array_filter(self::workflowSteps(), fn (array $step) => ! $step['implemented']),
             'companies' => $companies,
             'distributors' => self::distributorOptions(),
-            'companyDocuments' => self::companyDocumentRepository(),
             'companyDocumentsByCompany' => $this->persistence->corporateDocumentsByCompany(),
             'facilityClassificationOptions' => self::facilityClassificationOptions(),
             'facilityTypeOptions' => self::facilityTypeOptions(),
             'regionOptions' => self::regionOptions(),
             'projectTypeOptions' => self::projectTypeOptions(),
-            'projectStatusOptions' => self::projectStatusOptions(),
-            'ocularInspectionOptions' => self::ocularInspectionOptions(),
+            'ocularInspectionCompleted' => self::isOcularInspectionCompleted($projectPlanState['ocular_inspection_status']),
             'architecturalApprovalOptions' => self::architecturalApprovalOptions(),
             'engineeringDisciplines' => self::engineeringDisciplines(),
             'formState' => [
@@ -1136,7 +900,7 @@ class DealerDevelopmentController extends Controller
                 'documents' => $documentsState,
                 'lease' => $leaseState,
                 'project_plan' => $projectPlanState,
-                'status' => $draft['status'] ?? 'new',
+                'status' => in_array($draft['status'] ?? '', array_keys(self::statusLabels()), true) ? $draft['status'] : 'incomplete',
                 'saved_at' => $draft['saved_at'] ?? null,
             ],
             'initialCompletedCount' => $completedCount,
@@ -1186,7 +950,7 @@ class DealerDevelopmentController extends Controller
         $regionRule = Rule::in(array_keys(self::regionOptions()));
         $projectTypeRule = Rule::in(array_keys(self::projectTypeOptions()));
         $projectStatusRule = Rule::in(array_keys(self::projectStatusOptions()));
-        $ocularInspectionRule = Rule::in(array_keys(self::ocularInspectionOptions()));
+        $ocularInspectionRule = Rule::in(['pending', ...self::COMPLETED_OCULAR_INSPECTION_STATUSES]);
         $architecturalApprovalRule = Rule::in(array_keys(self::architecturalApprovalOptions()));
 
         $requireIdentity = $dealerApplication === null || ($action === 'continue' && $section === 'dealer-information');
@@ -1238,13 +1002,13 @@ class DealerDevelopmentController extends Controller
             'lease.annual_escalation.max' => 'Annual Escalation (%) cannot exceed 100%.',
             'project_plan.project_type.required' => 'Please select a Project Type (Ground-Up Construction or Renovation).',
             'project_plan.project_type.in' => 'Please select a valid Project Type.',
-            'project_plan.project_status.required' => 'Please select a Project Status before saving Project Plan.',
             'project_plan.project_status.in' => 'Please select a valid Project Status.',
             'project_plan.start_date.date_format' => 'Enter a valid Project Start Date.',
-            'project_plan.target_completion_date.date_format' => 'Enter a valid Target Turnover Date.',
+            'project_plan.target_completion_date.date_format' => 'Enter a valid target completion date.',
             'project_plan.revised_target_date.date_format' => 'Enter a valid Revised Target Date.',
-            'project_plan.actual_end_date.date_format' => 'Enter a valid Actual End Date.',
-            'project_plan.turnover_date.date_format' => 'Enter a valid Turnover Date.',
+            'project_plan.actual_end_date.after_or_equal' => 'Project End Date must be on or after Project Start Date.',
+            'project_plan.actual_end_date.date_format' => 'Enter a valid Project End Date.',
+            'project_plan.turnover_date.date_format' => 'Enter a valid Project Turnover Date.',
             'project_plan.building_permit_date.date_format' => 'Enter a valid Building Permit Date.',
             'project_plan.occupancy_permit_date.date_format' => 'Enter a valid Occupancy Permit Date.',
         ];
@@ -1256,7 +1020,16 @@ class DealerDevelopmentController extends Controller
             : [];
 
         $companyId = trim((string) ($validated['company_id'] ?? $existingDraft['company_id'] ?? ''));
-        $companyName = trim((string) ($validated['company_name'] ?? $existingDraft['company_name'] ?? ''));
+        $company = $this->persistence->resolveCompany($companyId, $dealerApplication?->site?->company_id);
+        if (! $company) {
+            return response()->json([
+                'message' => 'Please select a registered company or register a new one.',
+                'errors' => [
+                    'company_name' => ['Please select a registered company or register a new one.'],
+                ],
+            ], 422);
+        }
+        $companyName = $company->legal_name;
         $dealerName = trim((string) ($validated['dealer_name'] ?? $existingDraft['dealer_name'] ?? ''));
         $proposedLocation = trim((string) ($validated['proposed_location'] ?? $existingDraft['proposed_location'] ?? ''));
         $facilityClassification = trim((string) ($validated['facility_classification'] ?? $existingDraft['facility_classification'] ?? ''));
@@ -1265,12 +1038,22 @@ class DealerDevelopmentController extends Controller
 
         $previousDocuments = array_replace_recursive(
             self::defaultDocumentsState(),
-            $this->normalizeSecretaryCertificateStatus(is_array($existingDraft['documents'] ?? null) ? $existingDraft['documents'] : [])
+            $this->normalizeDocumentStatuses(is_array($existingDraft['documents'] ?? null) ? $existingDraft['documents'] : [])
         );
         $documentsState = array_replace_recursive(
             $previousDocuments,
-            $this->normalizeSecretaryCertificateStatus(is_array($validated['documents'] ?? null) ? $validated['documents'] : [])
+            $this->normalizeDocumentStatuses(is_array($validated['documents'] ?? null) ? $validated['documents'] : [])
         );
+
+        // The package belongs to the selected legal company. File selections already
+        // recorded for a different applicant cannot carry over to this application.
+        if ($dealerApplication && (int) $dealerApplication->site->company_id !== $company->id) {
+            $documentsState['other_documents'] = self::defaultDocumentsState()['other_documents'];
+        } else {
+            foreach (['selected_fs_id', 'selected_vat_id', 'selected_sec_id', 'selected_gis_id'] as $key) {
+                $documentsState['other_documents'][$key] = $previousDocuments['other_documents'][$key] ?? '';
+            }
+        }
 
         $previousLease = array_replace(
             self::defaultLeaseState(),
@@ -1308,7 +1091,7 @@ class DealerDevelopmentController extends Controller
             'documents.secretary_certificate.notarization_status' => ['required', Rule::in(['draft_generated', 'pending_notarization', 'notarized'])],
             'documents.secretary_certificate.signatory_name' => ['nullable', 'string', 'max:200'],
             'documents.other_documents.dispatched' => ['required', Rule::in(['yes', 'not_yet'])],
-            'documents.dealer_agreement.status' => ['required', Rule::in(['pending', 'final_draft_received', 'executed'])],
+            'documents.dealer_agreement.status' => ['required', Rule::in(['pending', 'executed'])],
             'lease.lease_contract_file' => ['nullable', 'string', 'max:255'],
             'lease.tax_declaration_file' => ['nullable', 'string', 'max:255'],
             'lease.rpt_file' => ['nullable', 'string', 'max:255'],
@@ -1326,12 +1109,14 @@ class DealerDevelopmentController extends Controller
             'lease.monthly_rent' => [$requireLeaseDetails ? 'required' : 'nullable', 'numeric', 'gt:0'],
             'lease.annual_escalation' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'project_plan.project_type' => [$requireProjectPlan ? 'required' : 'nullable', 'string', $projectTypeRule],
-            'project_plan.project_status' => [$requireProjectPlan ? 'required' : 'nullable', 'string', $projectStatusRule],
+            'project_plan.project_status' => ['nullable', 'string', $projectStatusRule],
             'project_plan.start_date' => ['nullable', 'date_format:Y-m-d'],
             'project_plan.target_completion_date' => ['nullable', 'date_format:Y-m-d'],
             'project_plan.revised_target_date' => ['nullable', 'date_format:Y-m-d'],
             'project_plan.target_revision_reason' => ['nullable', 'string', 'max:500'],
-            'project_plan.actual_end_date' => ['nullable', 'date_format:Y-m-d'],
+            'project_plan.actual_end_date' => array_filter(['nullable', 'date_format:Y-m-d',
+                $projectPlanState['start_date'] !== '' ? 'after_or_equal:project_plan.start_date' : null,
+            ]),
             'project_plan.turnover_date' => ['nullable', 'date_format:Y-m-d'],
             'project_plan.ocular_inspection_status' => ['nullable', 'string', $ocularInspectionRule],
             'project_plan.ocular_inspection_report_file' => ['nullable', 'string', 'max:255'],
@@ -1408,16 +1193,13 @@ class DealerDevelopmentController extends Controller
                 if ($projectPlanState['building_permit_file'] === '') {
                     $v->errors()->add('project_plan.building_permit_file', 'Upload the Building Permit before starting construction.');
                 }
-                if ($projectPlanState['target_completion_date'] === '') {
-                    $v->errors()->add('project_plan.target_completion_date', 'Target Turnover Date is required when starting construction.');
-                }
             }
 
             if ($projectPlanState['turnover_date'] !== '' || $projectPlanState['project_status'] === 'turned_over') {
                 if ($projectPlanState['actual_end_date'] === '') {
-                    $v->errors()->add('project_plan.actual_end_date', 'Record the Actual End Date before recording turnover.');
+                    $v->errors()->add('project_plan.actual_end_date', 'Record the Project End Date before recording turnover.');
                 } elseif ($projectPlanState['turnover_date'] !== '' && $projectPlanState['turnover_date'] < $projectPlanState['actual_end_date']) {
-                    $v->errors()->add('project_plan.turnover_date', 'Turnover Date cannot precede the Actual End Date.');
+                    $v->errors()->add('project_plan.turnover_date', 'Project Turnover Date cannot precede the Project End Date.');
                 }
                 if (! $projectPlanState['punch_list_resolved']) {
                     $v->errors()->add('project_plan.punch_list_resolved', 'All punch-list items must be resolved before recording turnover.');
@@ -1488,19 +1270,7 @@ class DealerDevelopmentController extends Controller
         $completionPercent = (int) round(($completedCount / $totalSteps) * 100);
         $savedAt = now(config('compliance.sla.timezone', 'Asia/Manila'))->format('g:i A');
 
-        $company = $this->persistence->resolveCompany($companyId, $companyName);
-        if (! $company) {
-            return response()->json([
-                'message' => 'Please select a registered company or register a new one.',
-                'errors' => [
-                    'company_name' => ['Please select a registered company or register a new one.'],
-                ],
-            ], 422);
-        }
-
-        $status = $completedCount === $totalSteps
-            ? 'completed'
-            : ($action === 'draft' ? 'draft' : 'in_progress');
+        $status = $completedCount === $totalSteps ? 'completed' : 'incomplete';
         $currentStage = match (true) {
             $dealerInfoComplete && $documentsComplete && $leaseComplete => 'project-plan-billing',
             $dealerInfoComplete && $documentsComplete => 'lease-details',
@@ -1531,6 +1301,10 @@ class DealerDevelopmentController extends Controller
             $uploadedFiles,
             $request->user()
         );
+
+        if ($dealerApplication === null) {
+            $request->session()->forget(self::SESSION_DRAFT_KEY);
+        }
 
         $nextSection = match (true) {
             $action === 'continue' && $section === 'dealer-information' => 'documents',

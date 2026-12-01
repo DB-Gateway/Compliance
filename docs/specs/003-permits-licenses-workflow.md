@@ -107,4 +107,5 @@ The dashboard, site expiry filter, and reminders use the most recent issued Busi
 
 - Each site and business permit reserves a distinct numeric reference within its type and year. Existing references count toward the sequence, including values longer than the minimum display width.
 - Site permit uploads compare the printed address with the lease address under the same site lock used for address edits. Recheck current evidence whose stored comparison used an older address and retain reviews against the current reference.
+- The Permits frontend lists each saved DND dealer, including drafts, using its dealer application reference and linked site. Reopening the directory reflects DND edits. View permits opens the linked site workspace. The dashboard and renewals queue exclude verified renewal-seeder sample sites. An empty account shows empty directories and queues.
 - Each renewal cycle has a stable detail link. Starting or refreshing a pending renewal reopens that cycle. A subsequent cycle preserves access to earlier completed records, including existing browser drafts.

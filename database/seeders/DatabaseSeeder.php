@@ -11,12 +11,19 @@ class DatabaseSeeder extends Seeder
         $this->call([
             AreaBranchMasterSeeder::class,
             DepartmentMasterSeeder::class,
+            CompanyDocumentRosterSeeder::class,
             AdminUserSeeder::class,
         ]);
 
         if (filled(config('auth.permits_licenses_bootstrap_password'))) {
             $this->call([
                 PermitsLicensesUserSeeder::class,
+            ]);
+        }
+
+        if (filled(config('auth.bir_bootstrap_password'))) {
+            $this->call([
+                BirUserSeeder::class,
             ]);
         }
     }

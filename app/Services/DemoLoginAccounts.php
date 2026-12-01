@@ -18,6 +18,7 @@ class DemoLoginAccounts
             'admin' => config('auth.admin_bootstrap_password'),
             'dnd' => config('auth.dnd_bootstrap_password'),
             'permits' => config('auth.permits_licenses_bootstrap_password'),
+            'bir' => config('auth.bir_bootstrap_password'),
         ], fn ($password) => is_string($password) && $password !== '');
 
         if ($credentials === []) {
@@ -65,6 +66,17 @@ class DemoLoginAccounts
                     'type' => 'Permits & Licenses',
                     'scope' => 'Network-Wide Permits & Corporate Docs',
                     'accent' => '#6ee7b7',
+                ];
+            }
+
+            if ($bir = $users->get('bir')) {
+                $groups['BIR Compliance'][] = [
+                    'username' => $bir->username,
+                    'password' => $credentials['bir'],
+                    'name' => $bir->name,
+                    'type' => 'BIR Team',
+                    'scope' => $bir->department ?: 'Financial Reporting & BIR Compliance',
+                    'accent' => '#f9a8d4',
                 ];
             }
         } catch (QueryException $exception) {

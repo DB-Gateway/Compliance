@@ -15,6 +15,19 @@ class DealerDevelopmentCreateTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_folder_and_dealer_picker_follow_the_same_renamed_company(): void
+    {
+        $company = $this->createCompany();
+        $company->update(['document_acronym' => 'GFMC', 'legal_name' => 'Updated Legal Company']);
+        $this->actingAs(User::factory()->dnd()->create());
+        $folder = collect($this->get(route('permits-licenses.company-documents.index'))
+            ->assertOk()->viewData('folders'))->firstWhere('key', (string) $company->id);
+        $this->assertSame('Updated Legal Company (GFMC)', $folder['name']);
+        $page = $this->get(route('dnd.dealer-development.create'))->assertOk();
+        $this->assertSame('Updated Legal Company', collect($page->viewData('companies'))->first()['name']);
+        $page->assertDontSee('AFS_2025_v1.0_BIR_Stamped.pdf');
+    }
+
     private function createCompany(string $name = 'Gateway North Luzon Automotive Corp.'): Company
     {
         return Company::create([
@@ -36,14 +49,15 @@ class DealerDevelopmentCreateTest extends TestCase
         ];
     }
 
-    public function test_new_and_resumed_entries_render_four_initially_collapsed_sections(): void
+    public function test_only_new_dealers_start_with_dealer_information_expanded(): void
     {
         $this->actingAs(User::factory()->dnd()->create());
         foreach ([[], ['dealer_name' => 'Existing draft']] as $draft) {
             $page = $this->withSession(['dnd_dealer_development_draft' => $draft])
                 ->get(route('dnd.dealer-development.create'))->assertOk();
             foreach (['dealer-information', 'documents', 'lease-details', 'project-plan-billing'] as $section) {
-                $page->assertSee('aria-controls="'.$section.'-content" aria-expanded="false"', false);
+                $expanded = $draft === [] && $section === 'dealer-information' ? 'true' : 'false';
+                $page->assertSee('aria-controls="'.$section.'-content" aria-expanded="'.$expanded.'"', false);
             }
         }
     }
@@ -73,18 +87,17 @@ class DealerDevelopmentCreateTest extends TestCase
 
         // Topbar header (no subtitle or breadcrumbs)
         $response
-            ->assertSee('<h1 class="gateway-topbar-title dd-entry-title">Create New Entry</h1>', false)
+            ->assertSee('<h1 class="gateway-topbar-title dd-entry-title">Dealer Development</h1>', false)
             ->assertDontSee('aria-label="Breadcrumb"', false)
             ->assertDontSee('Create an initial dealer development record and complete the required sections progressively.');
 
-        // Sticky horizontal stepper with 4 available sections and 1 upcoming
+        // Sticky horizontal stepper with 4 available sections
         $response
             ->assertSeeInOrder([
                 'Dealer Information',
                 'Documents',
                 'Lease Details',
                 'Project Plan &amp; Billing',
-                'Review',
             ], false)
             ->assertSee('of 4 available sections completed')
             ->assertSee('0%');
@@ -100,9 +113,13 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Facility Classification',
                 'Facility Type',
             ], false)
-            ->assertDontSee('ui-field-hint')
             ->assertSee('3S (Sales, Service, Spare Parts)')
             ->assertSee('Main Dealership');
+        $dealerInfo = str($response->getContent())->after('id="section-dealer-information"')->before('id="section-documents"');
+        $this->assertStringNotContainsString('ui-field-hint', (string) $dealerInfo);
+        foreach (['bp-status-help', 'noa-status-help', 'sc-status-help'] as $id) {
+            $response->assertSee('id="'.$id.'" class="ui-field-hint"', false);
+        }
 
         // Documents section (Parts A–E)
         $response
@@ -134,8 +151,11 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Part D. Other Documents',
                 'Have all corporate documents been dispatched to the Distributor?',
                 'Part E. Dealer Agreement',
+                '<option value="pending">Pending</option>',
+                '<option value="executed">Signed &amp; notarized</option>',
                 'Upload Executed Dealer Agreement',
             ], false)
+            ->assertDontSee('Final Draft Received')
             ->assertDontSee('Business Plan Copy Sent')
             ->assertDontSee('Receiving Distributor')
             ->assertDontSee('Download Word Template');
@@ -178,8 +198,9 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Calculated automatically',
                 'Total Agreed Term',
                 'Remaining Period',
-                'Save &amp; Continue',
             ], false)
+            ->assertDontSee('class="ui-panel-footer', false)
+            ->assertSee('Save and Continue')
             ->assertSee('South Luzon')
             ->assertSee('NCR District 1');
 
@@ -191,13 +212,19 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Project Plan',
                 '1. Project Timeline &amp; Scope',
                 'Project Type',
-                'Project Status',
                 'Project Start Date',
-                'Target Turnover Date',
-                '2. Site Inspection &amp; Architectural Plans',
-                'Ocular Inspection Status',
+                'Project End Date',
+                'Project Turnover Date',
+                'name="project_plan[turnover_date]"',
+                '2. Site Occular &amp; Architectural Plans',
+                'Is Site Occular Completed?',
+                'type="radio"',
+                '<span>Yes</span>',
+                '<span>No</span>',
                 'Inspection Report Upload',
-                'Architectural Design Approval',
+                'Who Approved the Architectural Design?',
+                '<span>Gateway</span>',
+                '<span>Distributor</span>',
                 'Final Architectural Blueprint',
                 '3. General Contractors &amp; Bidding',
                 'Add Contractor',
@@ -214,13 +241,14 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Electronics',
                 'Accepted by Gateway?',
                 'Certificate of Completion',
-                'Save Project Plan',
             ], false);
 
-        // Upcoming section is informational only.
+        // The review step has no panel or page-level draft controls.
         $response
             ->assertDontSee('id="section-review"', false)
-            ->assertSee('Upcoming')
+            ->assertDontSee('id="upcoming-heading"', false)
+            ->assertDontSee('@click="handleCancel()"', false)
+            ->assertDontSee("submitSection('draft', activeStepId)", false)
             ->assertDontSee('href="#section-review"', false)
             ->assertSee('Business Plan status');
     }
@@ -257,7 +285,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertJson([
                 'ok' => true,
                 'action' => 'draft',
-                'status' => 'draft',
+                'status' => 'incomplete',
                 'dealer_information_completed' => false,
                 'completed_count' => 0,
                 'completion_percent' => 0,
@@ -333,7 +361,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 'city' => 'Lipa City',
             ],
         ])->assertOk()
-            ->assertJsonPath('status', 'draft')
+            ->assertJsonPath('status', 'incomplete')
             ->assertJsonPath('lease_details_completed', false);
 
         $updateUrl = $draftResponse->json('update_url');
@@ -382,6 +410,44 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertJsonPath('next_section', 'project-plan-billing');
     }
 
+    public function test_project_plan_choices_preserve_legacy_inspection_and_approval_until_changed(): void
+    {
+        $this->actingAs(User::factory()->dnd()->create());
+        $draft = $this->postJson(route('dnd.dealer-development.store'), $this->identityPayload($this->createCompany()) + [
+            'section' => 'project-plan-billing',
+            'submit_action' => 'draft',
+            'project_plan' => [
+                'ocular_inspection_status' => 'completed_architect',
+                'architectural_approval_status' => 'approved_both',
+            ],
+        ])->assertOk();
+
+        $checkedYes = '/<input\s+type="radio"\s+name="project_plan\[ocular_inspection_status\]"\s+value="completed_architect"[^>]*\schecked(?=\s|>)/';
+        $checkedNo = '/<input\s+type="radio"\s+name="project_plan\[ocular_inspection_status\]"\s+value="pending"[^>]*\schecked(?=\s|>)/';
+        $page = $this->get($draft->json('edit_url'))->assertOk()->assertSee('Both approved');
+        $this->assertMatchesRegularExpression($checkedYes, $page->getContent());
+
+        $update = ['section' => 'project-plan-billing', 'submit_action' => 'draft'];
+        $this->postJson($draft->json('update_url'), $update)->assertOk();
+        $this->assertDatabaseHas('site_project_plans', [
+            'ocular_inspection_status' => 'completed_architect',
+            'architectural_approval_status' => 'approved_both',
+        ]);
+
+        $this->postJson($draft->json('update_url'), $update + [
+            'project_plan' => [
+                'ocular_inspection_status' => 'pending',
+                'architectural_approval_status' => 'approved_distributor',
+            ],
+        ])->assertOk();
+        $this->assertDatabaseHas('site_project_plans', [
+            'ocular_inspection_status' => 'pending',
+            'architectural_approval_status' => 'approved_distributor',
+        ]);
+        $page = $this->get($draft->json('edit_url'))->assertOk()->assertDontSee('Both approved');
+        $this->assertMatchesRegularExpression($checkedNo, $page->getContent());
+    }
+
     public function test_project_plan_enforces_spec_001_prerequisites_and_allows_incomplete_draft(): void
     {
         $this->actingAs(User::factory()->dnd()->create());
@@ -398,12 +464,23 @@ class DealerDevelopmentCreateTest extends TestCase
                 'building_permit_number' => 'BP-2026-0042',
             ],
         ])->assertOk()
-            ->assertJsonPath('status', 'draft')
+            ->assertJsonPath('status', 'incomplete')
             ->assertJsonPath('project_plan_completed', false);
 
         $updateUrl = $draftResponse->json('update_url');
 
-        // Saving Project Plan requires type & status, and enforces construction start, revision, turnover, and acceptance gates
+        $this->postJson($updateUrl, [
+            'section' => 'project-plan-billing', 'submit_action' => 'continue',
+            'project_plan' => ['start_date' => '2026-04-01', 'actual_end_date' => '2026-05-01',
+                'turnover_date' => '2026-05-03', 'punch_list_resolved' => true],
+        ])->assertOk();
+        $this->get($draftResponse->json('edit_url'))->assertOk()
+            ->assertDontSee('id="pp_project_status"', false)
+            ->assertViewHas('formState', fn ($state) => $state['project_plan']['actual_end_date'] === '2026-05-01'
+                && $state['project_plan']['turnover_date'] === '2026-05-03'
+                && $state['project_plan']['target_completion_date'] === '');
+
+        // Saving Project Plan enforces construction start, revision, turnover, and acceptance gates.
         $this->postJson($updateUrl, [
             'section' => 'project-plan-billing',
             'submit_action' => 'continue',
@@ -431,7 +508,6 @@ class DealerDevelopmentCreateTest extends TestCase
                 'project_plan.building_permit_number',
                 'project_plan.building_permit_date',
                 'project_plan.building_permit_file',
-                'project_plan.target_completion_date',
                 'project_plan.actual_end_date',
                 'project_plan.punch_list_resolved',
                 'project_plan.certificate_of_completion_file',
@@ -497,7 +573,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 'ok' => true,
                 'action' => 'continue',
                 'section' => 'dealer-information',
-                'status' => 'in_progress',
+                'status' => 'incomplete',
                 'dealer_information_completed' => true,
                 'documents_completed' => false,
                 'lease_details_completed' => false,
@@ -602,7 +678,7 @@ class DealerDevelopmentCreateTest extends TestCase
                     'actual_end_date' => '2026-10-28',
                     'punch_list_resolved' => true,
                     'turnover_date' => '2026-10-30',
-                    'ocular_inspection_status' => 'completed_architect',
+                    'ocular_inspection_status' => 'completed',
                     'ocular_inspection_report_file' => 'Ocular_Inspection_Lipa.pdf',
                     'architectural_approval_status' => 'approved_gateway',
                     'final_architectural_plan_file' => 'Final_Arch_Lipa.pdf',
@@ -855,31 +931,38 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertDontSee('Monitor existing dealer development records, track section progress, and initiate new dealership entries.')
             ->assertSee('Create New Dealer')
             ->assertSee(route('dnd.dealer-development.create'))
-            ->assertSee('data-row-href="'.route('dnd.dealer-development.create').'"', false)
             ->assertSee('Filters')
             ->assertSee('Search Dealers')
             ->assertSee('All companies')
             ->assertSee('All stages')
             ->assertSee('All statuses')
             ->assertSee('Dealer Development Entries')
-            ->assertSee('DD-2026-006')
-            ->assertSee('Gateway MG Otis Manila')
-            ->assertSee('Gateway Nissan Mandaue Flagship');
+            ->assertDontSee('Gateway MG Otis Manila')
+            ->assertSee('No dealer development records');
     }
 
     public function test_dealer_development_main_page_filters_by_search_company_stage_and_status(): void
     {
         $dnd = User::factory()->dnd()->create();
 
-        $this->actingAs($dnd)
-            ->get(route('dnd.dealer-development.index', [
+        $this->actingAs($dnd);
+        foreach (['Gateway Nissan Mandaue Flagship', 'Gateway Geely San Fernando'] as $index => $dealer) {
+            $company = $this->createCompany($index ? 'Gateway North Luzon Automotive Corp.' : 'Gateway Cebu');
+            $this->postJson(route('dnd.dealer-development.store'), $this->identityPayload($company, $dealer) + [
+                'section' => 'dealer-information', 'submit_action' => 'continue',
+                'proposed_location' => 'Showroom', 'facility_classification' => '3S (Sales, Service, Spare Parts)',
+                'facility_type' => 'Main Dealership',
+            ])->assertOk();
+        }
+
+        $this->get(route('dnd.dealer-development.index', [
                 'search' => 'mandaue',
-                'status' => 'completed',
+                'status' => 'incomplete',
             ]))
             ->assertOk()
             ->assertSee('Gateway Nissan Mandaue Flagship')
-            ->assertDontSee('Gateway MG Otis Manila')
-            ->assertSee('Showing 1 of 6 entries')
+            ->assertDontSee('Gateway Geely San Fernando')
+            ->assertSee('Showing 1 of 2 entries')
             ->assertSee('mandaue')
             ->assertSee('Completed');
 
@@ -890,7 +973,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ]))
             ->assertOk()
             ->assertSee('Gateway Geely San Fernando')
-            ->assertDontSee('Gateway BYD Bajada Davao');
+            ->assertDontSee('Gateway Nissan Mandaue Flagship');
 
         $this->actingAs($dnd)
             ->get(route('dnd.dealer-development.index', [
@@ -901,7 +984,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSee('Reset Filters');
     }
 
-    public function test_saved_session_entry_appears_in_dealer_development_table(): void
+    public function test_saved_dealer_and_subsequent_edits_appear_in_the_permits_frontend(): void
     {
         $dnd = User::factory()->dnd()->create();
         $company = $this->createCompany('Gateway North Luzon Automotive Corp.');
@@ -927,6 +1010,25 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSee('Gateway North Luzon Automotive Corp.')
             ->assertDontSee('Clark Freeport Zone, Pampanga')
             ->assertSee($saved->json('edit_url'));
+
+        $site = DealerApplication::sole()->site;
+        $permits = User::factory()->permitsLicenses()->create();
+        $this->actingAs($permits)
+            ->get(route('permits-licenses.dealer-compliance.index'))->assertOk()
+            ->assertViewIs('permits-licenses.prototype.dealer-compliance.index')
+            ->assertSee($site->dealerApplication->reference_code)
+            ->assertSee($site->operating_name)->assertSee($site->company->legal_name)
+            ->assertSee(route('permits-licenses.sites.show', $site));
+        $this->get(route('permits-licenses.sites.show', $site))->assertOk()
+            ->assertSee('Clark Freeport Zone, Pampanga');
+
+        $this->actingAs($dnd)->postJson($saved->json('update_url'), [
+            'submit_action' => 'draft',
+            'section' => 'dealer-information',
+        ] + $this->identityPayload($company, 'Renamed Clark Dealer'))->assertOk();
+        $this->actingAs($permits)->get(route('permits-licenses.dealer-compliance.index'))
+            ->assertOk()->assertSee('Renamed Clark Dealer')->assertDontSee('Gateway Kia Clark Pampanga')
+            ->assertViewHas('rows', fn ($rows) => $rows->count() === 1 && $rows->first()['site']->is($site));
     }
 
     public function test_multipart_file_upload_persists_to_storage_and_downloads_on_edit(): void
@@ -972,5 +1074,22 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->actingAs($dnd)
             ->get($downloadUrl)
             ->assertOk();
+    }
+
+    public function test_sticky_stepper_renders_hover_checklist_popover_for_incomplete_steps(): void
+    {
+        $dnd = User::factory()->dnd()->create();
+
+        $this->actingAs($dnd)
+            ->get(route('dnd.dealer-development.create'))
+            ->assertOk()
+            ->assertSee('@mouseenter="showIncompleteChecklist(\'documents\', $el)"', false)
+            ->assertSee('@mouseleave="scheduleHideIncompleteChecklist()"', false)
+            ->assertSee('class="ui-sticky-stepper-popover"', false)
+            ->assertDontSee('ui-sticky-stepper-popover-header', false)
+            ->assertSee('class="ui-sticky-stepper-popover-btn"', false)
+            ->assertSee('@click="focusChecklistTarget(hoveredIncompleteStepId, item)"', false)
+            ->assertSee('x-show="hoveredIncompleteChecklist.length > 0"', false)
+            ->assertSee(':class="item.completed ? \'is-completed\' : \'is-incomplete\'"', false);
     }
 }

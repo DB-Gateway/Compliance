@@ -99,5 +99,15 @@ return [
                 'Receive automated permit expiry notifications (2-month prompts and 6-month/2-month PCO renewal reminders)',
             ],
         ],
+        User::ROLE_BIR => [
+            'name' => 'BIR Team',
+            'scope' => 'Network-wide Financial Reporting & BIR Compliance workspace synced with DND dealer applications.',
+            'permissions' => [
+                'Access the BIR Compliance Dashboard mirroring DND activity, lacking documents, and renewal tracking',
+                'Browse the Supporting Documents directory synced live with dealers created in DND',
+                'Inspect synced DND dealer records and download shared supporting files',
+                'Receive compliance alerts and manage personal profile information and account password',
+            ],
+        ],
     ],
 ];

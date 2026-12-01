@@ -148,6 +148,7 @@ class ShellAccessTest extends TestCase
         config([
             'auth.admin_bootstrap_password' => 'AdminBootstrap@2026',
             'auth.permits_licenses_bootstrap_password' => null,
+            'auth.bir_bootstrap_password' => null,
         ]);
 
         $this->seed();
@@ -176,6 +177,7 @@ class ShellAccessTest extends TestCase
         config([
             'auth.admin_bootstrap_password' => 'AdminBootstrap@2026',
             'auth.permits_licenses_bootstrap_password' => 'TestPermitsBootstrap',
+            'auth.bir_bootstrap_password' => null,
         ]);
 
         $this->seed();

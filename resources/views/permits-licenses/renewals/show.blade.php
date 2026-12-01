@@ -1,11 +1,21 @@
 @php
     $site = $renewal['site'];
+    $location = collect([$site->city, $site->region])->filter()->implode(', ');
     $status = $renewal['status'];
     $file = $renewal['current_file'];
     $info = $renewal['info'];
     $prerequisites = $renewal['prerequisites'];
     $summary = $renewal['prerequisites_summary'];
-    $hasUploadErrors = $errors->renewalUpload->any();
+    $renewalErrors = $errors->renewalUpload;
+    $hasUploadErrors = $renewalErrors->any();
+
+    $permitNumberError = $renewalErrors->first('permit_number');
+    $expiryDateError = $renewalErrors->first('expiry_date');
+    $printedAddressError = $renewalErrors->first('printed_address');
+    $expiryOverrideError = $renewalErrors->first('expiry_override_confirmed');
+    $pcoNameError = $renewalErrors->first('pco_name');
+    $pcoSiteError = $renewalErrors->first('pco_covered_site_confirmed');
+    $permitFileError = $renewalErrors->first('permit_file');
 
     $alertVariant = match ($status['tone']) {
         'danger' => 'error',
@@ -31,9 +41,36 @@
 
     <div class="dr-page">
         <header class="dr-overview">
-            <h1>{{ $site->operating_name }}</h1>
-            <p>{{ $site->company?->legal_name ?: 'Company not recorded' }}</p>
-            <p>{{ $site->lease_reference_address ?: 'Address not recorded' }}</p>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <div class="flex min-w-0 items-center gap-3">
+                    <span class="dr-site-icon" aria-hidden="true"><x-icons.building-2 width="20" height="20" /></span>
+                    <div class="min-w-0">
+                        <h1>{{ $site->operating_name }}</h1>
+                        <p>{{ $site->company?->legal_name ?: 'Company not recorded' }}</p>
+                    </div>
+                </div>
+                <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                    @if ($site->reference_code)
+                        <span class="dr-site-chip bg-[var(--ui-navy-900)] font-mono font-bold text-white">
+                            <x-icons.tag width="12" height="12" aria-hidden="true" /> {{ $site->reference_code }}
+                        </span>
+                    @endif
+                    @if ($site->facility_classification)
+                        <span class="dr-site-chip bg-[var(--ui-cobalt-soft)] text-[var(--ui-cobalt-700)]">
+                            {{ $site->facility_classification }}{{ in_array($site->facility_classification, ['1S', '2S', '3S'], true) ? ' Dealership' : '' }}
+                        </span>
+                    @endif
+                    @if ($location !== '')
+                        <span class="dr-site-chip bg-[var(--ui-surface-subtle)]">
+                            <x-icons.map-pin width="12" height="12" aria-hidden="true" /> {{ $location }}
+                        </span>
+                    @endif
+                </div>
+            </div>
+            <dl class="dr-site-address">
+                <dt><x-icons.map-pin width="14" height="14" aria-hidden="true" /> Lease Reference Address</dt>
+                <dd>{{ $site->lease_reference_address ?: 'Address not recorded' }}</dd>
+            </dl>
         </header>
 
         @if (session('success'))
@@ -46,9 +83,20 @@
             </x-ui.alert>
         @else
             {{-- Existing Gateway Alert Banner for Expired / Expiring Soon / Up to Date --}}
-            <x-ui.alert :variant="$alertVariant" :title="$status['badge']" class="dr-alert">
-                {{ $status['message'] }}
-            </x-ui.alert>
+            <div
+                class="dr-status-toast"
+                x-data="{ visible: true }"
+                x-init="{{ $alertVariant === 'error' ? 'setTimeout(() => visible = false, 5000)' : '' }}"
+                x-show="visible"
+                x-transition:leave="dr-toast-leaving"
+                x-transition:leave-end="dr-toast-closed"
+            >
+                <div class="min-h-0 overflow-hidden">
+                    <x-ui.alert :variant="$alertVariant" :title="$status['badge']" class="dr-alert">
+                        {{ $status['message'] }}
+                    </x-ui.alert>
+                </div>
+            </div>
         @endif
 
         {{-- Equal-Height Two-Column Workspace Fitted to Desktop Viewport --}}
@@ -60,6 +108,7 @@
                         <div class="dr-doc-thumb" aria-hidden="true">
                             <span class="dr-doc-thumb-tag">{{ $file['extension_badge'] }}</span>
                             <div class="dr-doc-thumb-lines">
+                                <span></span>
                                 <span></span>
                                 <span></span>
                             </div>
@@ -86,13 +135,20 @@
                                 type="button"
                                 class="dr-btn-view"
                                 data-dialog-open="viewCurrentFileDialog"
+                                aria-label="View File {{ $file['name'] }}"
                             >
                                 <x-icons.eye width="15" height="15" aria-hidden="true" />
                                 <span>View File</span>
                             </button>
 
-                            <x-ui.button :href="$file['download_url']" variant="secondary" size="sm">
-                                <x-slot:icon><x-icons.download width="14" height="14" /></x-slot:icon>
+                            <x-ui.button
+                                :href="$file['download_url']"
+                                variant="secondary"
+                                size="md"
+                                class="dr-btn-download"
+                                :aria-label="'Download '.$file['name']"
+                            >
+                                <x-slot:icon><x-icons.download width="15" height="15" /></x-slot:icon>
                                 Download
                             </x-ui.button>
                         </div>
@@ -140,7 +196,7 @@
                 @if ($prerequisites !== [])
                     <div class="dr-prereq-section">
                         <div class="dr-prereq-head">
-                            <h3 class="dr-prereq-heading">Prerequisites</h3>
+                            <h3 id="dr-prereq-heading" class="dr-prereq-heading">Prerequisites</h3>
                             <x-ui.badge
                                 :variant="$summary['all_ready'] ? 'resolved' : 'in-progress'"
                                 size="sm"
@@ -149,7 +205,7 @@
                             </x-ui.badge>
                         </div>
 
-                        <ul class="dr-prereq-list" aria-label="Document prerequisites">
+                        <ul class="dr-prereq-list" aria-labelledby="dr-prereq-heading">
                             @foreach ($prerequisites as $pre)
                                 @php
                                     $badgeVariant = match ($pre['status']) {
@@ -161,11 +217,11 @@
                                 <li class="dr-prereq-item {{ $pre['status'] === 'needed' ? 'is-needed' : '' }}">
                                     <span class="dr-prereq-icon is-{{ $pre['status'] }}" aria-hidden="true">
                                         @if ($pre['status'] === 'ready')
-                                            <x-icons.circle-check width="15" height="15" />
+                                            <x-icons.check width="12" height="12" stroke-width="3" />
                                         @elseif ($pre['status'] === 'needed')
-                                            <x-icons.triangle-alert width="15" height="15" />
+                                            <x-icons.triangle-alert width="17" height="17" />
                                         @else
-                                            <x-icons.file-text width="15" height="15" />
+                                            <x-icons.file-text width="17" height="17" />
                                         @endif
                                     </span>
 
@@ -202,7 +258,7 @@
                     @csrf
 
                     @if ($hasUploadErrors)
-                        <x-ui.alert variant="error" title="Please check the details below" :messages="$errors->renewalUpload->all()" class="dr-alert" />
+                        <x-ui.alert variant="error" title="Please check the details below" :messages="$renewalErrors->all()" class="dr-alert" />
                     @endif
 
                     @if (! $renewal['can_renew'])
@@ -230,6 +286,7 @@
                             :value="old('permit_number')"
                             error-bag="renewalUpload"
                             placeholder="e.g. BP-2026-05120"
+                            :aria-describedby="$permitNumberError ? 'dr-permit-number-error' : null"
                             :disabled="! $renewal['can_renew']"
                             required
                         />
@@ -249,10 +306,56 @@
                                 type="date"
                                 :value="old('expiry_date', $renewal['default_new_expiry'])"
                                 error-bag="renewalUpload"
+                                :aria-describedby="$expiryDateError ? 'dr-expiry-date-error' : null"
                                 :disabled="! $renewal['can_renew']"
                                 required
                             />
                         </x-ui.field>
+                    @endif
+
+                    @if ($renewal['requires_address_check'])
+                        <x-ui.field
+                            label="Address Printed on the Document"
+                            name="printed_address"
+                            for="dr-printed-address"
+                            :required="true"
+                            error-bag="renewalUpload"
+                        >
+                            <x-ui.textarea
+                                id="dr-printed-address"
+                                name="printed_address"
+                                rows="3"
+                                error-bag="renewalUpload"
+                                :aria-describedby="$printedAddressError ? 'dr-printed-address-error' : null"
+                                :disabled="! $renewal['can_renew']"
+                                required
+                                placeholder="Copy the address exactly as printed on the renewed document"
+                            >{{ old('printed_address') }}</x-ui.textarea>
+                        </x-ui.field>
+                    @endif
+
+                    @if ($renewal['is_business_permit'])
+                        <div class="ui-field">
+                            <label for="dr-expiry-override-confirmed" class="dr-checkbox-row">
+                                <input
+                                    id="dr-expiry-override-confirmed"
+                                    type="checkbox"
+                                    name="expiry_override_confirmed"
+                                    value="1"
+                                    class="dr-checkbox"
+                                    @if ($expiryOverrideError)
+                                        aria-invalid="true"
+                                        aria-describedby="dr-expiry-override-confirmed-error"
+                                    @endif
+                                    @disabled(! $renewal['can_renew'])
+                                    @checked(old('expiry_override_confirmed'))
+                                >
+                                <span>The expiry date printed on this permit is not December 31, and I confirm that printed date is correct. Receipt and CTC are recorded separately after issuance.</span>
+                            </label>
+                            @if ($expiryOverrideError)
+                                <p id="dr-expiry-override-confirmed-error" class="ui-field-error" role="alert">{{ $expiryOverrideError }}</p>
+                            @endif
+                        </div>
                     @endif
 
                     @if ($renewal['is_pco'])
@@ -269,34 +372,45 @@
                                 type="text"
                                 :value="old('pco_name')"
                                 error-bag="renewalUpload"
+                                :aria-describedby="$pcoNameError ? 'dr-pco-name-error' : null"
                                 :disabled="! $renewal['can_renew']"
                                 required
                             />
                         </x-ui.field>
 
-                        <label class="flex items-start gap-2 text-xs text-[var(--ui-ink)]">
-                            <input
-                                type="checkbox"
-                                name="pco_covered_site_confirmed"
-                                value="1"
-                                class="mt-0.5"
-                                @disabled(! $renewal['can_renew'])
-                                @checked(old('pco_covered_site_confirmed'))
-                            >
-                            <span>I confirm this PCO accreditation covers {{ $site->operating_name }}.</span>
-                        </label>
+                        <div class="ui-field">
+                            <label for="dr-pco-covered-site-confirmed" class="dr-checkbox-row">
+                                <input
+                                    id="dr-pco-covered-site-confirmed"
+                                    type="checkbox"
+                                    name="pco_covered_site_confirmed"
+                                    value="1"
+                                    class="dr-checkbox"
+                                    @if ($pcoSiteError)
+                                        aria-invalid="true"
+                                        aria-describedby="dr-pco-covered-site-confirmed-error"
+                                    @endif
+                                    @disabled(! $renewal['can_renew'])
+                                    @checked(old('pco_covered_site_confirmed'))
+                                >
+                                <span>I confirm this PCO accreditation covers {{ $site->operating_name }}.</span>
+                            </label>
+                            @if ($pcoSiteError)
+                                <p id="dr-pco-covered-site-confirmed-error" class="ui-field-error" role="alert">{{ $pcoSiteError }}</p>
+                            @endif
+                        </div>
                     @endif
 
-                    <x-ui.field
-                        label="Upload New Document File"
-                        name="permit_file"
-                        for="dr-permit-file"
-                        :required="true"
-                        error-bag="renewalUpload"
-                    >
+                    <div class="ui-field">
+                        <span id="dr-permit-file-label" class="ui-field-label">
+                            <span>Upload New Document File</span>
+                            <span class="ui-field-required" aria-hidden="true">*</span>
+                            <span class="sr-only">(Required)</span>
+                        </span>
+
                         <label
                             for="dr-permit-file"
-                            class="dr-upload-box {{ ! $renewal['can_renew'] ? 'is-disabled' : '' }}"
+                            class="dr-upload-box {{ ! $renewal['can_renew'] ? 'is-disabled' : '' }} {{ $permitFileError ? 'is-invalid' : '' }}"
                             :class="{ 'has-file': Boolean(fileName) }"
                         >
                             <input
@@ -304,21 +418,29 @@
                                 name="permit_file"
                                 type="file"
                                 accept=".pdf,.jpg,.jpeg,.png"
+                                aria-labelledby="dr-permit-file-label dr-permit-file-title"
+                                aria-describedby="dr-permit-file-hint{{ $permitFileError ? ' dr-permit-file-error' : '' }}"
+                                @if ($permitFileError) aria-invalid="true" @endif
                                 @disabled(! $renewal['can_renew'])
                                 required
                                 @change="fileName = $event.target.files?.[0]?.name || ''"
                             >
-                            <span aria-hidden="true">
-                                <x-icons.upload width="19" height="19" x-show="!fileName" />
-                                <x-icons.circle-check width="19" height="19" x-show="Boolean(fileName)" x-cloak />
+                            <span class="dr-upload-icon" aria-hidden="true">
+                                <x-icons.upload width="20" height="20" x-show="!fileName" />
+                                <x-icons.circle-check width="20" height="20" x-show="Boolean(fileName)" x-cloak />
                             </span>
                             <span
+                                id="dr-permit-file-title"
                                 class="dr-upload-title"
                                 x-text="fileName ? fileName : 'Click here to choose your renewed file'"
                             ></span>
-                            <span class="dr-upload-sub">PDF, JPG, or PNG (up to 10 MB)</span>
+                            <span id="dr-permit-file-hint" class="dr-upload-sub">PDF, JPG, or PNG (up to 10 MB)</span>
                         </label>
-                    </x-ui.field>
+
+                        @if ($permitFileError)
+                            <p id="dr-permit-file-error" class="ui-field-error" role="alert">{{ $permitFileError }}</p>
+                        @endif
+                    </div>
 
                     {{-- Primary Renew Document Button at Bottom of Panel --}}
                     <div class="dr-action-area">
@@ -326,7 +448,7 @@
                             <x-ui.button
                                 type="submit"
                                 variant="primary"
-                                size="md"
+                                size="lg"
                                 :block="true"
                                 class="dr-action-btn"
                                 x-bind:disabled="submitting"
@@ -338,7 +460,7 @@
                             <x-ui.button
                                 type="button"
                                 variant="primary"
-                                size="md"
+                                size="lg"
                                 :block="true"
                                 class="dr-action-btn"
                                 disabled

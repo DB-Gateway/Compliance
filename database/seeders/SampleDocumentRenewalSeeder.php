@@ -16,6 +16,10 @@ class SampleDocumentRenewalSeeder extends Seeder
 {
     public function run(): void
     {
+        if (! app()->environment('testing')) {
+            return;
+        }
+
         $samplePdfPath = database_path('seeders/samples/secretarys-certificate-sample.pdf');
         if (! is_file($samplePdfPath)) {
             throw new \RuntimeException("Sample PDF not found at {$samplePdfPath}");
@@ -32,9 +36,10 @@ class SampleDocumentRenewalSeeder extends Seeder
         $fairviewAddress = 'Neopolitan Business Center Blk 4 Lot 4, Regalado Avenue, Lagro, Novaliches, Quezon City';
         $cebuAddress = 'North Reclamation Area, Subangdaku, Mandaue City, Cebu';
 
-        $company = Company::query()->firstOrCreate(
-            ['legal_name' => 'Gatewayfairview Motors Corp. Mantrade Corp.'],
+        $company = Company::where('document_acronym', 'GFMC')->first() ?? Company::query()->firstOrCreate(
+            ['legal_name' => 'Gateway Fairview Motors Corp.'],
             [
+                'document_acronym' => 'GFMC',
                 'legal_address' => $fairviewAddress,
                 'tin' => '009-482-710-000',
                 'is_active' => true,
@@ -44,7 +49,7 @@ class SampleDocumentRenewalSeeder extends Seeder
 
         // Site 1: Expired Mayor's / Business Permit + Expired Sanitary Permit prerequisite
         $fairviewSite = Site::query()->firstOrCreate(
-            ['reference_code' => 'SITE-2026-001'],
+            ['reference_code' => 'TEST-2026-001'],
             [
                 'company_id' => $company->id,
                 'operating_name' => 'Gateway Fairview Motors (Quezon City)',
@@ -64,7 +69,7 @@ class SampleDocumentRenewalSeeder extends Seeder
 
         // Site 2: Expiring Soon Sanitary Permit & BFP FSIC with all prerequisites Ready
         $cebuSite = Site::query()->firstOrCreate(
-            ['reference_code' => 'SITE-2026-002'],
+            ['reference_code' => 'TEST-2026-002'],
             [
                 'company_id' => $company->id,
                 'operating_name' => 'Gateway Cebu North',

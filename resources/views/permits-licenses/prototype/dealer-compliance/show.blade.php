@@ -1,4 +1,5 @@
 @php
+    $dealerLocation = collect([$dealer['city'], $dealer['region']])->filter()->implode(', ');
     $steps = \App\Support\PermitsLicensesPrototype\PrototypeFixtures::PERMIT_STEPS;
 
     $requirementSections = [
@@ -148,29 +149,38 @@
         @if ($initialTab === 'permits')
             <div class="pl-permits-view" @keydown.escape.window="openPrereqKey = null">
                 {{-- Dealership Identity Header Card --}}
-                <section class="pl-permits-dealer-card" aria-labelledby="pl-permits-dealer-name">
-                    <div class="pl-permits-dealer-icon" aria-hidden="true">
-                        <x-icons.building-2 width="20" height="20" />
-                    </div>
-                    <h2 id="pl-permits-dealer-name" class="pl-permits-dealer-title">{{ $dealer['dealer_name'] }}</h2>
-                    <div class="pl-permits-dealer-details">
-                        <p class="pl-permits-dealer-company">{{ $dealer['company_name'] }}</p>
-                        <ul class="pl-permits-dealer-meta" role="list">
-                            <li class="pl-permits-dealer-ref"><span class="sr-only">Facility reference </span>{{ $dealer['reference_id'] }}</li>
-                            <li>{{ $dealer['classification'] }} Dealership</li>
-                            <li>{{ $dealer['city'] }}, {{ $dealer['region'] }}</li>
-                        </ul>
-                        @if (! empty($dealer['site_address']))
-                            <p class="pl-permits-dealer-address">
-                                <x-icons.map-pin width="14" height="14" aria-hidden="true" />
-                                <span>
-                                    <strong>Lease Reference Address</strong>
-                                    <span>{{ $dealer['site_address'] }}</span>
+                <header class="dr-overview">
+                    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <div class="flex min-w-0 items-center gap-3">
+                            <span class="dr-site-icon" aria-hidden="true"><x-icons.building-2 width="20" height="20" /></span>
+                            <div class="min-w-0">
+                                <h1>{{ $dealer['dealer_name'] }}</h1>
+                                <p>{{ $dealer['company_name'] ?: 'Company not recorded' }}</p>
+                            </div>
+                        </div>
+                        <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                            @if ($dealer['reference_id'])
+                                <span class="dr-site-chip bg-[var(--ui-navy-900)] font-mono font-bold text-white">
+                                    <x-icons.tag width="12" height="12" aria-hidden="true" /> {{ $dealer['reference_id'] }}
                                 </span>
-                            </p>
-                        @endif
+                            @endif
+                            @if ($dealer['classification'])
+                                <span class="dr-site-chip bg-[var(--ui-cobalt-soft)] text-[var(--ui-cobalt-700)]">
+                                    {{ $dealer['classification'] }}{{ in_array($dealer['classification'], ['1S', '2S', '3S'], true) ? ' Dealership' : '' }}
+                                </span>
+                            @endif
+                            @if ($dealerLocation !== '')
+                                <span class="dr-site-chip bg-[var(--ui-surface-subtle)]">
+                                    <x-icons.map-pin width="12" height="12" aria-hidden="true" /> {{ $dealerLocation }}
+                                </span>
+                            @endif
+                        </div>
                     </div>
-                </section>
+                    <dl class="dr-site-address">
+                        <dt><x-icons.map-pin width="14" height="14" aria-hidden="true" /> Lease Reference Address</dt>
+                        <dd>{{ ($dealer['site_address'] ?? null) ?: 'Address not recorded' }}</dd>
+                    </dl>
+                </header>
 
                 {{-- Main Collapsible Applicable Permits Panel --}}
                 <section class="pl-permits-panel" aria-labelledby="applicable-permits-heading">
@@ -654,7 +664,6 @@
                 </section>
             </div>
         @else
-        <a class="ui-link" href="{{ route('permits-licenses.dealer-compliance.show', ['dealerKey' => $dealerKey, 'back' => $backUrl]) }}">Back to applicable permits</a>
         <x-ui.sticky-stepper
             class="permit-stepper"
             heading="Business Permit Requirements"

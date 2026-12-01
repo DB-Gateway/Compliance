@@ -17,7 +17,7 @@ Start with the shared Blade component and its supported variants. If several scr
 
 ## Typography
 
-Use the Inter-first `--ui-font-sans` stack throughout the authenticated workspace. The shared type roles are page title (24px), panel title (16px), form control (14px), body (13px) and caption or field hint (12px). Use the component’s own sizing for buttons and badges. Standard inputs, selects and textareas use 16px type at 640px and below. Dealer Development uses its entry-specific sizes below.
+Use the Inter-first `--ui-font-sans` stack throughout the authenticated workspace. The shared type roles are page title (24px), panel title (16px), form control (14px), body (13px) and caption or field hint (12px). Use the component’s own sizing for buttons and badges. Standard inputs, selects and textareas use 16px type at 640px and below.
 
 Use headings to name the task or field group. Add a subtitle when it explains a requirement, consequence or next step. Keep explanatory copy near the shared panel subtitle’s maximum width (`70ch`). Align comparable counts, dates and amounts in tables.
 
@@ -35,9 +35,9 @@ On a directory page, place search and filters above the results and record-speci
 | --- | --- |
 | Between section panels | `.dd-sections` gives a 16px gap. Use the panel’s shared header, body and footer padding. |
 | Between task groups inside a panel | `.dd-parts-stack` gives a 32px gap on desktop and mobile. |
-| Group heading to content | Use a visible `<h3 class="dd-part-title">` for each peer group inside a Dealer Development panel. The shared style uses 17px type, weight 700, 1.35 line height, and `--ui-ink-strong`. Use sentence or title case as written. Wrap the heading and any group actions in `.dd-part-head`. Keep the heading above the content so `.dd-part` supplies the 12px gap. For boxed fields, `.dd-part-box` supplies 16px padding and a 14px internal gap. |
+| Group heading to content | Use a visible `<h3 class="dd-part-title">` for each peer group inside a Dealer Development panel. The shared style uses the 16px panel-title size, weight 700, 1.35 line height, and `--ui-ink-strong`. Use sentence or title case as written. Wrap the heading and any group actions in `.dd-part-head`. Keep the heading above the content so `.dd-part` supplies the 12px gap. For boxed fields, `.dd-part-box` supplies 16px padding and a 14px internal gap. |
 | Between peer fields | Keep peer fields in one `.dd-form-grid`: 20px between rows, 24px between columns. At 768px and below it becomes one column with a 14px gap. Specialized grids may change column count while inheriting the gutters. Preserve field order as columns collapse. |
-| Labels and controls | Inside `.dd-entry-page`, use 14px field labels, 16px control text and at least 44px control height. Use the existing fluid entry and panel title styles. |
+| Labels and controls | Inside `.dd-entry-page`, use the shared field label and responsive control sizes with at least 44px control height. The entry heading uses the shell topbar size and panel headings use the shared panel title size. |
 | Compact uploads | Use 14px/700 document titles and 13px secondary actions or filenames, separated by 4px. Provide at least 44px of target height for upload controls. |
 | Calculated results | Place the 13px muted explanation directly above the output group with an 8px gap. Align results with their inputs and use tabular numerals for changing quantities. |
 

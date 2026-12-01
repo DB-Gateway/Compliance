@@ -79,10 +79,6 @@
                                     ></span>
                                 </div>
 
-                                <p class="m-0 text-xs text-[var(--ui-ink-muted)]">
-                                    Preserved untouched during renewal preparation. Completing this renewal moves this record to read-only history and activates the newly issued permit.
-                                </p>
-
                                 <dl class="grid gap-2.5 text-xs sm:grid-cols-2">
                                     <div>
                                         <dt class="font-bold text-[var(--ui-ink-subtle)]">Current Number</dt>

@@ -16,10 +16,28 @@ class CorporateDocument extends Model
 
     public const TYPE_GIS = 'gis';
 
+    public const TYPE_FINANCIAL_STATEMENT = 'financial_statement';
+
+    public const TYPE_SECRETARY_CERTIFICATE = 'secretary_certificate';
+
+    /** Corporate documents included in the dealer application package (Permits & Licenses). */
+    public const SHARED_TYPES = [
+        self::TYPE_VAT_2303 => 'VAT Registration (Form 2303)',
+        self::TYPE_SEC_REGISTRATION => 'SEC Registration',
+        self::TYPE_GIS => 'General Information Sheet (GIS)',
+    ];
+
+    /** Corporate documents owned by the BIR team. */
+    public const BIR_TYPES = [
+        self::TYPE_FINANCIAL_STATEMENT => 'Financial Statement',
+    ];
+
     public const TYPES = [
         self::TYPE_VAT_2303 => 'VAT Registration (Form 2303)',
         self::TYPE_SEC_REGISTRATION => 'SEC Registration',
         self::TYPE_GIS => 'General Information Sheet (GIS)',
+        self::TYPE_FINANCIAL_STATEMENT => 'Financial Statement',
+        self::TYPE_SECRETARY_CERTIFICATE => 'Secretary’s Certificate',
     ];
 
     protected $fillable = [
@@ -32,10 +50,12 @@ class CorporateDocument extends Model
         'effective_date',
         'file_path',
         'original_file_name',
+        'stored_file_name',
         'mime_type',
         'file_size',
         'file_sha256',
         'is_current',
+        'current_key',
         'superseded_by_id',
         'notes',
         'uploaded_by',
@@ -70,5 +90,10 @@ class CorporateDocument extends Model
     public function typeLabel(): string
     {
         return self::TYPES[$this->document_type] ?? $this->document_type;
+    }
+
+    public function downloadName(): string
+    {
+        return $this->stored_file_name ?? $this->original_file_name;
     }
 }

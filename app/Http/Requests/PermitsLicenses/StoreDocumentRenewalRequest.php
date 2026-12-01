@@ -6,7 +6,9 @@ use App\Models\Site;
 use App\Models\SitePermit;
 use App\Models\User;
 use App\Services\PermitsLicenses\DocumentRenewalService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Validator;
 
 class StoreDocumentRenewalRequest extends FormRequest
 {
@@ -34,6 +36,7 @@ class StoreDocumentRenewalRequest extends FormRequest
     {
         $this->merge([
             'pco_covered_site_confirmed' => $this->boolean('pco_covered_site_confirmed'),
+            'expiry_override_confirmed' => $this->boolean('expiry_override_confirmed'),
         ]);
     }
 
@@ -46,6 +49,7 @@ class StoreDocumentRenewalRequest extends FormRequest
         $service = app(DocumentRenewalService::class);
 
         $requiresExpiry = $service->requiresExpiryDate($documentType);
+        $requiresAddress = $service->requiresAddressCheck($documentType);
         $isPco = $documentType === SitePermit::TYPE_PCO_DENR_ACCREDITATION;
         $isDti = $documentType === SitePermit::TYPE_DTI_PERMIT;
 
@@ -53,6 +57,8 @@ class StoreDocumentRenewalRequest extends FormRequest
             'permit_number' => ['required', 'string', 'max:120'],
             'issued_date' => ['nullable', 'date'],
             'expiry_date' => [$requiresExpiry ? 'required' : 'nullable', 'date'],
+            'expiry_override_confirmed' => ['boolean'],
+            'printed_address' => [$requiresAddress ? 'required' : 'nullable', 'string', 'max:1000'],
             'dti_star_rating' => $isDti ? ['nullable', 'integer', 'between:1,5'] : ['nullable'],
             'pco_name' => $isPco ? ['required', 'string', 'max:180'] : ['nullable', 'string', 'max:180'],
             'pco_covered_site_confirmed' => $isPco ? ['accepted'] : ['boolean'],
@@ -61,12 +67,40 @@ class StoreDocumentRenewalRequest extends FormRequest
         ];
     }
 
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            if ((string) $this->route('documentType', '') !== DocumentRenewalService::TYPE_BUSINESS_PERMIT) {
+                return;
+            }
+
+            if (! filled($this->input('expiry_date'))) {
+                return;
+            }
+
+            try {
+                $expiry = CarbonImmutable::parse((string) $this->input('expiry_date'));
+            } catch (\Throwable) {
+                return;
+            }
+
+            $defaultDec31 = sprintf('%04d-12-31', $expiry->year);
+            if ($expiry->toDateString() !== $defaultDec31 && ! $this->boolean('expiry_override_confirmed')) {
+                $validator->errors()->add(
+                    'expiry_override_confirmed',
+                    "The printed expiry date ({$expiry->toDateString()}) differs from December 31, {$expiry->year}. Confirm that the printed date is correct before recording the renewal."
+                );
+            }
+        });
+    }
+
     /**
      * @return array<string, string>
      */
     public function messages(): array
     {
         return [
+            'printed_address.required' => 'Enter the address printed on the renewed document for lease-address verification.',
             'permit_number.required' => 'Please enter the new permit or certificate number.',
             'expiry_date.required' => 'Please enter the new expiry date shown on the renewed document.',
             'permit_file.required' => 'Please choose the new renewed document file to upload.',

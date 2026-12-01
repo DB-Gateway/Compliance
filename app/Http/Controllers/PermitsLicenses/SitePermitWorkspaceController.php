@@ -3,26 +3,37 @@
 namespace App\Http\Controllers\PermitsLicenses;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Dnd\DealerDevelopmentController;
 use App\Http\Requests\PermitsLicenses\ConfirmPermitAddressRequest;
 use App\Http\Requests\PermitsLicenses\StoreSitePermitRequest;
 use App\Http\Requests\PermitsLicenses\StoreSiteRequest;
+use App\Http\Requests\PermitsLicenses\StoreSiteSupportingDocumentsRequest;
 use App\Http\Requests\PermitsLicenses\UpdatePrerequisiteDecisionRequest;
 use App\Http\Requests\PermitsLicenses\UpdateSiteRequest;
 use App\Models\Area;
 use App\Models\BusinessPermitApplication;
 use App\Models\Company;
+use App\Models\CorporateDocument;
 use App\Models\Site;
+use App\Models\SiteFile;
 use App\Models\SitePermit;
 use App\Models\SitePrerequisiteDecision;
+use App\Services\Dnd\DealerDevelopmentPersistence;
+use App\Services\PermitsLicenses\CompanyDocumentDirectory;
+use App\Services\PermitsLicenses\CorporateDocumentRepository;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use App\Services\PermitsLicenses\PermitAddressComparator;
 use App\Services\PermitsLicenses\PermitComplianceStorage;
 use App\Services\PermitsLicenses\PermitsAuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class SitePermitWorkspaceController extends Controller
 {
@@ -156,11 +167,19 @@ class SitePermitWorkspaceController extends Controller
             ->with('success', "Site \"{$site->operating_name}\" ({$site->reference_code}) onboarded.");
     }
 
-    public function show(Request $request, Site $site, GreenPrerequisiteEvaluator $evaluator): View
-    {
+    public function show(
+        Request $request,
+        Site $site,
+        GreenPrerequisiteEvaluator $evaluator,
+        DealerDevelopmentPersistence $dndPersistence
+    ): View {
         $site->load([
             'company.currentCorporateDocuments.uploader:id,name',
             'area:id,name,code',
+            'dealerApplication',
+            'lease',
+            'projectPlan.contractors',
+            'files',
             'currentPermits.uploader:id,name',
             'currentPermits.addressReviewer:id,name',
             'permits.uploader:id,name',
@@ -174,20 +193,36 @@ class SitePermitWorkspaceController extends Controller
         ]);
 
         $evaluation = $evaluator->evaluate($site);
-        $tab = (string) $request->query('tab', 'prerequisites');
-        if (! in_array($tab, ['prerequisites', 'dti-bir', 'business-permits'], true)) {
-            $tab = 'prerequisites';
-        }
-
         $permitHistory = $site->permits->groupBy('permit_type');
         $canManageBaseline = $site->canUserManageBaselineDocs($request->user());
+        $timezone = config('compliance.sla.timezone', 'Asia/Manila');
+
+        $supportingCorporateDocs = $this->buildSupportingCorporateDocs($site, $timezone);
+        $lackingSupportingDocKeys = $site->company?->is_active
+            ? collect($supportingCorporateDocs)
+                ->where('available', false)
+                ->pluck('key')
+                ->values()
+                ->all()
+            : [];
+
+        $requestedTab = $request->query('tab');
+        $rawTab = is_string($requestedTab) ? trim($requestedTab) : '';
+        if ($rawTab === '') {
+            $activeTab = $lackingSupportingDocKeys !== [] ? 'supporting-documents' : 'permits';
+        } else {
+            $activeTab = $rawTab === 'supporting-documents' ? 'supporting-documents' : 'permits';
+        }
+
+        $dndSupportingData = $this->buildReadOnlyDndFormData($site, $dndPersistence, $timezone);
+        $permitsLayout = $this->buildPermitsLayoutData($site, $evaluation, $request, $rawTab, $timezone);
 
         return view('permits-licenses.sites.show', [
             'pageTitle' => "{$site->operating_name} — Permits",
             'site' => $site,
             'evaluation' => $evaluation,
             'permitHistory' => $permitHistory,
-            'activeTab' => $tab,
+            'activeTab' => $activeTab,
             'canManageBaseline' => $canManageBaseline,
             'companies' => Company::orderBy('legal_name')->get(['id', 'legal_name']),
             'areas' => Area::where('is_active', true)->orderBy('name')->get(['id', 'name']),
@@ -196,7 +231,20 @@ class SitePermitWorkspaceController extends Controller
             'projectTypes' => Site::PROJECT_TYPES,
             'regions' => Site::REGIONS,
             'permitTypes' => SitePermit::TYPES,
-            'currentYear' => (int) now(config('compliance.sla.timezone', 'Asia/Manila'))->year,
+            'currentYear' => (int) now($timezone)->year,
+            'supportingCorporateDocs' => $supportingCorporateDocs,
+            'lackingSupportingDocKeys' => $lackingSupportingDocKeys,
+            'dndSupportingData' => $dndSupportingData,
+            'permitSteps' => $permitsLayout['steps'],
+            'permitSections' => $permitsLayout['sections'],
+            'dndPrerequisites' => $permitsLayout['dndPrerequisites'],
+            'initialOpenPermitSection' => $permitsLayout['initialOpenSection'],
+            'lackingPermitSectionIds' => $permitsLayout['lackingSectionIds'],
+            'lackingPermitItemKeys' => $permitsLayout['lackingItemKeys'],
+            'lackingPermitItemsBySection' => $permitsLayout['lackingItemsBySection'],
+            'autoScrollLackingPermit' => $permitsLayout['autoScrollLacking'],
+            'permitsCompletedCount' => $permitsLayout['completedCount'],
+            'permitsCompletionPercent' => $permitsLayout['completionPercent'],
         ]);
     }
 
@@ -306,7 +354,11 @@ class SitePermitWorkspaceController extends Controller
         });
 
         return redirect()
-            ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'prerequisites'])
+            ->route('permits-licenses.sites.show', [
+                'site' => $site,
+                'tab' => 'permits',
+                'section' => $this->sectionForPermitType($prerequisiteKey),
+            ])
             ->with('success', (SitePermit::TYPES[$prerequisiteKey] ?? $prerequisiteKey).' applicability updated.');
     }
 
@@ -329,6 +381,7 @@ class SitePermitWorkspaceController extends Controller
             "site-permits/site-{$site->id}/{$permitType}"
         );
 
+        try {
         $permit = DB::transaction(function () use (
             $request,
             $site,
@@ -409,12 +462,10 @@ class SitePermitWorkspaceController extends Controller
 
             return $permit;
         });
-
-        $targetTab = in_array($permitType, [
-            SitePermit::TYPE_CGLI_INSURANCE,
-            SitePermit::TYPE_PERFORMANCE_BOND,
-            SitePermit::TYPE_BIR_REGISTRATION_OCN,
-        ], true) ? 'dti-bir' : 'prerequisites';
+        } catch (Throwable $exception) {
+            $storage->deleteStored($storedFile['file_path']);
+            throw $exception;
+        }
 
         $flashType = $permit->address_check_status === SitePermit::ADDRESS_MATERIAL_MISMATCH ? 'warning' : 'success';
         $flashMessage = $permit->address_check_status === SitePermit::ADDRESS_MATERIAL_MISMATCH
@@ -422,8 +473,72 @@ class SitePermitWorkspaceController extends Controller
             : "{$permit->typeLabel()} v{$permit->version_number} uploaded successfully.";
 
         return redirect()
-            ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => $targetTab])
+            ->route('permits-licenses.sites.show', [
+                'site' => $site,
+                'tab' => 'permits',
+                'section' => $this->sectionForPermitType($permitType),
+            ])
             ->with($flashType, $flashMessage);
+    }
+
+    public function storeSupportingDocuments(
+        StoreSiteSupportingDocumentsRequest $request,
+        Site $site,
+        CorporateDocumentRepository $repository
+    ): RedirectResponse {
+        $site->loadMissing('company');
+        $company = $site->company;
+        abort_unless($company !== null, 404);
+
+        $uploadedFiles = $request->file('files', []);
+        $uploadedLabels = [];
+
+        foreach (array_keys(CorporateDocument::SHARED_TYPES) as $type) {
+            $file = is_array($uploadedFiles) ? ($uploadedFiles[$type] ?? null) : null;
+            if (! $file instanceof UploadedFile) {
+                continue;
+            }
+
+            $document = $repository->upload($company, $file, ['document_type' => $type], $request);
+            $uploadedLabels[] = "{$document->typeLabel()} (v{$document->version_number})";
+        }
+
+        return redirect()
+            ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents'])
+            ->with('success', 'Uploaded '.implode(', ', $uploadedLabels)." for {$company->legal_name}.");
+    }
+
+    public function downloadSiteFile(Request $request, Site $site, SiteFile $siteFile): StreamedResponse
+    {
+        abort_unless((int) $siteFile->site_id === (int) $site->id, 404);
+
+        $filePath = (string) $siteFile->file_path;
+        abort_unless(
+            $filePath !== ''
+            && ! str_contains($filePath, '..')
+            && Str::startsWith($filePath, "dnd-sites/{$site->id}/")
+            && Storage::disk('local')->exists($filePath),
+            404
+        );
+
+        $safeName = basename(str_replace('\\', '/', $siteFile->original_file_name ?: 'document'));
+        $resolvedMime = Storage::disk('local')->mimeType($filePath) ?: ($siteFile->mime_type ?: 'application/octet-stream');
+
+        if ($request->boolean('preview') && in_array($resolvedMime, ['application/pdf', 'image/jpeg', 'image/png'], true)) {
+            return Storage::disk('local')->response($filePath, $safeName, [
+                'Content-Security-Policy' => 'sandbox',
+                'Content-Type' => $resolvedMime,
+                'Content-Disposition' => 'inline; filename="'.$safeName.'"',
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'no-store, private',
+            ], 'inline');
+        }
+
+        return Storage::disk('local')->download($filePath, $safeName, [
+            'Content-Type' => $resolvedMime,
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'no-store, private',
+        ]);
     }
 
     public function confirmPermitAddress(
@@ -462,10 +577,12 @@ class SitePermitWorkspaceController extends Controller
             );
         });
 
-        $targetTab = $sitePermit->permit_type === SitePermit::TYPE_BIR_REGISTRATION_OCN ? 'dti-bir' : 'prerequisites';
-
         return redirect()
-            ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => $targetTab])
+            ->route('permits-licenses.sites.show', [
+                'site' => $site,
+                'tab' => 'permits',
+                'section' => $this->sectionForPermitType($sitePermit->permit_type),
+            ])
             ->with('success', "Confirmed same-site address for {$sitePermit->typeLabel()} with recorded reason.");
     }
 
@@ -477,10 +594,605 @@ class SitePermitWorkspaceController extends Controller
     ): StreamedResponse {
         abort_unless((int) $sitePermit->site_id === (int) $site->id, 404);
 
+        if ($request->user()->isDnd()) {
+            abort_unless($sitePermit->is_current && filled($sitePermit->file_path) && $sitePermit->file_sha256 !== CompanyDocumentDirectory::RENEWAL_SAMPLE_SHA256, 404);
+        }
+
+        if ($request->boolean('preview')) {
+            return $storage->inline($sitePermit->file_path, $sitePermit->original_file_name);
+        }
+
         return $storage->download(
             $sitePermit->file_path,
             $sitePermit->original_file_name,
             $sitePermit->mime_type
         );
+    }
+
+    private function sectionForPermitType(string $permitType): string
+    {
+        return match ($permitType) {
+            SitePermit::TYPE_BFP_FSIC => 'bfp',
+            SitePermit::TYPE_SANITARY_PERMIT => 'sanitary',
+            SitePermit::TYPE_BUILDING_INSPECTION => 'building-inspection',
+            SitePermit::TYPE_DTI_PERMIT => 'dti',
+            SitePermit::TYPE_CGLI_INSURANCE, SitePermit::TYPE_PERFORMANCE_BOND => 'insurance',
+            SitePermit::TYPE_BIR_REGISTRATION_OCN => 'bir',
+            SitePermit::TYPE_DEALER_DENR, SitePermit::TYPE_PCO_DENR_ACCREDITATION, SitePermit::TYPE_DEALER_HWGR => 'denr',
+            default => 'prerequisites',
+        };
+    }
+
+    /**
+     * Build the 3 company-level supporting documents owned by Permits & Licenses
+     * (shown inside Documents -> Part D. Other Documents).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildSupportingCorporateDocs(Site $site, string $timezone): array
+    {
+        $currentByType = $site->company
+            ? $site->company->currentCorporateDocuments->keyBy('document_type')
+            : collect();
+
+        $rows = [];
+        foreach (CorporateDocument::SHARED_TYPES as $key => $label) {
+            /** @var CorporateDocument|null $doc */
+            $doc = $currentByType->get($key);
+            $available = $doc !== null && filled($doc->file_path) && Storage::disk('local')->exists($doc->file_path);
+
+            $rows[] = [
+                'key' => $key,
+                'label' => $label,
+                'document' => $doc,
+                'available' => $available,
+                'file_name' => $doc?->downloadName(),
+                'version' => $doc?->version_number,
+                'updated_at' => $doc?->updated_at?->timezone($timezone)->format('M d, Y'),
+                'uploader' => $doc?->uploader?->name,
+                'preview_url' => $available ? route('corporate-documents.download', [$doc, 'preview' => 1]) : null,
+                'download_url' => $available ? route('corporate-documents.download', $doc) : null,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Build read-only DND Dealer Development form data for the Supporting Documents tab.
+     *
+     * @return array<string, mixed>
+     */
+    private function buildReadOnlyDndFormData(
+        Site $site,
+        DealerDevelopmentPersistence $dndPersistence,
+        string $timezone
+    ): array {
+        $application = $site->dealerApplication;
+        $state = $application
+            ? $dndPersistence->toFormState($application)
+            : $this->fallbackDndFormState($site);
+
+        $initialFiles = $application
+            ? $dndPersistence->initialFilesMap(
+                $application,
+                fn (SiteFile $file): string => route('permits-licenses.sites.files.download', [$site, $file, 'preview' => 1])
+            )
+            : [];
+
+        $steps = array_values(array_filter(
+            DealerDevelopmentController::workflowSteps(),
+            fn (array $step) => (bool) ($step['implemented'] ?? false)
+        ));
+
+        $dealerInfoComplete = trim((string) ($state['company_name'] ?? '')) !== ''
+            && trim((string) ($state['dealer_name'] ?? '')) !== ''
+            && trim((string) ($state['proposed_location'] ?? '')) !== ''
+            && trim((string) ($state['facility_classification'] ?? '')) !== ''
+            && trim((string) ($state['facility_type'] ?? '')) !== '';
+
+        $docs = $state['documents'] ?? DealerDevelopmentController::defaultDocumentsState();
+        $documentsComplete = ($docs['business_plan']['status'] ?? '') === 'approved'
+            && ($docs['notice_of_award']['status'] ?? '') === 'received'
+            && filled($docs['notice_of_award']['award_file'] ?? '')
+            && in_array($docs['secretary_certificate']['notarization_status'] ?? '', ['notarized', 'reused'], true)
+            && filled($docs['secretary_certificate']['notarized_file'] ?? '')
+            && ($docs['other_documents']['dispatched'] ?? '') === 'yes'
+            && ($docs['dealer_agreement']['status'] ?? '') === 'executed'
+            && filled($docs['dealer_agreement']['executed_file'] ?? '');
+
+        $lease = $state['lease'] ?? DealerDevelopmentController::defaultLeaseState();
+        $leaseComplete = filled($lease['lease_contract_file'] ?? '')
+            && filled($lease['tax_declaration_file'] ?? '')
+            && filled($lease['rpt_file'] ?? '')
+            && filled($lease['site_address'] ?? '')
+            && filled($lease['city'] ?? '')
+            && filled($lease['region'] ?? '')
+            && is_numeric($lease['lot_area'] ?? null) && (float) $lease['lot_area'] > 0
+            && filled($lease['site_plan_file'] ?? '')
+            && filled($lease['start_date'] ?? '')
+            && filled($lease['end_date'] ?? '')
+            && is_numeric($lease['monthly_rent'] ?? null) && (float) $lease['monthly_rent'] > 0;
+
+        $plan = $state['project_plan'] ?? DealerDevelopmentController::defaultProjectPlanState();
+        $projectPlanComplete = filled($plan['project_type'] ?? '')
+            && filled($plan['turnover_date'] ?? '')
+            && filled($plan['building_permit_file'] ?? '')
+            && ($plan['gateway_acceptance_status'] ?? '') === 'accepted'
+            && filled($plan['certificate_of_completion_file'] ?? '');
+
+        $completedCount = ($dealerInfoComplete ? 1 : 0)
+            + ($documentsComplete ? 1 : 0)
+            + ($leaseComplete ? 1 : 0)
+            + ($projectPlanComplete ? 1 : 0);
+        $completionPercent = count($steps) > 0 ? (int) round(($completedCount / count($steps)) * 100) : 0;
+
+        $steps = array_map(function (array $step) use ($dealerInfoComplete, $documentsComplete, $leaseComplete, $projectPlanComplete): array {
+            $step['status'] = match ($step['id']) {
+                'dealer-information' => $dealerInfoComplete ? 'completed' : 'pending',
+                'documents' => $documentsComplete ? 'completed' : 'active',
+                'lease-details' => $leaseComplete ? 'completed' : 'pending',
+                'project-plan-billing' => $projectPlanComplete ? 'completed' : 'pending',
+                default => 'pending',
+            };
+
+            return $step;
+        }, $steps);
+
+        return [
+            'steps' => $steps,
+            'initialCompletedCount' => $completedCount,
+            'initialCompletion' => $completionPercent,
+            'companies' => $dndPersistence->activeCompanies(),
+            'distributors' => DealerDevelopmentController::distributorOptions(),
+            'companyDocumentsByCompany' => $dndPersistence->corporateDocumentsByCompany(),
+            'initialFiles' => $initialFiles,
+            'dealerApplicationId' => $application?->id,
+            'formState' => $state,
+            'statusDates' => [
+                'business_plan' => ['status' => 'status', 'date' => 'date', 'empty' => ''],
+                'notice_of_award' => ['status' => 'status', 'date' => 'date', 'empty' => 'pending'],
+                'secretary_certificate' => ['status' => 'notarization_status', 'date' => 'date', 'empty' => ''],
+                'other_documents' => ['status' => 'dispatched', 'date' => 'dispatched_date', 'empty' => 'not_yet'],
+                'dealer_agreement' => ['status' => 'status', 'date' => 'date', 'empty' => 'pending'],
+            ],
+            'todayDate' => now($timezone)->toDateString(),
+            'facilityClassificationOptions' => DealerDevelopmentController::facilityClassificationOptions(),
+            'facilityTypeOptions' => DealerDevelopmentController::facilityTypeOptions(),
+            'regionOptions' => DealerDevelopmentController::regionOptions(),
+            'projectTypeOptions' => DealerDevelopmentController::projectTypeOptions(),
+            'ocularInspectionCompleted' => DealerDevelopmentController::isOcularInspectionCompleted($plan['ocular_inspection_status'] ?? null),
+            'architecturalApprovalOptions' => DealerDevelopmentController::architecturalApprovalOptions(),
+            'engineeringDisciplines' => DealerDevelopmentController::engineeringDisciplines(),
+        ];
+    }
+
+    /**
+     * Synthesize DND form state for existing operating sites that were onboarded without a DealerApplication.
+     *
+     * @return array<string, mixed>
+     */
+    private function fallbackDndFormState(Site $site): array
+    {
+        $classification = match ($site->facility_classification) {
+            '3S' => '3S (Sales, Service, Spare Parts)',
+            '4S' => '4S (Sales, Service, Spare Parts, Body & Paint)',
+            '2S' => '2S (Service & Spare Parts)',
+            '1S' => '1S (Sales Showroom Only)',
+            default => (string) ($site->facility_classification ?? ''),
+        };
+
+        $facilityType = match ($site->facility_type) {
+            Site::FACILITY_TYPE_SATELLITE => 'Satellite Dealership',
+            Site::FACILITY_TYPE_MAIN => 'Main Dealership',
+            default => (string) ($site->facility_type ?? ''),
+        };
+
+        $lease = DealerDevelopmentController::defaultLeaseState();
+        $lease['site_address'] = (string) ($site->lease_reference_address ?? '');
+        $lease['city'] = (string) ($site->city ?? '');
+        $lease['region'] = (string) ($site->region ?? '');
+
+        $projectPlan = DealerDevelopmentController::defaultProjectPlanState();
+        $projectPlan['project_type'] = (string) ($site->project_type ?? '');
+
+        return [
+            'id' => null,
+            'reference_code' => $site->reference_code,
+            'dealer_name' => $site->operating_name,
+            'company_id' => (string) $site->company_id,
+            'company_name' => (string) ($site->company?->legal_name ?? ''),
+            'proposed_location' => (string) ($site->lease_reference_address ?? ''),
+            'facility_classification' => $classification,
+            'facility_type' => $facilityType,
+            'remarks' => '',
+            'documents' => DealerDevelopmentController::defaultDocumentsState(),
+            'lease' => $lease,
+            'project_plan' => $projectPlan,
+            'status' => 'incomplete',
+            'saved_at' => null,
+        ];
+    }
+
+    /**
+     * Build the Business Permit Requirements sections & stepper state for the Permits tab
+     * matching the previous dealership permits layout.
+     *
+     * @param  array<string, mixed>  $evaluation
+     * @return array<string, mixed>
+     */
+    private function buildPermitsLayoutData(
+        Site $site,
+        array $evaluation,
+        Request $request,
+        string $rawTab,
+        string $timezone
+    ): array {
+        $filesById = $site->files->keyBy('id');
+        $lease = $site->lease;
+        $plan = $site->projectPlan;
+
+        $dndFileIds = [
+            SitePermit::TYPE_LEASE_CONTRACT => $lease?->lease_contract_file_id,
+            SitePermit::TYPE_TAX_DECLARATION => $lease?->tax_declaration_file_id,
+            SitePermit::TYPE_RPT_DOCUMENT => $lease?->rpt_file_id,
+            SitePermit::TYPE_BUILDING_PERMIT => $plan?->building_permit_file_id,
+            SitePermit::TYPE_OCCUPANCY_PERMIT => $plan?->occupancy_permit_file_id,
+        ];
+
+        $dndPrerequisites = [];
+        $prereqCompleteCount = 0;
+        $prereqStartedCount = 0;
+
+        foreach (SitePermit::DND_HANDOFF_TYPES as $key) {
+            $evalItem = $evaluation['items'][$key] ?? null;
+            /** @var SitePermit|null $permit */
+            $permit = $evalItem['permit'] ?? null;
+            $dndFileId = $dndFileIds[$key] ?? null;
+            /** @var SiteFile|null $dndFile */
+            $dndFile = $dndFileId ? $filesById->get($dndFileId) : null;
+
+            $hasDndFile = $dndFile !== null && filled($dndFile->file_path) && Storage::disk('local')->exists($dndFile->file_path);
+            $hasPermitFile = $permit !== null && filled($permit->file_path) && Storage::disk('local')->exists($permit->file_path);
+            $isAvailable = $hasPermitFile || $hasDndFile || $permit !== null;
+            $isNa = ($evalItem['status'] ?? null) === 'not_applicable';
+
+            if ($isNa || ($permit !== null && ($evalItem['passes_gate'] ?? false)) || ($permit === null && $hasDndFile)) {
+                $prereqCompleteCount++;
+            }
+            if ($isAvailable || $isNa || ($evalItem['status'] ?? null) === 'expired') {
+                $prereqStartedCount++;
+            }
+
+            $fileName = $permit?->original_file_name ?: $dndFile?->original_file_name;
+            $uploadedAt = $permit?->created_at?->timezone($timezone)->format('M d, Y')
+                ?: $dndFile?->created_at?->timezone($timezone)->format('M d, Y');
+
+            $previewUrl = null;
+            $downloadUrl = null;
+            if ($hasPermitFile) {
+                $previewUrl = route('permits-licenses.sites.permits.download', [$site, $permit, 'preview' => 1]);
+                $downloadUrl = route('permits-licenses.sites.permits.download', [$site, $permit]);
+            } elseif ($hasDndFile) {
+                $previewUrl = route('permits-licenses.sites.files.download', [$site, $dndFile, 'preview' => 1]);
+                $downloadUrl = route('permits-licenses.sites.files.download', [$site, $dndFile]);
+            }
+
+            $dndPrerequisites[] = [
+                'key' => $key,
+                'label' => SitePermit::TYPES[$key] ?? $key,
+                'available' => $isAvailable,
+                'is_not_applicable' => $isNa,
+                'file_name' => $fileName,
+                'uploaded_at' => $uploadedAt,
+                'preview_url' => $previewUrl,
+                'download_url' => $downloadUrl,
+                'permit' => $permit,
+                'eval' => $evalItem,
+            ];
+        }
+
+        $prereqStatus = match (true) {
+            $prereqCompleteCount === count(SitePermit::DND_HANDOFF_TYPES) => 'completed',
+            $prereqStartedCount > 0 => 'incomplete',
+            default => 'pending',
+        };
+
+        $sections = [
+            [
+                'id' => 'bfp',
+                'step_label' => 'BFP',
+                'title' => 'BFP / FSIC (Fire Safety Inspection Certificate)',
+                'icon' => 'shield',
+                'items' => [
+                    [
+                        'key' => SitePermit::TYPE_BFP_FSIC,
+                        'title' => 'BFP / FSIC (Fire Safety Inspection Certificate)',
+                        'document' => 'BFP / FSIC',
+                        'number_label' => 'BFP / FSIC Number',
+                        'has_expiry' => true,
+                        'expiry_required' => true,
+                        'address_checked' => true,
+                        'is_green_gate' => true,
+                        'icon' => 'shield',
+                    ],
+                ],
+            ],
+            [
+                'id' => 'sanitary',
+                'step_label' => 'Sanitary',
+                'title' => 'Sanitary Permit',
+                'icon' => 'droplets',
+                'items' => [
+                    [
+                        'key' => SitePermit::TYPE_SANITARY_PERMIT,
+                        'title' => 'Sanitary Permit',
+                        'document' => 'Sanitary Permit',
+                        'number_label' => 'Sanitary Permit Number',
+                        'has_expiry' => true,
+                        'expiry_required' => true,
+                        'address_checked' => true,
+                        'is_green_gate' => true,
+                        'icon' => 'droplets',
+                    ],
+                ],
+            ],
+            [
+                'id' => 'building-inspection',
+                'step_label' => 'Building Inspection',
+                'title' => 'Building Inspection Certificate',
+                'icon' => 'building-2',
+                'items' => [
+                    [
+                        'key' => SitePermit::TYPE_BUILDING_INSPECTION,
+                        'title' => 'Building Inspection Certificate',
+                        'document' => 'Building Inspection Certificate',
+                        'number_label' => 'Certificate Number',
+                        'has_expiry' => true,
+                        'expiry_required' => false,
+                        'address_checked' => true,
+                        'is_green_gate' => true,
+                        'icon' => 'building-2',
+                    ],
+                ],
+            ],
+            [
+                'id' => 'dti',
+                'step_label' => 'DTI',
+                'title' => 'DTI Permit & Accreditation Rating',
+                'icon' => 'clipboard-check',
+                'items' => [
+                    [
+                        'key' => SitePermit::TYPE_DTI_PERMIT,
+                        'title' => 'DTI Permit & Accreditation Rating',
+                        'document' => 'DTI Permit',
+                        'number_label' => 'DTI Permit Number',
+                        'has_expiry' => true,
+                        'expiry_required' => true,
+                        'address_checked' => true,
+                        'is_green_gate' => true,
+                        'has_star_rating' => true,
+                        'icon' => 'clipboard-check',
+                    ],
+                ],
+            ],
+            [
+                'id' => 'insurance',
+                'step_label' => 'Insurance',
+                'title' => 'Insurance',
+                'icon' => 'shield',
+                'items' => [
+                    [
+                        'key' => SitePermit::TYPE_CGLI_INSURANCE,
+                        'title' => 'Comprehensive General Liability Insurance (CGLI)',
+                        'document' => 'CGLI Policy',
+                        'number_label' => 'CGLI Policy Number',
+                        'has_expiry' => true,
+                        'expiry_required' => true,
+                        'address_checked' => false,
+                        'is_green_gate' => false,
+                        'dti_sub_key' => 'cgli',
+                        'icon' => 'shield',
+                    ],
+                    [
+                        'key' => SitePermit::TYPE_PERFORMANCE_BOND,
+                        'title' => 'Performance Bond (5-Star DTI Renewal)',
+                        'document' => 'Performance Bond',
+                        'number_label' => 'Bond Policy Number',
+                        'has_expiry' => true,
+                        'expiry_required' => true,
+                        'address_checked' => false,
+                        'is_green_gate' => false,
+                        'dti_sub_key' => 'performance_bond',
+                        'icon' => 'shield',
+                    ],
+                ],
+            ],
+            [
+                'id' => 'bir',
+                'step_label' => 'BIR',
+                'title' => 'Site BIR Registration (OCN & TIN)',
+                'icon' => 'landmark',
+                'items' => [
+                    [
+                        'key' => SitePermit::TYPE_BIR_REGISTRATION_OCN,
+                        'title' => 'BIR OCN / Certificate of Registration & Branch TIN',
+                        'document' => 'BIR Certificate of Registration',
+                        'number_label' => 'BIR Official Certificate Number (OCN)',
+                        'has_expiry' => false,
+                        'expiry_required' => false,
+                        'address_checked' => true,
+                        'is_green_gate' => false,
+                        'is_bir' => true,
+                        'icon' => 'landmark',
+                    ],
+                ],
+            ],
+            [
+                'id' => 'denr',
+                'step_label' => 'DENR',
+                'title' => 'DENR',
+                'icon' => 'compass',
+                'items' => [
+                    [
+                        'key' => SitePermit::TYPE_DEALER_DENR,
+                        'title' => 'Dealer DENR Certificate',
+                        'document' => 'Dealer DENR Certificate',
+                        'number_label' => 'DENR Certificate Number',
+                        'has_expiry' => true,
+                        'expiry_required' => false,
+                        'address_checked' => true,
+                        'is_green_gate' => true,
+                        'icon' => 'award',
+                    ],
+                    [
+                        'key' => SitePermit::TYPE_PCO_DENR_ACCREDITATION,
+                        'title' => 'PCO DENR Certificate of Accreditation (COA)',
+                        'document' => 'PCO DENR COA',
+                        'number_label' => 'PCO COA Number',
+                        'has_expiry' => true,
+                        'expiry_required' => true,
+                        'address_checked' => true,
+                        'is_green_gate' => true,
+                        'is_pco' => true,
+                        'icon' => 'award',
+                    ],
+                    [
+                        'key' => SitePermit::TYPE_DEALER_HWGR,
+                        'title' => 'Dealer DENR Hazardous Waste Generator Registration (HWGR)',
+                        'document' => 'DENR HWGR Certificate',
+                        'number_label' => 'HWGR Registration Number',
+                        'has_expiry' => true,
+                        'expiry_required' => false,
+                        'address_checked' => true,
+                        'is_green_gate' => true,
+                        'icon' => 'compass',
+                    ],
+                ],
+            ],
+        ];
+
+        $steps = [
+            [
+                'id' => 'prerequisites',
+                'label' => 'Prerequisites',
+                'anchor' => 'section-prerequisites',
+                'status' => $prereqStatus,
+            ],
+        ];
+
+        $lackingItemKeys = [];
+        $lackingSectionIds = [];
+        $lackingItemsBySection = [];
+
+        foreach ($sections as &$section) {
+            $itemStatuses = [];
+            $sectionLacking = [];
+            foreach ($section['items'] as &$item) {
+                $key = $item['key'];
+                if ($item['is_green_gate']) {
+                    $evalItem = $evaluation['items'][$key];
+                    $item['eval'] = $evalItem;
+                    $item['permit'] = $evalItem['permit'];
+                    $item['status'] = $evalItem['status'];
+                } elseif (! empty($item['is_bir'])) {
+                    $bir = $evaluation['site_bir'];
+                    $item['eval'] = null;
+                    $item['permit'] = $bir['permit'];
+                    $item['status'] = $bir['status'] === 'recorded' ? 'valid' : $bir['status'];
+                } else {
+                    $subKey = $item['dti_sub_key'];
+                    $sub = $evaluation['dti_renewal'][$subKey];
+                    $item['eval'] = null;
+                    $item['dti_sub'] = $sub;
+                    $item['permit'] = $sub['permit'];
+                    $item['status'] = $sub['status'];
+                }
+
+                $isAutoNa = (bool) ($item['eval']['is_auto_resolved'] ?? false);
+                $isNonRequiredDtiSub = ! empty($item['dti_sub_key'])
+                    && ! ($item['dti_sub']['required'] ?? false);
+                $item['is_lacking'] = ! $isAutoNa
+                    && ! $isNonRequiredDtiSub
+                    && $item['status'] !== 'not_applicable'
+                    && in_array($item['status'], ['missing', 'undecided', 'expired', 'incomplete', 'rating_needed'], true);
+
+                if ($item['is_lacking']) {
+                    $lackingItemKeys[] = $key;
+                    $sectionLacking[] = $key;
+                }
+
+                $itemStatuses[] = $item['status'];
+            }
+            unset($item);
+
+            if ($sectionLacking !== []) {
+                $lackingSectionIds[] = $section['id'];
+                $lackingItemsBySection[$section['id']] = $sectionLacking;
+            }
+
+            $allDone = collect($itemStatuses)->every(fn (string $s): bool => in_array($s, ['valid', 'not_applicable'], true));
+            $hasActivity = collect($itemStatuses)->contains(fn (string $s): bool => in_array($s, ['valid', 'not_applicable', 'expired', 'address_pending', 'incomplete', 'rating_needed'], true));
+
+            $section['status'] = $allDone ? 'completed' : ($hasActivity ? 'incomplete' : 'pending');
+            $steps[] = [
+                'id' => $section['id'],
+                'label' => $section['step_label'],
+                'anchor' => 'section-'.$section['id'],
+                'status' => $section['status'],
+            ];
+        }
+        unset($section);
+
+        $latestBp = $site->businessPermitApplications->first();
+        $bpStatus = match (true) {
+            $latestBp !== null && $latestBp->isIssued() && $latestBp->isAddressCleared() => 'completed',
+            $latestBp !== null => 'incomplete',
+            default => 'pending',
+        };
+        $steps[] = [
+            'id' => 'business-permit',
+            'label' => 'Business Permit',
+            'anchor' => 'section-business-permit',
+            'status' => $bpStatus,
+        ];
+
+        $completedCount = collect($steps)->where('status', 'completed')->count();
+        $completionPercent = count($steps) > 0 ? (int) round(($completedCount / count($steps)) * 100) : 0;
+
+        $validStepIds = array_column($steps, 'id');
+        $requestedSection = (string) $request->query('section', '');
+        $oldPermitType = (string) $request->old('permit_type', '');
+        $initialOpenSection = null;
+        $autoScrollLacking = false;
+
+        if ($oldPermitType !== '' && $request->session()->get('errors')?->getBag('uploadSitePermit')->any()) {
+            $initialOpenSection = $this->sectionForPermitType($oldPermitType);
+        } elseif ($request->session()->get('errors')?->getBag('startBusinessPermit')->any() || $rawTab === 'business-permits') {
+            $initialOpenSection = 'business-permit';
+        } elseif ($requestedSection !== '' && in_array($requestedSection, $validStepIds, true)) {
+            $initialOpenSection = $requestedSection;
+        } elseif ($rawTab === 'dti-bir') {
+            $initialOpenSection = 'dti';
+        } elseif ($rawTab === 'prerequisites') {
+            $initialOpenSection = 'prerequisites';
+        } elseif ($lackingSectionIds !== []) {
+            $initialOpenSection = $lackingSectionIds[0];
+            $autoScrollLacking = true;
+        }
+
+        return [
+            'steps' => $steps,
+            'sections' => $sections,
+            'dndPrerequisites' => $dndPrerequisites,
+            'bpStatus' => $bpStatus,
+            'initialOpenSection' => $initialOpenSection,
+            'lackingSectionIds' => $lackingSectionIds,
+            'lackingItemKeys' => $lackingItemKeys,
+            'lackingItemsBySection' => $lackingItemsBySection,
+            'autoScrollLacking' => $autoScrollLacking,
+            'completedCount' => $completedCount,
+            'completionPercent' => $completionPercent,
+        ];
     }
 }

@@ -85,11 +85,10 @@ class PermitComplianceStorage
         );
 
         $safeName = $this->sanitizeOriginalFilename($originalName);
-        $resolvedMime = filled($mimeType)
-            ? $mimeType
-            : (Storage::disk('local')->mimeType($filePath) ?: 'application/octet-stream');
-
+        $resolvedMime = Storage::disk('local')->mimeType($filePath);
+        abort_unless(in_array($resolvedMime, ['application/pdf', 'image/jpeg', 'image/png'], true), 415);
         $headers = [
+            'Content-Security-Policy' => "sandbox",
             'Content-Type' => $resolvedMime,
             'Content-Disposition' => 'inline; filename="'.$safeName.'"',
             'X-Content-Type-Options' => 'nosniff',
@@ -139,5 +138,18 @@ class PermitComplianceStorage
         $clean = preg_replace('/[^\w.\-\s()]+/u', '_', $clean) ?: 'document';
 
         return Str::limit(trim($clean), 200, '');
+    }
+
+    public function deleteStored(?string $filePath): void
+    {
+        if (! is_string($filePath) || $filePath === '' || str_contains($filePath, '..')) {
+            return;
+        }
+
+        if (! Str::startsWith($filePath, self::ROOT_DIRECTORY.'/')) {
+            return;
+        }
+
+        Storage::disk('local')->delete($filePath);
     }
 }

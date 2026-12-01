@@ -4,14 +4,15 @@ use App\Http\Controllers\Admin\AdministrationController;
 use App\Http\Controllers\Admin\AreaBranchController;
 use App\Http\Controllers\Admin\UserManagementController;
 use App\Http\Controllers\Auth\ChangePasswordController;
+use App\Http\Controllers\Bir\SupportingDocumentsController as BirSupportingDocumentsController;
 use App\Http\Controllers\ComplianceShellController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Dnd\DealerDevelopmentController;
 use App\Http\Controllers\NotificationsController;
 use App\Http\Controllers\PermitsLicenses\BusinessPermitController;
 use App\Http\Controllers\PermitsLicenses\CorporateDocumentController;
+use App\Http\Controllers\PermitsLicenses\DealerComplianceDirectoryController;
 use App\Http\Controllers\PermitsLicenses\DocumentRenewalController;
-use App\Http\Controllers\PermitsLicenses\PrototypeWorkspaceController;
 use App\Http\Controllers\PermitsLicenses\SitePermitWorkspaceController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
@@ -97,31 +98,71 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
 
     /*
     |--------------------------------------------------------------------------
+    | BIR — Supporting Documents (Synced with DND Dealers)
+    |--------------------------------------------------------------------------
+    */
+
+    Route::middleware('role:bir,system_admin')
+        ->prefix('bir')
+        ->name('bir.')
+        ->group(function () {
+            Route::get('/supporting-documents', [BirSupportingDocumentsController::class, 'index'])
+                ->name('supporting-documents.index');
+
+            Route::get('/supporting-documents/{dealerApplication}', [BirSupportingDocumentsController::class, 'show'])
+                ->whereNumber('dealerApplication')
+                ->name('supporting-documents.show');
+
+            Route::post('/supporting-documents/{dealerApplication}', [BirSupportingDocumentsController::class, 'storeSupportingDocument'])
+                ->whereNumber('dealerApplication')
+                ->name('supporting-documents.store');
+
+            Route::get('/supporting-documents/{dealerApplication}/files/{siteFile}/download', [BirSupportingDocumentsController::class, 'downloadFile'])
+                ->whereNumber(['dealerApplication', 'siteFile'])
+                ->name('supporting-documents.files.download');
+        });
+
+    /*
+    |--------------------------------------------------------------------------
     | Permits & Licenses (SPEC-003)
     |--------------------------------------------------------------------------
     */
+
+    Route::middleware(['feature:permits_licenses', 'role:permits_licenses,dnd,system_admin'])
+        ->prefix('permits-licenses')
+        ->name('permits-licenses.')
+        ->group(function () {
+            Route::get('/company-documents', [CorporateDocumentController::class, 'directory'])
+                ->name('company-documents.index');
+
+            Route::get('/company-documents/{company}', [CorporateDocumentController::class, 'show'])->whereNumber('company')
+                ->name('company-documents.show');
+
+            Route::get('/company-documents/gfmc/secretary-certificate', [CorporateDocumentController::class, 'certificate'])
+                ->name('company-documents.secretary-certificate');
+
+            Route::get('/sites/{site}/permits/{sitePermit}/download', [SitePermitWorkspaceController::class, 'downloadPermit'])
+                ->name('sites.permits.download');
+
+            Route::get('/sites/{site}/business-permits/{application}/files/{fileType}', [BusinessPermitController::class, 'downloadFile'])
+                ->name('sites.business-permits.download');
+        });
 
     Route::middleware(['feature:permits_licenses', 'role:permits_licenses,system_admin'])
         ->prefix('permits-licenses')
         ->name('permits-licenses.')
         ->group(function () {
-            Route::get('/dashboard', [PrototypeWorkspaceController::class, 'dashboard'])
+            Route::get('/dashboard', [DashboardController::class, 'permits'])
                 ->name('dashboard');
 
-            Route::get('/company-documents', [PrototypeWorkspaceController::class, 'companyDocumentsIndex'])
-                ->name('company-documents.index');
+            Route::post('/company-documents/{company}', [CorporateDocumentController::class, 'store'])->whereNumber('company')
+                ->name('company-documents.store');
 
-            Route::get('/company-documents/gfmc/secretary-certificate', [PrototypeWorkspaceController::class, 'secretaryCertificate'])
-                ->name('company-documents.secretary-certificate');
-
-            Route::get('/company-documents/{companyKey}', [PrototypeWorkspaceController::class, 'companyDocumentsShow'])
-                ->name('company-documents.show');
-
-            Route::get('/dealer-compliance', [PrototypeWorkspaceController::class, 'dealerComplianceIndex'])
+            Route::get('/dealer-compliance', DealerComplianceDirectoryController::class)
                 ->name('dealer-compliance.index');
 
-            Route::get('/dealer-compliance/{dealerKey}', [PrototypeWorkspaceController::class, 'dealerComplianceShow'])
-                ->name('dealer-compliance.show');
+            Route::get('/dealer-compliance/{site}', [SitePermitWorkspaceController::class, 'show'])
+                ->whereNumber('site')->name('dealer-compliance.show');
 
             Route::get('/renewals', [DocumentRenewalController::class, 'index'])
                 ->name('renewals.index');
@@ -134,9 +175,6 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
 
             Route::get('/renewals/sites/{site}/{documentType}/file', [DocumentRenewalController::class, 'file'])
                 ->name('renewals.document.file');
-
-            Route::get('/renewals/{renewalKey}', [PrototypeWorkspaceController::class, 'renewalsShow'])
-                ->name('renewals.show');
 
             Route::get('/corporate-documents', [CorporateDocumentController::class, 'index'])
                 ->name('corporate-documents.index');
@@ -165,11 +203,15 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
             Route::post('/sites/{site}/permits', [SitePermitWorkspaceController::class, 'storePermit'])
                 ->name('sites.permits.store');
 
+            Route::post('/sites/{site}/supporting-documents', [SitePermitWorkspaceController::class, 'storeSupportingDocuments'])
+                ->name('sites.supporting-documents.store');
+
+            Route::get('/sites/{site}/files/{siteFile}/download', [SitePermitWorkspaceController::class, 'downloadSiteFile'])
+                ->whereNumber('siteFile')
+                ->name('sites.files.download');
+
             Route::post('/sites/{site}/permits/{sitePermit}/confirm-address', [SitePermitWorkspaceController::class, 'confirmPermitAddress'])
                 ->name('sites.permits.confirm-address');
-
-            Route::get('/sites/{site}/permits/{sitePermit}/download', [SitePermitWorkspaceController::class, 'downloadPermit'])
-                ->name('sites.permits.download');
 
             Route::post('/sites/{site}/business-permits', [BusinessPermitController::class, 'store'])
                 ->name('sites.business-permits.store');
@@ -192,11 +234,9 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
             Route::post('/sites/{site}/business-permits/{application}/ctc', [BusinessPermitController::class, 'recordCtc'])
                 ->name('sites.business-permits.ctc');
 
-            Route::get('/sites/{site}/business-permits/{application}/files/{fileType}', [BusinessPermitController::class, 'downloadFile'])
-                ->name('sites.business-permits.download');
         });
 
-    Route::middleware(['feature:permits_licenses', 'role:permits_licenses,dnd,system_admin'])
+    Route::middleware(['feature:permits_licenses', 'role:permits_licenses,dnd,bir,system_admin'])
         ->get('/corporate-documents/{corporateDocument}/download', [CorporateDocumentController::class, 'download'])
         ->name('corporate-documents.download');
 
@@ -231,8 +271,6 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
             Route::get('/renewals', fn () => redirect()->route('permits-licenses.renewals.index'))
                 ->name('renewals.index');
 
-            Route::get('/renewals/{renewalKey}', fn (string $renewalKey) => redirect()->route('permits-licenses.renewals.show', $renewalKey))
-                ->name('renewals.show');
         });
 
     /*

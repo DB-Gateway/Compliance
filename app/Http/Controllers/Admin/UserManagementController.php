@@ -72,6 +72,7 @@ class UserManagementController extends Controller
                 'system_admins' => User::where('system_role', User::ROLE_SYSTEM_ADMIN)->count(),
                 'dnd' => User::where('system_role', User::ROLE_DND)->count(),
                 'permits_licenses' => User::where('system_role', User::ROLE_PERMITS_LICENSES)->count(),
+                'bir' => User::where('system_role', User::ROLE_BIR)->count(),
                 'password_change_required' => User::where('must_change_password', true)->count(),
             ],
         ]);
@@ -137,6 +138,16 @@ class UserManagementController extends Controller
                 'permits.officer',
                 User::ROLE_PERMITS_LICENSES,
                 'Permits And Licenses',
+                '',
+                '',
+                'active',
+            ], escape: '');
+
+            fputcsv($file, [
+                'BIR Compliance Officer',
+                'bir.officer',
+                User::ROLE_BIR,
+                User::defaultDepartmentForRole(User::ROLE_BIR),
                 '',
                 '',
                 'active',

@@ -1,0 +1,329 @@
+<?php
+
+namespace Tests\Feature\PermitsLicenses;
+
+use App\Models\Company;
+use App\Models\CorporateDocument;
+use App\Models\DealerApplication;
+use App\Models\Site;
+use App\Models\SiteFile;
+use App\Models\SitePermit;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class SitePermitsSplitViewTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createDndSiteWithFiles(User $dnd, Company $company): array
+    {
+        $pdfBytes = "%PDF-1.4\nTest DND PDF\n%%EOF";
+
+        $payload = json_encode([
+            'submit_action' => 'draft',
+            'section' => 'lease-details',
+            'company_id' => (string) $company->id,
+            'company_name' => $company->legal_name,
+            'dealer_name' => 'Gateway Lipa Flagship',
+            'proposed_location' => 'Brgy. Marawoy, Lipa City, Batangas',
+            'facility_classification' => '3S (Sales, Service, Spare Parts)',
+            'facility_type' => 'Main Dealership',
+            'documents' => [
+                'business_plan' => [
+                    'status' => 'approved',
+                    'final_plan_file' => 'lipa-bp.pdf',
+                ],
+                'notice_of_award' => [
+                    'status' => 'received',
+                    'award_file' => 'lipa-noa.pdf',
+                ],
+                'secretary_certificate' => [
+                    'signatory_name' => 'Maria Santos',
+                    'notarization_status' => 'notarized',
+                    'notarized_file' => 'lipa-sec-cert.pdf',
+                ],
+                'other_documents' => [
+                    'dispatched' => 'not_yet',
+                ],
+                'dealer_agreement' => [
+                    'status' => 'executed',
+                    'executed_file' => 'lipa-da.pdf',
+                ],
+            ],
+            'lease' => [
+                'lease_contract_file' => 'lipa-lease.pdf',
+                'tax_declaration_file' => 'lipa-taxdec.pdf',
+                'rpt_file' => 'lipa-rpt.pdf',
+                'site_address' => 'Km. 72 Laurel Hwy, Brgy. Marawoy, Lipa City 4217',
+                'lot_area' => '4500',
+                'city' => 'Lipa City',
+                'region' => 'South Luzon',
+                'start_date' => '2026-01-01',
+                'end_date' => '2031-01-01',
+                'monthly_rent' => '450000',
+            ],
+        ], JSON_THROW_ON_ERROR);
+
+        $this->actingAs($dnd)
+            ->post(route('dnd.dealer-development.store'), [
+                'payload' => $payload,
+                'files' => [
+                    'bp_final_file_input' => UploadedFile::fake()->createWithContent('lipa-bp.pdf', $pdfBytes),
+                    'lease_contract_file_input' => UploadedFile::fake()->createWithContent('lipa-lease.pdf', $pdfBytes),
+                ],
+            ])
+            ->assertRedirect();
+
+        $application = DealerApplication::with('site.files', 'site.lease')->latest('id')->firstOrFail();
+
+        return [$application, $application->site, $pdfBytes];
+    }
+
+    public function test_supporting_documents_tab_shows_readonly_dnd_form_with_auto_open_documents_and_three_corporate_uploads(): void
+    {
+        Storage::fake('local');
+        $dnd = User::factory()->dnd()->create();
+        $permits = User::factory()->permitsLicenses()->create();
+        $company = Company::create([
+            'legal_name' => 'Gateway South Luzon Motors Corp.',
+            'legal_address' => 'Lipa City, Batangas',
+            'document_acronym' => 'GSLMC',
+        ]);
+
+        [$application, $site, $pdfBytes] = $this->createDndSiteWithFiles($dnd, $company);
+
+        // Supporting Documents tab renders readonly DND form with Documents auto-opened and 3 Part D upload inputs
+        $response = $this->actingAs($permits)
+            ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']))
+            ->assertOk()
+            ->assertSee('Supporting Documents')
+            ->assertSee('Permits')
+            ->assertSee('Dealer Development Requirements')
+            ->assertSee('Part D. Other Documents')
+            ->assertSee('VAT Registration (Form 2303)')
+            ->assertSee('SEC Registration')
+            ->assertSee('General Information Sheet (GIS)')
+            ->assertSee('name="files[vat_2303]"', false)
+            ->assertSee('name="files[sec_registration]"', false)
+            ->assertSee('name="files[gis]"', false)
+            ->assertSee('aria-controls="documents-content" aria-expanded="true"', false)
+            ->assertSee('aria-controls="dealer-information-content" aria-expanded="false"', false)
+            ->assertSee('aria-controls="lease-details-content" aria-expanded="false"', false)
+            ->assertSee('aria-controls="project-plan-billing-content" aria-expanded="false"', false)
+            ->assertDontSee('Save and Continue')
+            ->assertDontSee('Register New Company')
+            ->assertDontSee('id="bp_final_file_input"', false)
+            ->assertDontSee('id="lease_contract_file_input"', false);
+
+        // Permits user can preview & download DND-uploaded SiteFile belonging to this site
+        $leaseFile = $site->files()->where('context', 'lease_contract_file_input')->firstOrFail();
+        $this->actingAs($permits)
+            ->get(route('permits-licenses.sites.files.download', [$site, $leaseFile, 'preview' => 1]))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')
+            ->assertStreamedContent($pdfBytes);
+
+        // Cross-site SiteFile access is rejected with 404
+        $otherSite = Site::create([
+            'reference_code' => 'SITE-2026-999',
+            'company_id' => $company->id,
+            'operating_name' => 'Other Site',
+            'origin_type' => Site::ORIGIN_EXISTING_OPERATING,
+            'facility_type' => Site::FACILITY_TYPE_MAIN,
+            'facility_classification' => '3S',
+            'lease_reference_address' => 'Elsewhere',
+        ]);
+        $this->actingAs($permits)
+            ->get(route('permits-licenses.sites.files.download', [$otherSite, $leaseFile]))
+            ->assertNotFound();
+
+        // Clicking dealer with no corporate docs auto-opens Supporting Documents with all 3 lacking upload markers
+        $this->actingAs($permits)
+            ->get(route('permits-licenses.sites.show', $site))
+            ->assertOk()
+            ->assertViewHas('activeTab', 'supporting-documents')
+            ->assertViewHas('lackingSupportingDocKeys', ['vat_2303', 'sec_registration', 'gis'])
+            ->assertSee('class="pl-part-toast"', false)
+            ->assertSee('Lacking documents:')
+            ->assertSee('data-lacking-upload="vat_2303"', false)
+            ->assertSee('data-lacking-upload="sec_registration"', false)
+            ->assertSee('data-lacking-upload="gis"', false);
+
+        // Uploading only VAT 2303 leaves only SEC Registration and GIS marked lacking
+        $vatBytes = "%PDF-1.4\nVAT 2303\n%%EOF";
+        $this->actingAs($permits)
+            ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+                'files' => [
+                    'vat_2303' => UploadedFile::fake()->createWithContent('vat2303.pdf', $vatBytes),
+                ],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($permits)
+            ->get(route('permits-licenses.sites.show', $site))
+            ->assertOk()
+            ->assertViewHas('activeTab', 'supporting-documents')
+            ->assertViewHas('lackingSupportingDocKeys', ['sec_registration', 'gis'])
+            ->assertDontSee('data-lacking-upload="vat_2303"', false)
+            ->assertSee('data-lacking-upload="sec_registration"', false)
+            ->assertSee('data-lacking-upload="gis"', false);
+
+        // Upload remaining 2 supporting docs -> all 3 complete
+        $secBytes = "%PDF-1.4\nSEC Reg\n%%EOF";
+        $gisBytes = "%PDF-1.4\nGIS 2026\n%%EOF";
+
+        $this->actingAs($permits)
+            ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+                'files' => [
+                    'sec_registration' => UploadedFile::fake()->createWithContent('sec.pdf', $secBytes),
+                    'gis' => UploadedFile::fake()->createWithContent('gis.pdf', $gisBytes),
+                ],
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']));
+
+        $this->assertSame(3, CorporateDocument::where('company_id', $company->id)->where('is_current', true)->count());
+
+        // Reloading Supporting Documents shows all 3 as On File (3/3) and none marked lacking
+        $this->actingAs($permits)
+            ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']))
+            ->assertOk()
+            ->assertSee('On File · v1')
+            ->assertSee('3/3')
+            ->assertViewHas('lackingSupportingDocKeys', [])
+            ->assertDontSee('data-lacking-upload=', false);
+
+        // Clicking dealer now that supporting docs are complete auto-opens Permits tab on first lacking permit section (BFP)
+        $this->actingAs($permits)
+            ->get(route('permits-licenses.sites.show', $site))
+            ->assertOk()
+            ->assertViewHas('activeTab', 'permits')
+            ->assertViewHas('initialOpenPermitSection', 'bfp')
+            ->assertViewHas('autoScrollLackingPermit', true)
+            ->assertSee('aria-controls="bfp-content" aria-expanded="true"', false)
+            ->assertSee('class="pl-part-toast"', false)
+            ->assertSee('Upload BFP / FSIC below to complete this requirement.')
+            ->assertSee('data-lacking-upload="bfp_fsic"', false);
+
+        // DND edit page now sees the 3 uploaded corporate documents for that company
+        $this->actingAs($dnd)
+            ->get(route('dnd.dealer-development.edit', $application))
+            ->assertOk()
+            ->assertViewHas('companyDocumentsByCompany', fn (array $map): bool => count($map[$company->id] ?? []) === 3);
+    }
+
+    public function test_supporting_documents_upload_enforces_roles_allowed_keys_and_active_company(): void
+    {
+        Storage::fake('local');
+        $dnd = User::factory()->dnd()->create();
+        $permits = User::factory()->permitsLicenses()->create();
+        $company = Company::create([
+            'legal_name' => 'Archived Corp.',
+            'legal_address' => 'Manila',
+        ]);
+        $site = Site::create([
+            'reference_code' => 'SITE-2026-950',
+            'company_id' => $company->id,
+            'operating_name' => 'Gateway Archive Test',
+            'origin_type' => Site::ORIGIN_DND_PROPOSAL,
+            'facility_type' => Site::FACILITY_TYPE_MAIN,
+            'facility_classification' => '3S',
+            'lease_reference_address' => 'Manila',
+        ]);
+        $pdf = UploadedFile::fake()->createWithContent('doc.pdf', "%PDF-1.4\nTest\n%%EOF");
+
+        // DND user cannot post to Permits supporting-documents upload
+        $this->actingAs($dnd)
+            ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+                'files' => ['vat_2303' => $pdf],
+            ])
+            ->assertForbidden();
+
+        // Non-shared document key (secretary_certificate) is rejected
+        $this->actingAs($permits)
+            ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+                'files' => ['secretary_certificate' => $pdf],
+            ])
+            ->assertSessionHasErrors('files.secretary_certificate', null, 'uploadSupportingDocuments');
+
+        // Archived company cannot receive uploads
+        $company->update(['is_active' => false]);
+        $this->actingAs($permits)
+            ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+                'files' => ['vat_2303' => $pdf],
+            ])
+            ->assertSessionHasErrors('files', null, 'uploadSupportingDocuments');
+
+        $this->assertDatabaseCount('corporate_documents', 0);
+    }
+
+    public function test_permits_tab_renders_before_layout_business_permit_sections_and_inline_uploads(): void
+    {
+        Storage::fake('local');
+        $dnd = User::factory()->dnd()->create();
+        $permits = User::factory()->permitsLicenses()->create();
+        $company = Company::create([
+            'legal_name' => 'Gateway Permits Layout Corp.',
+            'legal_address' => 'Lipa City, Batangas',
+        ]);
+
+        [, $site] = $this->createDndSiteWithFiles($dnd, $company);
+
+        // Permits tab renders before-layout Business Permit Requirements stepper & sections and auto-opens first lacking section (BFP)
+        $this->actingAs($permits)
+            ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
+            ->assertOk()
+            ->assertSee('Business Permit Requirements')
+            ->assertSee('Prerequisites')
+            ->assertSee('BFP / FSIC (Fire Safety Inspection Certificate)')
+            ->assertSee('Sanitary Permit')
+            ->assertSee('Building Inspection Certificate')
+            ->assertSee('DTI Permit &amp; Accreditation Rating', false)
+            ->assertSee('Insurance')
+            ->assertSee('Site BIR Registration (OCN &amp; TIN)', false)
+            ->assertSee('DENR')
+            ->assertSee('Business Permit')
+            ->assertSee('lipa-lease.pdf')
+            ->assertSee('Upload BFP / FSIC')
+            ->assertSee('Upload DTI Permit')
+            ->assertSee('aria-controls="bfp-content" aria-expanded="true"', false)
+            ->assertSee('class="pl-part-toast"', false)
+            ->assertSee('Upload BFP / FSIC below to complete this requirement.')
+            ->assertSee('data-lacking-upload="bfp_fsic"', false);
+
+        // Inline upload of BFP FSIC persists and redirects back to the BFP section on the Permits tab
+        $this->actingAs($permits)
+            ->post(route('permits-licenses.sites.permits.store', $site), [
+                'permit_type' => SitePermit::TYPE_BFP_FSIC,
+                'permit_number' => 'FSIC-LIPA-2026-01',
+                'expiry_date' => now('Asia/Manila')->addMonths(9)->toDateString(),
+                'printed_address' => 'Km. 72 Laurel Hwy, Brgy. Marawoy, Lipa City 4217',
+                'permit_file' => UploadedFile::fake()->createWithContent('bfp-fsic.pdf', "%PDF-1.4\nFSIC\n%%EOF"),
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('permits-licenses.sites.show', [
+                'site' => $site,
+                'tab' => 'permits',
+                'section' => 'bfp',
+            ]));
+
+        // After BFP is uploaded, BFP is no longer marked lacking, and reopening Permits tab auto-opens the next lacking section (Sanitary)
+        $this->actingAs($permits)
+            ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits', 'section' => 'bfp']))
+            ->assertOk()
+            ->assertSee('FSIC-LIPA-2026-01')
+            ->assertSee('bfp-fsic.pdf')
+            ->assertSee('aria-controls="bfp-content" aria-expanded="true"', false)
+            ->assertDontSee('data-lacking-upload="bfp_fsic"', false);
+
+        $this->actingAs($permits)
+            ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
+            ->assertOk()
+            ->assertViewHas('initialOpenPermitSection', 'sanitary')
+            ->assertSee('aria-controls="sanitary-content" aria-expanded="true"', false)
+            ->assertSee('data-lacking-upload="sanitary_permit"', false);
+    }
+}

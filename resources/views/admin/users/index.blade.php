@@ -97,12 +97,13 @@
             <x-ui.alert variant="error" title="Action Could Not Be Completed" :messages="$pageErrors->all()" />
         @endif
 
-        <dl class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <dl class="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
             @foreach ([
                 'active' => 'Active Users',
                 'system_admins' => 'System Administrators',
                 'dnd' => 'DND Accounts',
                 'permits_licenses' => 'Permits & Licenses',
+                'bir' => 'BIR Team',
                 'password_change_required' => 'Pending Password Change',
             ] as $key => $label)
                 <div class="rounded-xl border border-[var(--ui-border)] bg-white px-4 py-3">

@@ -15,7 +15,6 @@ use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 final class DealerDevelopmentPersistence
 {
@@ -39,68 +38,52 @@ final class DealerDevelopmentPersistence
     }
 
     /**
-     * @return array<string, array<string, array<int, array<string, mixed>>>>
+     * @return array<int, array<int, array<string, mixed>>>
      */
     public function corporateDocumentsByCompany(): array
     {
-        $docs = CorporateDocument::query()
-            ->where('is_current', true)
-            ->orderByDesc('version_number')
-            ->get();
-
-        $grouped = [];
-        foreach ($docs as $doc) {
-            $companyKey = (string) $doc->company_id;
-            $grouped[$companyKey] ??= [
-                'financial_statements' => [],
-                'vat_registrations' => [],
-                'sec_registrations' => [],
-                'gis_records' => [],
-            ];
-
-            $bucket = match ($doc->document_type) {
-                CorporateDocument::TYPE_VAT_2303 => 'vat_registrations',
-                CorporateDocument::TYPE_SEC_REGISTRATION => 'sec_registrations',
-                CorporateDocument::TYPE_GIS => 'gis_records',
-                default => null,
-            };
-
-            if ($bucket === null) {
-                continue;
-            }
-
-            $grouped[$companyKey][$bucket][] = [
-                'id' => (string) $doc->id,
-                'label' => $doc->document_label,
-                'file_name' => $doc->original_file_name,
-                'maintained_by' => 'Permits & Licenses',
-                'updated_at' => $doc->updated_at?->format('M d, Y') ?? '',
-                'download_url' => route('corporate-documents.download', $doc),
-            ];
+        if (! config('compliance.features.permits_licenses', true)) {
+            return [];
         }
 
-        return $grouped;
+        $packageTypes = array_keys(CorporateDocument::SHARED_TYPES + CorporateDocument::BIR_TYPES);
+
+        return CorporateDocument::query()
+            ->where('is_current', true)
+            ->whereIn('document_type', $packageTypes)
+            ->orderBy('document_type')
+            ->get()
+            ->groupBy('company_id')
+            ->map(fn ($documents) => $documents->map(fn (CorporateDocument $doc) => [
+                'id' => (string) $doc->id,
+                'title' => $doc->typeLabel(),
+                'subtitle' => $doc->downloadName(),
+                'file_name' => $doc->downloadName(),
+                'owner' => $doc->document_type === CorporateDocument::TYPE_FINANCIAL_STATEMENT ? 'BIR Team' : 'Permits & Licenses',
+                'updated_at' => $doc->updated_at?->format('M d, Y'),
+                'available' => Storage::disk('local')->exists($doc->file_path),
+                'download_url' => route('corporate-documents.download', $doc),
+            ])->all())
+            ->all();
     }
 
-    public function resolveCompany(?string $companyId, string $companyName): ?Company
+    public function resolveCompany(?string $companyId, ?int $linkedCompanyId = null): ?Company
     {
         $trimmedId = trim((string) $companyId);
-        if ($trimmedId !== '' && ctype_digit($trimmedId)) {
-            $byId = Company::query()->where('is_active', true)->find((int) $trimmedId);
-            if ($byId) {
-                return $byId;
-            }
-        }
-
-        $trimmedName = trim($companyName);
-        if ($trimmedName === '') {
+        if ($trimmedId === '' || ! ctype_digit($trimmedId)) {
             return null;
         }
 
-        return Company::query()
-            ->where('is_active', true)
-            ->whereRaw('LOWER(legal_name) = ?', [Str::lower($trimmedName)])
-            ->first();
+        $company = Company::query()->find((int) $trimmedId);
+        if (! $company) {
+            return null;
+        }
+
+        if ($company->is_active || ($linkedCompanyId !== null && (int) $company->id === $linkedCompanyId)) {
+            return $company;
+        }
+
+        return null;
     }
 
     /**
@@ -417,9 +400,10 @@ final class DealerDevelopmentPersistence
     }
 
     /**
+     * @param  (callable(SiteFile): string)|null  $urlBuilder
      * @return array<string, array<string, mixed>>
      */
-    public function initialFilesMap(DealerApplication $application): array
+    public function initialFilesMap(DealerApplication $application, ?callable $urlBuilder = null): array
     {
         $site = $application->site;
         $filesById = $site->files->keyBy('id');
@@ -461,7 +445,9 @@ final class DealerDevelopmentPersistence
                 'name' => $file->original_file_name,
                 'type' => (string) ($file->mime_type ?? ''),
                 'size' => (int) ($file->file_size ?? 0),
-                'url' => route('dnd.dealer-development.files.download', $file),
+                'url' => $urlBuilder
+                    ? $urlBuilder($file)
+                    : route('dnd.dealer-development.files.download', $file),
             ];
         }
 

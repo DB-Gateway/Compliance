@@ -2,20 +2,25 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Bir\SupportingDocumentsController as BirSupportingDocumentsController;
 use App\Http\Controllers\Dnd\DealerDevelopmentController;
 use App\Models\BusinessPermitApplication;
 use App\Models\Company;
+use App\Models\CorporateDocument;
 use App\Models\Site;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
-use App\Support\PermitsLicensesPrototype\PrototypeFixtures;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function index(Request $request, GreenPrerequisiteEvaluator $evaluator, DealerDevelopmentController $dealerDevelopment): View|RedirectResponse
-    {
+    public function index(
+        Request $request,
+        GreenPrerequisiteEvaluator $evaluator,
+        DealerDevelopmentController $dealerDevelopment,
+        BirSupportingDocumentsController $birSupportingDocuments
+    ): View|RedirectResponse {
         $user = $request->user();
 
         if ($user->isSystemAdministrator()) {
@@ -24,6 +29,10 @@ class DashboardController extends Controller
 
         if ($user->isPermitsLicenses() && config('compliance.features.permits_licenses', true)) {
             return $this->permitsLicensesDashboard($evaluator);
+        }
+
+        if ($user->isBir()) {
+            return $birSupportingDocuments->dashboard($request);
         }
 
         if ($user->isDnd()) {
@@ -36,6 +45,11 @@ class DashboardController extends Controller
     public function admin(): View
     {
         return view('dashboard', ['pageTitle' => 'System Admin Dashboard']);
+    }
+
+    public function permits(GreenPrerequisiteEvaluator $evaluator): View
+    {
+        return $this->permitsLicensesDashboard($evaluator);
     }
 
     private function permitsLicensesDashboard(GreenPrerequisiteEvaluator $evaluator): View
@@ -90,6 +104,7 @@ class DashboardController extends Controller
         }
 
         $applications = BusinessPermitApplication::query()
+            ->whereHas('site')
             ->with('site:id,operating_name,reference_code')
             ->orderByDesc('id')
             ->get();
@@ -103,14 +118,14 @@ class DashboardController extends Controller
         $issuedApps = $applications->where('status', BusinessPermitApplication::STATUS_ISSUED);
         $pendingCtcOrReceiptCount = $issuedApps->filter(fn (BusinessPermitApplication $app) => ! $app->hasReceipt() || ! $app->hasCtc())->count();
 
-        return view('permits-licenses.prototype.dashboard', [
+        return view('permits-licenses.dashboard', [
             'pageTitle' => 'Permits & Licenses Dashboard',
-            'prototypeData' => PrototypeFixtures::dataset(),
             'metrics' => [
                 'sites_total' => $sites->count(),
                 'sites_ready' => $readyCount,
                 'sites_blocked' => $blockedCount,
                 'companies_total' => Company::count(),
+                'company_doc_gaps' => $this->companyDocumentGapCount(),
                 'expiring_total' => $expiringItems->count(),
                 'address_pending_total' => $addressPendingItems->count(),
                 'active_applications' => $pendingAppsCount,
@@ -119,5 +134,21 @@ class DashboardController extends Controller
             'expiringItems' => $expiringItems->sortBy('expiry_date')->take(10)->values(),
             'addressPendingItems' => $addressPendingItems->take(10)->values(),
         ]);
+    }
+
+    private function companyDocumentGapCount(): int
+    {
+        $required = array_keys(CorporateDocument::SHARED_TYPES);
+
+        return Company::query()
+            ->where('is_active', true)
+            ->with('currentCorporateDocuments:id,company_id,document_type')
+            ->get()
+            ->filter(function (Company $company) use ($required): bool {
+                $present = $company->currentCorporateDocuments->pluck('document_type');
+
+                return collect($required)->contains(fn (string $type): bool => ! $present->contains($type));
+            })
+            ->count();
     }
 }

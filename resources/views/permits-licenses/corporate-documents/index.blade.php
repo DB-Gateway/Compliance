@@ -69,7 +69,7 @@
                     @foreach ($visibleTypes as $typeKey => $typeLabel)
                         @php
                             $versions = $docsByType->get($typeKey, collect());
-                            $current = $versions->firstWhere('is_current', true) ?? $versions->first();
+                            $current = $versions->firstWhere('is_current', true);
                         @endphp
                         <div class="rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-4 flex flex-col justify-between gap-3">
                             <div>
@@ -91,7 +91,7 @@
                                         @if ($current->filing_date)
                                             <div><dt class="inline font-semibold">Filed:</dt> <dd class="inline">{{ $current->filing_date->format('M d, Y') }}</dd></div>
                                         @endif
-                                        <div><dt class="inline font-semibold">File:</dt> <dd class="inline break-all">{{ $current->original_file_name }}</dd></div>
+                                        <div><dt class="inline font-semibold">File:</dt> <dd class="inline break-all">{{ $current->downloadName() }}</dd></div>
                                         <div><dt class="inline font-semibold">Uploaded:</dt> <dd class="inline">{{ $current->created_at->timezone('Asia/Manila')->format('M d, Y') }} by {{ $current->uploader?->name ?? 'System' }}</dd></div>
                                     </dl>
                                 @else
@@ -109,7 +109,7 @@
                                     <span></span>
                                 @endif
 
-                                @if ($versions->count() > 1)
+                                @if ($versions->contains(fn ($ver) => ! $current || $ver->isNot($current)))
                                     <details class="w-full text-xs text-[var(--ui-ink-muted)] mt-1">
                                         <summary class="cursor-pointer font-semibold text-[var(--ui-cobalt-600)]">
                                             Version History ({{ $versions->count() }})
@@ -162,56 +162,5 @@
         </form>
     </x-ui.dialog>
 
-    <x-ui.dialog id="uploadCorporateDocDialog" title="Upload Corporate Document Version" size="md" :open="$uploadErrors->any()">
-        <form method="POST" action="{{ route('permits-licenses.corporate-documents.store') }}" enctype="multipart/form-data" class="grid gap-4">
-            @csrf
-            @if ($uploadErrors->any())
-                <x-ui.alert variant="error" title="Please fix the following" :messages="$uploadErrors->all()" />
-            @endif
-
-            <x-ui.field label="Legal Company" for="corp_company_id" error-bag="uploadCorporateDocument" required>
-                <x-ui.select id="corp_company_id" name="company_id" error-bag="uploadCorporateDocument" required>
-                    <option value="">Select company</option>
-                    @foreach ($allCompanies as $c)
-                        <option value="{{ $c->id }}" @selected((string) old('company_id') === (string) $c->id)>{{ $c->legal_name }}</option>
-                    @endforeach
-                </x-ui.select>
-            </x-ui.field>
-
-            <x-ui.field label="Document Type" for="corp_document_type" error-bag="uploadCorporateDocument" required>
-                <x-ui.select id="corp_document_type" name="document_type" error-bag="uploadCorporateDocument" required>
-                    @foreach ($documentTypes as $key => $label)
-                        <option value="{{ $key }}" @selected(old('document_type') === $key)>{{ $label }}</option>
-                    @endforeach
-                </x-ui.select>
-            </x-ui.field>
-
-            <x-ui.field label="Version Label" for="corp_document_label" error-bag="uploadCorporateDocument" required>
-                <x-ui.input id="corp_document_label" name="document_label" :value="old('document_label')" error-bag="uploadCorporateDocument" required maxlength="200" placeholder="e.g. 2026 General Information Sheet (SEC Received)" />
-            </x-ui.field>
-
-            <div class="grid gap-4 sm:grid-cols-2">
-                <x-ui.field label="Document / Registration Number" for="corp_document_number" error-bag="uploadCorporateDocument">
-                    <x-ui.input id="corp_document_number" name="document_number" :value="old('document_number')" error-bag="uploadCorporateDocument" maxlength="120" />
-                </x-ui.field>
-
-                <x-ui.field label="Filing / Issue Date" for="corp_filing_date" error-bag="uploadCorporateDocument">
-                    <x-ui.input id="corp_filing_date" type="date" name="filing_date" :value="old('filing_date')" error-bag="uploadCorporateDocument" />
-                </x-ui.field>
-            </div>
-
-            <x-ui.field label="Document File (PDF, JPG, PNG — max 10 MB)" for="corp_document_file" error-bag="uploadCorporateDocument" required>
-                <x-ui.file-input id="corp_document_file" name="document_file" error-bag="uploadCorporateDocument" accept=".pdf,.jpg,.jpeg,.png" required />
-            </x-ui.field>
-
-            <x-ui.field label="Notes" for="corp_notes" error-bag="uploadCorporateDocument">
-                <x-ui.textarea id="corp_notes" name="notes" :value="old('notes')" error-bag="uploadCorporateDocument" />
-            </x-ui.field>
-
-            <div class="flex justify-end gap-2 pt-2">
-                <x-ui.button type="button" variant="secondary" data-dialog-close>Cancel</x-ui.button>
-                <x-ui.button type="submit">Upload New Version</x-ui.button>
-            </div>
-        </form>
-    </x-ui.dialog>
+    @include('permits-licenses.corporate-documents.upload', ['uploadAction' => route('permits-licenses.corporate-documents.store')])
 </x-app-layout>

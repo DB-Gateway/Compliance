@@ -7,6 +7,8 @@ use App\Http\Requests\PermitsLicenses\StoreCompanyRequest;
 use App\Http\Requests\PermitsLicenses\StoreCorporateDocumentRequest;
 use App\Models\Company;
 use App\Models\CorporateDocument;
+use App\Services\PermitsLicenses\CompanyDocumentDirectory;
+use App\Services\PermitsLicenses\CorporateDocumentRepository;
 use App\Services\PermitsLicenses\PermitComplianceStorage;
 use App\Services\PermitsLicenses\PermitsAuditLogger;
 use Illuminate\Http\RedirectResponse;
@@ -17,6 +19,44 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CorporateDocumentController extends Controller
 {
+    public function directory(Request $request, CompanyDocumentDirectory $directory): View
+    {
+        $filters = [];
+        foreach (['search', 'status', 'category', 'sort', 'view', 'company', 'folder'] as $key) {
+            $value = $request->query($key);
+            $filters[$key] = is_string($value) ? trim($value) : '';
+        }
+
+        return view('permits-licenses.prototype.company-documents.index', [
+            'pageTitle' => 'Company Documents',
+            'readOnly' => $request->user()->isDnd(),
+            'folders' => $directory->folders(),
+            'initialFilters' => $filters,
+        ]);
+    }
+
+    public function show(Request $request, Company $company): View
+    {
+        $types = CorporateDocument::TYPES;
+
+        return view('permits-licenses.company-record', [
+            'company' => $company->load(['corporateDocuments' => fn ($query) => $query->whereIn('document_type', array_keys($types))]),
+            'documentTypes' => $types,
+            'canUpload' => ! $request->user()->isDnd() && $company->is_active,
+        ]);
+    }
+
+    public function certificate(Request $request, PermitComplianceStorage $storage): StreamedResponse
+    {
+        $company = Company::where('document_acronym', 'GFMC')->firstOrFail();
+        $document = $company->currentCorporateDocuments()
+            ->where('document_type', CorporateDocument::TYPE_SECRETARY_CERTIFICATE)->firstOrFail();
+
+        return $request->boolean('download')
+            ? $storage->download($document->file_path, $document->downloadName(), $document->mime_type)
+            : $storage->inline($document->file_path, $document->downloadName(), $document->mime_type);
+    }
+
     public function index(Request $request): View
     {
         $search = trim((string) $request->query('search', ''));
@@ -82,72 +122,17 @@ class CorporateDocumentController extends Controller
             ->with('success', "Legal company \"{$company->legal_name}\" registered.");
     }
 
-    public function store(
-        StoreCorporateDocumentRequest $request,
-        PermitComplianceStorage $storage,
-        PermitsAuditLogger $audit
-    ): RedirectResponse {
+    public function store(StoreCorporateDocumentRequest $request, CorporateDocumentRepository $repository): RedirectResponse
+    {
         $data = $request->validated();
         $company = Company::findOrFail($data['company_id']);
+        $document = $repository->upload($company, $request->file('document_file'), $data, $request);
 
-        $storedFile = $storage->store(
-            $request->file('document_file'),
-            "corporate-documents/company-{$company->id}/{$data['document_type']}"
-        );
+        $redirect = $request->routeIs('permits-licenses.company-documents.store')
+            ? redirect()->route('permits-licenses.company-documents.show', $company)
+            : redirect()->route('permits-licenses.corporate-documents.index');
 
-        $document = DB::transaction(function () use ($request, $company, $data, $storedFile, $audit): CorporateDocument {
-            $previousCurrent = CorporateDocument::query()
-                ->where('company_id', $company->id)
-                ->where('document_type', $data['document_type'])
-                ->where('is_current', true)
-                ->lockForUpdate()
-                ->get();
-
-            $maxVersion = (int) CorporateDocument::query()
-                ->where('company_id', $company->id)
-                ->where('document_type', $data['document_type'])
-                ->max('version_number');
-
-            $document = CorporateDocument::create([
-                'company_id' => $company->id,
-                'document_type' => $data['document_type'],
-                'version_number' => $maxVersion + 1,
-                'document_label' => trim($data['document_label']),
-                'document_number' => filled($data['document_number'] ?? null) ? trim((string) $data['document_number']) : null,
-                'filing_date' => $data['filing_date'] ?? null,
-                'effective_date' => $data['effective_date'] ?? null,
-                'file_path' => $storedFile['file_path'],
-                'original_file_name' => $storedFile['original_file_name'],
-                'mime_type' => $storedFile['mime_type'],
-                'file_size' => $storedFile['file_size'],
-                'file_sha256' => $storedFile['file_sha256'],
-                'is_current' => true,
-                'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null,
-                'uploaded_by' => $request->user()->id,
-            ]);
-
-            foreach ($previousCurrent as $old) {
-                $old->update([
-                    'is_current' => false,
-                    'superseded_by_id' => $document->id,
-                ]);
-            }
-
-            $audit->log(
-                $request,
-                $document,
-                'corporate_document_uploaded',
-                "Uploaded {$document->typeLabel()} v{$document->version_number} for {$company->legal_name}.",
-                $previousCurrent->first()?->only(['id', 'version_number', 'document_label', 'file_sha256']),
-                $document->only(['id', 'company_id', 'document_type', 'version_number', 'document_label', 'document_number', 'file_sha256'])
-            );
-
-            return $document;
-        });
-
-        return redirect()
-            ->route('permits-licenses.corporate-documents.index')
-            ->with('success', "{$document->typeLabel()} (v{$document->version_number}) uploaded for {$company->legal_name}.");
+        return $redirect->with('success', "{$document->typeLabel()} (v{$document->version_number}) uploaded for {$company->legal_name}.");
     }
 
     public function download(
@@ -155,10 +140,8 @@ class CorporateDocumentController extends Controller
         CorporateDocument $corporateDocument,
         PermitComplianceStorage $storage
     ): StreamedResponse {
-        return $storage->download(
-            $corporateDocument->file_path,
-            $corporateDocument->original_file_name,
-            $corporateDocument->mime_type
-        );
+        return $request->boolean('preview')
+            ? $storage->inline($corporateDocument->file_path, $corporateDocument->downloadName(), $corporateDocument->mime_type)
+            : $storage->download($corporateDocument->file_path, $corporateDocument->downloadName(), $corporateDocument->mime_type);
     }
 }

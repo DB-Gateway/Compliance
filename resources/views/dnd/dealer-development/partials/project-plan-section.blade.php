@@ -1,3 +1,10 @@
+@php
+    $readOnlyDnd = (bool) ($readOnlyDnd ?? false);
+    $ocularInspectionStatus = $formState['project_plan']['ocular_inspection_status'];
+    $ocularInspectionYesValue = $ocularInspectionCompleted ? $ocularInspectionStatus : 'completed';
+    $architecturalApprovalStatus = $formState['project_plan']['architectural_approval_status'];
+@endphp
+
 <x-ui.panel
     id="section-project-plan-billing"
     data-dd-section="project-plan-billing"
@@ -16,15 +23,7 @@
         <span x-show="isProjectPlanOverdue" x-cloak>
             <x-ui.badge variant="danger" size="sm" :dot="true">Overdue</x-ui.badge>
         </span>
-        <span x-show="getStepStatus('project-plan-billing') === 'completed'" x-cloak>
-            <x-ui.badge variant="resolved" size="sm" :dot="true">Completed</x-ui.badge>
-        </span>
-        <span x-show="getStepStatus('project-plan-billing') === 'incomplete'" x-cloak>
-            <x-ui.badge variant="in-progress" size="sm" :dot="true">Needs Attention</x-ui.badge>
-        </span>
-        <span x-show="getStepStatus('project-plan-billing') === 'active' || getStepStatus('project-plan-billing') === 'pending'">
-            <x-ui.badge variant="neutral" size="sm" :dot="true">Not Started</x-ui.badge>
-        </span>
+        @include('dnd.dealer-development.partials.section-status', ['complete' => 'isProjectPlanComplete', 'started' => 'hasProjectPlanActivity'])
     </x-slot:actions>
 
     <div
@@ -57,6 +56,7 @@
                     <x-ui.select
                         id="pp_project_type"
                         name="project_plan[project_type]"
+                        :disabled="$readOnlyDnd"
                         x-model="projectPlan.project_type"
                         x-on:change="onProjectPlanFieldChange('project_type', projectPlan.project_type)"
                         x-bind:aria-invalid="projectPlanErrors.project_type ? 'true' : null"
@@ -81,136 +81,161 @@
                 </div>
 
                 <div class="ui-field">
-                    <label for="pp_project_status" class="ui-field-label">
-                        <span>Project Status</span>
-                        <span class="ui-field-required" aria-hidden="true">*</span>
-                        <span class="sr-only">(Required)</span>
-                    </label>
-                    <x-ui.select
-                        id="pp_project_status"
-                        name="project_plan[project_status]"
-                        x-model="projectPlan.project_status"
-                        x-on:change="onProjectPlanFieldChange('project_status', projectPlan.project_status)"
-                        x-bind:aria-invalid="projectPlanErrors.project_status ? 'true' : null"
-                        aria-describedby="pp_project_status-error"
-                        required
-                    >
-                        <option value="">Select project status</option>
-                        @foreach ($projectStatusOptions as $value => $label)
-                            <option value="{{ $value }}" @selected($formState['project_plan']['project_status'] === $value)>
-                                {{ $label }}
-                            </option>
-                        @endforeach
-                    </x-ui.select>
-                    <p
-                        id="pp_project_status-error"
-                        class="ui-field-error"
-                        role="alert"
-                        x-show="projectPlanErrors.project_status !== ''"
-                        x-text="projectPlanErrors.project_status"
-                        x-cloak
-                    ></p>
-                </div>
-
-                <div class="ui-field">
                     <label for="pp_start_date" class="ui-field-label">Project Start Date</label>
                     <x-ui.input
                         id="pp_start_date"
                         name="project_plan[start_date]"
                         type="date"
                         :value="$formState['project_plan']['start_date']"
+                        :disabled="$readOnlyDnd"
                         x-model="projectPlan.start_date"
                         x-on:input="onProjectPlanFieldChange('start_date', projectPlan.start_date)"
                     />
                 </div>
 
                 <div class="ui-field">
-                    <label for="pp_target_completion_date" class="ui-field-label">Target Turnover Date</label>
+                    <label for="pp_actual_end_date" class="ui-field-label">Project End Date</label>
                     <x-ui.input
-                        id="pp_target_completion_date"
-                        name="project_plan[target_completion_date]"
+                        id="pp_actual_end_date"
+                        name="project_plan[actual_end_date]"
                         type="date"
-                        :value="$formState['project_plan']['target_completion_date']"
-                        x-model="projectPlan.target_completion_date"
-                        x-on:input="onProjectPlanFieldChange('target_completion_date', projectPlan.target_completion_date)"
-                        x-bind:aria-invalid="projectPlanErrors.target_completion_date ? 'true' : null"
-                        aria-describedby="pp_target_completion_date-error"
+                        :value="$formState['project_plan']['actual_end_date']"
+                        :disabled="$readOnlyDnd"
+                        x-model="projectPlan.actual_end_date"
+                        x-bind:min="projectPlan.start_date || null"
+                        x-on:input="onProjectPlanFieldChange('actual_end_date', projectPlan.actual_end_date)"
+                        x-bind:aria-invalid="projectPlanErrors.actual_end_date ? 'true' : null"
+                        aria-describedby="pp_actual_end_date-error"
+                    />
+                    <p id="pp_actual_end_date-error" class="ui-field-error" role="alert"
+                       x-show="projectPlanErrors.actual_end_date" x-text="projectPlanErrors.actual_end_date" x-cloak></p>
+                </div>
+
+                <div class="ui-field">
+                    <label for="pp_turnover_date" class="ui-field-label">Project Turnover Date</label>
+                    <x-ui.input
+                        id="pp_turnover_date"
+                        name="project_plan[turnover_date]"
+                        type="date"
+                        :value="$formState['project_plan']['turnover_date']"
+                        :disabled="$readOnlyDnd"
+                        x-model="projectPlan.turnover_date"
+                        x-bind:min="projectPlan.actual_end_date || null"
+                        x-on:input="onProjectPlanFieldChange('turnover_date', projectPlan.turnover_date)"
+                        x-bind:aria-invalid="projectPlanErrors.turnover_date ? 'true' : null"
+                        aria-describedby="pp_turnover_date-error"
                     />
                     <p
-                        id="pp_target_completion_date-error"
+                        id="pp_turnover_date-error"
                         class="ui-field-error"
                         role="alert"
-                        x-show="projectPlanErrors.target_completion_date !== ''"
-                        x-text="projectPlanErrors.target_completion_date"
+                        x-show="projectPlanErrors.turnover_date !== ''"
+                        x-text="projectPlanErrors.turnover_date"
                         x-cloak
                     ></p>
+                    <label for="pp_punch_list_resolved" class="ui-field-label">
+                        <input id="pp_punch_list_resolved" type="checkbox" name="project_plan[punch_list_resolved]"
+                            value="1" @checked($formState['project_plan']['punch_list_resolved']) @disabled($readOnlyDnd)
+                            x-model="projectPlan.punch_list_resolved"
+                            @change="onProjectPlanFieldChange('punch_list_resolved', $event.target.checked)"
+                            :aria-invalid="projectPlanErrors.punch_list_resolved ? 'true' : null"
+                            aria-describedby="pp_punch_list_resolved-error">
+                        All punch-list items resolved
+                    </label>
+                    <p id="pp_punch_list_resolved-error" class="ui-field-error" role="alert"
+                       x-show="projectPlanErrors.punch_list_resolved" x-text="projectPlanErrors.punch_list_resolved" x-cloak></p>
                 </div>
             </div>
         </section>
 
-        {{-- 2. SITE INSPECTION & ARCHITECTURAL PLANS --}}
+        {{-- 2. SITE OCCULAR & ARCHITECTURAL PLANS --}}
         <section class="dd-part" aria-labelledby="pp-inspection-arch-heading">
             <div class="dd-part-head">
-                <h3 id="pp-inspection-arch-heading" class="dd-part-title">2. Site Inspection &amp; Architectural Plans</h3>
+                <h3 id="pp-inspection-arch-heading" class="dd-part-title">2. Site Occular &amp; Architectural Plans</h3>
             </div>
 
             <div class="dd-part-grid-2">
                 <div class="dd-part-box">
-                    <div class="ui-field">
-                        <label for="pp_ocular_inspection_status" class="ui-field-label">Ocular Inspection Status</label>
-                        <x-ui.select
-                            id="pp_ocular_inspection_status"
-                            name="project_plan[ocular_inspection_status]"
-                            x-model="projectPlan.ocular_inspection_status"
-                            x-on:change="onProjectPlanFieldChange('ocular_inspection_status', projectPlan.ocular_inspection_status)"
-                        >
-                            <option value="">Select inspection status</option>
-                            @foreach ($ocularInspectionOptions as $value => $label)
-                                <option value="{{ $value }}" @selected($formState['project_plan']['ocular_inspection_status'] === $value)>
-                                    {{ $label }}
-                                </option>
-                            @endforeach
-                        </x-ui.select>
+                    <div class="ui-field dd-project-plan-choice-field">
+                        <div class="dd-acceptance-row" role="radiogroup" aria-labelledby="pp_ocular_inspection_label">
+                            <span id="pp_ocular_inspection_label" class="dd-acceptance-question">Is Site Occular Completed?</span>
+
+                            <div class="dd-choice-group">
+                                @foreach ([$ocularInspectionYesValue => 'Yes', 'pending' => 'No'] as $value => $label)
+                                    <label @class(['dd-choice-pill', 'is-yes' => $label === 'Yes'])>
+                                        <input
+                                            type="radio"
+                                            name="project_plan[ocular_inspection_status]"
+                                            value="{{ $value }}"
+                                            class="dd-choice-input"
+                                            @checked($ocularInspectionStatus === $value)
+                                            @disabled($readOnlyDnd)
+                                            x-model="projectPlan.ocular_inspection_status"
+                                            @change="onProjectPlanFieldChange('ocular_inspection_status', $event.target.value)"
+                                        >
+                                        <span>{{ $label }}</span>
+                                    </label>
+                                @endforeach
+                            </div>
+                        </div>
                     </div>
 
                     <div class="ui-field">
                         <span class="ui-field-label">Inspection Report Upload</span>
                         <x-ui.file-dropzone
                             id="pp_ocular_inspection_report_input"
-                            title="Drop Ocular Inspection Report"
+                            title="{{ $readOnlyDnd ? 'Ocular Inspection Report' : 'Drop Ocular Inspection Report' }}"
                             model="projectPlan.ocular_inspection_report_file"
                             accept=".pdf,.png,.jpg,.jpeg"
                             formats="PDF, PNG or JPEG"
+                            :readonly="$readOnlyDnd"
                         />
                     </div>
                 </div>
 
                 <div class="dd-part-box">
-                    <div class="ui-field">
-                        <label for="pp_architectural_approval_status" class="ui-field-label">Architectural Design Approval</label>
-                        <x-ui.select
-                            id="pp_architectural_approval_status"
-                            name="project_plan[architectural_approval_status]"
-                            x-model="projectPlan.architectural_approval_status"
-                            x-on:change="onProjectPlanFieldChange('architectural_approval_status', projectPlan.architectural_approval_status)"
-                        >
-                            <option value="">Select approval status</option>
-                            @foreach ($architecturalApprovalOptions as $value => $label)
-                                <option value="{{ $value }}" @selected($formState['project_plan']['architectural_approval_status'] === $value)>
-                                    {{ $label }}
-                                </option>
-                            @endforeach
-                        </x-ui.select>
+                    <div class="ui-field dd-project-plan-choice-field">
+                        <div class="dd-acceptance-row dd-architectural-approval" role="radiogroup" aria-labelledby="pp_architectural_approval_label">
+                            <div>
+                                <span id="pp_architectural_approval_label" class="dd-acceptance-question">Who Approved the Architectural Design?</span>
+                                @if ($architecturalApprovalStatus === 'approved_both')
+                                    <small
+                                        class="dd-project-plan-choice-note"
+                                        title="{{ $architecturalApprovalOptions['approved_both'] }}"
+                                        x-show="projectPlan.architectural_approval_status === 'approved_both'"
+                                    >Both approved</small>
+                                @endif
+                            </div>
+
+                            <div class="dd-choice-group">
+                                @foreach (['approved_gateway' => 'Gateway', 'approved_distributor' => 'Distributor'] as $value => $label)
+                                    <label class="dd-choice-pill">
+                                        <input
+                                            type="radio"
+                                            name="project_plan[architectural_approval_status]"
+                                            value="{{ $value }}"
+                                            class="dd-choice-input"
+                                            @checked($architecturalApprovalStatus === $value)
+                                            @disabled($readOnlyDnd)
+                                            x-model="projectPlan.architectural_approval_status"
+                                            @change="onProjectPlanFieldChange('architectural_approval_status', $event.target.value)"
+                                        >
+                                        <span>{{ $label }}</span>
+                                    </label>
+                                @endforeach
+                            </div>
+                        </div>
                     </div>
 
                     <div class="ui-field">
                         <span class="ui-field-label">Final Architectural Blueprint</span>
                         <x-ui.file-dropzone
                             id="pp_final_architectural_plan_input"
-                            title="Drop Final CAD / Blueprint Package"
+                            title="{{ $readOnlyDnd ? 'Final CAD / Blueprint Package' : 'Drop Final CAD / Blueprint Package' }}"
                             model="projectPlan.final_architectural_plan_file"
                             accept=".pdf,.dwg,.dxf,.zip,.png,.jpg,.jpeg"
                             formats="PDF, DWG, DXF, ZIP, PNG or JPEG"
+                            :readonly="$readOnlyDnd"
                         />
                     </div>
                 </div>
@@ -221,14 +246,16 @@
         <section class="dd-part" aria-labelledby="pp-contractors-heading">
             <div class="dd-part-head">
                 <h3 id="pp-contractors-heading" class="dd-part-title">3. General Contractors &amp; Bidding</h3>
-                <button
-                    type="button"
-                    class="dd-inline-action-link"
-                    @click="addContractor()"
-                >
-                    <x-icons.plus width="14" height="14" />
-                    <span>Add Contractor</span>
-                </button>
+                @unless ($readOnlyDnd)
+                    <button
+                        type="button"
+                        class="dd-inline-action-link"
+                        @click="addContractor()"
+                    >
+                        <x-icons.plus width="14" height="14" />
+                        <span>Add Contractor</span>
+                    </button>
+                @endunless
             </div>
 
             <div class="dd-contractor-stack">
@@ -242,6 +269,7 @@
                                     type="text"
                                     class="ui-input"
                                     placeholder="e.g., Vanguard BuildCorp"
+                                    @disabled($readOnlyDnd)
                                     x-model="contractor.name"
                                     @input="onProjectPlanFieldChange('contractors', contractor.name)"
                                 >
@@ -252,6 +280,7 @@
                                 <select
                                     :id="'pp_contractor_awarded_' + index"
                                     class="ui-select"
+                                    @disabled($readOnlyDnd)
                                     x-model="contractor.awarded"
                                     @change="onContractorAwardChange(index)"
                                 >
@@ -267,6 +296,7 @@
                                     type="text"
                                     class="ui-input"
                                     placeholder="Lowest compliant bid or single-bid justification"
+                                    @disabled($readOnlyDnd)
                                     x-model="contractor.award_reason"
                                     @input="onProjectPlanFieldChange('contractors', contractor.award_reason)"
                                 >
@@ -276,31 +306,40 @@
                         <div class="dd-contractor-meta-row">
                             <div class="dd-contractor-uploads">
                                 <div class="ui-field">
-                                    <label
-                                        class="dd-dropzone is-compact"
-                                        :for="'pp_contractor_proposal_' + index"
-                                        :class="{ 'has-file': Boolean(contractor.proposal_file) }"
-                                    >
-                                        <input
-                                            :id="'pp_contractor_proposal_' + index"
-                                            type="file"
-                                            class="dd-dropzone-input"
-                                            accept=".pdf,.xlsx,.doc,.docx"
-                                            :aria-labelledby="'pp_contractor_proposal_' + index + '-title'"
-                                            :aria-describedby="'pp_contractor_proposal_' + index + '-hint'"
-                                            @change="onContractorFileSelected(index, 'proposal_file', $event)"
+                                    @unless ($readOnlyDnd)
+                                        <label
+                                            class="dd-dropzone is-compact"
+                                            :for="'pp_contractor_proposal_' + index"
+                                            :class="{ 'has-file': Boolean(contractor.proposal_file) }"
                                         >
-                                        <span class="dd-dropzone-icon" aria-hidden="true">
-                                            <span x-show="!contractor.proposal_file">
-                                                <x-icons.paperclip width="20" height="20" />
+                                            <input
+                                                :id="'pp_contractor_proposal_' + index"
+                                                type="file"
+                                                class="dd-dropzone-input"
+                                                accept=".pdf,.xlsx,.doc,.docx"
+                                                :aria-labelledby="'pp_contractor_proposal_' + index + '-title'"
+                                                :aria-describedby="'pp_contractor_proposal_' + index + '-hint'"
+                                                @change="onContractorFileSelected(index, 'proposal_file', $event)"
+                                            >
+                                            <span class="dd-dropzone-icon" aria-hidden="true">
+                                                <span x-show="!contractor.proposal_file">
+                                                    <x-icons.paperclip width="20" height="20" />
+                                                </span>
+                                                <span x-show="Boolean(contractor.proposal_file)" x-cloak>
+                                                    <x-icons.circle-check width="20" height="20" />
+                                                </span>
                                             </span>
-                                            <span x-show="Boolean(contractor.proposal_file)" x-cloak>
-                                                <x-icons.circle-check width="20" height="20" />
+                                            <span :id="'pp_contractor_proposal_' + index + '-title'" class="dd-dropzone-title">Bid Proposal</span>
+                                            <span :id="'pp_contractor_proposal_' + index + '-hint'" class="dd-dropzone-sub">Drop or choose a file &middot; PDF, Excel or Word</span>
+                                        </label>
+                                    @else
+                                        <div class="dd-dropzone-file-row is-compact" x-show="!Boolean(contractor.proposal_file)">
+                                            <span class="flex min-w-0 items-center gap-2 text-xs text-[var(--ui-ink-subtle)]">
+                                                <x-icons.paperclip width="15" height="15" />
+                                                <span>Bid Proposal — Not uploaded yet</span>
                                             </span>
-                                        </span>
-                                        <span :id="'pp_contractor_proposal_' + index + '-title'" class="dd-dropzone-title">Bid Proposal</span>
-                                        <span :id="'pp_contractor_proposal_' + index + '-hint'" class="dd-dropzone-sub">Drop or choose a file &middot; PDF, Excel or Word</span>
-                                    </label>
+                                        </div>
+                                    @endunless
                                     <div class="dd-dropzone-file-row is-compact" x-show="Boolean(contractor.proposal_file)" x-cloak>
                                         <button
                                             type="button"
@@ -311,43 +350,54 @@
                                             <x-icons.paperclip width="15" height="15" />
                                             <span class="dd-dropzone-filename" x-text="contractor.proposal_file" :title="contractor.proposal_file"></span>
                                         </button>
-                                        <button
-                                            type="button"
-                                            class="dd-dropzone-remove"
-                                            aria-label="Remove Bid Proposal"
-                                            @click="clearContractorFile(index, 'proposal_file', 'pp_contractor_proposal_' + index)"
-                                        >
-                                            Remove
-                                        </button>
+                                        @unless ($readOnlyDnd)
+                                            <button
+                                                type="button"
+                                                class="dd-dropzone-remove"
+                                                aria-label="Remove Bid Proposal"
+                                                @click="clearContractorFile(index, 'proposal_file', 'pp_contractor_proposal_' + index)"
+                                            >
+                                                Remove
+                                            </button>
+                                        @endunless
                                     </div>
                                 </div>
 
                                 <div class="ui-field">
-                                    <label
-                                        class="dd-dropzone is-compact"
-                                        :for="'pp_contractor_inspection_' + index"
-                                        :class="{ 'has-file': Boolean(contractor.inspection_report_file) }"
-                                    >
-                                        <input
-                                            :id="'pp_contractor_inspection_' + index"
-                                            type="file"
-                                            class="dd-dropzone-input"
-                                            accept=".pdf,.png,.jpg,.jpeg"
-                                            :aria-labelledby="'pp_contractor_inspection_' + index + '-title'"
-                                            :aria-describedby="'pp_contractor_inspection_' + index + '-hint'"
-                                            @change="onContractorFileSelected(index, 'inspection_report_file', $event)"
+                                    @unless ($readOnlyDnd)
+                                        <label
+                                            class="dd-dropzone is-compact"
+                                            :for="'pp_contractor_inspection_' + index"
+                                            :class="{ 'has-file': Boolean(contractor.inspection_report_file) }"
                                         >
-                                        <span class="dd-dropzone-icon" aria-hidden="true">
-                                            <span x-show="!contractor.inspection_report_file">
-                                                <x-icons.file-text width="20" height="20" />
+                                            <input
+                                                :id="'pp_contractor_inspection_' + index"
+                                                type="file"
+                                                class="dd-dropzone-input"
+                                                accept=".pdf,.png,.jpg,.jpeg"
+                                                :aria-labelledby="'pp_contractor_inspection_' + index + '-title'"
+                                                :aria-describedby="'pp_contractor_inspection_' + index + '-hint'"
+                                                @change="onContractorFileSelected(index, 'inspection_report_file', $event)"
+                                            >
+                                            <span class="dd-dropzone-icon" aria-hidden="true">
+                                                <span x-show="!contractor.inspection_report_file">
+                                                    <x-icons.file-text width="20" height="20" />
+                                                </span>
+                                                <span x-show="Boolean(contractor.inspection_report_file)" x-cloak>
+                                                    <x-icons.circle-check width="20" height="20" />
+                                                </span>
                                             </span>
-                                            <span x-show="Boolean(contractor.inspection_report_file)" x-cloak>
-                                                <x-icons.circle-check width="20" height="20" />
+                                            <span :id="'pp_contractor_inspection_' + index + '-title'" class="dd-dropzone-title">Site Inspection Report</span>
+                                            <span :id="'pp_contractor_inspection_' + index + '-hint'" class="dd-dropzone-sub">Drop or choose a file &middot; PDF, PNG or JPEG</span>
+                                        </label>
+                                    @else
+                                        <div class="dd-dropzone-file-row is-compact" x-show="!Boolean(contractor.inspection_report_file)">
+                                            <span class="flex min-w-0 items-center gap-2 text-xs text-[var(--ui-ink-subtle)]">
+                                                <x-icons.file-text width="15" height="15" />
+                                                <span>Site Inspection Report — Not uploaded yet</span>
                                             </span>
-                                        </span>
-                                        <span :id="'pp_contractor_inspection_' + index + '-title'" class="dd-dropzone-title">Site Inspection Report</span>
-                                        <span :id="'pp_contractor_inspection_' + index + '-hint'" class="dd-dropzone-sub">Drop or choose a file &middot; PDF, PNG or JPEG</span>
-                                    </label>
+                                        </div>
+                                    @endunless
                                     <div class="dd-dropzone-file-row is-compact" x-show="Boolean(contractor.inspection_report_file)" x-cloak>
                                         <button
                                             type="button"
@@ -358,27 +408,31 @@
                                             <x-icons.paperclip width="15" height="15" />
                                             <span class="dd-dropzone-filename" x-text="contractor.inspection_report_file" :title="contractor.inspection_report_file"></span>
                                         </button>
-                                        <button
-                                            type="button"
-                                            class="dd-dropzone-remove"
-                                            aria-label="Remove Site Inspection Report"
-                                            @click="clearContractorFile(index, 'inspection_report_file', 'pp_contractor_inspection_' + index)"
-                                        >
-                                            Remove
-                                        </button>
+                                        @unless ($readOnlyDnd)
+                                            <button
+                                                type="button"
+                                                class="dd-dropzone-remove"
+                                                aria-label="Remove Site Inspection Report"
+                                                @click="clearContractorFile(index, 'inspection_report_file', 'pp_contractor_inspection_' + index)"
+                                            >
+                                                Remove
+                                            </button>
+                                        @endunless
                                     </div>
                                 </div>
                             </div>
 
-                            <button
-                                type="button"
-                                class="dd-dropzone-remove"
-                                x-show="projectPlan.contractors.length > 1"
-                                @click="removeContractor(index)"
-                                x-cloak
-                            >
-                                Remove Contractor
-                            </button>
+                            @unless ($readOnlyDnd)
+                                <button
+                                    type="button"
+                                    class="dd-dropzone-remove"
+                                    x-show="projectPlan.contractors.length > 1"
+                                    @click="removeContractor(index)"
+                                    x-cloak
+                                >
+                                    Remove Contractor
+                                </button>
+                            @endunless
                         </div>
                     </div>
                 </template>
@@ -402,10 +456,11 @@
                     <span class="ui-field-label">Bid Comparison Sheet (Required for Multiple Bids)</span>
                     <x-ui.file-dropzone
                         id="pp_bid_comparison_input"
-                        title="Upload Bid Comparison Sheet"
+                        title="{{ $readOnlyDnd ? 'Bid Comparison Sheet' : 'Upload Bid Comparison Sheet' }}"
                         model="projectPlan.bid_comparison_file"
                         accept=".pdf,.xlsx,.xls,.doc,.docx"
                         formats="PDF, Excel or Word"
+                        :readonly="$readOnlyDnd"
                         x-on:change="onProjectPlanFieldChange('bid_comparison_file', projectPlan.bid_comparison_file)"
                     />
                     <p
@@ -438,6 +493,7 @@
                                     type="text"
                                     placeholder="BP-2025-XXXX"
                                     :value="$formState['project_plan']['building_permit_number']"
+                                    :disabled="$readOnlyDnd"
                                     x-model="projectPlan.building_permit_number"
                                     x-on:input="onProjectPlanFieldChange('building_permit_number', projectPlan.building_permit_number)"
                                     x-bind:aria-invalid="projectPlanErrors.building_permit_number ? 'true' : null"
@@ -460,6 +516,7 @@
                                     name="project_plan[building_permit_date]"
                                     type="date"
                                     :value="$formState['project_plan']['building_permit_date']"
+                                    :disabled="$readOnlyDnd"
                                     x-model="projectPlan.building_permit_date"
                                     x-on:input="onProjectPlanFieldChange('building_permit_date', projectPlan.building_permit_date)"
                                     x-bind:aria-invalid="projectPlanErrors.building_permit_date ? 'true' : null"
@@ -483,6 +540,7 @@
                                 accept=".pdf,.png,.jpg,.jpeg"
                                 formats="PDF, PNG or JPEG"
                                 :compact="true"
+                                :readonly="$readOnlyDnd"
                                 on-change="onProjectPlanFileSelected('building_permit_file', $event)"
                                 on-remove="clearProjectPlanFile('building_permit_file', 'pp_building_permit_file_input')"
                             >
@@ -510,6 +568,7 @@
                                     type="text"
                                     placeholder="OP-2025-XXXX"
                                     :value="$formState['project_plan']['occupancy_permit_number']"
+                                    :disabled="$readOnlyDnd"
                                     x-model="projectPlan.occupancy_permit_number"
                                     x-on:input="onProjectPlanFieldChange('occupancy_permit_number', projectPlan.occupancy_permit_number)"
                                 />
@@ -522,6 +581,7 @@
                                     name="project_plan[occupancy_permit_date]"
                                     type="date"
                                     :value="$formState['project_plan']['occupancy_permit_date']"
+                                    :disabled="$readOnlyDnd"
                                     x-model="projectPlan.occupancy_permit_date"
                                     x-on:input="onProjectPlanFieldChange('occupancy_permit_date', projectPlan.occupancy_permit_date)"
                                 />
@@ -537,6 +597,7 @@
                                 accept=".pdf,.png,.jpg,.jpeg"
                                 formats="PDF, PNG or JPEG"
                                 :compact="true"
+                                :readonly="$readOnlyDnd"
                                 on-change="onProjectPlanFileSelected('occupancy_permit_file', $event)"
                                 on-remove="clearProjectPlanFile('occupancy_permit_file', 'pp_occupancy_permit_file_input')"
                             >
@@ -552,46 +613,55 @@
             <div class="dd-disciplines-grid">
                 @foreach ($engineeringDisciplines as $disciplineKey => $discipline)
                     <div class="dd-discipline-card">
-                        <label
-                            class="dd-dropzone is-compact dd-discipline-dropzone"
-                            for="pp_discipline_{{ $disciplineKey }}_file"
-                            :class="{ 'has-file': Boolean(projectPlan.disciplines.{{ $disciplineKey }}.plan_file) }"
-                        >
-                            <input
-                                id="pp_discipline_{{ $disciplineKey }}_file"
-                                type="file"
-                                class="dd-dropzone-input"
-                                accept=".pdf,.dwg,.dxf,.png,.jpg,.jpeg"
-                                aria-labelledby="pp_discipline_{{ $disciplineKey }}_title"
-                                aria-describedby="pp_discipline_{{ $disciplineKey }}_hint"
-                                @change="onDisciplineFileSelected('{{ $disciplineKey }}', $event)"
+                        @unless ($readOnlyDnd)
+                            <label
+                                class="dd-dropzone is-compact dd-discipline-dropzone"
+                                for="pp_discipline_{{ $disciplineKey }}_file"
+                                :class="{ 'has-file': Boolean(projectPlan.disciplines.{{ $disciplineKey }}.plan_file) }"
                             >
-                            <span class="dd-dropzone-icon" aria-hidden="true">
-                                <span x-show="!projectPlan.disciplines.{{ $disciplineKey }}.plan_file">
-                                    @if ($discipline['icon'] === 'wrench')
-                                        <x-icons.wrench width="20" height="20" />
-                                    @elseif ($discipline['icon'] === 'zap')
-                                        <x-icons.zap width="20" height="20" />
-                                    @elseif ($discipline['icon'] === 'landmark')
-                                        <x-icons.landmark width="20" height="20" />
-                                    @elseif ($discipline['icon'] === 'droplets')
-                                        <x-icons.droplets width="20" height="20" />
-                                    @else
-                                        <x-icons.cpu width="20" height="20" />
-                                    @endif
+                                <input
+                                    id="pp_discipline_{{ $disciplineKey }}_file"
+                                    type="file"
+                                    class="dd-dropzone-input"
+                                    accept=".pdf,.dwg,.dxf,.png,.jpg,.jpeg"
+                                    aria-labelledby="pp_discipline_{{ $disciplineKey }}_title"
+                                    aria-describedby="pp_discipline_{{ $disciplineKey }}_hint"
+                                    @change="onDisciplineFileSelected('{{ $disciplineKey }}', $event)"
+                                >
+                                <span class="dd-dropzone-icon" aria-hidden="true">
+                                    <span x-show="!projectPlan.disciplines.{{ $disciplineKey }}.plan_file">
+                                        @if ($discipline['icon'] === 'wrench')
+                                            <x-icons.wrench width="20" height="20" />
+                                        @elseif ($discipline['icon'] === 'zap')
+                                            <x-icons.zap width="20" height="20" />
+                                        @elseif ($discipline['icon'] === 'landmark')
+                                            <x-icons.landmark width="20" height="20" />
+                                        @elseif ($discipline['icon'] === 'droplets')
+                                            <x-icons.droplets width="20" height="20" />
+                                        @else
+                                            <x-icons.cpu width="20" height="20" />
+                                        @endif
+                                    </span>
+                                    <span x-show="Boolean(projectPlan.disciplines.{{ $disciplineKey }}.plan_file)" x-cloak>
+                                        <x-icons.circle-check width="20" height="20" />
+                                    </span>
                                 </span>
-                                <span x-show="Boolean(projectPlan.disciplines.{{ $disciplineKey }}.plan_file)" x-cloak>
-                                    <x-icons.circle-check width="20" height="20" />
-                                </span>
-                            </span>
 
-                            <span id="pp_discipline_{{ $disciplineKey }}_title" class="dd-dropzone-title">{{ $discipline['label'] }}</span>
-                            <span
-                                id="pp_discipline_{{ $disciplineKey }}_hint"
-                                class="dd-dropzone-sub"
-                                x-text="projectPlan.disciplines.{{ $disciplineKey }}.plan_file ? 'Change plan' : 'Drop or choose plan'"
-                            >Drop or choose plan</span>
-                        </label>
+                                <span id="pp_discipline_{{ $disciplineKey }}_title" class="dd-dropzone-title">{{ $discipline['label'] }}</span>
+                                <span
+                                    id="pp_discipline_{{ $disciplineKey }}_hint"
+                                    class="dd-dropzone-sub"
+                                    x-text="projectPlan.disciplines.{{ $disciplineKey }}.plan_file ? 'Change plan' : 'Drop or choose plan'"
+                                >Drop or choose plan</span>
+                            </label>
+                        @else
+                            <div class="dd-dropzone-file-row is-compact" x-show="!Boolean(projectPlan.disciplines.{{ $disciplineKey }}.plan_file)">
+                                <span class="flex min-w-0 items-center gap-2 text-xs text-[var(--ui-ink-subtle)]">
+                                    <x-icons.file-text width="14" height="14" />
+                                    <span>{{ $discipline['label'] }} — Not uploaded yet</span>
+                                </span>
+                            </div>
+                        @endunless
 
                         <div
                             class="dd-dropzone-file-row is-compact"
@@ -611,14 +681,16 @@
                                     :title="projectPlan.disciplines.{{ $disciplineKey }}.plan_file"
                                 ></span>
                             </button>
-                            <button
-                                type="button"
-                                class="dd-dropzone-remove"
-                                aria-label="Remove {{ $discipline['label'] }} plan"
-                                @click="clearDisciplineFile('{{ $disciplineKey }}', 'pp_discipline_{{ $disciplineKey }}_file')"
-                            >
-                                Remove
-                            </button>
+                            @unless ($readOnlyDnd)
+                                <button
+                                    type="button"
+                                    class="dd-dropzone-remove"
+                                    aria-label="Remove {{ $discipline['label'] }} plan"
+                                    @click="clearDisciplineFile('{{ $disciplineKey }}', 'pp_discipline_{{ $disciplineKey }}_file')"
+                                >
+                                    Remove
+                                </button>
+                            @endunless
                         </div>
                     </div>
                 @endforeach
@@ -646,6 +718,7 @@
                                     name="project_plan[gateway_acceptance_status]"
                                     value="accepted"
                                     class="dd-choice-input"
+                                    @disabled($readOnlyDnd)
                                     x-model="projectPlan.gateway_acceptance_status"
                                     @change="onProjectPlanFieldChange('gateway_acceptance_status', 'accepted')"
                                 >
@@ -661,6 +734,7 @@
                                     name="project_plan[gateway_acceptance_status]"
                                     value="pending"
                                     class="dd-choice-input"
+                                    @disabled($readOnlyDnd)
                                     x-model="projectPlan.gateway_acceptance_status"
                                     @change="onProjectPlanFieldChange('gateway_acceptance_status', 'pending')"
                                 >
@@ -683,10 +757,11 @@
                     <span class="ui-field-label">Certificate of Completion</span>
                     <x-ui.file-dropzone
                         id="pp_certificate_of_completion_input"
-                        title="Upload Certificate of Completion"
+                        title="{{ $readOnlyDnd ? 'Certificate of Completion' : 'Upload Certificate of Completion' }}"
                         model="projectPlan.certificate_of_completion_file"
                         accept=".pdf,.png,.jpg,.jpeg"
                         formats="PDF, PNG or JPEG"
+                        :readonly="$readOnlyDnd"
                         on-change="onProjectPlanFileSelected('certificate_of_completion_file', $event)"
                         on-remove="clearProjectPlanFile('certificate_of_completion_file', 'pp_certificate_of_completion_input')"
                     />
@@ -703,36 +778,4 @@
         </section>
     </div>
 
-    <x-slot:footer>
-        <div class="dd-section-footer">
-            <x-ui.button
-                type="button"
-                variant="secondary"
-                x-on:click="navigateToStep('lease-details')"
-            >
-                Back to Lease Details
-            </x-ui.button>
-
-            <div class="dd-section-footer-right">
-                <x-ui.button
-                    type="button"
-                    variant="secondary"
-                    x-on:click="submitSection('draft', 'project-plan-billing')"
-                    x-bind:disabled="isSubmitting"
-                >
-                    <x-slot:icon><x-icons.save width="15" height="15" /></x-slot:icon>
-                    <span>Save as Draft</span>
-                </x-ui.button>
-
-                <x-ui.button
-                    type="button"
-                    variant="primary"
-                    x-on:click="submitSection('continue', 'project-plan-billing')"
-                    x-bind:disabled="isSubmitting"
-                >
-                    <span>Save Project Plan</span>
-                </x-ui.button>
-            </div>
-        </div>
-    </x-slot:footer>
 </x-ui.panel>

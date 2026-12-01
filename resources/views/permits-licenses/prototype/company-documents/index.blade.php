@@ -1,30 +1,20 @@
 @php
     $protoConfig = [
-        'dataset' => $prototypeData,
+        'folders' => $folders,
+        'referenceDate' => now('Asia/Manila')->toDateString(),
         'initialFilters' => $initialFilters,
-        'routes' => [
-            'dashboard' => route('permits-licenses.dashboard'),
-            'companyIndex' => route('permits-licenses.company-documents.index'),
-            'companyShowBase' => url('/permits-licenses/company-documents'),
-            'dealerIndex' => route('permits-licenses.dealer-compliance.index'),
-            'dealerShowBase' => url('/permits-licenses/dealer-compliance'),
-            'renewalIndex' => route('permits-licenses.renewals.index'),
-            'renewalShowBase' => url('/permits-licenses/renewals'),
-        ],
     ];
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header>
-        <h1 class="gateway-topbar-title">Company Documents</h1>
+        <h1 class="ui-page-header-title">Company Documents</h1>
     </x-slot:topbar-header>
 
     <div
         class="pl-proto-page"
         x-data="plCompanyDocsIndex(@js($protoConfig))"
     >
-        @include('permits-licenses.prototype.partials.prototype-shell')
-
         <section class="pl-fm-panel" aria-label="Company documents file manager">
             {{-- Breadcrumb & Controls Header --}}
             <div class="pl-fm-header">
@@ -76,6 +66,12 @@
                             <span class="pl-fm-crumb is-current" aria-current="location" x-text="activeCategory.name"></span>
                         </template>
                     </nav>
+
+                    @if ($readOnly)
+                        <template x-if="activeCompany">
+                            <a class="ui-link" :href="activeCompany.details_url">View document history</a>
+                        </template>
+                    @endif
 
                     <div class="pl-fm-view-toggle" role="group" aria-label="View options">
                         <button
@@ -149,6 +145,7 @@
                                 <option value="bir_denr">BIR &amp; DENR</option>
                             </x-ui.select>
                         </div>
+
 
                         <div class="pl-fm-select-wrap">
                             <label for="pl-fm-sort" class="sr-only">Sort items</label>
@@ -251,7 +248,7 @@
                                     </thead>
                                     <tbody>
                                         <template x-for="file in visibleFiles" :key="file.id">
-                                            <tr>
+                                            <tr :class="{ 'cursor-pointer': file.available }" @click="previewFile(file)">
                                                 <td data-label="Document">
                                                     <div class="pl-fm-file-cell">
                                                         <span class="pl-fm-file-icon" aria-hidden="true">
@@ -259,7 +256,7 @@
                                                         </span>
                                                         <div class="min-w-0">
                                                             <div class="pl-fm-file-title" x-text="file.title"></div>
-                                                            <div class="pl-fm-file-name" x-text="file.file_name"></div>
+                                                            <div class="pl-fm-file-name" x-text="file.available ? file.file_name : file.file_name + ' (file unavailable)'"></div>
                                                         </div>
                                                     </div>
                                                 </td>
@@ -291,19 +288,20 @@
                                                     <div class="pl-fm-row-actions">
                                                         <button
                                                             type="button"
-                                                            class="pl-fm-icon-action"
+                                                            class="pl-fm-icon-action" :disabled="!file.available"
                                                             :aria-label="`Preview ${file.title}`"
+                                                            aria-haspopup="dialog"
                                                             title="Preview"
-                                                            @click="previewFile(file)"
+                                                            @click.stop="previewFile(file)"
                                                         >
                                                             <x-icons.eye width="15" height="15" />
                                                         </button>
                                                         <button
                                                             type="button"
-                                                            class="pl-fm-icon-action"
+                                                            class="pl-fm-icon-action" :disabled="!file.available"
                                                             :aria-label="`Download ${file.title}`"
                                                             title="Download"
-                                                            @click="downloadFile(file)"
+                                                            @click.stop="downloadFile(file)"
                                                         >
                                                             <x-icons.download width="15" height="15" />
                                                         </button>
@@ -323,7 +321,7 @@
                                 aria-label="Company documents grid"
                             >
                                 <template x-for="file in visibleFiles" :key="`grid-${file.id}`">
-                                    <article class="pl-fm-file-card" role="listitem">
+                                    <article class="pl-fm-file-card" role="listitem" :class="{ 'cursor-pointer': file.available }" @click="previewFile(file)">
                                         <div class="pl-fm-file-card-top">
                                             <span class="pl-fm-file-icon" aria-hidden="true">
                                                 <x-icons.file-text width="18" height="18" />
@@ -343,8 +341,8 @@
                                         </div>
 
                                         <div class="min-w-0">
-                                            <div class="pl-fm-file-title" x-text="file.title"></div>
-                                            <div class="pl-fm-file-name mt-0.5" x-text="file.file_name"></div>
+                                            <h3 class="pl-fm-file-title" x-text="file.title"></h3>
+                                            <div class="pl-fm-file-name mt-0.5" x-text="file.available ? file.file_name : file.file_name + ' (file unavailable)'"></div>
                                         </div>
 
                                         <div class="pl-fm-file-card-footer">
@@ -352,19 +350,20 @@
                                             <div class="pl-fm-row-actions">
                                                 <button
                                                     type="button"
-                                                    class="pl-fm-icon-action"
+                                                    class="pl-fm-icon-action" :disabled="!file.available"
                                                     :aria-label="`Preview ${file.title}`"
+                                                    aria-haspopup="dialog"
                                                     title="Preview"
-                                                    @click="previewFile(file)"
+                                                    @click.stop="previewFile(file)"
                                                 >
                                                     <x-icons.eye width="15" height="15" />
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    class="pl-fm-icon-action"
+                                                    class="pl-fm-icon-action" :disabled="!file.available"
                                                     :aria-label="`Download ${file.title}`"
                                                     title="Download"
-                                                    @click="downloadFile(file)"
+                                                    @click.stop="downloadFile(file)"
                                                 >
                                                     <x-icons.download width="15" height="15" />
                                                 </button>
@@ -386,4 +385,5 @@
             </div>
         </section>
     </div>
+    @include('permits-licenses.corporate-documents.preview')
 </x-app-layout>

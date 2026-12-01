@@ -1,21 +1,22 @@
 @php
+    $isBirDashboard = ($dashboardRole ?? null) === 'bir';
     $activityUrl = fn (string $key) => route('dashboard', $key === 'all' ? [] : ['activity' => $key]).'#recent-activity';
     $groups = ['business' => 'For Business Permit', 'lease' => 'Lease Details', 'project' => 'Project Plan'];
     $lacking = [];
     foreach ($groups as $key => $label) {
         $lacking[] = ['label' => $label, 'count' => $counts[$key], 'href' => $activityUrl($key), 'active' => $filter === $key, 'state' => 'neutral'];
     }
-    $filterLabels = ['pending' => 'Pending applications', 'completed' => 'Completed applications', 'missing' => 'Lacking documents',
+    $filterLabels = ['incomplete' => 'Incomplete applications', 'completed' => 'Completed applications', 'missing' => 'Lacking documents',
         'business' => 'Lacking documents for business permit', 'lease' => 'Lacking lease documents', 'project' => 'Lacking project documents',
         'expiring' => 'Expiring documents', 'expired' => 'Expired documents'];
 @endphp
 
 <div class="branch-dashboard workflow-dashboard">
-    <x-ui.dashboard-cards :columns="4" aria-label="DND workflow summary">
+    <x-ui.dashboard-cards :columns="4" :aria-label="$isBirDashboard ? 'BIR workflow summary' : 'DND workflow summary'">
         <x-ui.dashboard-card title="All Activity" icon="inbox" tone="all" :value="$counts['all']" :href="$activityUrl('all')" />
         <x-ui.dashboard-card title="Dealer Development" icon="building-2" tone="review"
             :value="$counts['applications']" :href="$activityUrl('applications')" :active="$filter === 'applications'"
-            :pending="['count' => $counts['pending'], 'href' => $activityUrl('pending'), 'active' => $filter === 'pending']"
+            :pending="['label' => 'Incomplete', 'count' => $counts['incomplete'], 'href' => $activityUrl('incomplete'), 'active' => $filter === 'incomplete']"
             :completed="['count' => $counts['completed'], 'href' => $activityUrl('completed'), 'active' => $filter === 'completed']" />
         <x-ui.dashboard-card title="Lacking Documents" icon="clipboard-list" tone="neutral"
             :value="$counts['missing']" :substats="$lacking" :href="$activityUrl('missing')" :active="$filter === 'missing'"
@@ -102,8 +103,11 @@
         @endif
     </x-ui.table>
     <div class="flex flex-wrap items-center gap-3">
-        <small class="mr-auto text-[var(--ui-ink-muted)]">Includes sample records{{ $hasDealerDraft ? ' and your saved draft' : '' }}.</small>
-        <x-ui.button :href="route('dnd.dealer-development.create')">{{ $hasDealerDraft ? 'Resume Draft' : 'Create New Dealer' }}</x-ui.button>
-        <x-ui.button :href="route('dnd.dealer-development.index')" variant="secondary">View Dealer Entries</x-ui.button>
+        @if ($isBirDashboard)
+            <x-ui.button :href="route('bir.supporting-documents.index')">View Supporting Documents</x-ui.button>
+        @else
+            <x-ui.button :href="route('dnd.dealer-development.create')">{{ $hasDealerDraft ? 'Resume Draft' : 'Create New Dealer' }}</x-ui.button>
+            <x-ui.button :href="route('dnd.dealer-development.index')" variant="secondary">View Dealer Entries</x-ui.button>
+        @endif
     </div>
 </div>
