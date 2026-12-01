@@ -1,4 +1,9 @@
-import { printUploadedFile } from './print-uploaded-file';
+import {
+    computeLeaseEscalationForecast,
+    computeRenewalNotice,
+    formatPhpCurrency,
+} from './lease-escalation.js';
+import { printUploadedFile } from './print-uploaded-file.js';
 
 export function registerDealerDevelopmentEntry(Alpine) {
     Alpine.data('dealerDevelopmentEntry', (config) => ({
@@ -26,15 +31,15 @@ export function registerDealerDevelopmentEntry(Alpine) {
         documents: config.initial?.documents || {
             business_plan: { status: '', date: '', final_plan_file: '' },
             notice_of_award: { status: 'pending', date: '', award_file: '' },
-            secretary_certificate: { signatory_name: '', notarization_status: 'pending_notarization', date: '', notarized_file: '' },
+            secretary_certificate: { notarization_status: 'pending_notarization', date: '', notarized_file: '' },
             other_documents: { dispatched: 'not_yet', dispatched_date: '' },
             dealer_agreement: { status: 'pending', date: '', executed_file: '' },
         },
         businessPlanStatusError: '',
+        secretaryCertificateError: '',
         statusChangedAt: {},
         savedStatuses: {},
         previewDoc: null,
-        isDownloadingSecretaryCertificate: false,
 
         // Section 3: Lease Details
         todayDate: config.todayDate || new Intl.DateTimeFormat('en-CA', {
@@ -53,6 +58,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             end_date: '',
             monthly_rent: '',
             annual_escalation: '',
+            escalation_start_date: '',
             ...(config.initial?.lease || {}),
         },
         leaseErrors: {
@@ -64,8 +70,13 @@ export function registerDealerDevelopmentEntry(Alpine) {
             end_date: '',
             monthly_rent: '',
             annual_escalation: '',
+            escalation_start_date: '',
         },
         leaseValidationSummary: '',
+        leaseEscalationTableOpen: true,
+        leaseRenewalAlertSet: false,
+        lastEscalationToastSignature: '',
+        escalationToastTimer: null,
 
         // Section 4: Project Plan (SPEC-001 Construction / Project Plan)
         projectPlan: (() => {
@@ -213,14 +224,19 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     date: this.documents[group][fields.date] || '',
                 };
             }
+            this.lastEscalationToastSignature = this.leaseEscalationForecast.signature;
             this.$nextTick(() => this.setupScrollTracking());
         },
 
         documentUploadDateRules: {
             business_plan: { fileField: 'final_plan_file', uploadStatuses: ['approved'] },
             notice_of_award: { fileField: 'award_file', uploadStatuses: ['received'] },
-            secretary_certificate: { fileField: 'notarized_file', uploadStatuses: ['pending_notarization', 'notarized'] },
-            dealer_agreement: { fileField: 'executed_file', uploadStatuses: ['executed'] },
+            secretary_certificate: {
+                fileField: 'notarized_file',
+                uploadStatuses: ['pending_notarization', 'notarized'],
+                statusOnUpload: 'notarized',
+            },
+            dealer_agreement: { fileField: 'executed_file', uploadStatuses: ['executed'], statusOnUpload: 'executed' },
         },
 
         stampDocumentDateNow(group) {
@@ -283,6 +299,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
             const fields = config.statusDates[group];
             const uploadRule = this.documentUploadDateRules[group];
+            if (uploadRule?.statusOnUpload && uploadRule.fileField === fileField) {
+                this.documents[group][fields.status] = uploadRule.statusOnUpload;
+                if (group === 'secretary_certificate') this.secretaryCertificateError = '';
+            }
             const currentStatus = String(this.documents[group]?.[fields?.status] || '');
             if (uploadRule && uploadRule.uploadStatuses.includes(currentStatus)) {
                 this.stampDocumentDateNow(group);
@@ -290,6 +310,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         clearDocumentFile(group, fileField, inputId) {
+            if (group === 'secretary_certificate') this.secretaryCertificateError = '';
             this.revokeUploadedFile(inputId);
             this.documents[group][fileField] = '';
             this.isDirty = true;
@@ -393,10 +414,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return award.status === 'received' && String(award.award_file || '').trim() !== '';
         },
 
-        get isSecretaryCertificateCreating() {
-            return this.documents.secretary_certificate.notarization_status === 'draft_generated';
-        },
-
         get hasSecretaryCertFile() {
             return String(this.documents?.secretary_certificate?.notarized_file || '').trim() !== '';
         },
@@ -426,7 +443,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 Boolean(bp.final_plan_file) ||
                 award.status === 'received' ||
                 Boolean(award.award_file) ||
-                Boolean(sc.signatory_name) ||
                 sc.notarization_status !== 'pending_notarization' ||
                 Boolean(sc.notarized_file) ||
                 od.dispatched === 'yes' ||
@@ -445,8 +461,14 @@ export function registerDealerDevelopmentEntry(Alpine) {
             const remaining = [];
             if (!this.isBusinessPlanApproved) remaining.push('Record distributor approval of the Business Plan.');
             if (!this.isNoticeOfAwardComplete) remaining.push('Confirm receipt and attach the Notice of Award.');
-            if (!this.isSecretaryCertComplete) remaining.push('Attach the Secretary Certificate and mark it Signed & notarized.');
+            if (!this.isSecretaryCertComplete) {
+                remaining.push(this.hasSecretaryCertFile
+                    ? 'Mark the Secretary Certificate as Signed and Notarized.'
+                    : 'Attach the signed and notarized Secretary Certificate.');
+            }
             if (!this.isOtherDocsDispatched) remaining.push('Confirm dispatch of the corporate documents.');
+            const missing = this.corporateDocumentsList.filter(doc => !doc.available);
+            if (missing.length) remaining.push('Waiting for ' + missing.map(doc => doc.title).join(', ') + '.');
             if (!this.isDealerAgreementExecuted) remaining.push('Attach the executed Dealer Agreement and mark it signed and notarized.');
             return remaining;
         },
@@ -558,6 +580,65 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         get leaseRemainingPeriodTone() {
             return this.leaseRemainingPeriodMeta.tone;
+        },
+
+        get leaseEscalationForecast() {
+            return computeLeaseEscalationForecast(this.lease, this.todayDate);
+        },
+
+        get leaseRenewalNoticeMeta() {
+            return computeRenewalNotice(this.lease?.start_date, this.lease?.end_date, 6);
+        },
+
+        formatLeasePhp(amount) {
+            return formatPhpCurrency(amount);
+        },
+
+        scheduleEscalationForecastToast(fieldName) {
+            clearTimeout(this.escalationToastTimer);
+            const current = this.leaseEscalationForecast;
+            if (!current.ready) {
+                this.lastEscalationToastSignature = '';
+                return;
+            }
+            const delay = ['monthly_rent', 'annual_escalation'].includes(fieldName) ? 450 : 120;
+            this.escalationToastTimer = setTimeout(() => {
+                const forecast = this.leaseEscalationForecast;
+                if (!forecast.ready || forecast.signature === this.lastEscalationToastSignature) {
+                    return;
+                }
+                this.lastEscalationToastSignature = forecast.signature;
+                const notice = this.leaseRenewalNoticeMeta;
+                const summary = notice
+                    ? `${forecast.rows.length}-year schedule calculated (${forecast.rateLabel} yearly). Renewal notice due ${notice.dueMonthYear}.`
+                    : `${forecast.rows.length}-year schedule calculated (${forecast.rateLabel} yearly).`;
+                this.showToast('Rent Escalation Forecast Ready', summary, 'warning');
+            }, delay);
+        },
+
+        toggleLeaseRenewalAlert() {
+            this.leaseRenewalAlertSet = !this.leaseRenewalAlertSet;
+            if (this.leaseRenewalAlertSet) {
+                const due = this.leaseRenewalNoticeMeta?.dueMonthYear || 'lease renewal';
+                this.showToast(
+                    'Renewal Alert Set',
+                    `Critical reminder scheduled for ${due} (6 months prior to lease expiration).`,
+                    'warning'
+                );
+            } else {
+                this.showToast(
+                    'Renewal Alert Cleared',
+                    'Contract renewal notice reminder alert has been turned off.',
+                    'info'
+                );
+            }
+        },
+
+        openLeaseTermsDialog() {
+            const dialog = document.getElementById('leaseTermsSummaryDialog');
+            if (dialog && typeof dialog.showModal === 'function' && !dialog.open) {
+                dialog.showModal();
+            }
         },
 
         get hasLeaseActivity() {
@@ -738,7 +819,39 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         get corporateDocumentsList() {
-            return this.companyDocumentsByCompany[this.companyId] || [];
+            const required = [
+                { type: 'financial_statement', title: 'Financial Statement', owner: 'BIR' },
+                { type: 'vat_2303', title: 'VAT Registration (Form 2303)', owner: 'Permits & Licenses' },
+                { type: 'sec_registration', title: 'SEC Registration', owner: 'Permits & Licenses' },
+                { type: 'gis', title: 'General Information Sheet (GIS)', owner: 'Permits & Licenses' },
+            ];
+            const uploaded = this.companyDocumentsByCompany[this.companyId] || [];
+
+            return required.map((req) => {
+                const match = uploaded.find(
+                    (doc) => doc.type === req.type || doc.title === req.title
+                );
+
+                if (match && match.available) {
+                    return {
+                        ...match,
+                        type: match.type || req.type,
+                        owner: match.owner || req.owner,
+                    };
+                }
+
+                return {
+                    id: `pending-${req.type}`,
+                    type: req.type,
+                    title: req.title,
+                    subtitle: `Maintained by ${req.owner} · Waiting for upload`,
+                    file_name: '',
+                    owner: req.owner,
+                    updated_at: null,
+                    available: false,
+                    download_url: null,
+                };
+            });
         },
 
         getStepStatus(stepId) {
@@ -833,10 +946,15 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         highlightSelector: 'section[aria-labelledby="part-b-notice-of-award"] .dd-part-box',
                     },
                     {
-                        label: 'Secretary Certificate (Signed & Notarized)',
+                        label: 'Secretary Certificate (Signed and Notarized)',
                         completed: this.isSecretaryCertComplete,
                         highlightSelector: 'section[aria-labelledby="part-c-secretary-certificate"] .dd-part-box',
                     },
+                    ...this.corporateDocumentsList.map(doc => ({
+                        label: doc.title,
+                        completed: doc.available,
+                        highlightSelector: 'section[aria-labelledby="part-d-other-documents"]',
+                    })),
                     {
                         label: 'Corporate Documents Dispatched',
                         completed: this.isOtherDocsDispatched,
@@ -1434,29 +1552,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         // ---- Section 2: Documents handlers ----
-        async downloadSecretaryCertificate(filename) {
-            if (this.isDownloadingSecretaryCertificate) return;
-
-            const template = this.$refs.secretaryCertificateTemplate;
-            const title = template.querySelector('h3').textContent.trim();
-            const paragraphs = Array.from(template.querySelectorAll('p'), paragraph =>
-                paragraph.textContent.trim().replace(/\s+/g, ' ')
-            );
-
-            this.isDownloadingSecretaryCertificate = true;
-            try {
-                const { createSecretaryCertificatePdf } = await import('./secretary-certificate-pdf.js');
-                const bytes = await createSecretaryCertificatePdf(title, paragraphs);
-                const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-                this.downloadFile(url, filename);
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
-            } catch {
-                this.showToast('Unable to Download', 'Try downloading the Secretary Certificate again.', 'warning');
-            } finally {
-                this.isDownloadingSecretaryCertificate = false;
-            }
-        },
-
         openCorporateDocPreview(doc) {
             this.previewDoc = doc;
             const dialog = document.getElementById('corporateDocPreviewDialog');
@@ -1601,6 +1696,28 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     this.leaseErrors.end_date = '';
                 }
             }
+            if (['start_date', 'end_date', 'escalation_start_date'].includes(fieldName)) {
+                const start = this.parseIsoDate(this.lease.start_date);
+                const end = this.parseIsoDate(this.lease.end_date);
+                const escStart = this.parseIsoDate(this.lease.escalation_start_date);
+                if (!String(this.lease.escalation_start_date || '').trim()) {
+                    this.leaseErrors.escalation_start_date = '';
+                } else if (escStart) {
+                    if (start && escStart.utc < start.utc) {
+                        this.leaseErrors.escalation_start_date = 'Escalation Start Date cannot precede the Lease Start Date.';
+                    } else if (end && escStart.utc > end.utc) {
+                        this.leaseErrors.escalation_start_date = 'Escalation Start Date cannot be after the Lease End Date.';
+                    } else {
+                        this.leaseErrors.escalation_start_date = '';
+                    }
+                }
+            }
+            if (fieldName === 'end_date') {
+                this.leaseRenewalAlertSet = false;
+            }
+            if (['start_date', 'end_date', 'monthly_rent', 'annual_escalation', 'escalation_start_date'].includes(fieldName)) {
+                this.scheduleEscalationForecastToast(fieldName);
+            }
             this.refreshLeaseValidationSummary();
         },
 
@@ -1671,6 +1788,21 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 if (!Number.isFinite(esc) || esc < 0 || esc > 100) {
                     this.leaseErrors.annual_escalation = 'Annual Escalation (%) must be between 0 and 100.';
                     firstInvalidId = firstInvalidId || 'lease_annual_escalation';
+                }
+            }
+
+            const escStartRaw = String(this.lease.escalation_start_date || '').trim();
+            if (escStartRaw !== '') {
+                const escStart = this.parseIsoDate(escStartRaw);
+                if (!escStart) {
+                    this.leaseErrors.escalation_start_date = 'Enter a valid Escalation Start Date.';
+                    firstInvalidId = firstInvalidId || 'lease_escalation_start_date';
+                } else if (start && escStart.utc < start.utc) {
+                    this.leaseErrors.escalation_start_date = 'Escalation Start Date cannot precede the Lease Start Date.';
+                    firstInvalidId = firstInvalidId || 'lease_escalation_start_date';
+                } else if (end && escStart.utc > end.utc) {
+                    this.leaseErrors.escalation_start_date = 'Escalation Start Date cannot be after the Lease End Date.';
+                    firstInvalidId = firstInvalidId || 'lease_escalation_start_date';
                 }
             }
 
@@ -1984,8 +2116,20 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return true;
         },
 
+        showSecretaryCertificateError(message) {
+            this.secretaryCertificateError = message;
+            this.openSections.documents = true;
+            this.activeStepId = 'documents';
+            this.$nextTick(() => this.$root.querySelector('#sc_status')?.focus());
+        },
+
         async submitSection(action, section = 'dealer-information') {
             if (this.isSubmitting) {
+                return;
+            }
+
+            if (this.documents.secretary_certificate.notarization_status === 'notarized' && !this.hasSecretaryCertFile) {
+                this.showSecretaryCertificateError('Attach the signed and notarized certificate or select Pending before saving.');
                 return;
             }
 
@@ -2052,6 +2196,12 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 const payload = await response.json().catch(() => ({}));
 
                 if (response.status === 422 && payload?.errors) {
+                    const certificateError = payload.errors['files.sc_notarized_file_input']?.[0]
+                        || payload.errors['documents.secretary_certificate.notarized_file']?.[0];
+                    if (certificateError) {
+                        this.showSecretaryCertificateError(certificateError);
+                        return;
+                    }
                     if (payload.errors['documents.business_plan.status']) {
                         this.businessPlanStatusError = payload.errors['documents.business_plan.status'][0];
                         this.$root.querySelector('#bp_status')?.focus();
@@ -2066,6 +2216,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         'lease.end_date': ['end_date', 'lease_end_date'],
                         'lease.monthly_rent': ['monthly_rent', 'lease_monthly_rent'],
                         'lease.annual_escalation': ['annual_escalation', 'lease_annual_escalation'],
+                        'lease.escalation_start_date': ['escalation_start_date', 'lease_escalation_start_date'],
                     };
                     let firstLeaseErrorId = null;
                     for (const [errorKey, [field, elId]] of Object.entries(leaseFieldMap)) {
@@ -2133,6 +2284,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 }
 
                 this.recordStatus = payload.status || 'incomplete';
+                if (payload.company_documents) {
+                    this.companyDocumentsByCompany[payload.company_id] = payload.company_documents;
+                }
                 this.savedAt = payload.saved_at || null;
                 this.isDirty = false;
                 if (payload.dealer_application_id) {

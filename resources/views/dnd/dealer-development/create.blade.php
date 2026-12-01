@@ -1,8 +1,11 @@
 @php
     $dealerDevelopmentIndexRoute = route('dnd.dealer-development.index');
-    $secretaryCertificateFilename = 'Secretary Certificate Template.pdf';
+    $openDocuments = $dealerApplicationId !== null && request()->query('section') === 'documents';
+    $initialActiveId = $openDocuments ? 'documents' : 'dealer-information';
     $alpineConfig = [
         'isNewEntry' => $isNewEntry,
+        'initialActiveId' => $initialActiveId,
+        'initialOpenSections' => $openDocuments ? ['documents' => true] : null,
         'steps' => $steps,
         'companies' => $companies,
         'distributors' => $distributors,
@@ -45,7 +48,7 @@
             :steps="$steps"
             :initial-completion="$initialCompletion"
             :initial-completed-count="$initialCompletedCount"
-            initial-active-id="dealer-information"
+            :initial-active-id="$initialActiveId"
             aria-label="Dealer Development entry sections"
         >
             <x-slot:action>

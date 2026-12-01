@@ -1,6 +1,5 @@
 @php
     $readOnlyDnd = true;
-    $secretaryCertificateFilename = 'Secretary Certificate Template.pdf';
     $steps = $dndSupportingData['steps'];
     $initialCompletedCount = $dndSupportingData['initialCompletedCount'];
     $initialCompletion = $dndSupportingData['initialCompletion'];
@@ -63,6 +62,16 @@
         class="dd-entry-page grid w-full min-w-0 gap-4"
         x-data="dealerDevelopmentEntry(@js($alpineConfig))"
     >
+        @if (session('success'))
+            <x-ui.alert variant="success" :dismissible="true">{{ session('success') }}</x-ui.alert>
+        @endif
+        @if (session('warning'))
+            <x-ui.alert variant="warning" :dismissible="true">{{ session('warning') }}</x-ui.alert>
+        @endif
+        @if ($errors->getBag('default')->any())
+            <x-ui.alert variant="error" title="Action Could Not Be Completed" :messages="$errors->getBag('default')->all()" />
+        @endif
+
         <x-ui.sticky-stepper
             class="permit-stepper"
             heading="Supporting Documents"
@@ -151,9 +160,14 @@
                 </div>
             </x-ui.panel>
 
-            {{-- Section 2: Documents (Read-only DND Record) --}}
+            {{-- Section 2: Documents (Auto-opened; Part D Other Documents has Financial Statement upload for BIR) --}}
             @include('dnd.dealer-development.partials.documents-section', [
                 'readOnlyDnd' => true,
+                'supportingCorporateDocs' => $supportingCorporateDocs,
+                'lackingSupportingDocKeys' => $lackingSupportingDocKeys,
+                'site' => $site,
+                'supportingUploadAction' => route('bir.supporting-documents.store', $dealerApplication),
+                'supportingSubmitLabel' => 'Upload Financial Statement',
             ])
 
             {{-- Section 3: Lease Details (Read-only DND Record) --}}
@@ -169,4 +183,6 @@
 
         <x-ui.file-preview-dialog />
     </div>
+
+    @include('permits-licenses.corporate-documents.preview')
 </x-app-layout>

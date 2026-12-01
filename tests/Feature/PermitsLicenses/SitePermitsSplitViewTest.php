@@ -41,9 +41,7 @@ class SitePermitsSplitViewTest extends TestCase
                     'award_file' => 'lipa-noa.pdf',
                 ],
                 'secretary_certificate' => [
-                    'signatory_name' => 'Maria Santos',
                     'notarization_status' => 'notarized',
-                    'notarized_file' => 'lipa-sec-cert.pdf',
                 ],
                 'other_documents' => [
                     'dispatched' => 'not_yet',
@@ -72,6 +70,7 @@ class SitePermitsSplitViewTest extends TestCase
                 'payload' => $payload,
                 'files' => [
                     'bp_final_file_input' => UploadedFile::fake()->createWithContent('lipa-bp.pdf', $pdfBytes),
+                    'sc_notarized_file_input' => UploadedFile::fake()->createWithContent('lipa-sec-cert.pdf', $pdfBytes),
                     'lease_contract_file_input' => UploadedFile::fake()->createWithContent('lipa-lease.pdf', $pdfBytes),
                 ],
             ])

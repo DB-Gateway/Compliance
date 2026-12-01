@@ -13,6 +13,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -131,7 +132,6 @@ class DealerDevelopmentController extends Controller
                 'award_file' => '',
             ],
             'secretary_certificate' => [
-                'signatory_name' => '',
                 'notarization_status' => 'pending_notarization',
                 'date' => '',
                 'notarized_file' => '',
@@ -150,8 +150,12 @@ class DealerDevelopmentController extends Controller
 
     private function normalizeDocumentStatuses(array $documents): array
     {
-        if (($documents['secretary_certificate']['notarization_status'] ?? '') === 'reused') {
-            $documents['secretary_certificate']['notarization_status'] = 'notarized';
+        if (is_array($documents['secretary_certificate'] ?? null)) {
+            $certificate = Arr::only($documents['secretary_certificate'], ['notarization_status', 'date', 'notarized_file']);
+            if (isset($certificate['notarization_status'])) {
+                $certificate['notarization_status'] = DealerApplication::normalizeSecretaryCertificateStatus($certificate['notarization_status']);
+            }
+            $documents['secretary_certificate'] = $certificate;
         }
 
         if (($documents['dealer_agreement']['status'] ?? '') === 'final_draft_received') {
@@ -182,6 +186,7 @@ class DealerDevelopmentController extends Controller
             'end_date' => '',
             'monthly_rent' => '',
             'annual_escalation' => '',
+            'escalation_start_date' => '',
         ];
     }
 
@@ -369,8 +374,11 @@ class DealerDevelopmentController extends Controller
         )) {
             $totalSteps = count(self::availableSteps());
             $completedList = is_array($draft['completed_sections'] ?? null) ? $draft['completed_sections'] : [];
-            if (! $this->isDocumentsSectionComplete($draft['documents'] ?? [])) {
-                $completedList = array_diff($completedList, ['documents']);
+            $companyId = (int) ($draft['company_id'] ?? 0);
+            $companyDocs = $this->persistence->corporateDocumentsByCompany($companyId);
+            $completedList = array_diff($completedList, ['documents']);
+            if ($this->persistence->isDocumentsSectionComplete($draft['documents'] ?? [], $companyDocs[$companyId] ?? [])) {
+                $completedList[] = 'documents';
             }
             $completedSections = count(array_intersect(array_column(self::availableSteps(), 'id'), $completedList));
             $completionPercent = (int) round(($completedSections / $totalSteps) * 100);
@@ -404,9 +412,7 @@ class DealerDevelopmentController extends Controller
                 'completed_sections' => $completedSections,
                 'total_sections' => $totalSteps,
                 'completion_percent' => $completionPercent,
-                'status' => in_array($draft['status'] ?? '', array_keys(self::statusLabels()), true)
-                    ? $draft['status']
-                    : ($completedSections === $totalSteps ? 'completed' : 'incomplete'),
+                'status' => $completedSections === $totalSteps ? 'completed' : 'incomplete',
                 'updated_at' => 'Today · '.($draft['saved_at'] ?? 'Just now'),
                 'updated_by' => $request->user()?->name ?? 'DND Officer',
                 'is_session_draft' => true,
@@ -442,14 +448,15 @@ class DealerDevelopmentController extends Controller
         $timezone = config('compliance.sla.timezone', 'Asia/Manila');
         $totalSteps = count(self::availableSteps());
 
-        return $dbApplications->map(function (DealerApplication $application) use ($timezone, $totalSteps, $urlResolver): array {
+        $companyDocs = $this->persistence->corporateDocumentsByCompany();
+        return $dbApplications->map(function (DealerApplication $application) use ($timezone, $totalSteps, $urlResolver, $companyDocs): array {
             $state = $this->persistence->toFormState($application);
             $dealerInfoComplete = trim($state['company_name']) !== ''
                 && trim($state['dealer_name']) !== ''
                 && trim($state['proposed_location']) !== ''
                 && trim($state['facility_classification']) !== ''
                 && trim($state['facility_type']) !== '';
-            $documentsComplete = $this->isDocumentsSectionComplete($state['documents']);
+            $documentsComplete = $this->persistence->isDocumentsSectionComplete($state['documents'], $companyDocs[$state['company_id']] ?? []);
             $leaseComplete = $this->isLeaseDetailsComplete($state['lease']);
             $projectPlanComplete = $this->isProjectPlanComplete($state['project_plan']);
 
@@ -489,9 +496,7 @@ class DealerDevelopmentController extends Controller
                 'completed_sections' => $completedSections,
                 'total_sections' => $totalSteps,
                 'completion_percent' => $completionPercent,
-                'status' => array_key_exists($application->status, self::statusLabels())
-                    ? $application->status
-                    : ($completedSections === $totalSteps ? 'completed' : 'incomplete'),
+                'status' => $completedSections === $totalSteps ? 'completed' : 'incomplete',
                 'updated_at' => $application->updated_at?->timezone($timezone)->format('M d, Y · g:i A') ?? 'Just now',
                 'updated_by' => $application->updater?->name ?? $application->creator?->name ?? 'DND Officer',
                 'is_session_draft' => false,
@@ -602,25 +607,6 @@ class DealerDevelopmentController extends Controller
                 'status' => $status,
             ],
         ]);
-    }
-
-    /**
-     * Evaluate whether the Documents section (Parts A–E) has all core milestones completed.
-     *
-     * @param  array<string, mixed>  $documents
-     */
-    private function isDocumentsSectionComplete(array $documents): bool
-    {
-        $bpApproved = ($documents['business_plan']['status'] ?? '') === 'approved';
-        $noticeReceived = ($documents['notice_of_award']['status'] ?? '') === 'received'
-            && filled($documents['notice_of_award']['award_file'] ?? '');
-        $secCertDone = in_array($documents['secretary_certificate']['notarization_status'] ?? '', ['notarized', 'reused'], true)
-            && filled($documents['secretary_certificate']['notarized_file'] ?? '');
-        $docsDispatched = ($documents['other_documents']['dispatched'] ?? '') === 'yes';
-        $agreementExecuted = ($documents['dealer_agreement']['status'] ?? '') === 'executed'
-            && filled($documents['dealer_agreement']['executed_file'] ?? '');
-
-        return $bpApproved && $noticeReceived && $secCertDone && $docsDispatched && $agreementExecuted;
     }
 
     /**
@@ -836,7 +822,8 @@ class DealerDevelopmentController extends Controller
             && trim($proposedLocation) !== ''
             && trim($facilityClassification) !== ''
             && trim($facilityType) !== '';
-        $documentsComplete = $this->isDocumentsSectionComplete($documentsState);
+        $companyDocs = $this->persistence->corporateDocumentsByCompany();
+        $documentsComplete = $this->persistence->isDocumentsSectionComplete($documentsState, $companyDocs[$companyId] ?? []);
         $leaseComplete = $this->isLeaseDetailsComplete($leaseState);
         $projectPlanComplete = $this->isProjectPlanComplete($projectPlanState);
 
@@ -882,7 +869,7 @@ class DealerDevelopmentController extends Controller
             'upcomingSteps' => array_filter(self::workflowSteps(), fn (array $step) => ! $step['implemented']),
             'companies' => $companies,
             'distributors' => self::distributorOptions(),
-            'companyDocumentsByCompany' => $this->persistence->corporateDocumentsByCompany(),
+            'companyDocumentsByCompany' => $companyDocs,
             'facilityClassificationOptions' => self::facilityClassificationOptions(),
             'facilityTypeOptions' => self::facilityTypeOptions(),
             'regionOptions' => self::regionOptions(),
@@ -900,7 +887,7 @@ class DealerDevelopmentController extends Controller
                 'documents' => $documentsState,
                 'lease' => $leaseState,
                 'project_plan' => $projectPlanState,
-                'status' => in_array($draft['status'] ?? '', array_keys(self::statusLabels()), true) ? $draft['status'] : 'incomplete',
+                'status' => $completedCount === count($steps) ? 'completed' : 'incomplete',
                 'saved_at' => $draft['saved_at'] ?? null,
             ],
             'initialCompletedCount' => $completedCount,
@@ -967,11 +954,15 @@ class DealerDevelopmentController extends Controller
             'facility_type' => [$requireDealerInfo ? 'required' : 'nullable', 'string', $facilityTypeRule],
             'remarks' => ['nullable', 'string', 'max:2000'],
             'documents' => ['nullable', 'array'],
+            'documents.secretary_certificate' => ['sometimes', 'array'],
+            'documents.secretary_certificate.notarization_status' => ['sometimes', 'required', Rule::in(['pending_notarization', 'notarized'])],
+            'documents.secretary_certificate.notarized_file' => ['nullable', 'string', 'max:255'],
             'lease' => ['nullable', 'array'],
             'project_plan' => ['nullable', 'array'],
             'status_changed_at' => ['sometimes', 'array:'.implode(',', array_keys(self::STATUS_DATES))],
             'status_changed_at.*' => ['required', 'date_format:Y-m-d\TH:i:s.v\Z'],
             'files' => ['nullable', 'array'],
+            'files.sc_notarized_file_input' => ['nullable', 'file', 'max:10240', 'mimes:pdf,png,jpg,jpeg'],
             'files.*' => ['nullable', 'file', 'max:10240', 'mimes:pdf,png,jpg,jpeg,doc,docx,xls,xlsx,dwg,dxf'],
         ];
 
@@ -1000,6 +991,9 @@ class DealerDevelopmentController extends Controller
             'lease.annual_escalation.numeric' => 'Annual Escalation (%) must be a valid number.',
             'lease.annual_escalation.min' => 'Annual Escalation (%) cannot be negative.',
             'lease.annual_escalation.max' => 'Annual Escalation (%) cannot exceed 100%.',
+            'lease.escalation_start_date.date_format' => 'Enter a valid Escalation Start Date.',
+            'lease.escalation_start_date.after_or_equal' => 'Escalation Start Date cannot precede the Lease Start Date.',
+            'lease.escalation_start_date.before_or_equal' => 'Escalation Start Date cannot be after the Lease End Date.',
             'project_plan.project_type.required' => 'Please select a Project Type (Ground-Up Construction or Renovation).',
             'project_plan.project_type.in' => 'Please select a valid Project Type.',
             'project_plan.project_status.in' => 'Please select a valid Project Status.',
@@ -1040,10 +1034,18 @@ class DealerDevelopmentController extends Controller
             self::defaultDocumentsState(),
             $this->normalizeDocumentStatuses(is_array($existingDraft['documents'] ?? null) ? $existingDraft['documents'] : [])
         );
+        // Keep sibling document groups for the section validator below.
         $documentsState = array_replace_recursive(
             $previousDocuments,
-            $this->normalizeDocumentStatuses(is_array($validated['documents'] ?? null) ? $validated['documents'] : [])
+            $this->normalizeDocumentStatuses($request->input('documents') ?? [])
         );
+        $certificateUpload = $request->file('files.sc_notarized_file_input');
+        $previousCertificateName = $previousDocuments['secretary_certificate']['notarized_file'];
+        $documentsState['secretary_certificate']['notarized_file'] = $certificateUpload?->getClientOriginalName()
+            ?? (string) $documentsState['secretary_certificate']['notarized_file'];
+        if ($certificateUpload && ! isset($validated['documents']['secretary_certificate']['notarization_status'])) {
+            $documentsState['secretary_certificate']['notarization_status'] = 'notarized';
+        }
 
         // The package belongs to the selected legal company. File selections already
         // recorded for a different applicant cannot carry over to this application.
@@ -1087,9 +1089,6 @@ class DealerDevelopmentController extends Controller
             'documents.notice_of_award' => ['required', 'array:status,date,award_file'],
             'documents.notice_of_award.status' => ['required', Rule::in(['pending', 'received'])],
             'documents.notice_of_award.award_file' => ['nullable', 'string', 'max:255'],
-            'documents.secretary_certificate' => ['required', 'array'],
-            'documents.secretary_certificate.notarization_status' => ['required', Rule::in(['draft_generated', 'pending_notarization', 'notarized'])],
-            'documents.secretary_certificate.signatory_name' => ['nullable', 'string', 'max:200'],
             'documents.other_documents.dispatched' => ['required', Rule::in(['yes', 'not_yet'])],
             'documents.dealer_agreement.status' => ['required', Rule::in(['pending', 'executed'])],
             'lease.lease_contract_file' => ['nullable', 'string', 'max:255'],
@@ -1108,6 +1107,12 @@ class DealerDevelopmentController extends Controller
             ])),
             'lease.monthly_rent' => [$requireLeaseDetails ? 'required' : 'nullable', 'numeric', 'gt:0'],
             'lease.annual_escalation' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'lease.escalation_start_date' => array_values(array_filter([
+                'nullable',
+                'date_format:Y-m-d',
+                ($leaseState['escalation_start_date'] !== '' && $leaseState['start_date'] !== '') ? 'after_or_equal:lease.start_date' : null,
+                ($leaseState['escalation_start_date'] !== '' && $leaseState['end_date'] !== '') ? 'before_or_equal:lease.end_date' : null,
+            ])),
             'project_plan.project_type' => [$requireProjectPlan ? 'required' : 'nullable', 'string', $projectTypeRule],
             'project_plan.project_status' => ['nullable', 'string', $projectStatusRule],
             'project_plan.start_date' => ['nullable', 'date_format:Y-m-d'],
@@ -1133,7 +1138,7 @@ class DealerDevelopmentController extends Controller
             'project_plan.gateway_acceptance_status' => ['required', Rule::in(['pending', 'accepted'])],
         ], $messages);
 
-        $sectionValidator->after(function ($v) use ($documentsState, $requireProjectPlan, $projectPlanState): void {
+        $sectionValidator->after(function ($v) use ($documentsState, $certificateUpload, $previousCertificateName, $requireProjectPlan, $projectPlanState): void {
             $award = $documentsState['notice_of_award'];
             $bpReadyForNoa = ($documentsState['business_plan']['status'] ?? '') === 'approved'
                 && filled($documentsState['business_plan']['final_plan_file'] ?? '');
@@ -1143,9 +1148,10 @@ class DealerDevelopmentController extends Controller
             }
 
             $secCert = $documentsState['secretary_certificate'];
-            if (($secCert['notarization_status'] ?? '') === 'notarized'
-                && ! filled($secCert['notarized_file'] ?? '')) {
-                $v->errors()->add('documents.secretary_certificate.notarized_file', 'Upload the notarized Secretary Certificate before marking it Signed & notarized.');
+            $hasCertificateName = filled($secCert['notarized_file']);
+            if (($hasCertificateName && $secCert['notarized_file'] !== $previousCertificateName && ! $certificateUpload)
+                || ($secCert['notarization_status'] === 'notarized' && ! $hasCertificateName)) {
+                $v->errors()->add('documents.secretary_certificate.notarized_file', 'Attach a PDF, PNG, or JPEG of the Secretary Certificate.');
             }
 
             if (! $requireProjectPlan) {
@@ -1231,7 +1237,7 @@ class DealerDevelopmentController extends Controller
         foreach (self::STATUS_DATES as $group => $fields) {
             $status = (string) ($documentsState[$group][$fields['status']] ?? '');
             $date = $previousDocuments[$group][$fields['date']] ?? '';
-            if ($status === $fields['empty']) {
+            if ($status === $fields['empty'] || ($group === 'secretary_certificate' && blank($documentsState[$group]['notarized_file']))) {
                 $date = '';
             } elseif ($status !== $previousDocuments[$group][$fields['status']]) {
                 $event = $validated['status_changed_at'][$group] ?? null;
@@ -1247,7 +1253,8 @@ class DealerDevelopmentController extends Controller
             && $proposedLocation !== ''
             && $facilityClassification !== ''
             && $facilityType !== '';
-        $documentsComplete = $this->isDocumentsSectionComplete($documentsState);
+        $companyDocs = $this->persistence->corporateDocumentsByCompany($company->id)[$company->id] ?? [];
+        $documentsComplete = $this->persistence->isDocumentsSectionComplete($documentsState, $companyDocs);
         $leaseComplete = $this->isLeaseDetailsComplete($leaseState);
         $projectPlanComplete = $this->isProjectPlanComplete($projectPlanState);
 
@@ -1329,6 +1336,8 @@ class DealerDevelopmentController extends Controller
                 'update_url' => route('dnd.dealer-development.update', $savedApplication),
                 'edit_url' => route('dnd.dealer-development.edit', $savedApplication),
                 'files' => $this->persistence->initialFilesMap($savedApplication),
+                'company_id' => $company->id,
+                'company_documents' => $companyDocs,
                 'action' => $action,
                 'section' => $section,
                 'message' => $feedbackMessage,

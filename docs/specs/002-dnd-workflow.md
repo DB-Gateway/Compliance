@@ -62,13 +62,21 @@ Permits & Licenses maintains the applicant company’s SEC registration. DND sel
 
 Permits & Licenses maintains the applicant company’s GIS. DND selects its version separately from the SEC registration.
 
+When BIR or Permits & Licenses uploads one of the four required company documents, the top-bar bell shows an in-app notification for each active DND officer who owns a saved entry for that company. A first upload is marked available and a new version is marked updated. Each officer gets one notification per upload, even if several of their entries use the company. The notification opens Other Documents on the officer’s newest matching entry. The bell refreshes while the page is visible, and opening the notification marks it as read.
+
+For each saved dealer awaiting dispatch, the Permits & Licenses bell and inbox show one request listing the missing Permits-owned company files. The request opens the dealer’s Supporting Documents tab. Refreshes and repeated saves preserve its read state. Uploading files shortens the request, and completing it removes it from the inbox. Newly needed files reopen the request.
+
+`CMS_DND_DOCUMENT_NOTIFICATIONS_ENABLED` controls these alerts and inherits `CMS_WORKFLOW_NOTIFICATIONS_ENABLED` when unset.
+
 #### h. Requirement Submission to Distributor
+
+Part D counts toward Documents completion when the selected company has a current Financial Statement, VAT Registration, SEC Registration and GIS available, and DND has confirmed dispatch. DND can save a draft while waiting for uploads.
 
 This part records the submission milestone. DND may assemble documents as they arrive. Following receipt of the Notice of Award, record submission once the complete package has actually been sent. The package requires one executed authorization from part c and each document in parts d through g. Confirm the recipient and preserve the exact versions sent. The receiving distributor gets an in-app notice for each submission or resubmission, including revised business plans. Whether the package must go to the business plan recipient remains open.
 
 #### i. Dealer Agreement
 
-Dealer Agreement status starts as Pending. DND selects Signed & notarized after authorized signature and notarization. Completing the item also requires uploading the signed agreement. Lease work, project planning and the initial inspection may proceed while it is pending.
+Dealer Agreement status starts as Pending. Uploading the signed and notarized agreement automatically selects Signed & notarized. Completing the item requires both the status and the attachment. Lease work, project planning and the initial inspection may proceed while it is pending.
 
 ### Create New Entry availability
 
@@ -76,7 +84,7 @@ Dealer Information, Documents, Lease Details, and Project Plan (Section 4) are a
 
 The entry screen displays Business Plan, Notice of Award, Secretary Certificate, Other Documents, and Dealer Agreement as Parts A–E. Notice of Award shows a receipt status, read-only date, and PDF, PNG, or JPEG dropzone. Once Business Plan approval is recorded, staff can save receipt confirmation and select the notice file in either order. Both are needed to complete the award milestone. Staff can save a draft or continue to Lease Details with the award pending.
 
-Secretary Certificate shows Create, Pending, and Signed & Notarized beside a read-only date. Create replaces the upload control with the draft template and offers Preview and PDF Download using the current applicant company, signatory, and proposed dealer. Pending and Signed & Notarized show the upload control. Signed & Notarized and a selected document are required to complete the milestone. Drafts previously marked Reused Same-Company File display as Signed & Notarized and retain their selected file.
+Secretary Certificate accepts a direct PDF, PNG, or JPEG upload and shows Pending and Signed and Notarized beside a read-only date. Attaching the certificate automatically selects Signed and Notarized. Staff can also select Signed and Notarized before attaching the file. Saving with that status and no certificate shows an inline status error and preserves the unsaved edits. Staff can explicitly select Pending, and removing the attachment returns the status to Pending and clears the date. Signed and Notarized requires an attached certificate and completes the milestone. Previously generated drafts open as Pending. Certificates previously marked Reused Same-Company File display as Signed and Notarized and retain their attachments.
 
 Document file fields in Documents use the same full-width dropzone (`<x-ui.file-dropzone>`). Each shows its accepted formats, supports the native file chooser and displays the selected filename with a remove action. The final Business Plan field follows the existing approval visibility rule. Lease Details groups Primary Property Documents (Lease Contract, Tax Declaration, Real Property Tax) into a 3-column upload card row, displays Physical Site Address, Total Lot Area (sqm), City / Municipality, Region (`Site::REGIONS`), and the Official Site Plan Blueprint upload bar, and calculates Total Agreed Term and Remaining Period automatically from the lease dates.
 

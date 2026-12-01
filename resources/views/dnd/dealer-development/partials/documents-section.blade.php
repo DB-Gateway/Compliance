@@ -7,7 +7,7 @@
     id="section-documents"
     data-dd-section="documents"
     disclosure="documents"
-    :initially-open="$readOnlyDnd"
+    :initially-open="$readOnlyDnd || ($openDocuments ?? false)"
     class="dd-section-anchor dd-section-panel"
     x-bind:class="sectionPanelClasses('documents')"
     title="Documents"
@@ -147,47 +147,23 @@
             <div class="dd-part-box">
                 <div class="dd-part-grid-2">
                     <div class="ui-field">
-                        <label for="sc_signatory_name" class="ui-field-label">Authorized Signatory Name</label>
-                        <x-ui.input
-                            id="sc_signatory_name"
-                            placeholder="e.g., Maria Santos"
-                            type="text"
-                            maxlength="200"
-                            :disabled="$readOnlyDnd"
-                            x-model="documents.secretary_certificate.signatory_name"
-                            x-on:input="isDirty = true"
-                        />
-                    </div>
-
-                    <div class="ui-field">
-                        <label for="sc_applying_company" class="ui-field-label">Applying Company</label>
-                        <x-ui.input
-                            id="sc_applying_company"
-                            placeholder="Select a company in Dealer Information"
-                            type="text"
-                            x-bind:value="companyName"
-                            readonly
-                            :disabled="$readOnlyDnd"
-                        />
-                    </div>
-
-                    <div class="ui-field">
                         <label for="sc_status" class="ui-field-label">Status</label>
                         <x-ui.select
                             id="sc_status"
                             :disabled="$readOnlyDnd"
                             x-model="documents.secretary_certificate.notarization_status"
-                            x-bind:aria-describedby="!hasSecretaryCertFile && !isSecretaryCertificateCreating ? 'sc-status-help' : null"
-                            x-on:change="updateStatusDate('secretary_certificate', $event.target.value)"
+                            x-bind:aria-invalid="secretaryCertificateError ? 'true' : null"
+                            x-bind:aria-describedby="{{ $readOnlyDnd ? 'null' : 'secretaryCertificateError ? \'sc-status-error\' : (!hasSecretaryCertFile ? \'sc-status-help\' : null)' }}"
+                            x-on:change="secretaryCertificateError = ''; updateStatusDate('secretary_certificate', $event.target.value)"
                         >
-                            <option value="draft_generated">Create</option>
                             <option value="pending_notarization" selected>Pending</option>
-                            <option value="notarized" x-bind:disabled="!hasSecretaryCertFile && documents.secretary_certificate.notarization_status !== 'notarized'">Signed &amp; notarized</option>
+                            <option value="notarized">Signed and Notarized</option>
                         </x-ui.select>
                         @unless ($readOnlyDnd)
-                            <p id="sc-status-help" class="ui-field-hint" x-show="!hasSecretaryCertFile && !isSecretaryCertificateCreating" x-cloak>
-                                Upload the notarized document before marking it Signed &amp; notarized.
+                            <p id="sc-status-help" class="ui-field-hint" x-show="!hasSecretaryCertFile && !secretaryCertificateError" x-cloak>
+                                Signed and Notarized requires a certificate before saving.
                             </p>
+                            <p id="sc-status-error" class="ui-field-error" role="alert" x-show="secretaryCertificateError" x-text="secretaryCertificateError" x-cloak></p>
                         @endunless
                     </div>
 
@@ -199,53 +175,23 @@
                         </p>
                     </div>
 
-                    @unless ($readOnlyDnd)
-                        <div class="ui-field-full dd-repo-list" x-show="isSecretaryCertificateCreating" x-cloak>
-                            <div class="dd-repo-row">
-                                <div class="dd-repo-row-main">
-                                    <x-icons.file-text width="18" height="18" class="shrink-0" />
-                                    <span class="dd-repo-title min-w-0 break-words">{{ $secretaryCertificateFilename }}</span>
-                                </div>
-
-                                <div class="dd-repo-row-actions flex-wrap">
-                                    <x-ui.button type="button" variant="secondary" size="sm" data-dialog-open="secCertDraftDialog" aria-haspopup="dialog">
-                                        <x-slot:icon><x-icons.eye width="15" height="15" /></x-slot:icon>
-                                        Preview
-                                    </x-ui.button>
-                                    <x-ui.button type="button" variant="secondary" size="sm" data-filename="{{ $secretaryCertificateFilename }}" x-on:click="downloadSecretaryCertificate($el.dataset.filename)" x-bind:disabled="isDownloadingSecretaryCertificate">
-                                        <x-slot:icon><x-icons.download width="15" height="15" /></x-slot:icon>
-                                        Download
-                                    </x-ui.button>
-                                </div>
-                            </div>
-                        </div>
-                    @endunless
-
-                    <div
-                        class="ui-field-full"
-                        @unless ($readOnlyDnd)
-                            x-show="!isSecretaryCertificateCreating"
-                            x-cloak
-                        @endunless
-                    >
-                        <x-ui.file-dropzone
-                            id="sc_notarized_file_input"
-                            title="{{ $readOnlyDnd ? 'Notarized Secretary Certificate' : 'Upload Notarized Document' }}"
-                            model="documents.secretary_certificate.notarized_file"
-                            accept=".pdf,.png,.jpg,.jpeg"
-                            formats="PDF, PNG or JPEG"
-                            :readonly="$readOnlyDnd"
-                            on-change="onDocumentFileSelected('secretary_certificate', 'notarized_file', $event)"
-                            on-remove="clearDocumentFile('secretary_certificate', 'notarized_file', 'sc_notarized_file_input')"
-                        />
-                    </div>
+                    <x-ui.file-dropzone
+                        id="sc_notarized_file_input"
+                        title="{{ $readOnlyDnd ? 'Secretary Certificate' : 'Upload Secretary Certificate' }}"
+                        model="documents.secretary_certificate.notarized_file"
+                        accept=".pdf,.png,.jpg,.jpeg"
+                        formats="PDF, PNG or JPEG up to 10 MB"
+                        :readonly="$readOnlyDnd"
+                        on-change="onDocumentFileSelected('secretary_certificate', 'notarized_file', $event)"
+                        on-remove="clearDocumentFile('secretary_certificate', 'notarized_file', 'sc_notarized_file_input')"
+                    />
                 </div>
             </div>
         </section>
 
         <section class="dd-part" aria-labelledby="part-d-other-documents">
             <div class="dd-part-head">
-                <h3 id="part-d-other-documents" class="dd-part-title">Part D. Other Documents</h3>
+                <h3 id="part-d-other-documents" class="dd-part-title scroll-mt-32">Part D. Other Documents</h3>
             </div>
 
             @if ($readOnlyDnd && isset($supportingCorporateDocs) && isset($site))
@@ -256,12 +202,18 @@
                         ->pluck('label')
                         ->values()
                         ->all();
+                    $pickedDefaults = collect($supportingCorporateDocs)
+                        ->mapWithKeys(fn (array $doc): array => [$doc['key'] => ''])
+                        ->all();
+                    $supportingUploadUrl = $supportingUploadAction ?? route('permits-licenses.sites.supporting-documents.store', $site);
+                    $supportingButtonLabel = $supportingSubmitLabel ?? 'Upload Selected Documents';
                 @endphp
                 <div
                     id="supporting-other-docs-upload"
+                    tabindex="-1"
                     class="dd-part-box"
                     x-data="{
-                        picked: { vat_2303: '', sec_registration: '', gis: '' },
+                        picked: @js($pickedDefaults),
                         lackingPulse: @js($lackingSupportingKeys),
                         lackingToastOpen: @js($lackingSupportingLabels !== []),
                         init() {
@@ -272,6 +224,7 @@
                                         behavior: prefersReduced ? 'auto' : 'smooth',
                                         block: 'center',
                                     });
+                                    this.$el.focus({ preventScroll: true });
                                 });
                                 setTimeout(() => {
                                     this.lackingPulse = [];
@@ -280,7 +233,7 @@
                             }
                         },
                         get hasPicked() {
-                            return Boolean(this.picked.vat_2303 || this.picked.sec_registration || this.picked.gis);
+                            return Object.values(this.picked).some(Boolean);
                         }
                     }"
                 >
@@ -318,18 +271,18 @@
 
                     <form
                         method="POST"
-                        action="{{ route('permits-licenses.sites.supporting-documents.store', $site) }}"
+                        action="{{ $supportingUploadUrl }}"
                         enctype="multipart/form-data"
                         class="grid gap-4"
                     >
                         @csrf
-                        <div class="dd-lease-doc-grid">
+                        <div class="{{ count($supportingCorporateDocs) === 1 ? 'grid gap-3' : 'dd-lease-doc-grid' }}">
                             @foreach ($supportingCorporateDocs as $corpDoc)
                                 @php
                                     $inputId = 'supporting_corp_'.$corpDoc['key'];
                                     $isLackingCorp = in_array($corpDoc['key'], $lackingSupportingKeys, true);
                                 @endphp
-                                <div class="grid content-between gap-3 rounded-lg border border-[var(--ui-border)] bg-white p-3.5">
+                                <div class="grid grid-cols-1 content-between gap-3 rounded-lg border border-[var(--ui-border)] bg-white p-3.5">
                                     <div class="grid gap-1.5">
                                         <div class="flex items-start justify-between gap-2">
                                             <span class="text-sm font-bold text-[var(--ui-ink-strong)]">{{ $corpDoc['label'] }}</span>
@@ -391,22 +344,30 @@
                         </div>
 
                         @if ($site->company?->is_active)
-                            <div class="flex justify-end border-t border-[var(--ui-divider)] pt-3">
+                            <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ui-divider)] pt-3">
+                                <p class="text-left text-xs text-[var(--ui-ink-muted)]">
+                                    Note: <em>Upload only documents for {{ $site->company->legal_name }}.</em>
+                                </p>
                                 <x-ui.button type="submit" variant="primary" size="sm" x-bind:disabled="!hasPicked">
                                     <x-slot:icon><x-icons.upload width="14" height="14" /></x-slot:icon>
-                                    Upload Selected Documents
+                                    {{ $supportingButtonLabel }}
                                 </x-ui.button>
                             </div>
                         @endif
                     </form>
                 </div>
             @else
-                <div class="dd-repo-list" role="list" aria-label="Verified corporate documents">
+                <div class="dd-repo-list" role="list" aria-label="Required corporate documents">
                     <template x-for="doc in corporateDocumentsList" :key="doc.id">
                         <div class="dd-repo-row" role="listitem">
                             <div class="dd-repo-row-main">
-                                <span class="dd-repo-check" aria-hidden="true">
-                                    <x-icons.circle-check width="15" height="15" />
+                                <span
+                                    class="dd-repo-check"
+                                    :class="{ 'is-pending': !doc.available }"
+                                    aria-hidden="true"
+                                >
+                                    <span x-show="doc.available" x-cloak class="inline-flex"><x-icons.circle-check width="15" height="15" /></span>
+                                    <span x-show="!doc.available" class="inline-flex"><x-icons.clock width="15" height="15" /></span>
                                 </span>
                                 <div style="min-width: 0;">
                                     <span class="dd-repo-title" x-text="doc.title"></span>
@@ -414,13 +375,11 @@
                                 </div>
                             </div>
 
-                            <div class="dd-repo-row-actions">
-                                <span x-show="doc.available"><x-ui.badge variant="resolved" size="sm">On File</x-ui.badge></span>
-                                <span x-show="!doc.available">File unavailable</span>
+                            <div class="dd-repo-row-actions" x-show="doc.available" x-cloak>
+                                <x-ui.badge variant="resolved" size="sm">On File</x-ui.badge>
                                 <button
                                     type="button"
                                     class="dd-view-pdf-btn"
-                                    x-show="doc.available"
                                     @click="openCorporateDocPreview(doc)"
                                 >
                                     <x-icons.download width="13" height="13" />
@@ -430,7 +389,6 @@
                         </div>
                     </template>
                 </div>
-                <p class="dd-repo-sub" x-show="!corporateDocumentsList.length" x-text="companyId ? 'No shared corporate files for this company.' : 'Select a company to see its files.'"></p>
             @endif
 
             <div class="dd-part-box dd-dispatch-bar">

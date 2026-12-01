@@ -4,6 +4,9 @@ namespace App\Services\PermitsLicenses;
 
 use App\Models\Company;
 use App\Models\CorporateDocument;
+use App\Models\DealerApplication;
+use App\Models\User;
+use App\Notifications\DndSupportingDocumentNotification;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -83,6 +86,8 @@ class CorporateDocumentRepository
                     $previous->first()?->only(['id', 'version_number', 'file_sha256']),
                     $document->only(['company_id', 'document_type', 'version_number', 'stored_file_name', 'original_file_name', 'file_sha256']));
 
+                $this->notifyDndOwners($company, $document);
+
                 return $document;
             });
         } catch (Throwable $exception) {
@@ -90,6 +95,28 @@ class CorporateDocumentRepository
                 Storage::disk('local')->delete($writtenPath);
             }
             throw $exception;
+        }
+    }
+
+    private function notifyDndOwners(Company $company, CorporateDocument $document): void
+    {
+        if (! config('compliance.features.dnd_document_notifications', true)
+            || ! config('compliance.features.permits_licenses', true)
+            || ! array_key_exists($document->document_type, CorporateDocument::SHARED_TYPES + CorporateDocument::BIR_TYPES)) {
+            return;
+        }
+
+        $applications = DealerApplication::query()
+            ->whereHas('site', fn ($query) => $query->where('company_id', $company->id))
+            ->withWhereHas('creator', fn ($query) => $query
+                ->where('system_role', User::ROLE_DND)
+                ->where('account_status', User::STATUS_ACTIVE))
+            ->latest('id')
+            ->get(['id', 'created_by'])
+            ->unique('created_by');
+
+        foreach ($applications as $application) {
+            $application->creator?->notify(new DndSupportingDocumentNotification($document, $company, $application));
         }
     }
 }

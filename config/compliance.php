@@ -45,6 +45,7 @@ return [
         'dealer_checklists' => filter_var(env('CMS_DEALER_CHECKLISTS_ENABLED', false), FILTER_VALIDATE_BOOL),
         'corrective_actions' => filter_var(env('CMS_CORRECTIVE_ACTIONS_ENABLED', false), FILTER_VALIDATE_BOOL),
         'workflow_notifications' => filter_var(env('CMS_WORKFLOW_NOTIFICATIONS_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'dnd_document_notifications' => filter_var(env('CMS_DND_DOCUMENT_NOTIFICATIONS_ENABLED', env('CMS_WORKFLOW_NOTIFICATIONS_ENABLED', true)), FILTER_VALIDATE_BOOL),
         'document_exports' => filter_var(env('CMS_DOCUMENT_EXPORTS_ENABLED', false), FILTER_VALIDATE_BOOL),
     ],
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\PermitsLicenses\DndFileRequestInbox;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -10,9 +11,10 @@ use Illuminate\View\View;
 
 class NotificationsController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, DndFileRequestInbox $fileRequests): View
     {
         $user = $request->user();
+        $fileRequests->refresh($user);
         $timezone = config('compliance.sla.timezone', 'Asia/Manila');
 
         $notifications = $user->notifications()
@@ -25,13 +27,17 @@ class NotificationsController extends Controller
             'pageTitle' => 'Notifications',
             'notifications' => $notifications,
             'unreadCount' => $user->unreadNotifications()->count(),
-            'workflowNotificationsEnabled' => (bool) config('compliance.features.workflow_notifications', true),
+            'workflowNotificationsEnabled' => ($user->isDnd() || $user->isPermitsLicenses())
+                ? (config('compliance.features.permits_licenses', true) && config('compliance.features.dnd_document_notifications', true))
+                    || ($user->isPermitsLicenses() && config('compliance.features.workflow_notifications', true))
+                : (bool) config('compliance.features.workflow_notifications', true),
         ]);
     }
 
-    public function count(Request $request): JsonResponse
+    public function count(Request $request, DndFileRequestInbox $fileRequests): JsonResponse
     {
         $user = $request->user();
+        $fileRequests->refresh($user);
         $timezone = config('compliance.sla.timezone', 'Asia/Manila');
 
         $recent = $user->notifications()
@@ -97,6 +103,7 @@ class NotificationsController extends Controller
             'message' => (string) ($data['message'] ?? ''),
             'severity' => (string) ($data['severity'] ?? 'info'),
             'action_url' => (string) ($data['action_url'] ?? route('notifications.index')),
+            'read_url' => route('notifications.item-read', $notification->id),
             'is_unread' => $notification->read_at === null,
             'read_at' => $notification->read_at?->timezone($timezone)->format('M d, Y g:i A'),
             'created_at_human' => $notification->created_at?->timezone($timezone)->format('M d, Y g:i A') ?? '',

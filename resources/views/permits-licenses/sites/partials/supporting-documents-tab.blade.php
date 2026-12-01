@@ -1,6 +1,5 @@
 @php
     $readOnlyDnd = true;
-    $secretaryCertificateFilename = 'Secretary Certificate Template.pdf';
     $steps = $dndSupportingData['steps'];
     $initialCompletedCount = $dndSupportingData['initialCompletedCount'];
     $initialCompletion = $dndSupportingData['initialCompletion'];

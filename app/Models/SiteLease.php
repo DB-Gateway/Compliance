@@ -24,6 +24,7 @@ class SiteLease extends Model
         'end_date',
         'monthly_rent',
         'annual_escalation',
+        'escalation_start_date',
         'renewal_intent',
     ];
 
@@ -35,6 +36,7 @@ class SiteLease extends Model
             'end_date' => 'date',
             'monthly_rent' => 'decimal:2',
             'annual_escalation' => 'decimal:2',
+            'escalation_start_date' => 'date',
         ];
     }
 

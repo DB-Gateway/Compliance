@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Company;
+use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -231,5 +232,124 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->assertSee('BIR Team');
 
         $this->actingAs($admin)->get(route('bir.supporting-documents.index'))->assertOk();
+    }
+
+    public function test_bir_supporting_documents_auto_focuses_part_d_with_toast_and_uploads_only_financial_statement(): void
+    {
+        Storage::fake('local');
+
+        $dnd = User::factory()->dnd()->create();
+        $bir = User::factory()->bir()->create();
+        $permits = User::factory()->permitsLicenses()->create();
+
+        $company = Company::create([
+            'legal_name' => 'Gateway BIR Financial Corp.',
+            'legal_address' => 'Taguig City',
+            'document_acronym' => 'GBFC',
+        ]);
+
+        $this->actingAs($dnd)->postJson(route('dnd.dealer-development.store'), [
+            'company_id' => (string) $company->id,
+            'company_name' => $company->legal_name,
+            'dealer_name' => 'Gateway BGC Flagship',
+            'proposed_location' => 'Bonifacio Global City, Taguig',
+            'facility_classification' => '3S (Sales, Service, Spare Parts)',
+            'facility_type' => 'Main Dealership',
+            'section' => 'dealer-information',
+            'submit_action' => 'draft',
+        ])->assertOk();
+
+        $application = DealerApplication::with('site')->latest('id')->firstOrFail();
+
+        // When Financial Statement is missing, Documents auto-opens with Part D toast + red border highlight
+        $this->actingAs($bir)
+            ->get(route('bir.supporting-documents.show', $application))
+            ->assertOk()
+            ->assertViewHas('lackingSupportingDocKeys', [CorporateDocument::TYPE_FINANCIAL_STATEMENT])
+            ->assertSee('Part D. Other Documents')
+            ->assertSee('Financial Statement')
+            ->assertSee('name="files[financial_statement]"', false)
+            ->assertDontSee('name="files[vat_2303]"', false)
+            ->assertDontSee('name="files[sec_registration]"', false)
+            ->assertDontSee('name="files[gis]"', false)
+            ->assertSee('aria-controls="documents-content" aria-expanded="true"', false)
+            ->assertSee('aria-controls="dealer-information-content" aria-expanded="false"', false)
+            ->assertSee('id="supporting-other-docs-upload"', false)
+            ->assertSee('class="pl-part-toast"', false)
+            ->assertSee('Lacking document:')
+            ->assertSee('data-lacking-upload="financial_statement"', false);
+
+        // Non-Financial Statement keys are rejected
+        $pdfBytes = "%PDF-1.4\nFinancial Statement 2026\n%%EOF";
+        $this->actingAs($bir)
+            ->post(route('bir.supporting-documents.store', $application), [
+                'files' => [
+                    'vat_2303' => UploadedFile::fake()->createWithContent('vat.pdf', $pdfBytes),
+                ],
+            ])
+            ->assertSessionHasErrors('files.vat_2303', null, 'uploadSupportingDocuments');
+
+        // DND and Permits users cannot post to BIR Financial Statement upload
+        $this->actingAs($dnd)
+            ->post(route('bir.supporting-documents.store', $application), [
+                'files' => ['financial_statement' => UploadedFile::fake()->createWithContent('fs.pdf', $pdfBytes)],
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($permits)
+            ->post(route('bir.supporting-documents.store', $application), [
+                'files' => ['financial_statement' => UploadedFile::fake()->createWithContent('fs.pdf', $pdfBytes)],
+            ])
+            ->assertForbidden();
+
+        // Upload Financial Statement as BIR
+        $this->actingAs($bir)
+            ->post(route('bir.supporting-documents.store', $application), [
+                'files' => [
+                    'financial_statement' => UploadedFile::fake()->createWithContent('fs-2026.pdf', $pdfBytes),
+                ],
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('bir.supporting-documents.show', $application));
+
+        $document = CorporateDocument::where('company_id', $company->id)
+            ->where('document_type', CorporateDocument::TYPE_FINANCIAL_STATEMENT)
+            ->where('is_current', true)
+            ->firstOrFail();
+
+        $this->assertSame(1, $document->version_number);
+
+        // Reloading now shows On File, no lacking toast, and no lacking red border highlight
+        $this->actingAs($bir)
+            ->get(route('bir.supporting-documents.show', $application))
+            ->assertOk()
+            ->assertViewHas('lackingSupportingDocKeys', [])
+            ->assertSee('On File · v1')
+            ->assertDontSee('class="pl-part-toast"', false)
+            ->assertDontSee('data-lacking-upload=', false);
+
+        // BIR can preview/download the uploaded Financial Statement
+        $this->actingAs($bir)
+            ->get(route('corporate-documents.download', [$document, 'preview' => 1]))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')
+            ->assertStreamedContent($pdfBytes);
+
+        // DND edit page also sees the uploaded Financial Statement
+        $this->actingAs($dnd)
+            ->get(route('dnd.dealer-development.edit', $application))
+            ->assertOk()
+            ->assertViewHas('companyDocumentsByCompany', fn (array $map): bool => count($map[$company->id] ?? []) === 1
+                && ($map[$company->id][0]['title'] ?? '') === 'Financial Statement');
+
+        // Archived company is read-only
+        $company->update(['is_active' => false]);
+        $this->actingAs($bir)
+            ->post(route('bir.supporting-documents.store', $application), [
+                'files' => [
+                    'financial_statement' => UploadedFile::fake()->createWithContent('fs-v2.pdf', $pdfBytes),
+                ],
+            ])
+            ->assertSessionHasErrors('files', null, 'uploadSupportingDocuments');
     }
 }

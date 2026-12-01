@@ -1,0 +1,83 @@
+<?php
+
+namespace App\Services\PermitsLicenses;
+
+use App\Models\CorporateDocument;
+use App\Models\DealerApplication;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+final class DndFileRequestInbox
+{
+    private const TYPE = 'dnd_company_files_needed';
+
+    public function refresh(User $recipient): void
+    {
+        $inbox = $recipient->notifications()->where('type', self::TYPE);
+        if (! $recipient->isPermitsLicenses() || ! config('compliance.features.permits_licenses')
+            || ! config('compliance.features.dnd_document_notifications')) {
+            // A role change or disabled module also withdraws outstanding requests.
+            $inbox->delete();
+
+            return;
+        }
+
+        DB::transaction(function () use ($recipient, $inbox) {
+            // The same account may poll from several tabs.
+            User::whereKey($recipient->id)->lockForUpdate()->firstOrFail(['id']);
+            $previous = $inbox->get()->keyBy('data.dealer_application_id');
+            $entries = DealerApplication::query()
+                ->where('other_docs_dispatched', '!=', 'yes')
+                ->whereHas('site.company', fn ($query) => $query->where('is_active', true))
+                ->with([
+                    'site:id,company_id,operating_name',
+                    'site.company:id,legal_name',
+                    'site.company.currentCorporateDocuments' => fn ($query) => $query
+                        ->select('company_id', 'document_type', 'file_path')
+                        ->whereIn('document_type', array_keys(CorporateDocument::SHARED_TYPES)),
+                ])
+                ->get(['id', 'site_id']);
+
+            $missingByCompany = [];
+            foreach ($entries as $entry) {
+                $site = $entry->site;
+                $company = $site->company;
+                $missing = $missingByCompany[$company->id] ??= array_diff_key(
+                    CorporateDocument::SHARED_TYPES,
+                    $company->currentCorporateDocuments
+                        ->filter(fn ($doc) => filled($doc->file_path) && Storage::disk('local')->exists($doc->file_path))
+                        ->keyBy('document_type')->all()
+                );
+                if (! $missing) {
+                    continue;
+                }
+
+                $data = [
+                    'dealer_application_id' => $entry->id,
+                    'company_id' => $company->id,
+                    'file_types' => array_keys($missing),
+                    'title' => 'DND needs '.count($missing).' '.Str::plural('file', count($missing)).' for '.$site->operating_name,
+                    'message' => $company->legal_name.' — '.implode(', ', $missing).'.',
+                    'action_url' => route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']),
+                ];
+                $item = $previous->pull($entry->id);
+                if (! $item) {
+                    $recipient->notifications()->create(['id' => (string) Str::uuid(), 'type' => self::TYPE, 'data' => $data]);
+                } elseif ($item->data !== $data) {
+                    if ($item->data['company_id'] !== $company->id || array_diff($data['file_types'], $item->data['file_types'])) {
+                        $item->read_at = null;
+                        $item->created_at = now();
+                    }
+                    $item->data = $data;
+                    $item->save();
+                }
+            }
+
+            if ($previous->isNotEmpty()) {
+                $inbox->whereKey($previous->pluck('id'))->delete();
+            }
+        }, 3);
+    }
+}

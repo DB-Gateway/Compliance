@@ -40,7 +40,7 @@ final class DealerDevelopmentPersistence
     /**
      * @return array<int, array<int, array<string, mixed>>>
      */
-    public function corporateDocumentsByCompany(): array
+    public function corporateDocumentsByCompany(?int $companyId = null): array
     {
         if (! config('compliance.features.permits_licenses', true)) {
             return [];
@@ -49,6 +49,7 @@ final class DealerDevelopmentPersistence
         $packageTypes = array_keys(CorporateDocument::SHARED_TYPES + CorporateDocument::BIR_TYPES);
 
         return CorporateDocument::query()
+            ->when($companyId !== null, fn ($query) => $query->where('company_id', $companyId))
             ->where('is_current', true)
             ->whereIn('document_type', $packageTypes)
             ->orderBy('document_type')
@@ -56,15 +57,32 @@ final class DealerDevelopmentPersistence
             ->groupBy('company_id')
             ->map(fn ($documents) => $documents->map(fn (CorporateDocument $doc) => [
                 'id' => (string) $doc->id,
+                'type' => $doc->document_type,
                 'title' => $doc->typeLabel(),
                 'subtitle' => $doc->downloadName(),
                 'file_name' => $doc->downloadName(),
-                'owner' => $doc->document_type === CorporateDocument::TYPE_FINANCIAL_STATEMENT ? 'BIR Team' : 'Permits & Licenses',
+                'owner' => $doc->document_type === CorporateDocument::TYPE_FINANCIAL_STATEMENT ? 'BIR' : 'Permits & Licenses',
                 'updated_at' => $doc->updated_at?->format('M d, Y'),
                 'available' => Storage::disk('local')->exists($doc->file_path),
                 'download_url' => route('corporate-documents.download', $doc),
             ])->all())
             ->all();
+    }
+
+    public function isDocumentsSectionComplete(array $documents, array $companyDocuments): bool
+    {
+        $required = array_keys(CorporateDocument::SHARED_TYPES + CorporateDocument::BIR_TYPES);
+        $available = array_column(array_filter($companyDocuments, fn (array $doc) => $doc['available']), 'type');
+
+        return array_diff($required, $available) === []
+            && ($documents['business_plan']['status'] ?? '') === 'approved'
+            && ($documents['notice_of_award']['status'] ?? '') === 'received'
+            && filled($documents['notice_of_award']['award_file'] ?? '')
+            && in_array($documents['secretary_certificate']['notarization_status'] ?? '', ['notarized', 'reused'], true)
+            && filled($documents['secretary_certificate']['notarized_file'] ?? '')
+            && ($documents['other_documents']['dispatched'] ?? '') === 'yes'
+            && ($documents['dealer_agreement']['status'] ?? '') === 'executed'
+            && filled($documents['dealer_agreement']['executed_file'] ?? '');
     }
 
     public function resolveCompany(?string $companyId, ?int $linkedCompanyId = null): ?Company
@@ -162,9 +180,8 @@ final class DealerDevelopmentPersistence
                 'noa_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'noa_award_file_input', $documentsData['notice_of_award']['award_file'] ?? '', $existing?->noa_file_id),
                 'sec_cert_status' => $this->nullIfEmpty($documentsData['secretary_certificate']['notarization_status'] ?? ''),
                 'sec_cert_date' => $this->nullIfEmpty($documentsData['secretary_certificate']['date'] ?? ''),
-                'sec_cert_signatory' => $this->nullIfEmpty($documentsData['secretary_certificate']['signatory_name'] ?? ''),
-                'sec_cert_reused' => (bool) ($documentsData['secretary_certificate']['reused'] ?? false),
-                'sec_cert_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'sc_notarized_file_input', $documentsData['secretary_certificate']['notarized_file'] ?? '', $existing?->sec_cert_file_id),
+                'sec_cert_file_id' => $storedFiles['sc_notarized_file_input']->id
+                    ?? (filled($documentsData['secretary_certificate']['notarized_file']) ? $existing?->sec_cert_file_id : null),
                 'other_docs_dispatched' => $documentsData['other_documents']['dispatched'] ?? 'not_yet',
                 'other_docs_dispatched_date' => $this->nullIfEmpty($documentsData['other_documents']['dispatched_date'] ?? ''),
                 'selected_fs_id' => $this->nullIfEmpty($documentsData['other_documents']['selected_fs_id'] ?? ''),
@@ -203,6 +220,7 @@ final class DealerDevelopmentPersistence
                     'end_date' => $this->nullIfEmpty($leaseData['end_date'] ?? ''),
                     'monthly_rent' => is_numeric($leaseData['monthly_rent'] ?? null) ? (float) $leaseData['monthly_rent'] : null,
                     'annual_escalation' => is_numeric($leaseData['annual_escalation'] ?? null) ? (float) $leaseData['annual_escalation'] : null,
+                    'escalation_start_date' => $this->nullIfEmpty($leaseData['escalation_start_date'] ?? ''),
                     'renewal_intent' => $this->nullIfEmpty($leaseData['renewal_intent'] ?? ''),
                 ]
             );
@@ -300,10 +318,8 @@ final class DealerDevelopmentPersistence
                 'award_file' => $fileName($application->noa_file_id),
             ],
             'secretary_certificate' => [
-                'notarization_status' => (string) ($application->sec_cert_status ?? 'draft_generated'),
+                'notarization_status' => DealerApplication::normalizeSecretaryCertificateStatus($application->sec_cert_status),
                 'date' => $application->sec_cert_date?->toDateString() ?? '',
-                'signatory_name' => (string) ($application->sec_cert_signatory ?? ''),
-                'reused' => (bool) $application->sec_cert_reused,
                 'notarized_file' => $fileName($application->sec_cert_file_id),
             ],
             'other_documents' => [
@@ -334,6 +350,7 @@ final class DealerDevelopmentPersistence
             'end_date' => $lease->end_date?->toDateString() ?? '',
             'monthly_rent' => $lease->monthly_rent !== null ? rtrim(rtrim((string) $lease->monthly_rent, '0'), '.') : '',
             'annual_escalation' => $lease->annual_escalation !== null ? rtrim(rtrim((string) $lease->annual_escalation, '0'), '.') : '',
+            'escalation_start_date' => $lease->escalation_start_date?->toDateString() ?? '',
             'renewal_intent' => (string) ($lease->renewal_intent ?? ''),
         ] : []);
 

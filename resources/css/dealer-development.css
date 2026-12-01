@@ -1455,6 +1455,11 @@
         color: var(--ui-status-done-accent);
     }
 
+    .dd-repo-check.is-pending {
+        background: var(--ui-surface-subtle);
+        color: var(--ui-ink-subtle);
+    }
+
     .dd-repo-title {
         display: block;
         color: var(--ui-ink-strong);
@@ -1586,26 +1591,6 @@
         padding: 5px 10px;
         font-size: 12.5px;
         white-space: nowrap;
-    }
-
-    .dd-template-preview {
-        padding: 16px 18px;
-        border: 1px solid var(--ui-border-strong);
-        border-radius: var(--ui-radius-md);
-        background: #fcfdff;
-        color: var(--ui-ink);
-        font-size: 12.5px;
-        line-height: 1.65;
-    }
-
-    .dd-template-preview h3 {
-        margin: 0 0 10px;
-        text-align: center;
-        color: var(--ui-ink-strong);
-        font-size: 14px;
-        font-weight: 800;
-        letter-spacing: 0.6px;
-        text-transform: uppercase;
     }
 
     /* 6. Lease Details Section (Section 3 — Gateway Token Alignment) */
@@ -1970,7 +1955,348 @@
 
     @container lease-form (min-width: 54rem) {
         .dd-lease-terms-grid {
-            grid-template-columns: repeat(4, minmax(0, 1fr));
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+
+    /* Rent Escalation Forecast & Critical Renewal Reminder (Gateway Token Alignment) */
+    .dd-escalation-card {
+        margin-top: 8px;
+        border: 1px solid var(--ui-border);
+        border-radius: var(--ui-radius-lg);
+        background: var(--ui-surface);
+        box-shadow: var(--ui-shadow-card);
+        overflow: hidden;
+    }
+
+    .dd-escalation-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 13px 16px;
+        background: var(--ui-surface);
+        border-bottom: 1px solid var(--ui-divider);
+    }
+
+    .dd-escalation-heading {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        min-width: 0;
+    }
+
+    .dd-escalation-header-icon {
+        display: inline-grid;
+        place-items: center;
+        color: var(--ui-navy-800);
+        flex-shrink: 0;
+    }
+
+    .dd-escalation-title {
+        margin: 0;
+        color: var(--ui-ink-strong);
+        font-size: var(--ui-type-control);
+        font-weight: 700;
+        line-height: 1.35;
+    }
+
+    .dd-escalation-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        min-height: 32px;
+        padding: 4px 8px;
+        border: 0;
+        border-radius: var(--ui-radius-sm);
+        background: transparent;
+        color: var(--ui-cobalt-700);
+        font-family: var(--ui-font-sans);
+        font-size: var(--ui-type-body);
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .dd-escalation-toggle:hover {
+        background: var(--ui-cobalt-soft);
+        color: var(--ui-cobalt-600);
+    }
+
+    .dd-escalation-toggle:focus-visible {
+        outline: 3px solid var(--ui-focus-outline);
+        outline-offset: 2px;
+    }
+
+    .dd-escalation-toggle-icon {
+        display: inline-flex;
+        align-items: center;
+        transition: transform 0.16s ease;
+    }
+
+    .dd-escalation-toggle-icon.is-open {
+        transform: rotate(180deg);
+    }
+
+    .dd-escalation-table-wrap {
+        width: 100%;
+        overflow-x: auto;
+    }
+
+    .dd-escalation-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-family: var(--ui-font-sans);
+        font-size: var(--ui-type-body);
+    }
+
+    .dd-escalation-table thead th {
+        padding: 11px 16px;
+        background: var(--ui-surface-subtle);
+        border-bottom: 1px solid var(--ui-divider);
+        color: var(--ui-ink-muted);
+        font-size: 0.7rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        text-align: left;
+        white-space: nowrap;
+    }
+
+    .dd-escalation-table tbody td {
+        padding: 13px 16px;
+        border-bottom: 1px solid var(--ui-divider);
+        color: var(--ui-ink);
+        vertical-align: middle;
+    }
+
+    .dd-escalation-table tbody tr:last-child td {
+        border-bottom: 0;
+    }
+
+    .dd-escalation-table tbody tr.is-current-row {
+        background: rgba(227, 245, 233, 0.25);
+    }
+
+    .dd-escalation-cell-period {
+        font-weight: 600;
+        color: var(--ui-ink-strong);
+        white-space: nowrap;
+    }
+
+    .dd-escalation-cell-amount {
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+
+    .dd-escalation-split-note {
+        display: block;
+        margin-top: 2px;
+        color: var(--ui-ink-subtle);
+        font-size: var(--ui-type-caption);
+        font-weight: 500;
+    }
+
+    .dd-escalation-col-status {
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    .dd-escalation-status-scheduled {
+        color: var(--ui-ink-subtle);
+        font-size: var(--ui-type-caption);
+        font-weight: 600;
+    }
+
+    .dd-lease-reminder {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-top: 8px;
+        padding: 14px 16px;
+        border: 1px solid var(--ui-status-current-border);
+        border-radius: var(--ui-radius-lg);
+        background: #fffbeb;
+    }
+
+    .dd-lease-reminder-main {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        min-width: 0;
+        flex: 1 1 260px;
+    }
+
+    .dd-lease-reminder-icon {
+        display: inline-grid;
+        place-items: center;
+        flex: 0 0 auto;
+        width: 34px;
+        height: 34px;
+        border-radius: var(--ui-radius-md);
+        background: var(--ui-status-current-bg);
+        color: var(--ui-status-current-accent);
+    }
+
+    .dd-lease-reminder-copy {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+    }
+
+    .dd-lease-reminder-title {
+        color: #7c2d12;
+        font-size: var(--ui-type-control);
+        font-weight: 700;
+        line-height: 1.35;
+    }
+
+    .dd-lease-reminder-sub {
+        margin: 0;
+        color: var(--ui-status-current);
+        font-size: var(--ui-type-caption);
+        line-height: 1.45;
+    }
+
+    .dd-lease-reminder-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        flex-shrink: 0;
+    }
+
+    .dd-lease-reminder-btn-secondary {
+        min-height: 36px;
+        padding: 6px 13px;
+        background: var(--ui-surface);
+        border-color: var(--ui-status-current-border);
+        color: #7c2d12;
+        font-size: var(--ui-type-body);
+    }
+
+    .dd-lease-reminder-btn-secondary:hover:not(:disabled) {
+        background: #fef3c7;
+        border-color: var(--ui-status-current-accent);
+        color: #7c2d12;
+    }
+
+    .dd-lease-reminder-btn-secondary.is-active {
+        background: var(--ui-status-done-bg);
+        border-color: var(--ui-status-done-border);
+        color: var(--ui-status-done);
+    }
+
+    .dd-lease-reminder-btn-primary {
+        min-height: 36px;
+        padding: 6px 14px;
+        background: var(--ui-status-current-accent);
+        border-color: var(--ui-status-current-accent);
+        color: #ffffff;
+        font-size: var(--ui-type-body);
+    }
+
+    .dd-lease-reminder-btn-primary:hover:not(:disabled) {
+        background: #b45309;
+        border-color: #b45309;
+        color: #ffffff;
+    }
+
+    .dd-lease-terms-dl {
+        display: grid;
+        gap: 10px;
+        margin: 0;
+        font-size: var(--ui-type-body);
+    }
+
+    .dd-lease-terms-dl-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 14px;
+        flex-wrap: wrap;
+        padding-bottom: 9px;
+        border-bottom: 1px solid var(--ui-divider);
+    }
+
+    .dd-lease-terms-dl-row:last-child {
+        padding-bottom: 0;
+        border-bottom: 0;
+    }
+
+    .dd-lease-terms-dl-row dt {
+        color: var(--ui-ink-muted);
+        font-weight: 600;
+    }
+
+    .dd-lease-terms-dl-row dd {
+        margin: 0;
+        color: var(--ui-ink-strong);
+        font-weight: 600;
+        text-align: right;
+    }
+
+    .dd-lease-num {
+        font-variant-numeric: tabular-nums;
+    }
+
+    .dd-lease-terms-total {
+        color: var(--ui-navy-800);
+        font-weight: 800;
+    }
+
+    @media (max-width: 640px) {
+        .dd-escalation-table thead {
+            display: none;
+        }
+
+        .dd-escalation-table,
+        .dd-escalation-table tbody,
+        .dd-escalation-table tr,
+        .dd-escalation-table td {
+            display: block;
+            width: 100%;
+        }
+
+        .dd-escalation-table tbody tr {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--ui-divider);
+        }
+
+        .dd-escalation-table tbody tr:last-child {
+            border-bottom: 0;
+        }
+
+        .dd-escalation-table tbody td {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 5px 0;
+            border-bottom: 0;
+            white-space: normal;
+            text-align: right;
+        }
+
+        .dd-escalation-table tbody td::before {
+            content: attr(data-label);
+            color: var(--ui-ink-muted);
+            font-size: var(--ui-type-caption);
+            font-weight: 700;
+            text-align: left;
+            flex-shrink: 0;
+        }
+
+        .dd-lease-reminder-actions {
+            width: 100%;
+        }
+
+        .dd-lease-reminder-actions .ui-btn {
+            flex: 1 1 auto;
         }
     }
 
@@ -2342,7 +2668,9 @@
         .ui-sticky-stepper-connector,
         .dd-section-panel,
         .dd-lease-doc-card,
-        .dd-blueprint-card {
+        .dd-blueprint-card,
+        .dd-escalation-toggle,
+        .dd-escalation-toggle-icon {
             transition: none !important;
         }
     }

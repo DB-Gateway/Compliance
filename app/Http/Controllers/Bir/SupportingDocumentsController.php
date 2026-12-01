@@ -170,14 +170,8 @@ class SupportingDocumentsController extends Controller
             && trim((string) ($state['facility_type'] ?? '')) !== '';
 
         $docs = $state['documents'] ?? DealerDevelopmentController::defaultDocumentsState();
-        $documentsComplete = ($docs['business_plan']['status'] ?? '') === 'approved'
-            && ($docs['notice_of_award']['status'] ?? '') === 'received'
-            && filled($docs['notice_of_award']['award_file'] ?? '')
-            && in_array($docs['secretary_certificate']['notarization_status'] ?? '', ['notarized', 'reused'], true)
-            && filled($docs['secretary_certificate']['notarized_file'] ?? '')
-            && ($docs['other_documents']['dispatched'] ?? '') === 'yes'
-            && ($docs['dealer_agreement']['status'] ?? '') === 'executed'
-            && filled($docs['dealer_agreement']['executed_file'] ?? '');
+        $companyDocs = $this->persistence->corporateDocumentsByCompany();
+        $documentsComplete = $this->persistence->isDocumentsSectionComplete($docs, $companyDocs[$state['company_id']] ?? []);
 
         $lease = $state['lease'] ?? DealerDevelopmentController::defaultLeaseState();
         $leaseComplete = filled($lease['lease_contract_file'] ?? '')
@@ -223,7 +217,7 @@ class SupportingDocumentsController extends Controller
             'initialCompletion' => $completionPercent,
             'companies' => $this->persistence->activeCompanies(),
             'distributors' => DealerDevelopmentController::distributorOptions(),
-            'companyDocumentsByCompany' => $this->persistence->corporateDocumentsByCompany(),
+            'companyDocumentsByCompany' => $companyDocs,
             'initialFiles' => $initialFiles,
             'dealerApplicationId' => $dealerApplication->id,
             'formState' => $state,

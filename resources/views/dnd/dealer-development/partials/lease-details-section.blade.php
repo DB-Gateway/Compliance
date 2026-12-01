@@ -242,10 +242,10 @@
             </div>
         </section>
 
-        {{-- Lease Term & Commercial Terms --}}
+        {{-- Lease Term --}}
         <section class="dd-part" aria-labelledby="lease-commercial-terms-heading">
             <div class="dd-part-head">
-                <h3 id="lease-commercial-terms-heading" class="dd-part-title">Lease Term &amp; Commercial Terms</h3>
+                <h3 id="lease-commercial-terms-heading" class="dd-part-title">Lease Term</h3>
 
             </div>
 
@@ -368,6 +368,33 @@
                             x-cloak
                         ></p>
                     </div>
+
+                    <div class="ui-field">
+                        <label for="lease_escalation_start_date" class="ui-field-label">
+                            <span>Escalation Start Date</span>
+                        </label>
+                        <x-ui.input
+                            id="lease_escalation_start_date"
+                            name="lease[escalation_start_date]"
+                            type="date"
+                            :value="$formState['lease']['escalation_start_date'] ?? ''"
+                            :disabled="$readOnlyDnd"
+                            x-model="lease.escalation_start_date"
+                            x-bind:min="lease.start_date || null"
+                            x-bind:max="lease.end_date || null"
+                            x-on:input="onLeaseFieldChange('escalation_start_date', lease.escalation_start_date)"
+                            x-bind:aria-invalid="leaseErrors.escalation_start_date ? 'true' : null"
+                            aria-describedby="lease_escalation_start_date-error"
+                        />
+                        <p
+                            id="lease_escalation_start_date-error"
+                            class="ui-field-error"
+                            role="alert"
+                            x-show="leaseErrors.escalation_start_date !== ''"
+                            x-text="leaseErrors.escalation_start_date"
+                            x-cloak
+                        ></p>
+                    </div>
                 </div>
 
                 <div class="dd-lease-results">
@@ -396,9 +423,208 @@
                             </span>
                         </div>
                     </div>
+
+                    {{-- Rent Escalation Forecast Table --}}
+                    <div
+                        class="dd-escalation-card"
+                        x-show="leaseEscalationForecast.ready"
+                        x-transition.opacity.duration.160ms
+                        x-cloak
+                        aria-live="polite"
+                    >
+                        <div class="dd-escalation-header">
+                            <div class="dd-escalation-heading">
+                                <span class="dd-escalation-header-icon" aria-hidden="true">
+                                    <x-icons.calculator width="17" height="17" />
+                                </span>
+                                <h4
+                                    class="dd-escalation-title"
+                                    x-text="`Rent Escalation Forecast (${leaseEscalationForecast.rateLabel} Yearly)`"
+                                >Rent Escalation Forecast</h4>
+                            </div>
+
+                            <button
+                                type="button"
+                                class="dd-escalation-toggle"
+                                :aria-expanded="leaseEscalationTableOpen ? 'true' : 'false'"
+                                aria-controls="lease-escalation-table-wrap"
+                                @click="leaseEscalationTableOpen = !leaseEscalationTableOpen"
+                            >
+                                <span x-text="leaseEscalationTableOpen ? 'Hide Table' : 'Show Table'">Hide Table</span>
+                                <span
+                                    class="dd-escalation-toggle-icon"
+                                    :class="{ 'is-open': leaseEscalationTableOpen }"
+                                    aria-hidden="true"
+                                >
+                                    <x-icons.chevron-down width="15" height="15" />
+                                </span>
+                            </button>
+                        </div>
+
+                        <div
+                            id="lease-escalation-table-wrap"
+                            class="dd-escalation-table-wrap"
+                            x-show="leaseEscalationTableOpen"
+                        >
+                            <table class="dd-escalation-table">
+                                <caption class="sr-only">Projected yearly rent escalation schedule</caption>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Period</th>
+                                        <th scope="col">Monthly Rent (PHP)</th>
+                                        <th scope="col">Annual Total (PHP)</th>
+                                        <th scope="col" class="dd-escalation-col-status">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template x-for="row in leaseEscalationForecast.rows" :key="row.yearNumber">
+                                        <tr :class="{ 'is-current-row': row.status === 'current' }">
+                                            <td data-label="Period" class="dd-escalation-cell-period">
+                                                <span x-text="row.periodLabel"></span>
+                                            </td>
+                                            <td data-label="Monthly Rent (PHP)" class="dd-escalation-cell-amount">
+                                                <span x-text="row.monthlyRentLabel"></span>
+                                                <span
+                                                    class="dd-escalation-split-note"
+                                                    x-show="row.isSplitRate && row.monthlyDetail"
+                                                    x-text="row.monthlyDetail"
+                                                ></span>
+                                            </td>
+                                            <td data-label="Annual Total (PHP)" class="dd-escalation-cell-amount">
+                                                <span x-text="row.annualTotalLabel"></span>
+                                            </td>
+                                            <td data-label="Status" class="dd-escalation-col-status">
+                                                <span
+                                                    x-show="row.status === 'current'"
+                                                    class="ui-badge ui-badge-sm ui-badge-resolved"
+                                                >Current</span>
+                                                <span
+                                                    x-show="row.status === 'completed'"
+                                                    class="ui-badge ui-badge-sm ui-badge-pending"
+                                                >Completed</span>
+                                                <span
+                                                    x-show="row.status === 'scheduled'"
+                                                    class="dd-escalation-status-scheduled"
+                                                >Scheduled</span>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    {{-- Critical Renewal Reminder Banner --}}
+                    <div
+                        class="dd-lease-reminder"
+                        role="status"
+                        aria-live="polite"
+                        x-show="leaseEscalationForecast.ready && leaseRenewalNoticeMeta"
+                        x-transition.opacity.duration.160ms
+                        x-cloak
+                    >
+                        <div class="dd-lease-reminder-main">
+                            <span class="dd-lease-reminder-icon" aria-hidden="true">
+                                <x-icons.bell width="19" height="19" />
+                            </span>
+                            <div class="dd-lease-reminder-copy">
+                                <strong
+                                    class="dd-lease-reminder-title"
+                                    x-text="`Critical Reminder: Contract Renewal Notice Due ${leaseRenewalNoticeMeta?.dueMonthYear || ''}`"
+                                ></strong>
+                                <p class="dd-lease-reminder-sub">
+                                    Notice must be served in writing 6 months prior to lease expiration.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="dd-lease-reminder-actions">
+                            @if (! $readOnlyDnd)
+                                <button
+                                    type="button"
+                                    class="ui-btn ui-btn-sm dd-lease-reminder-btn-secondary"
+                                    :class="{ 'is-active': leaseRenewalAlertSet }"
+                                    :aria-pressed="leaseRenewalAlertSet ? 'true' : 'false'"
+                                    @click="toggleLeaseRenewalAlert()"
+                                >
+                                    <span x-show="leaseRenewalAlertSet" aria-hidden="true" x-cloak>
+                                        <x-icons.check width="14" height="14" />
+                                    </span>
+                                    <span x-text="leaseRenewalAlertSet ? 'Alert Set' : 'Set Alert'">Set Alert</span>
+                                </button>
+                            @endif
+
+                            <button
+                                type="button"
+                                class="ui-btn ui-btn-sm dd-lease-reminder-btn-primary"
+                                aria-haspopup="dialog"
+                                @click="openLeaseTermsDialog()"
+                            >
+                                View Terms
+                            </button>
+                        </div>
+                    </div>
                 </div>
             </div>
         </section>
     </div>
+
+    <x-ui.dialog
+        id="leaseTermsSummaryDialog"
+        eyebrow="LEASE TERM SUMMARY"
+        title="Lease Terms &amp; Escalation Schedule"
+        size="md"
+        variant="info"
+    >
+        <x-slot:icon>
+            <x-icons.calendar width="19" height="19" />
+        </x-slot:icon>
+
+        <dl class="dd-lease-terms-dl">
+            <div class="dd-lease-terms-dl-row">
+                <dt>Lease Period</dt>
+                <dd x-text="leaseRenewalNoticeMeta ? `${leaseRenewalNoticeMeta.startDisplayDate} – ${leaseRenewalNoticeMeta.endDisplayDate}` : '—'"></dd>
+            </div>
+            <div class="dd-lease-terms-dl-row">
+                <dt>Total Agreed Term</dt>
+                <dd x-text="leaseAgreedTermLabel"></dd>
+            </div>
+            <div class="dd-lease-terms-dl-row">
+                <dt>Remaining Period</dt>
+                <dd x-text="leaseRemainingPeriodLabel"></dd>
+            </div>
+            <div class="dd-lease-terms-dl-row">
+                <dt>Starting Monthly Rent</dt>
+                <dd class="dd-lease-num" x-text="formatLeasePhp(lease.monthly_rent)"></dd>
+            </div>
+            <div class="dd-lease-terms-dl-row">
+                <dt>Annual Escalation Rate</dt>
+                <dd x-text="leaseEscalationForecast.rateLabel ? `${leaseEscalationForecast.rateLabel} Yearly` : '—'"></dd>
+            </div>
+            <div class="dd-lease-terms-dl-row">
+                <dt>Escalation Start Date</dt>
+                <dd x-text="leaseEscalationForecast.escalationStartLabel || '—'"></dd>
+            </div>
+            <div class="dd-lease-terms-dl-row">
+                <dt>Projected Total Contract Rent</dt>
+                <dd class="dd-lease-num dd-lease-terms-total" x-text="leaseEscalationForecast.totalContractRentLabel || '—'"></dd>
+            </div>
+            <div class="dd-lease-terms-dl-row">
+                <dt>Contract Renewal Notice Due</dt>
+                <dd x-text="leaseRenewalNoticeMeta ? `${leaseRenewalNoticeMeta.dueDisplayDate} (6 months prior to expiration)` : '—'"></dd>
+            </div>
+        </dl>
+
+        <x-slot:footer>
+            @if (! $readOnlyDnd)
+                <x-ui.button type="button" variant="secondary" x-on:click="toggleLeaseRenewalAlert()">
+                    <span x-text="leaseRenewalAlertSet ? 'Renewal Alert Active' : 'Set Renewal Alert'">Set Renewal Alert</span>
+                </x-ui.button>
+            @endif
+            <x-ui.button type="button" variant="primary" data-dialog-close>
+                Close
+            </x-ui.button>
+        </x-slot:footer>
+    </x-ui.dialog>
 
 </x-ui.panel>

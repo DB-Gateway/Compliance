@@ -3,12 +3,14 @@
 namespace Tests\Feature;
 
 use App\Models\Company;
+use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class DealerDevelopmentCreateTest extends TestCase
@@ -47,6 +49,30 @@ class DealerDevelopmentCreateTest extends TestCase
             'company_name' => $company->legal_name,
             'dealer_name' => $dealerName,
         ];
+    }
+
+    private function fileCompanyDocuments(Company $company, array $types): void
+    {
+        foreach ($types as $type => $label) {
+            $name = $type.'.pdf';
+            $path = $company->id.'/'.$name;
+            Storage::disk('local')->put($path, 'Test PDF');
+            $company->corporateDocuments()->create([
+                'document_type' => $type, 'document_label' => $label,
+                'file_path' => $path, 'original_file_name' => $name,
+                'file_sha256' => hash('sha256', 'Test PDF'), 'is_current' => true,
+            ]);
+        }
+    }
+
+    private function uploadSecretaryCertificate(string $url, array $payload, string $filename): TestResponse
+    {
+        return $this->post($url, [
+            'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
+            'files' => [
+                'sc_notarized_file_input' => UploadedFile::fake()->createWithContent($filename, "%PDF-1.4\nTest Secretary Certificate\n%%EOF"),
+            ],
+        ], ['Accept' => 'application/json']);
     }
 
     public function test_only_new_dealers_start_with_dealer_information_expanded(): void
@@ -137,17 +163,11 @@ class DealerDevelopmentCreateTest extends TestCase
                 '<label for="noa_date" class="ui-field-label">Date &amp; Time</label>',
                 'Upload Notice of Award',
                 'Part C. Secretary Certificate',
-                'Authorized Signatory Name',
-                'Applying Company',
                 '<label for="sc_status" class="ui-field-label">Status</label>',
-                '<option value="draft_generated">Create</option>',
                 '<option value="pending_notarization" selected>Pending</option>',
-                'Signed &amp; notarized</option>',
+                '<option value="notarized">Signed and Notarized</option>',
                 '<label for="sc_date" class="ui-field-label">Date &amp; Time</label>',
-                'Secretary Certificate Template.pdf',
-                'Preview',
-                'Download',
-                'Upload Notarized Document',
+                'Upload Secretary Certificate',
                 'Part D. Other Documents',
                 'Have all corporate documents been dispatched to the Distributor?',
                 'Part E. Dealer Agreement',
@@ -158,6 +178,11 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertDontSee('Final Draft Received')
             ->assertDontSee('Business Plan Copy Sent')
             ->assertDontSee('Receiving Distributor')
+            ->assertDontSee('id="sc_signatory_name"', false)
+            ->assertDontSee('id="sc_applying_company"', false)
+            ->assertDontSee('value="draft_generated"', false)
+            ->assertDontSee('Secretary Certificate Template.pdf')
+            ->assertDontSee('id="secCertDraftDialog"', false)
             ->assertDontSee('Download Word Template');
 
         $this->assertSame(21, substr_count($response->getContent(), 'class="dd-dropzone-input"'));
@@ -174,7 +199,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSee('printUploadedFile()', false)
             ->assertSee('downloadUploadedFile()', false)
             ->assertSee('closeUploadedFileModal()', false);
-        $this->assertSame(3, substr_count($response->getContent(), 'dd-file-preview-dialog'));
+        $this->assertSame(2, substr_count($response->getContent(), 'dd-file-preview-dialog'));
 
         // Lease Details section (Section 3)
         $response
@@ -190,7 +215,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 'City / Municipality',
                 'Region',
                 'Official Site Plan Blueprint',
-                'Lease Term &amp; Commercial Terms',
+                'Lease Term</h3>',
                 'Lease Start Date',
                 'Lease End Date',
                 'Starting Monthly Rent (PHP)',
@@ -552,8 +577,10 @@ class DealerDevelopmentCreateTest extends TestCase
 
     public function test_save_and_continue_succeeds_for_dealer_info_documents_and_lease_details_and_updates_completion(): void
     {
+        Storage::fake('local');
         $dnd = User::factory()->dnd()->create();
         $company = $this->createCompany('Gateway South Mobility Holdings Inc.');
+        $this->fileCompanyDocuments($company, CorporateDocument::SHARED_TYPES + CorporateDocument::BIR_TYPES);
 
         // Step 1: Dealer Information completed (1 of 4 = 25%)
         $step1 = $this->actingAs($dnd)
@@ -587,8 +614,7 @@ class DealerDevelopmentCreateTest extends TestCase
         $editUrl = $step1->json('edit_url');
 
         // Step 2: Documents milestones completed (2 of 4 = 50%)
-        $this->actingAs($dnd)
-            ->postJson($updateUrl, [
+        $this->uploadSecretaryCertificate($updateUrl, [
                 'submit_action' => 'continue',
                 'section' => 'documents',
                 'documents' => [
@@ -602,9 +628,7 @@ class DealerDevelopmentCreateTest extends TestCase
                         'award_file' => 'Notice_of_Award.pdf',
                     ],
                     'secretary_certificate' => [
-                        'signatory_name' => 'Roberto M. Villanueva',
                         'notarization_status' => 'notarized',
-                        'notarized_file' => 'Secretary_Certificate_Notarized.pdf',
                     ],
                     'other_documents' => [
                         'dispatched' => 'yes',
@@ -616,7 +640,7 @@ class DealerDevelopmentCreateTest extends TestCase
                         'executed_file' => 'Dealer_Agreement_Executed.pdf',
                     ],
                 ],
-            ])
+            ], 'Secretary_Certificate_Notarized.pdf')
             ->assertOk()
             ->assertJson([
                 'ok' => true,
@@ -734,17 +758,18 @@ class DealerDevelopmentCreateTest extends TestCase
 
     public function test_document_dates_follow_status_transitions_in_manila(): void
     {
+        Storage::fake('local');
         $this->actingAs(User::factory()->dnd()->create());
         $company = $this->createCompany();
         $identity = $this->identityPayload($company);
         $this->travelTo(Carbon::parse('2026-11-28 01:00:00', 'Asia/Manila'));
         $url = route('dnd.dealer-development.store');
         $base = $identity + ['submit_action' => 'draft', 'section' => 'documents'];
-        $first = $this->postJson($url, $base + [
+        $first = $this->uploadSecretaryCertificate($url, $base + [
             'documents' => [
                 'business_plan' => ['status' => 'approved', 'final_plan_file' => 'Final_Business_Plan.pdf'],
                 'notice_of_award' => ['status' => 'received'],
-                'secretary_certificate' => ['notarization_status' => 'draft_generated'],
+                'secretary_certificate' => ['notarization_status' => 'notarized'],
                 'other_documents' => ['dispatched' => 'yes'],
                 'dealer_agreement' => ['status' => 'executed'],
             ],
@@ -753,7 +778,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 'notice_of_award' => '2026-11-27T15:59:59.000Z',
                 'secretary_certificate' => '2026-11-27T15:59:59.000Z',
             ],
-        ])->assertOk()
+        ], 'Secretary_Certificate_Notarized.pdf')->assertOk()
             ->assertJsonPath('document_dates.business_plan', '2026-11-27')
             ->assertJsonPath('document_dates.notice_of_award', '2026-11-27')
             ->assertJsonPath('document_dates.secretary_certificate', '2026-11-27')
@@ -766,7 +791,7 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->postJson($updateUrl, $base + ['documents' => [
             'business_plan' => ['status' => 'approved', 'date' => '2000-01-01'],
             'notice_of_award' => ['award_file' => 'Notice_of_Award.pdf'],
-            'secretary_certificate' => ['notarization_status' => 'draft_generated', 'date' => '2000-01-01'],
+            'secretary_certificate' => ['notarization_status' => 'notarized', 'date' => '2000-01-01'],
             'other_documents' => ['dispatched' => 'not_yet'],
             'dealer_agreement' => ['status' => 'pending'],
         ]])->assertOk()
@@ -789,6 +814,7 @@ class DealerDevelopmentCreateTest extends TestCase
 
     public function test_notice_of_award_requires_distributor_approval_and_both_receipt_details_to_complete(): void
     {
+        Storage::fake('local');
         $this->actingAs(User::factory()->dnd()->create());
         $company = $this->createCompany();
         $identity = $this->identityPayload($company);
@@ -805,20 +831,29 @@ class DealerDevelopmentCreateTest extends TestCase
             'notice_of_award' => ['status' => 'received', 'award_file' => 'Notice_of_Award.pdf'],
         ]])->assertJsonValidationErrors('documents.business_plan.status');
 
-        $first = $this->postJson($url, $base + ['documents' => [
+        $first = $this->uploadSecretaryCertificate($url, $base + ['documents' => [
             'business_plan' => ['status' => 'approved', 'final_plan_file' => 'Final_Business_Plan.pdf'],
             'notice_of_award' => ['award_file' => 'Notice_of_Award.pdf'],
-            'secretary_certificate' => ['notarization_status' => 'notarized', 'notarized_file' => 'Certificate.pdf'],
+            'secretary_certificate' => ['notarization_status' => 'notarized'],
             'other_documents' => ['dispatched' => 'yes'],
             'dealer_agreement' => ['status' => 'executed', 'executed_file' => 'Agreement.pdf'],
-        ]])->assertOk()->assertJsonPath('documents_completed', false)
+        ]], 'Certificate.pdf')->assertOk()->assertJsonPath('documents_completed', false)
             ->assertJsonPath('next_section', 'lease-details');
 
         $updateUrl = $first->json('update_url');
 
+        $this->fileCompanyDocuments($company, CorporateDocument::SHARED_TYPES);
         $this->postJson($updateUrl, ['submit_action' => 'continue', 'section' => 'documents', 'documents' => [
             'notice_of_award' => ['status' => 'received'],
-        ]])->assertOk()->assertJsonPath('documents_completed', true);
+        ]])->assertOk()->assertJsonPath('documents_completed', false);
+
+        $documentsStep = fn () => collect($this->get($first->json('edit_url'))->assertOk()->viewData('steps'))
+            ->firstWhere('id', 'documents')['status'];
+        $this->assertNotSame('completed', $documentsStep());
+        $this->fileCompanyDocuments($company, CorporateDocument::BIR_TYPES);
+        $this->assertSame('completed', $documentsStep());
+        $this->postJson($updateUrl, ['submit_action' => 'draft', 'section' => 'documents'])
+            ->assertOk()->assertJsonPath('documents_completed', true);
 
         $this->postJson($updateUrl, ['submit_action' => 'continue', 'section' => 'documents', 'documents' => [
             'notice_of_award' => ['award_file' => ''],
@@ -827,6 +862,7 @@ class DealerDevelopmentCreateTest extends TestCase
 
     public function test_secretary_certificate_signed_and_notarized_requires_notarized_file(): void
     {
+        Storage::fake('local');
         $this->actingAs(User::factory()->dnd()->create());
         $company = $this->createCompany();
         $identity = $this->identityPayload($company);
@@ -845,40 +881,103 @@ class DealerDevelopmentCreateTest extends TestCase
                 'notarization_status' => 'notarized',
                 'notarized_file' => 'Signed_SecCert.pdf',
             ],
-        ]])->assertOk();
+        ]])->assertJsonValidationErrors('documents.secretary_certificate.notarized_file');
+
+        $this->postJson($url, $base + ['documents' => [
+            'secretary_certificate' => ['notarization_status' => 'draft_generated'],
+        ]])->assertJsonValidationErrors('documents.secretary_certificate.notarization_status');
+
+        $this->post($url, [
+            'payload' => json_encode($base, JSON_THROW_ON_ERROR),
+            'files' => [
+                'sc_notarized_file_input' => UploadedFile::fake()->create('Certificate.docx', 50, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+            ],
+        ], ['Accept' => 'application/json'])->assertJsonValidationErrors('files.sc_notarized_file_input');
+    }
+
+    public function test_uploading_secretary_certificate_selects_signed_status_and_saves_with_the_file(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(User::factory()->dnd()->create());
+        $this->travelTo(Carbon::parse('2026-12-01 09:00:00', 'Asia/Manila'));
+        $base = ['submit_action' => 'draft', 'section' => 'documents'];
+
+        $upload = $this->uploadSecretaryCertificate(
+            route('dnd.dealer-development.store'),
+            $this->identityPayload($this->createCompany()) + $base,
+            'Signed_SecCert.pdf',
+        )->assertOk()->assertJsonPath('document_dates.secretary_certificate', '2026-12-01');
+
+        $app = DealerApplication::query()->with('secCertFile')->findOrFail($upload->json('dealer_application_id'));
+        $this->assertSame('notarized', $app->sec_cert_status);
+        Storage::disk('local')->assertExists($app->secCertFile->file_path);
+        $this->get($upload->json('files.sc_notarized_file_input.url'))->assertOk();
+
+        $page = $this->get($upload->json('edit_url'))->assertOk();
+        $this->assertSame('notarized', $page->viewData('formState')['documents']['secretary_certificate']['notarization_status']);
+
+        $this->uploadSecretaryCertificate($upload->json('update_url'), $base + ['documents' => [
+            'secretary_certificate' => ['notarization_status' => 'pending_notarization'],
+        ]], 'Pending_SecCert.pdf')->assertOk();
+        $this->assertSame('pending_notarization', $app->refresh()->sec_cert_status);
+        $this->assertSame('Pending_SecCert.pdf', $app->secCertFile?->original_file_name);
+
+        $this->postJson($upload->json('update_url'), $base + ['documents' => [
+            'secretary_certificate' => ['notarization_status' => 'pending_notarization', 'notarized_file' => ''],
+        ]])->assertOk()->assertJsonPath('document_dates.secretary_certificate', '');
+        $app->refresh();
+        $this->assertSame('pending_notarization', $app->sec_cert_status);
+        $this->assertNull($app->sec_cert_file_id);
+        $this->assertNull($app->sec_cert_date);
     }
 
     public function test_reused_secretary_certificate_keeps_its_file_under_signed_status(): void
     {
+        Storage::fake('local');
         $dnd = User::factory()->dnd()->create();
         $company = $this->createCompany();
         $identity = $this->identityPayload($company);
+        $this->actingAs($dnd);
 
-        $response = $this->actingAs($dnd)
-            ->postJson(route('dnd.dealer-development.store'), $identity + [
-                'submit_action' => 'draft',
-                'section' => 'documents',
-                'documents' => [
-                    'secretary_certificate' => [
-                        'notarization_status' => 'reused',
-                        'notarized_file' => 'Existing_Certificate.pdf',
-                    ],
-                ],
-            ])
-            ->assertOk();
+        $response = $this->uploadSecretaryCertificate(route('dnd.dealer-development.store'), $identity + [
+            'submit_action' => 'draft',
+            'section' => 'documents',
+        ], 'Existing_Certificate.pdf')->assertOk();
 
         $app = DealerApplication::query()->with('secCertFile')->findOrFail($response->json('dealer_application_id'));
+        $app->update([
+            'sec_cert_status' => 'reused',
+            'sec_cert_date' => '2026-11-27',
+            'sec_cert_signatory' => 'Historical Signatory',
+            'sec_cert_reused' => true,
+        ]);
+
+        $this->postJson($response->json('update_url'), [
+            'submit_action' => 'draft',
+            'section' => 'documents',
+        ])->assertOk()
+            ->assertJsonPath('document_dates.secretary_certificate', '2026-11-27');
+        $app->refresh();
         $this->assertSame('notarized', $app->sec_cert_status);
         $this->assertSame('Existing_Certificate.pdf', $app->secCertFile?->original_file_name);
-        $this->assertNotNull($app->sec_cert_date);
+        $this->assertSame('Historical Signatory', $app->sec_cert_signatory);
+        $this->assertTrue($app->sec_cert_reused);
+    }
 
-        $this->actingAs($dnd)
-            ->postJson($response->json('update_url'), [
-                'submit_action' => 'draft',
-                'section' => 'documents',
-            ])
-            ->assertOk()
-            ->assertJsonPath('document_dates.secretary_certificate', $app->sec_cert_date->toDateString());
+    public function test_previously_generated_secretary_certificate_opens_as_pending(): void
+    {
+        $this->actingAs(User::factory()->dnd()->create());
+        $draft = $this->postJson(route('dnd.dealer-development.store'), $this->identityPayload($this->createCompany()) + [
+            'submit_action' => 'draft',
+            'section' => 'documents',
+        ])->assertOk();
+        $app = DealerApplication::findOrFail($draft->json('dealer_application_id'));
+        $app->update(['sec_cert_status' => 'draft_generated', 'sec_cert_signatory' => 'Historical Signatory']);
+
+        $page = $this->get($draft->json('edit_url'))->assertOk();
+        $certificate = $page->viewData('formState')['documents']['secretary_certificate'];
+        $this->assertSame('pending_notarization', $certificate['notarization_status']);
+        $this->assertArrayNotHasKey('signatory_name', $certificate);
     }
 
     public function test_add_new_company_validates_and_persists_to_session(): void

@@ -63,6 +63,11 @@ class DealerApplication extends Model
         return PermitReferenceSequence::reserve("DD-{$year}-", 3, static::query()->toBase(), 'reference_code');
     }
 
+    public static function normalizeSecretaryCertificateStatus(?string $status): string
+    {
+        return in_array($status, ['notarized', 'reused'], true) ? 'notarized' : 'pending_notarization';
+    }
+
     public function site(): BelongsTo
     {
         return $this->belongsTo(Site::class);
