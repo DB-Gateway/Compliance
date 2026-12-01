@@ -102,3 +102,9 @@ The dashboard, site expiry filter, and reminders use the most recent issued Busi
 - `tests/Feature/PermitsLicenses/BusinessPermitLifecycleTest.php`
 - `tests/Feature/PermitsLicenses/PermitExpiryRemindersTest.php`
 - `php artisan test`, `php artisan view:cache`, `vendor\bin\pint --test`, `npm run build`
+
+## Reference allocation, address verification, and renewal history
+
+- Each site and business permit reserves a distinct numeric reference within its type and year. Existing references count toward the sequence, including values longer than the minimum display width.
+- Site permit uploads compare the printed address with the lease address under the same site lock used for address edits. Recheck current evidence whose stored comparison used an older address and retain reviews against the current reference.
+- Each renewal cycle has a stable detail link. Starting or refreshing a pending renewal reopens that cycle. A subsequent cycle preserves access to earlier completed records, including existing browser drafts.

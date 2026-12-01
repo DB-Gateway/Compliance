@@ -790,6 +790,20 @@
         padding: 11px 12px;
     }
 
+    .dd-entries-table .ui-table tbody tr.dd-clickable-row {
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+    }
+
+    .dd-entries-table .ui-table tbody tr.dd-clickable-row:hover {
+        background: var(--ui-surface-subtle);
+    }
+
+    .dd-entries-table .ui-table tbody tr.dd-clickable-row:focus-visible {
+        outline: 2px solid var(--ui-cobalt-600);
+        outline-offset: -2px;
+    }
+
     .dd-ref-col {
         white-space: nowrap;
     }
@@ -824,15 +838,6 @@
         color: var(--ui-ink-muted);
         font-size: 11.5px;
         font-weight: 600;
-        line-height: 1.35;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .dd-dealer-address {
-        color: var(--ui-ink-subtle);
-        font-size: 11px;
         line-height: 1.35;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -951,10 +956,6 @@
         .dd-dealer-cell {
             max-width: none;
             align-items: flex-end;
-        }
-
-        .dd-dealer-address {
-            white-space: normal;
         }
 
         .dd-progress-cell {

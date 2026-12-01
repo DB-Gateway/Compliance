@@ -74,6 +74,65 @@ class PermitComplianceStorage
         );
     }
 
+    public function inline(string $filePath, string $originalName, ?string $mimeType = null): StreamedResponse
+    {
+        abort_unless(
+            Str::startsWith($filePath, self::ROOT_DIRECTORY.'/')
+            && ! str_contains($filePath, '..')
+            && Storage::disk('local')->exists($filePath),
+            404,
+            'The requested compliance document could not be found.'
+        );
+
+        $safeName = $this->sanitizeOriginalFilename($originalName);
+        $resolvedMime = filled($mimeType)
+            ? $mimeType
+            : (Storage::disk('local')->mimeType($filePath) ?: 'application/octet-stream');
+
+        $headers = [
+            'Content-Type' => $resolvedMime,
+            'Content-Disposition' => 'inline; filename="'.$safeName.'"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'no-store, private',
+        ];
+
+        return Storage::disk('local')->response($filePath, $safeName, $headers, 'inline');
+    }
+
+    /**
+     * Store a local file (such as a seeded sample PDF) under private compliance storage.
+     *
+     * @return array{
+     *     file_path: string,
+     *     original_file_name: string,
+     *     mime_type: string,
+     *     file_size: int,
+     *     file_sha256: string
+     * }
+     */
+    public function storeFromLocalPath(string $sourcePath, string $originalName, string $subdirectory, ?string $mimeType = null): array
+    {
+        $contents = file_get_contents($sourcePath);
+        if ($contents === false) {
+            throw new \RuntimeException("Unable to read source file: {$sourcePath}");
+        }
+
+        $safeSubdir = trim(str_replace('\\', '/', $subdirectory), '/');
+        $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION) ?: 'pdf');
+        $storedName = Str::uuid().'.'.preg_replace('/[^a-z0-9]/', '', $extension);
+        $path = self::ROOT_DIRECTORY.'/'.$safeSubdir.'/'.$storedName;
+
+        Storage::disk('local')->put($path, $contents);
+
+        return [
+            'file_path' => $path,
+            'original_file_name' => $this->sanitizeOriginalFilename($originalName),
+            'mime_type' => $mimeType ?: (mime_content_type($sourcePath) ?: 'application/pdf'),
+            'file_size' => strlen($contents),
+            'file_sha256' => hash('sha256', $contents),
+        ];
+    }
+
     private function sanitizeOriginalFilename(string $filename): string
     {
         $clean = basename(str_replace('\\', '/', $filename));

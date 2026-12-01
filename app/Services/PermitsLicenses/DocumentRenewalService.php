@@ -1,0 +1,724 @@
+<?php
+
+namespace App\Services\PermitsLicenses;
+
+use App\Models\BusinessPermitApplication;
+use App\Models\Site;
+use App\Models\SitePermit;
+use App\Models\User;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Storage;
+
+/**
+ * Backend read-model and helper service for the user-friendly Document Renewal page.
+ *
+ * Resolves live SitePermit and BusinessPermitApplication records, computes plain-language
+ * Expired / Expiring Soon / Valid status banners, and evaluates real prerequisites.
+ */
+class DocumentRenewalService
+{
+    public const TYPE_BUSINESS_PERMIT = 'business_permit';
+
+    public function __construct(
+        private readonly GreenPrerequisiteEvaluator $evaluator,
+    ) {}
+
+    public function isValidDocumentType(string $documentType): bool
+    {
+        return $documentType === self::TYPE_BUSINESS_PERMIT
+            || array_key_exists($documentType, SitePermit::TYPES);
+    }
+
+    public function documentLabel(string $documentType): string
+    {
+        if ($documentType === self::TYPE_BUSINESS_PERMIT) {
+            return "Mayor's / Business Permit";
+        }
+
+        return SitePermit::TYPES[$documentType] ?? $documentType;
+    }
+
+    public function shortTitle(string $documentType): string
+    {
+        return match ($documentType) {
+            self::TYPE_BUSINESS_PERMIT => 'Business Permit',
+            SitePermit::TYPE_BFP_FSIC => 'BFP Fire Safety Certificate (FSIC)',
+            SitePermit::TYPE_SANITARY_PERMIT => 'Sanitary Permit',
+            SitePermit::TYPE_DTI_PERMIT => 'DTI Permit',
+            SitePermit::TYPE_PCO_DENR_ACCREDITATION => 'PCO DENR Accreditation',
+            SitePermit::TYPE_CGLI_INSURANCE => 'CGLI Insurance Policy',
+            SitePermit::TYPE_PERFORMANCE_BOND => 'DTI 5-Star Performance Bond',
+            default => $this->documentLabel($documentType),
+        };
+    }
+
+    public function requiresExpiryDate(string $documentType): bool
+    {
+        return $documentType === self::TYPE_BUSINESS_PERMIT
+            || in_array($documentType, SitePermit::EXPIRING_TYPES_REQUIRING_DATE, true);
+    }
+
+    public function requiresAddressCheck(string $documentType): bool
+    {
+        return $documentType === self::TYPE_BUSINESS_PERMIT
+            || in_array($documentType, SitePermit::ADDRESS_CHECKED_TYPES, true);
+    }
+
+    public function reminderMonths(string $documentType): int
+    {
+        return $documentType === SitePermit::TYPE_PCO_DENR_ACCREDITATION ? 6 : 2;
+    }
+
+    /**
+     * Build the live renewal queue across all sites for the Renewals index screen.
+     *
+     * @param  array{search: string, permit_type: string, window: string}  $filters
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function listQueue(array $filters = [], ?CarbonInterface $asOf = null): Collection
+    {
+        $today = $this->resolveToday($asOf);
+
+        $sites = Site::query()
+            ->with([
+                'company:id,legal_name',
+                'branch:id,name',
+                'currentPermits',
+                'prerequisiteDecisions',
+                'businessPermitApplications',
+            ])
+            ->orderBy('operating_name')
+            ->get();
+
+        $rows = collect();
+
+        foreach ($sites as $site) {
+            $latestIssuedBp = $this->latestIssuedBusinessPermit($site);
+            if ($latestIssuedBp !== null) {
+                $rows->push($this->buildQueueRow(
+                    $site,
+                    self::TYPE_BUSINESS_PERMIT,
+                    $latestIssuedBp->issued_permit_number ?: $latestIssuedBp->application_reference,
+                    $latestIssuedBp->confirmed_expiry_date,
+                    $latestIssuedBp->permit_original_file_name,
+                    $today
+                ));
+            }
+
+            foreach ($site->currentPermits as $permit) {
+                if (! in_array($permit->permit_type, SitePermit::EXPIRING_TYPES_REQUIRING_DATE, true)) {
+                    continue;
+                }
+
+                $rows->push($this->buildQueueRow(
+                    $site,
+                    $permit->permit_type,
+                    $permit->permit_number,
+                    $permit->expiry_date,
+                    $permit->original_file_name,
+                    $today
+                ));
+            }
+        }
+
+        $search = mb_strtolower(trim((string) ($filters['search'] ?? '')));
+        $permitType = trim((string) ($filters['permit_type'] ?? ''));
+        $window = trim((string) ($filters['window'] ?? ''));
+
+        return $rows
+            ->when($search !== '', function (Collection $items) use ($search): Collection {
+                return $items->filter(function (array $row) use ($search): bool {
+                    $haystack = mb_strtolower(implode(' ', [
+                        $row['site_name'],
+                        $row['company_name'],
+                        $row['document_label'],
+                        (string) $row['permit_number'],
+                        (string) $row['region'],
+                    ]));
+
+                    return str_contains($haystack, $search);
+                });
+            })
+            ->when($permitType !== '', fn (Collection $items) => $items->where('document_type', $permitType))
+            ->when($window !== '', fn (Collection $items) => $items->where('state', $window))
+            ->sortBy([
+                ['sort_priority', 'asc'],
+                ['expiry_sort', 'asc'],
+                ['site_name', 'asc'],
+            ])
+            ->values();
+    }
+
+    /**
+     * Build the complete view model for the single Document Renewal page.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildRenewalViewModel(
+        Site $site,
+        string $documentType,
+        User $user,
+        ?CarbonInterface $asOf = null
+    ): array {
+        $today = $this->resolveToday($asOf);
+
+        $site->loadMissing([
+            'company:id,legal_name',
+            'branch:id,name',
+            'currentPermits.uploader:id,name',
+            'currentPermits.addressReviewer:id,name',
+            'prerequisiteDecisions.decider:id,name',
+            'businessPermitApplications.issuer:id,name',
+        ]);
+
+        $evaluation = $this->evaluator->evaluate($site, $today);
+        $isBusinessPermit = $documentType === self::TYPE_BUSINESS_PERMIT;
+        $label = $this->documentLabel($documentType);
+        $shortTitle = $this->shortTitle($documentType);
+
+        if ($isBusinessPermit) {
+            $currentRecord = $this->latestIssuedBusinessPermit($site);
+            $permitNumber = $currentRecord?->issued_permit_number ?: $currentRecord?->application_reference;
+            $expiryDate = $currentRecord?->confirmed_expiry_date;
+            $issuedDate = $currentRecord?->issued_date;
+            $uploadedAt = $currentRecord?->issued_recorded_at ?? $currentRecord?->updated_at;
+            $fileName = $currentRecord?->permit_original_file_name;
+            $filePath = $currentRecord?->permit_file_path;
+            $fileSize = $filePath ? $this->safeStorageFileSize($filePath) : null;
+            $mimeType = $fileName ? $this->guessMimeFromFilename($fileName) : null;
+            $printedAddress = $currentRecord?->printed_address ?: $site->lease_reference_address;
+            $versionLabel = $currentRecord ? "Permit Year {$currentRecord->permit_year}" : null;
+        } else {
+            /** @var SitePermit|null $currentRecord */
+            $currentRecord = $site->currentPermits->firstWhere('permit_type', $documentType);
+            $permitNumber = $currentRecord?->permit_number;
+            $expiryDate = $currentRecord?->expiry_date;
+            $issuedDate = $currentRecord?->issued_date;
+            $uploadedAt = $currentRecord?->created_at;
+            $fileName = $currentRecord?->original_file_name;
+            $filePath = $currentRecord?->file_path;
+            $fileSize = $currentRecord?->file_size ?: ($filePath ? $this->safeStorageFileSize($filePath) : null);
+            $mimeType = $currentRecord?->mime_type ?: ($fileName ? $this->guessMimeFromFilename($fileName) : null);
+            $printedAddress = $currentRecord?->printed_address ?: $site->lease_reference_address;
+            $versionLabel = $currentRecord ? "Version {$currentRecord->version_number}" : null;
+        }
+
+        $prerequisites = $this->buildPrerequisites($site, $documentType, $evaluation, $user, $today);
+        $readyPrereqCount = collect($prerequisites)->where('status', 'ready')->count();
+        $totalPrereqCount = count($prerequisites);
+        $blockingPrerequisites = collect($prerequisites)
+            ->whereIn('status', ['needed', 'required'])
+            ->filter(fn (array $item): bool => $item['blocks_renewal'] === true)
+            ->values();
+
+        $canRenew = true;
+        $renewBlockedReason = null;
+        $renewBlockerActionUrl = null;
+        $renewBlockerActionLabel = null;
+
+        if ($isBusinessPermit && ! $evaluation['ready_for_business_permit']) {
+            $canRenew = false;
+            $firstBlockerItem = $blockingPrerequisites->first();
+            $firstBlocker = $firstBlockerItem['label']
+                ?? ($evaluation['blocking_reasons'][0]['label'] ?? 'required prerequisites');
+            $renewBlockedReason = "Renew or upload {$firstBlocker} first before renewing the Business Permit.";
+            $renewBlockerActionUrl = $firstBlockerItem['action_url'] ?? null;
+            $renewBlockerActionLabel = $firstBlockerItem['action_label'] ?? null;
+        } elseif (! $isBusinessPermit && in_array($documentType, SitePermit::DND_HANDOFF_TYPES, true) && ! $site->canUserManageBaselineDocs($user)) {
+            $canRenew = false;
+            $renewBlockedReason = 'This baseline document is managed by DND for this proposal site.';
+        }
+
+        $status = $this->buildStatusBanner(
+            $documentType,
+            $currentRecord !== null,
+            $this->normalizeCalendarDate($expiryDate, $today),
+            $today,
+            $blockingPrerequisites,
+            $totalPrereqCount > 0 && $readyPrereqCount === $totalPrereqCount
+        );
+
+        return [
+            'site' => $site,
+            'document_type' => $documentType,
+            'document_label' => $label,
+            'short_title' => $shortTitle,
+            'is_business_permit' => $isBusinessPermit,
+            'requires_expiry_date' => $this->requiresExpiryDate($documentType),
+            'requires_address_check' => $this->requiresAddressCheck($documentType),
+            'is_pco' => $documentType === SitePermit::TYPE_PCO_DENR_ACCREDITATION,
+            'is_dti' => $documentType === SitePermit::TYPE_DTI_PERMIT,
+            'branch_label' => $site->branch?->name ?: $site->operating_name,
+            'status' => $status,
+            'current_file' => [
+                'exists' => filled($filePath) && filled($fileName),
+                'name' => $fileName,
+                'uploaded_label' => $uploadedAt ? $uploadedAt->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->format('M j, Y') : null,
+                'size_label' => $this->formatBytes($fileSize),
+                'extension_badge' => strtoupper(pathinfo((string) $fileName, PATHINFO_EXTENSION) ?: 'PDF'),
+                'is_pdf' => str_ends_with(strtolower((string) $fileName), '.pdf') || $mimeType === 'application/pdf',
+                'is_image' => str_starts_with((string) $mimeType, 'image/'),
+                'inline_url' => route('permits-licenses.renewals.document.file', [
+                    'site' => $site,
+                    'documentType' => $documentType,
+                    'disposition' => 'inline',
+                ]),
+                'download_url' => route('permits-licenses.renewals.document.file', [
+                    'site' => $site,
+                    'documentType' => $documentType,
+                    'disposition' => 'attachment',
+                ]),
+            ],
+            'info' => [
+                'document_type' => $label,
+                'permit_number' => $permitNumber ?: 'Not recorded yet',
+                'branch' => $site->operating_name,
+                'expiry_date_label' => $expiryDate ? $expiryDate->format('F j, Y') : 'No expiry date',
+                'expiry_date_iso' => $expiryDate?->toDateString(),
+                'issued_date_iso' => $issuedDate?->toDateString(),
+                'printed_address' => $printedAddress,
+                'version_label' => $versionLabel,
+            ],
+            'prerequisites' => $prerequisites,
+            'prerequisites_summary' => [
+                'total' => $totalPrereqCount,
+                'ready' => $readyPrereqCount,
+                'all_ready' => $totalPrereqCount > 0 && $readyPrereqCount === $totalPrereqCount,
+            ],
+            'can_renew' => $canRenew,
+            'renew_blocked_reason' => $renewBlockedReason,
+            'renew_blocker_action_url' => $renewBlockerActionUrl,
+            'renew_blocker_action_label' => $renewBlockerActionLabel,
+            'default_new_expiry' => $this->suggestedNextExpiryDate($documentType, $today),
+            'evaluation' => $evaluation,
+        ];
+    }
+
+    /**
+     * Resolve the current private file path and metadata for secure streaming or downloading.
+     *
+     * @return array{file_path: string, original_file_name: string, mime_type: string|null}|null
+     */
+    public function resolveCurrentFile(Site $site, string $documentType): ?array
+    {
+        if ($documentType === self::TYPE_BUSINESS_PERMIT) {
+            $bp = $this->latestIssuedBusinessPermit($site);
+            if ($bp === null || blank($bp->permit_file_path) || blank($bp->permit_original_file_name)) {
+                return null;
+            }
+
+            return [
+                'file_path' => (string) $bp->permit_file_path,
+                'original_file_name' => (string) $bp->permit_original_file_name,
+                'mime_type' => $this->guessMimeFromFilename((string) $bp->permit_original_file_name),
+            ];
+        }
+
+        $permit = $site->currentPermits()->where('permit_type', $documentType)->first();
+        if ($permit === null || blank($permit->file_path) || blank($permit->original_file_name)) {
+            return null;
+        }
+
+        return [
+            'file_path' => (string) $permit->file_path,
+            'original_file_name' => (string) $permit->original_file_name,
+            'mime_type' => $permit->mime_type ?: $this->guessMimeFromFilename((string) $permit->original_file_name),
+        ];
+    }
+
+    public function latestIssuedBusinessPermit(Site $site): ?BusinessPermitApplication
+    {
+        if ($site->relationLoaded('businessPermitApplications')) {
+            return $site->businessPermitApplications
+                ->where('status', BusinessPermitApplication::STATUS_ISSUED)
+                ->sortByDesc(fn (BusinessPermitApplication $app): string => sprintf(
+                    '%04d-%010d',
+                    $app->permit_year,
+                    $app->id
+                ))
+                ->first();
+        }
+
+        return $site->businessPermitApplications()
+            ->where('status', BusinessPermitApplication::STATUS_ISSUED)
+            ->orderByDesc('permit_year')
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    /**
+     * @param  array<string, mixed>  $evaluation
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildPrerequisites(
+        Site $site,
+        string $documentType,
+        array $evaluation,
+        User $user,
+        CarbonImmutable $today
+    ): array {
+        if ($documentType === self::TYPE_BUSINESS_PERMIT) {
+            $items = [];
+
+            foreach ($evaluation['items'] as $key => $item) {
+                if ($item['status'] === 'not_applicable') {
+                    continue;
+                }
+
+                $items[] = $this->formatGreenPrerequisiteRow($site, $key, $item, $user);
+            }
+
+            // Show needed items first after ready ones or keep natural order with clear status badges
+            return $items;
+        }
+
+        if ($documentType === SitePermit::TYPE_DTI_PERMIT) {
+            $dti = $evaluation['dti_renewal'];
+            $items = [];
+
+            $items[] = $this->formatSimplePermitPrerequisite(
+                $site,
+                SitePermit::TYPE_CGLI_INSURANCE,
+                $dti['cgli']['permit'] ?? null,
+                $today,
+                false
+            );
+
+            if (($dti['performance_bond']['required'] ?? false) === true) {
+                $items[] = $this->formatSimplePermitPrerequisite(
+                    $site,
+                    SitePermit::TYPE_PERFORMANCE_BOND,
+                    $dti['performance_bond']['permit'] ?? null,
+                    $today,
+                    false
+                );
+            }
+
+            return $items;
+        }
+
+        // Standard site permit (e.g., Sanitary Permit, BFP FSIC, PCO):
+        // Show the site's core supporting baseline documents evaluated from live database records.
+        $permitsByType = $site->currentPermits->keyBy('permit_type');
+        $supportingKeys = array_values(array_diff([
+            SitePermit::TYPE_LEASE_CONTRACT,
+            SitePermit::TYPE_TAX_DECLARATION,
+            SitePermit::TYPE_RPT_DOCUMENT,
+        ], [$documentType]));
+
+        $items = [];
+        foreach ($supportingKeys as $key) {
+            $canOpen = ! in_array($key, SitePermit::DND_HANDOFF_TYPES, true) || $site->canUserManageBaselineDocs($user);
+            $items[] = $this->formatSimplePermitPrerequisite(
+                $site,
+                $key,
+                $permitsByType->get($key),
+                $today,
+                false,
+                $canOpen
+            );
+        }
+
+        return $items;
+    }
+
+    /**
+     * @param  array<string, mixed>  $item
+     * @return array<string, mixed>
+     */
+    private function formatGreenPrerequisiteRow(Site $site, string $key, array $item, User $user): array
+    {
+        /** @var SitePermit|null $permit */
+        $permit = $item['permit'];
+        $canManage = ! in_array($key, SitePermit::DND_HANDOFF_TYPES, true) || $site->canUserManageBaselineDocs($user);
+
+        if ($item['passes_gate']) {
+            $note = $permit?->expiry_date
+                ? 'Valid until '.$permit->expiry_date->format('M j, Y')
+                : 'On file and ready';
+
+            return [
+                'key' => $key,
+                'label' => $item['label'],
+                'note' => $note,
+                'status' => 'ready',
+                'badge' => 'Ready',
+                'blocks_renewal' => false,
+                'action_url' => null,
+                'action_label' => null,
+            ];
+        }
+
+        $note = match ($item['status']) {
+            'expired' => 'Expired — needs renewal first',
+            'missing' => 'Not uploaded yet — upload required',
+            'address_pending' => 'Address needs confirmation on site page',
+            'undecided' => 'Mark as required or not applicable first',
+            'incomplete' => 'Missing required certificate details',
+            default => $item['blocking_reason'] ?: 'Needs attention first',
+        };
+
+        $actionUrl = null;
+        $actionLabel = null;
+        if (in_array($item['status'], ['expired', 'missing', 'incomplete'], true) && $canManage) {
+            $actionUrl = route('permits-licenses.renewals.document.show', [
+                'site' => $site,
+                'documentType' => $key,
+            ]);
+            $actionLabel = 'Open '.$this->shortTitle($key);
+        } elseif (in_array($item['status'], ['address_pending', 'undecided'], true)) {
+            $actionUrl = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'prerequisites']);
+            $actionLabel = 'Review on Site Page';
+        }
+
+        return [
+            'key' => $key,
+            'label' => $item['label'],
+            'note' => $note,
+            'status' => $item['status'] === 'expired' ? 'needed' : 'required',
+            'badge' => $item['status'] === 'expired' ? 'Needed' : 'Required',
+            'blocks_renewal' => true,
+            'action_url' => $actionUrl,
+            'action_label' => $actionLabel,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formatSimplePermitPrerequisite(
+        Site $site,
+        string $key,
+        ?SitePermit $permit,
+        CarbonImmutable $today,
+        bool $blocksRenewal,
+        bool $canOpen = true
+    ): array {
+        $label = $this->documentLabel($key);
+
+        if ($permit !== null && ! $permit->isExpired($today)) {
+            $note = $permit->expiry_date
+                ? 'Valid until '.$permit->expiry_date->format('M j, Y')
+                : 'On file and ready';
+
+            return [
+                'key' => $key,
+                'label' => $label,
+                'note' => $note,
+                'status' => 'ready',
+                'badge' => 'Ready',
+                'blocks_renewal' => false,
+                'action_url' => null,
+                'action_label' => null,
+            ];
+        }
+
+        $isExpired = $permit !== null && $permit->isExpired($today);
+
+        return [
+            'key' => $key,
+            'label' => $label,
+            'note' => $isExpired
+                ? 'Expired — needs renewal first'
+                : 'Prepare or upload current copy',
+            'status' => $isExpired ? 'needed' : 'required',
+            'badge' => $isExpired ? 'Needed' : 'Required',
+            'blocks_renewal' => $blocksRenewal,
+            'action_url' => $canOpen
+                ? route('permits-licenses.renewals.document.show', ['site' => $site, 'documentType' => $key])
+                : null,
+            'action_label' => $canOpen ? 'Open '.$this->shortTitle($key) : null,
+        ];
+    }
+
+    /**
+     * @param  Collection<int, array<string, mixed>>  $blockingPrerequisites
+     * @return array{state: string, badge: string, tone: string, message: string}
+     */
+    private function buildStatusBanner(
+        string $documentType,
+        bool $hasRecord,
+        ?CarbonImmutable $expiryDate,
+        CarbonImmutable $today,
+        Collection $blockingPrerequisites,
+        bool $allPrerequisitesReady
+    ): array {
+        if (! $hasRecord) {
+            return [
+                'state' => 'missing',
+                'badge' => 'Missing',
+                'tone' => 'danger',
+                'message' => 'No document file is on record yet. Fill in the Renew Document panel to upload it.',
+            ];
+        }
+
+        if ($expiryDate !== null && $expiryDate->lt($today)) {
+            $daysAgo = (int) $expiryDate->diffInDays($today);
+            $when = $daysAgo === 1 ? 'yesterday' : "{$daysAgo} days ago";
+
+            if ($blockingPrerequisites->isNotEmpty()) {
+                $firstBlocker = $blockingPrerequisites->first()['label'] ?? 'required documents';
+                $message = "This document expired {$when}. Renew {$firstBlocker} first, then complete the Renew Document form.";
+            } else {
+                $message = "This document expired {$when}. Fill in the Renew Document panel to upload your new file.";
+            }
+
+            return [
+                'state' => 'expired',
+                'badge' => 'Expired',
+                'tone' => 'danger',
+                'message' => $message,
+            ];
+        }
+
+        $reminderThreshold = $today->addMonthsNoOverflow($this->reminderMonths($documentType));
+        if ($expiryDate !== null && $expiryDate->lte($reminderThreshold)) {
+            $daysLeft = (int) $today->diffInDays($expiryDate);
+            $dateText = $expiryDate->format('M j, Y');
+            $lead = $daysLeft === 0
+                ? "Expires today ({$dateText})."
+                : ($daysLeft === 1 ? "Expires tomorrow ({$dateText})." : "Expires in {$daysLeft} days ({$dateText}).");
+
+            $tail = $blockingPrerequisites->isNotEmpty()
+                ? 'Complete the required prerequisite first before submitting your renewal.'
+                : 'Fill in the Renew Document panel to upload your new file.';
+
+            return [
+                'state' => 'expiring',
+                'badge' => 'Expiring Soon',
+                'tone' => 'warning',
+                'message' => "{$lead} {$tail}",
+            ];
+        }
+
+        $validText = $expiryDate
+            ? 'This document is up to date until '.$expiryDate->format('M j, Y').'.'
+            : 'This document is on file and up to date.';
+
+        return [
+            'state' => 'valid',
+            'badge' => 'Up to Date',
+            'tone' => 'success',
+            'message' => $validText,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildQueueRow(
+        Site $site,
+        string $documentType,
+        ?string $permitNumber,
+        ?CarbonInterface $expiryDate,
+        ?string $fileName,
+        CarbonImmutable $today
+    ): array {
+        $expiry = $this->normalizeCalendarDate($expiryDate, $today);
+        $threshold = $today->addMonthsNoOverflow($this->reminderMonths($documentType));
+
+        if ($expiry !== null && $expiry->lt($today)) {
+            $daysAgo = (int) $expiry->diffInDays($today);
+            $state = 'expired';
+            $badge = $daysAgo === 1 ? 'Expired 1 day ago' : "Expired {$daysAgo}d ago";
+            $badgeVariant = 'danger';
+            $sortPriority = 0;
+        } elseif ($expiry !== null && $expiry->lte($threshold)) {
+            $daysLeft = (int) $today->diffInDays($expiry);
+            $state = 'expiring';
+            $badge = $daysLeft === 0 ? 'Expires today' : "Expires in {$daysLeft}d";
+            $badgeVariant = 'in-progress';
+            $sortPriority = 1;
+        } else {
+            $state = 'valid';
+            $badge = 'Up to Date';
+            $badgeVariant = 'resolved';
+            $sortPriority = 2;
+        }
+
+        return [
+            'site_id' => $site->id,
+            'site_name' => $site->operating_name,
+            'company_name' => $site->company?->legal_name ?? '',
+            'region' => $site->region ?: ($site->city ?: 'Philippines'),
+            'document_type' => $documentType,
+            'document_label' => $this->documentLabel($documentType),
+            'permit_number' => $permitNumber ?: 'Not recorded',
+            'expiry_date' => $expiry?->format('M j, Y') ?? 'No expiry',
+            'expiry_sort' => $expiry?->toDateString() ?? '9999-12-31',
+            'file_name' => $fileName,
+            'state' => $state,
+            'badge' => $badge,
+            'badge_variant' => $badgeVariant,
+            'sort_priority' => $sortPriority,
+            'url' => route('permits-licenses.renewals.document.show', [
+                'site' => $site,
+                'documentType' => $documentType,
+            ]),
+        ];
+    }
+
+    private function resolveToday(?CarbonInterface $asOf): CarbonImmutable
+    {
+        return ($asOf
+            ? CarbonImmutable::instance($asOf)
+            : CarbonImmutable::now(config('compliance.sla.timezone', 'Asia/Manila'))
+        )->startOfDay();
+    }
+
+    private function normalizeCalendarDate(?CarbonInterface $date, CarbonImmutable $today): ?CarbonImmutable
+    {
+        if ($date === null) {
+            return null;
+        }
+
+        return CarbonImmutable::createFromFormat('Y-m-d', $date->toDateString(), $today->getTimezone())->startOfDay();
+    }
+
+    private function suggestedNextExpiryDate(string $documentType, CarbonImmutable $today): string
+    {
+        if ($documentType === self::TYPE_BUSINESS_PERMIT) {
+            return sprintf('%04d-12-31', $today->year + 1);
+        }
+
+        return $today->addYear()->toDateString();
+    }
+
+    private function safeStorageFileSize(string $filePath): ?int
+    {
+        try {
+            if (Storage::disk('local')->exists($filePath)) {
+                return Storage::disk('local')->size($filePath);
+            }
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return null;
+    }
+
+    private function formatBytes(?int $bytes): ?string
+    {
+        if ($bytes === null || $bytes <= 0) {
+            return null;
+        }
+
+        if ($bytes >= 1048576) {
+            return number_format($bytes / 1048576, 1).' MB';
+        }
+
+        return max(1, (int) round($bytes / 1024)).' KB';
+    }
+
+    private function guessMimeFromFilename(string $filename): string
+    {
+        return match (strtolower(pathinfo($filename, PATHINFO_EXTENSION))) {
+            'pdf' => 'application/pdf',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            default => 'application/octet-stream',
+        };
+    }
+}

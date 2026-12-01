@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\PermitsLicenses\PermitReferenceSequence;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -95,19 +96,7 @@ class BusinessPermitApplication extends Model
 
     public static function nextReference(int $permitYear): string
     {
-        $prefix = "BP-{$permitYear}-";
-
-        $latest = static::query()
-            ->where('application_reference', 'like', "{$prefix}%")
-            ->orderByDesc('application_reference')
-            ->value('application_reference');
-
-        $nextNumber = 1;
-        if (is_string($latest) && preg_match('/(\d+)$/', $latest, $matches)) {
-            $nextNumber = ((int) $matches[1]) + 1;
-        }
-
-        return sprintf('%s%04d', $prefix, $nextNumber);
+        return PermitReferenceSequence::reserve("BP-{$permitYear}-", 4, static::query()->toBase(), 'application_reference');
     }
 
     public function site(): BelongsTo

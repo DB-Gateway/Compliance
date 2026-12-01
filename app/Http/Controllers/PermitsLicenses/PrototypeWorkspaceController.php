@@ -5,7 +5,9 @@ namespace App\Http\Controllers\PermitsLicenses;
 use App\Http\Controllers\Controller;
 use App\Support\PermitsLicensesPrototype\PrototypeFixtures;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Fixture-backed frontend controller for the Permits & Licenses workspace.
@@ -15,6 +17,10 @@ use Illuminate\View\View;
  */
 class PrototypeWorkspaceController extends Controller
 {
+    private const CERTIFICATE_PATH = 'compliance-evidence/company-documents/gfmc/secretary-certificate.pdf';
+
+    private const CERTIFICATE_NAME = "UNDERTAKING SEC CERT ID'S.pdf";
+
     public function dashboard(): View
     {
         return view('permits-licenses.prototype.dashboard', [
@@ -25,16 +31,52 @@ class PrototypeWorkspaceController extends Controller
 
     public function companyDocumentsIndex(Request $request): View
     {
+        $dataset = PrototypeFixtures::dataset();
+        if (Storage::disk('local')->exists(self::CERTIFICATE_PATH)) {
+            $route = 'permits-licenses.company-documents.secretary-certificate';
+            foreach ($dataset['company_document_folders'] as $index => $folder) {
+                if ($folder['key'] === 'gfmc') {
+                    $dataset['company_document_folders'][$index]['files'][] = [
+                        'id' => 'gfmc-secretary-certificate',
+                        'title' => 'Secretary’s Certificate',
+                        'category_key' => 'corporate',
+                        'category_label' => 'Corporate Documents',
+                        'file_name' => self::CERTIFICATE_NAME,
+                        'has_expiry' => false,
+                        'expiry_date' => null,
+                        'preview_url' => route($route).'#page=3',
+                        'download_url' => route($route, ['download' => 1]),
+                    ];
+                    break;
+                }
+            }
+        }
+
         return view('permits-licenses.prototype.company-documents.index', [
             'pageTitle' => 'Company Documents — Permits & Licenses',
-            'prototypeData' => PrototypeFixtures::dataset(),
+            'prototypeData' => $dataset,
             'initialFilters' => [
                 'search' => trim((string) $request->query('search', '')),
                 'status' => trim((string) $request->query('status', '')),
-                'document_type' => trim((string) $request->query('document_type', '')),
-                'scope' => trim((string) $request->query('scope', 'active')),
+                'category' => trim((string) $request->query('category', '')),
+                'sort' => trim((string) $request->query('sort', '')),
+                'view' => trim((string) $request->query('view', '')),
+                'company' => trim((string) $request->query('company', '')),
+                'folder' => trim((string) $request->query('folder', '')),
             ],
         ]);
+    }
+
+    public function secretaryCertificate(Request $request): StreamedResponse
+    {
+        $disk = Storage::disk('local');
+        abort_unless($disk->exists(self::CERTIFICATE_PATH), 404);
+
+        return $disk->response(self::CERTIFICATE_PATH, self::CERTIFICATE_NAME, [
+            'Content-Type' => 'application/pdf',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ], $request->boolean('download') ? 'attachment' : 'inline');
     }
 
     public function companyDocumentsShow(Request $request, string $companyKey): View
@@ -76,10 +118,10 @@ class PrototypeWorkspaceController extends Controller
         $dealer = PrototypeFixtures::findDealer($dealerKey);
         abort_if($dealer === null, 404);
 
-        $allowedTabs = ['business_local', 'business_permit_package', 'dti_insurance', 'bir', 'denr', 'supporting'];
-        $tab = (string) $request->query('tab', 'business_local');
+        $allowedTabs = ['permits', 'business_local', 'business_permit_package', 'dti_insurance', 'bir', 'denr', 'supporting'];
+        $tab = (string) $request->query('tab', 'permits');
         if (! in_array($tab, $allowedTabs, true)) {
-            $tab = 'business_local';
+            $tab = 'permits';
         }
 
         return view('permits-licenses.prototype.dealer-compliance.show', [
@@ -129,7 +171,7 @@ class PrototypeWorkspaceController extends Controller
             }
         } elseif ($renewal === null) {
             // A saved browser draft opens by its stable key, including after completion.
-            $validDraft = preg_match('/^rnw-(dlr-[a-z0-9-]+)-([a-z0-9_]+)-draft$/D', $renewalKey, $parts)
+            $validDraft = preg_match('/^rnw-(dlr-[a-z0-9-]+)-([a-z0-9_]+)-draft(?:-[1-9][0-9]*)?$/D', $renewalKey, $parts)
                 && isset(PrototypeFixtures::findDealer($parts[1])['requirements'][$parts[2]]);
             abort_unless($validDraft, 404);
         }

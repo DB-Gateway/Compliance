@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use App\Services\PermitsLicenses\PermitReferenceSequence;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Collection;
 
 class Site extends Model
@@ -94,19 +96,7 @@ class Site extends Model
     public static function nextReferenceCode(): string
     {
         $year = now(config('compliance.sla.timezone', 'Asia/Manila'))->year;
-        $prefix = "SITE-{$year}-";
-
-        $latest = static::query()
-            ->where('reference_code', 'like', "{$prefix}%")
-            ->orderByDesc('reference_code')
-            ->value('reference_code');
-
-        $nextNumber = 1;
-        if (is_string($latest) && preg_match('/(\d+)$/', $latest, $matches)) {
-            $nextNumber = ((int) $matches[1]) + 1;
-        }
-
-        return sprintf('%s%03d', $prefix, $nextNumber);
+        return PermitReferenceSequence::reserve("SITE-{$year}-", 3, static::query()->toBase(), 'reference_code');
     }
 
     public function company(): BelongsTo
@@ -152,6 +142,26 @@ class Site extends Model
     public function businessPermitApplications(): HasMany
     {
         return $this->hasMany(BusinessPermitApplication::class)->orderByDesc('permit_year')->orderByDesc('id');
+    }
+
+    public function dealerApplication(): HasOne
+    {
+        return $this->hasOne(DealerApplication::class);
+    }
+
+    public function lease(): HasOne
+    {
+        return $this->hasOne(SiteLease::class);
+    }
+
+    public function projectPlan(): HasOne
+    {
+        return $this->hasOne(SiteProjectPlan::class);
+    }
+
+    public function files(): HasMany
+    {
+        return $this->hasMany(SiteFile::class)->orderByDesc('id');
     }
 
     public function isGroundUpConstruction(): bool

@@ -37,15 +37,6 @@
     </div>
 
     <div class="dd-parts-stack dd-lease-layout">
-        <details class="text-sm" x-show="remainingLeaseMilestones.length" x-cloak>
-            <summary class="cursor-pointer font-semibold">Remaining lease requirements</summary>
-            <ul class="mt-1 list-disc space-y-1 pl-5">
-                <template x-for="milestone in remainingLeaseMilestones" :key="milestone">
-                    <li x-text="milestone"></li>
-                </template>
-            </ul>
-        </details>
-
         {{-- Primary Property Documents --}}
         <section class="dd-part" aria-labelledby="lease-primary-docs-heading">
             <div class="dd-part-head">

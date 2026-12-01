@@ -10,6 +10,7 @@ use App\Http\Controllers\Dnd\DealerDevelopmentController;
 use App\Http\Controllers\NotificationsController;
 use App\Http\Controllers\PermitsLicenses\BusinessPermitController;
 use App\Http\Controllers\PermitsLicenses\CorporateDocumentController;
+use App\Http\Controllers\PermitsLicenses\DocumentRenewalController;
 use App\Http\Controllers\PermitsLicenses\PrototypeWorkspaceController;
 use App\Http\Controllers\PermitsLicenses\SitePermitWorkspaceController;
 use App\Http\Controllers\ProfileController;
@@ -75,11 +76,23 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
             Route::get('/create', [DealerDevelopmentController::class, 'create'])
                 ->name('create');
 
+            Route::get('/{dealerApplication}/edit', [DealerDevelopmentController::class, 'edit'])
+                ->whereNumber('dealerApplication')
+                ->name('edit');
+
             Route::post('/', [DealerDevelopmentController::class, 'store'])
                 ->name('store');
 
             Route::post('/companies', [DealerDevelopmentController::class, 'storeCompany'])
                 ->name('companies.store');
+
+            Route::post('/{dealerApplication}', [DealerDevelopmentController::class, 'update'])
+                ->whereNumber('dealerApplication')
+                ->name('update');
+
+            Route::get('/files/{siteFile}/download', [DealerDevelopmentController::class, 'downloadFile'])
+                ->whereNumber('siteFile')
+                ->name('files.download');
         });
 
     /*
@@ -98,6 +111,9 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
             Route::get('/company-documents', [PrototypeWorkspaceController::class, 'companyDocumentsIndex'])
                 ->name('company-documents.index');
 
+            Route::get('/company-documents/gfmc/secretary-certificate', [PrototypeWorkspaceController::class, 'secretaryCertificate'])
+                ->name('company-documents.secretary-certificate');
+
             Route::get('/company-documents/{companyKey}', [PrototypeWorkspaceController::class, 'companyDocumentsShow'])
                 ->name('company-documents.show');
 
@@ -107,8 +123,17 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
             Route::get('/dealer-compliance/{dealerKey}', [PrototypeWorkspaceController::class, 'dealerComplianceShow'])
                 ->name('dealer-compliance.show');
 
-            Route::get('/renewals', [PrototypeWorkspaceController::class, 'renewalsIndex'])
+            Route::get('/renewals', [DocumentRenewalController::class, 'index'])
                 ->name('renewals.index');
+
+            Route::get('/renewals/sites/{site}/{documentType}', [DocumentRenewalController::class, 'show'])
+                ->name('renewals.document.show');
+
+            Route::post('/renewals/sites/{site}/{documentType}', [DocumentRenewalController::class, 'store'])
+                ->name('renewals.document.store');
+
+            Route::get('/renewals/sites/{site}/{documentType}/file', [DocumentRenewalController::class, 'file'])
+                ->name('renewals.document.file');
 
             Route::get('/renewals/{renewalKey}', [PrototypeWorkspaceController::class, 'renewalsShow'])
                 ->name('renewals.show');

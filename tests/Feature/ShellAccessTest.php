@@ -145,7 +145,10 @@ class ShellAccessTest extends TestCase
 
     public function test_seed_creates_master_data_and_only_the_initial_system_administrator(): void
     {
-        config(['auth.admin_bootstrap_password' => 'AdminBootstrap@2026']);
+        config([
+            'auth.admin_bootstrap_password' => 'AdminBootstrap@2026',
+            'auth.permits_licenses_bootstrap_password' => null,
+        ]);
 
         $this->seed();
 
@@ -166,6 +169,18 @@ class ShellAccessTest extends TestCase
         $this->assertDatabaseCount('areas', 5);
         $this->assertGreaterThan(0, Branch::count());
         $this->assertGreaterThan(0, Department::count());
+    }
+
+    public function test_seed_includes_optional_permits_account_when_configured(): void
+    {
+        config([
+            'auth.admin_bootstrap_password' => 'AdminBootstrap@2026',
+            'auth.permits_licenses_bootstrap_password' => 'TestPermitsBootstrap',
+        ]);
+
+        $this->seed();
+        $this->assertDatabaseCount('users', 2);
+        $this->assertDatabaseHas('users', ['username' => 'permits', 'system_role' => User::ROLE_PERMITS_LICENSES]);
     }
 
     public function test_existing_administrator_prevents_creating_another_bootstrap_account(): void

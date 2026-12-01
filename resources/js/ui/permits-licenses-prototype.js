@@ -18,12 +18,34 @@ function deepClone(obj) {
     return JSON.parse(JSON.stringify(obj));
 }
 
+// Older browsers may already hold several cycles with the same key, newest first.
+function repairRenewalKeys(state) {
+    const used = new Set();
+    for (const renewal of [...(state.renewals || [])].reverse()) {
+        const base = renewal.key;
+        let cycle = 1;
+        while (used.has(renewal.key)) {
+            renewal.key = base + '-' + (++cycle);
+        }
+        used.add(renewal.key);
+        if (renewal.key !== base && renewal.status === 'Pending') {
+            const dealer = state.dealers.find((row) => row.key === renewal.dealer_key);
+            const requirement = dealer?.requirements?.[renewal.requirement_key];
+            if (requirement) requirement.open_renewal_key = renewal.key;
+        }
+    }
+}
+
 function loadState(seedData) {
     try {
         const raw = window.localStorage.getItem(STORAGE_KEY);
         if (raw) {
             const parsed = JSON.parse(raw);
             if (parsed && parsed.meta?.reference_date === seedData.meta?.reference_date && Array.isArray(parsed.companies)) {
+                repairRenewalKeys(parsed);
+                if (!Array.isArray(parsed.company_document_folders) && Array.isArray(seedData.company_document_folders)) {
+                    parsed.company_document_folders = deepClone(seedData.company_document_folders);
+                }
                 return parsed;
             }
         }
@@ -419,114 +441,282 @@ export function registerPermitsLicensesPrototype(Alpine) {
     });
 
     /* -------------------------------------------------------------------------
-     * PL-P09 â€” Company Documents Listing
+     * PL-P09 — Company Documents File Manager
      * ------------------------------------------------------------------------- */
-    Alpine.data('plCompanyDocsIndex', (config) => ({
-        search: config.initialFilters?.search || '',
-        status: config.initialFilters?.status || '',
-        documentType: config.initialFilters?.document_type || '',
-        scope: config.initialFilters?.scope || 'active',
-        page: 1,
-        perPage: 5,
-        simulateEmptyRegistry: false,
+    Alpine.data('plCompanyDocsIndex', (config) => {
+        const rawStatus = (config.initialFilters?.status || '').toLowerCase();
+        const mappedStatus = ['expired', 'expiring_soon', 'valid', 'no_expiry'].includes(rawStatus)
+            ? rawStatus
+            : '';
 
-        init() {
-            Alpine.store('plProto').hydrate(config.dataset, config.routes);
-        },
+        const initialCompany = config.initialFilters?.company || '';
+        const initialFolder = config.initialFilters?.folder || '';
+        const initialView = ['grid', 'list'].includes(config.initialFilters?.view)
+            ? config.initialFilters.view
+            : (initialCompany ? 'list' : 'grid');
 
-        get companies() {
-            if (this.simulateEmptyRegistry) return [];
-            return Alpine.store('plProto').state?.companies || [];
-        },
+        return {
+            search: config.initialFilters?.search || '',
+            expiryStatus: mappedStatus,
+            category: config.initialFilters?.category || '',
+            sortBy: config.initialFilters?.sort || (initialCompany ? 'urgency' : 'name_asc'),
+            viewMode: initialView,
+            activeCompanyKey: initialCompany || null,
+            activeCategoryKey: initialCompany && initialFolder ? initialFolder : null,
 
-        get docTypes() {
-            return Alpine.store('plProto').state?.corporate_doc_types || {};
-        },
+            init() {
+                Alpine.store('plProto').hydrate(config.dataset, config.routes);
+                if (this.activeCompanyKey && !this.companyFolders.some((c) => c.key === this.activeCompanyKey)) {
+                    this.activeCompanyKey = null;
+                    this.activeCategoryKey = null;
+                }
+            },
 
-        get activeCount() {
-            return this.companies.filter((c) => c.is_active).length;
-        },
+            get referenceDate() {
+                return Alpine.store('plProto').state?.meta?.reference_date || config.dataset?.meta?.reference_date || '2026-11-28';
+            },
 
-        get archivedCount() {
-            return this.companies.filter((c) => !c.is_active).length;
-        },
+            get companyFolders() {
+                return config.dataset?.company_document_folders || [];
+            },
 
-        companyCompletedCount(company) {
-            return ['vat_2303', 'sec_registration', 'gis'].filter(
-                (k) => company.documents?.[k]?.status === 'Completed'
-            ).length;
-        },
+            get activeCompany() {
+                if (!this.activeCompanyKey) return null;
+                return this.companyFolders.find((c) => c.key === this.activeCompanyKey) || null;
+            },
 
-        companyStatusForType(company, docType) {
-            if (docType && company.documents?.[docType]) {
-                return company.documents[docType].status;
-            }
-            return this.companyCompletedCount(company) === 3 ? 'Completed' : 'Pending';
-        },
+            get activeCategory() {
+                if (!this.activeCompany || !this.activeCategoryKey) return null;
+                return (this.activeCompany.categories || []).find((cat) => cat.key === this.activeCategoryKey) || null;
+            },
 
-        companyHasUnavailableFile(company) {
-            return ['vat_2303', 'sec_registration', 'gis'].some(
-                (k) => company.documents?.[k]?.status === 'Completed' && company.documents?.[k]?.file_available === false
-            );
-        },
-
-        get scopedCompanies() {
-            return this.companies.filter((c) => (this.scope === 'archived' ? !c.is_active : c.is_active));
-        },
-
-        get filteredCompanies() {
-            const q = this.search.trim().toLowerCase();
-            return this.scopedCompanies.filter((c) => {
-                if (q) {
-                    const haystack = `${c.legal_name} ${c.code} ${c.legal_address}`.toLowerCase();
-                    if (!haystack.includes(q)) return false;
+            evaluateFile(file) {
+                const v = evaluateValidity(file.expiry_date, Boolean(file.has_expiry), this.referenceDate, file.req_key || '');
+                let badgeLabel = v.label;
+                if (v.code === 'expired') {
+                    const days = Math.abs(v.daysRemaining ?? 0);
+                    badgeLabel = `Expired · ${days} ${days === 1 ? 'day' : 'days'} ago`;
+                } else if (v.code === 'expiring_soon') {
+                    const days = v.daysRemaining ?? 0;
+                    badgeLabel = days === 0
+                        ? 'Expires today'
+                        : `Expiring · ${days} ${days === 1 ? 'day' : 'days'} left`;
+                } else if (v.code === 'no_expiry') {
+                    badgeLabel = 'No Expiry';
                 }
 
-                if (this.status) {
-                    const evalStatus = this.companyStatusForType(c, this.documentType);
-                    if (evalStatus.toLowerCase() !== this.status.toLowerCase()) return false;
-                }
+                const urgencyRank = v.code === 'expired'
+                    ? 0
+                    : (v.code === 'expiring_soon' ? 1 : (v.code === 'valid' ? 2 : 3));
 
+                return {
+                    ...file,
+                    validity: {
+                        ...v,
+                        badgeLabel,
+                        urgencyRank,
+                    },
+                };
+            },
+
+            matchesFileFilters(enrichedFile, query) {
+                if (this.expiryStatus && enrichedFile.validity.code !== this.expiryStatus) {
+                    return false;
+                }
+                if (this.category && enrichedFile.category_key !== this.category) {
+                    return false;
+                }
+                if (query) {
+                    const hay = `${enrichedFile.title} ${enrichedFile.file_name} ${enrichedFile.category_label} ${enrichedFile.reference_number || ''}`.toLowerCase();
+                    if (!hay.includes(query)) return false;
+                }
                 return true;
-            });
-        },
+            },
 
-        get totalPages() {
-            return Math.max(1, Math.ceil(this.filteredCompanies.length / this.perPage));
-        },
+            get filteredCompanyFolders() {
+                const q = this.search.trim().toLowerCase();
+                const list = this.companyFolders.filter((company) => {
+                    const files = (company.files || []).map((f) => this.evaluateFile(f));
 
-        get paginatedCompanies() {
-            const safePage = Math.min(this.page, this.totalPages);
-            const start = (safePage - 1) * this.perPage;
-            return this.filteredCompanies.slice(start, start + this.perPage);
-        },
+                    if (this.expiryStatus || this.category) {
+                        const hasMatchingFile = files.some((f) => {
+                            if (this.expiryStatus && f.validity.code !== this.expiryStatus) return false;
+                            if (this.category && f.category_key !== this.category) return false;
+                            return true;
+                        });
+                        if (!hasMatchingFile) return false;
+                    }
 
-        get hasActiveFilters() {
-            return Boolean(this.search.trim() || this.status || this.documentType);
-        },
+                    if (q) {
+                        const companyMatch = `${company.name} ${company.code}`.toLowerCase().includes(q);
+                        const fileMatch = files.some((f) => `${f.title} ${f.file_name} ${f.category_label}`.toLowerCase().includes(q));
+                        if (!companyMatch && !fileMatch) return false;
+                    }
 
-        setScope(newScope) {
-            this.scope = newScope;
-            this.page = 1;
-        },
+                    return true;
+                });
 
-        resetFilters() {
-            this.search = '';
-            this.status = '';
-            this.documentType = '';
-            this.page = 1;
-        },
+                return [...list].sort((a, b) => {
+                    if (this.sortBy === 'name_desc') {
+                        return b.name.localeCompare(a.name);
+                    }
+                    if (this.sortBy === 'updated_desc') {
+                        return (b.updated_at || '').localeCompare(a.updated_at || '');
+                    }
+                    if (this.sortBy === 'urgency' || this.sortBy === 'expiry_asc') {
+                        const rankFor = (comp) => {
+                            const evaluated = (comp.files || []).map((f) => this.evaluateFile(f));
+                            const ranks = evaluated.map((f) => f.validity.urgencyRank);
+                            const minRank = ranks.length ? Math.min(...ranks) : 9;
+                            const minDays = evaluated
+                                .filter((f) => f.validity.daysRemaining !== null)
+                                .reduce((acc, f) => Math.min(acc, f.validity.daysRemaining), 99999);
+                            return [minRank, minDays];
+                        };
+                        const [rA, dA] = rankFor(a);
+                        const [rB, dB] = rankFor(b);
+                        if (rA !== rB) return rA - rB;
+                        if (dA !== dB) return dA - dB;
+                    }
+                    return a.name.localeCompare(b.name);
+                });
+            },
 
-        manageUrl(company) {
-            const params = new URLSearchParams();
-            if (this.search.trim()) params.set('search', this.search.trim());
-            if (this.status) params.set('status', this.status);
-            if (this.documentType) params.set('document_type', this.documentType);
-            if (this.scope !== 'active') params.set('scope', this.scope);
-            const backPath = `/permits-licenses/company-documents${params.toString() ? `?${params.toString()}` : ''}`;
-            return `${config.routes.companyShowBase}/${encodeURIComponent(company.key)}?back=${encodeURIComponent(backPath)}`;
-        },
-    }));
+            get visibleCategoryFolders() {
+                if (!this.activeCompany || this.activeCategoryKey) return [];
+                const q = this.search.trim().toLowerCase();
+                const categories = this.activeCompany.categories || [];
+                const files = (this.activeCompany.files || []).map((f) => this.evaluateFile(f));
+
+                return categories.filter((cat) => {
+                    if (this.category && cat.key !== this.category) return false;
+                    const catFiles = files.filter((f) => f.category_key === cat.key);
+                    if (this.expiryStatus && !catFiles.some((f) => f.validity.code === this.expiryStatus)) {
+                        return false;
+                    }
+                    if (q) {
+                        const nameMatch = cat.name.toLowerCase().includes(q);
+                        const fileMatch = catFiles.some((f) => this.matchesFileFilters(f, q));
+                        if (!nameMatch && !fileMatch) return false;
+                    }
+                    return true;
+                });
+            },
+
+            get visibleFiles() {
+                if (!this.activeCompany) return [];
+                const q = this.search.trim().toLowerCase();
+                const files = (this.activeCompany.files || [])
+                    .map((f) => this.evaluateFile(f))
+                    .filter((f) => {
+                        if (this.activeCategoryKey && f.category_key !== this.activeCategoryKey) {
+                            return false;
+                        }
+                        return this.matchesFileFilters(f, q);
+                    });
+
+                return files.sort((a, b) => {
+                    if (this.sortBy === 'name_asc') {
+                        return a.title.localeCompare(b.title);
+                    }
+                    if (this.sortBy === 'name_desc') {
+                        return b.title.localeCompare(a.title);
+                    }
+                    if (this.sortBy === 'updated_desc') {
+                        return (b.updated_at || '').localeCompare(a.updated_at || '');
+                    }
+                    if (this.sortBy === 'expiry_asc') {
+                        const da = a.validity.daysRemaining ?? 99999;
+                        const db = b.validity.daysRemaining ?? 99999;
+                        if (da !== db) return da - db;
+                        return a.title.localeCompare(b.title);
+                    }
+                    // Default 'urgency': expired -> expiring soon -> valid -> no expiry, then nearest days
+                    if (a.validity.urgencyRank !== b.validity.urgencyRank) {
+                        return a.validity.urgencyRank - b.validity.urgencyRank;
+                    }
+                    const da = a.validity.daysRemaining ?? 99999;
+                    const db = b.validity.daysRemaining ?? 99999;
+                    if (da !== db) return da - db;
+                    return a.title.localeCompare(b.title);
+                });
+            },
+
+            get hasActiveFilters() {
+                return Boolean(this.search.trim() || this.expiryStatus || this.category);
+            },
+
+            openCompany(companyKey) {
+                this.activeCompanyKey = companyKey;
+                this.activeCategoryKey = null;
+                this.sortBy = 'urgency';
+                this.viewMode = 'list';
+            },
+
+            openCategory(categoryKey) {
+                this.activeCategoryKey = categoryKey;
+            },
+
+            goRoot() {
+                this.activeCompanyKey = null;
+                this.activeCategoryKey = null;
+                this.sortBy = 'name_asc';
+                this.viewMode = 'grid';
+            },
+
+            goBack() {
+                if (this.activeCategoryKey) {
+                    this.activeCategoryKey = null;
+                    return;
+                }
+                this.goRoot();
+            },
+
+            resetFilters() {
+                this.search = '';
+                this.expiryStatus = '';
+                this.category = '';
+            },
+
+            formatDate(dateStr) {
+                if (!dateStr) return '—';
+                return formatDisplayDate(dateStr);
+            },
+
+            previewFile(file) {
+                if (file.preview_url) {
+                    window.open(file.preview_url, '_blank', 'noopener');
+                    return;
+                }
+
+                Alpine.store('plProto').openPreview({
+                    title: file.title,
+                    subtitle: `${this.activeCompany?.name || ''} · ${file.category_label}`,
+                    fileName: file.file_name,
+                    fileSize: file.file_size || '1.4 MB',
+                    reference: file.reference_number || 'Not recorded',
+                    recordedAt: formatDisplayDate(file.updated_at),
+                    recordedBy: 'Permits & Licenses',
+                    remarks: file.has_expiry
+                        ? `Validity status: ${file.validity.badgeLabel} (Expiry: ${formatDisplayDate(file.expiry_date)})`
+                        : 'Non-expiring company / license record.',
+                });
+            },
+
+            downloadFile(file) {
+                if (file.download_url) {
+                    window.location.assign(file.download_url);
+                    return;
+                }
+
+                Alpine.store('plProto').showToast(
+                    'Download Ready',
+                    `${file.file_name} (${file.file_size}) prepared for download.`,
+                    'info'
+                );
+            },
+        };
+    });
 
     /* -------------------------------------------------------------------------
      * PL-P10 & PL-P11 â€” Company Documents Detail & Upload/Replace Form
@@ -795,16 +985,6 @@ export function registerPermitsLicensesPrototype(Alpine) {
             }));
         },
 
-        get queueCounts() {
-            const list = this.enrichedDealers;
-            return {
-                all: list.length,
-                pending: list.filter((d) => d.metrics.pendingCount > 0 || d.metrics.undeterminedCount > 0).length,
-                expiring: list.filter((d) => d.metrics.expiringCount > 0).length,
-                expired: list.filter((d) => d.metrics.expiredCount > 0).length,
-            };
-        },
-
         get companyOptions() {
             return (this.storeState?.companies || []).filter((c) => c.is_active);
         },
@@ -861,11 +1041,6 @@ export function registerPermitsLicensesPrototype(Alpine) {
             );
         },
 
-        setQueue(q) {
-            this.queue = q;
-            this.page = 1;
-        },
-
         resetFilters() {
             this.search = '';
             this.queue = 'all';
@@ -901,6 +1076,10 @@ export function registerPermitsLicensesPrototype(Alpine) {
         steps: config.steps || [],
         activeStepId: (config.steps && config.steps[0]?.id) || 'prerequisites',
         openSections: {},
+        permitFilter: 'all',
+        permitSearch: '',
+        expandedPermits: {},
+        openPrereqKey: null,
         isStepperStuck: false,
         inlineRequirements: {},
         supportingDocumentPreview: null,
@@ -1062,6 +1241,450 @@ export function registerPermitsLicensesPrototype(Alpine) {
             ].filter((key) => Boolean(this.catalog[key] && this.dealer?.requirements?.[key]));
         },
 
+        isPermitExpanded(reqKey) {
+            return Boolean(this.expandedPermits[reqKey]);
+        },
+
+        togglePermitRow(reqKey) {
+            this.expandedPermits[reqKey] = !this.expandedPermits[reqKey];
+        },
+
+        isPermitOptionalizable(reqKey) {
+            return !['business_permit', 'bfp_fsic'].includes(reqKey);
+        },
+
+        hasPermitProgress(reqKey) {
+            const req = this.dealer?.requirements?.[reqKey];
+            if (!req) return false;
+            return Boolean(
+                String(req.number ?? '').trim()
+                || String(req.file_name ?? '').trim()
+                || String(req.validity_date ?? '').trim()
+                || req.draft_started
+            );
+        },
+
+        workflowStatusFor(reqKey) {
+            const req = this.dealer?.requirements?.[reqKey];
+            if (!req) return 'Pending';
+            if (this.isBpOptional(reqKey)) return 'Optional';
+
+            if (reqKey === 'business_permit') {
+                const receipt = this.dealer?.requirements?.business_permit_receipt;
+                const ctc = this.dealer?.requirements?.business_permit_ctc;
+                const receiptDone = !receipt || this.isBpOptional('business_permit_receipt') || receipt.status === 'Completed';
+                const ctcDone = !ctc || this.isBpOptional('business_permit_ctc') || (ctc.status === 'Completed' && ctc.secured === 'yes');
+                const anyStarted = req.status === 'Completed'
+                    || this.hasPermitProgress('business_permit')
+                    || this.hasPermitProgress('business_permit_receipt')
+                    || this.hasPermitProgress('business_permit_ctc');
+
+                if (req.status === 'Completed' && receiptDone && ctcDone) return 'Completed';
+                if (anyStarted) return 'Incomplete';
+                return 'Pending';
+            }
+
+            if (req.status === 'Completed') return 'Completed';
+            if (this.hasPermitProgress(reqKey)) return 'Incomplete';
+            return 'Pending';
+        },
+
+        validityBadgeFor(reqKey) {
+            if (this.isBpOptional(reqKey)) return null;
+            const req = this.dealer?.requirements?.[reqKey];
+            if (!req || !req.validity_date) return null;
+            const validity = this.validityFor(reqKey);
+            if (validity.code === 'expired') {
+                return {
+                    code: 'expired',
+                    label: 'Expired',
+                    hint: validity.hint,
+                };
+            }
+            if (validity.code === 'expiring_soon') {
+                const days = validity.daysRemaining;
+                return {
+                    code: 'expiring',
+                    label: days === 0 ? 'Expiring · Today' : `Expiring · ${days}d`,
+                    hint: validity.hint,
+                };
+            }
+            return null;
+        },
+
+        prerequisitesFor(reqKey) {
+            if (reqKey === 'business_permit') {
+                const items = [];
+                for (const doc of this.dealer?.dnd_documents || []) {
+                    const ready = doc.status === 'Available';
+                    items.push({
+                        key: `dnd-${doc.key}`,
+                        label: `${doc.label} (DND)`,
+                        ready,
+                        stateLabel: ready ? 'Ready' : 'Pending',
+                        stateTone: ready ? 'ready' : 'pending',
+                    });
+                }
+
+                const permitPrereqs = [
+                    { key: 'bfp_fsic', label: 'BFP / FSIC Certificate' },
+                    { key: 'sanitary_permit', label: 'Sanitary Permit' },
+                    { key: 'building_inspection', label: 'Building Inspection Cert.' },
+                    { key: 'dti_permit', label: 'DTI Permit' },
+                    { key: 'dealer_denr', label: 'Dealer DENR Certificate' },
+                ];
+
+                for (const p of permitPrereqs) {
+                    const req = this.dealer?.requirements?.[p.key];
+                    if (!req || req.applicability === 'not_applicable') continue;
+                    const opt = this.isBpOptional(p.key);
+                    const val = this.validityFor(p.key);
+                    const wf = this.workflowStatusFor(p.key);
+
+                    if (opt) {
+                        items.push({
+                            key: p.key,
+                            label: p.label,
+                            ready: true,
+                            stateLabel: 'Optional',
+                            stateTone: 'optional',
+                        });
+                    } else if (val.code === 'expired') {
+                        items.push({
+                            key: p.key,
+                            label: p.label,
+                            ready: false,
+                            stateLabel: 'Expired',
+                            stateTone: 'expired',
+                        });
+                    } else if (wf === 'Completed') {
+                        items.push({
+                            key: p.key,
+                            label: p.label,
+                            ready: true,
+                            stateLabel: 'Ready',
+                            stateTone: 'ready',
+                        });
+                    } else if (wf === 'Incomplete') {
+                        items.push({
+                            key: p.key,
+                            label: p.label,
+                            ready: false,
+                            stateLabel: 'Incomplete',
+                            stateTone: 'incomplete',
+                        });
+                    } else {
+                        items.push({
+                            key: p.key,
+                            label: p.label,
+                            ready: false,
+                            stateLabel: 'Pending',
+                            stateTone: 'pending',
+                        });
+                    }
+                }
+                return items;
+            }
+
+            if (reqKey === 'performance_bond') {
+                const dti = this.dealer?.requirements?.dti_permit;
+                const dtiVal = this.validityFor('dti_permit');
+                const ready = dti?.status === 'Completed' && dtiVal.code !== 'expired';
+                return [
+                    {
+                        key: 'dti_permit',
+                        label: `DTI Permit${dti?.star_rating ? ` (${dti.star_rating}-Star)` : ''}`,
+                        ready,
+                        stateLabel: dtiVal.code === 'expired' ? 'Expired' : (ready ? 'Ready' : 'Pending'),
+                        stateTone: dtiVal.code === 'expired' ? 'expired' : (ready ? 'ready' : 'pending'),
+                    },
+                ];
+            }
+
+            return [];
+        },
+
+        permitInfoFields(reqKey) {
+            const req = this.dealer?.requirements?.[reqKey];
+            const meta = this.catalog[reqKey] || {};
+            if (!req) return [];
+
+            const fields = [
+                {
+                    label: (meta.number_label || 'Permit Number').toUpperCase(),
+                    value: String(req.number ?? '').trim() || 'Not yet recorded',
+                    muted: !String(req.number ?? '').trim(),
+                },
+            ];
+
+            if (meta.has_star_rating) {
+                fields.push({
+                    label: 'STAR RATING',
+                    value: req.star_rating ? `${req.star_rating}-Star Accredited` : 'Not yet rated',
+                    muted: !req.star_rating,
+                });
+            } else if (meta.has_pco) {
+                fields.push({
+                    label: 'ACCREDITED PCO',
+                    value: req.pco_name || 'Not yet recorded',
+                    muted: !req.pco_name,
+                });
+            } else if (reqKey === 'business_permit') {
+                const pkg = this.dealer?.business_permit_package;
+                fields.push({
+                    label: 'ISSUED DATE',
+                    value: pkg?.issued_date ? formatDisplayDate(pkg.issued_date) : 'Not yet recorded',
+                    muted: !pkg?.issued_date,
+                });
+            } else {
+                fields.push({
+                    label: 'APPLICABILITY',
+                    value: req.applicability_reason || 'Applicable dealership permit',
+                    muted: false,
+                });
+            }
+
+            fields.push({
+                label: 'EXPIRY DATE',
+                value: meta.has_expiry
+                    ? (req.validity_date ? formatDisplayDate(req.validity_date) : 'Not yet set')
+                    : 'No expiry',
+                muted: meta.has_expiry && !req.validity_date,
+            });
+
+            if (meta.address_checked) {
+                fields.push({
+                    label: 'PRINTED ADDRESS',
+                    value: req.recorded_address || this.dealer?.site_address || 'Not yet recorded',
+                    muted: !(req.recorded_address || this.dealer?.site_address),
+                });
+            } else {
+                fields.push({
+                    label: 'REMARKS',
+                    value: req.remarks || 'No remarks recorded',
+                    muted: !req.remarks,
+                });
+            }
+
+            return fields;
+        },
+
+        permitDocuments(reqKey) {
+            const req = this.dealer?.requirements?.[reqKey];
+            const meta = this.catalog[reqKey] || {};
+            if (!req) return [];
+
+            if (reqKey === 'business_permit') {
+                const receipt = this.dealer?.requirements?.business_permit_receipt;
+                const ctc = this.dealer?.requirements?.business_permit_ctc;
+                const docs = [
+                    {
+                        id: 'business_permit',
+                        reqKey: 'business_permit',
+                        label: 'Business Permit Certificate',
+                        fileName: req.file_name || '',
+                        hasFile: Boolean(req.file_name),
+                        subtitle: req.file_name
+                            ? `${req.file_name} · Ref ${req.number || 'Recorded'}`
+                            : 'No file attached yet · Required',
+                        optionalizable: false,
+                        isOptional: false,
+                    },
+                ];
+
+                if (receipt) {
+                    docs.push({
+                        id: 'business_permit_receipt',
+                        reqKey: 'business_permit_receipt',
+                        label: 'Business Permit Official Receipt',
+                        fileName: receipt.file_name || '',
+                        hasFile: Boolean(receipt.file_name),
+                        subtitle: receipt.file_name
+                            ? `${receipt.file_name} · OR ${receipt.number || 'Recorded'}`
+                            : 'No file attached yet · Required',
+                        optionalizable: false,
+                        isOptional: false,
+                    });
+                }
+
+                if (ctc) {
+                    const ctcOpt = this.isBpOptional('business_permit_ctc');
+                    docs.push({
+                        id: 'business_permit_ctc',
+                        reqKey: 'business_permit_ctc',
+                        label: 'Certified True Copy (CTC)',
+                        fileName: ctc.file_name || '',
+                        hasFile: Boolean(ctc.file_name),
+                        subtitle: ctcOpt
+                            ? 'Marked optional for this dealership'
+                            : (ctc.file_name
+                                ? `${ctc.file_name} · Secured`
+                                : 'No file attached yet · Can be marked optional'),
+                        optionalizable: true,
+                        isOptional: ctcOpt,
+                    });
+                }
+
+                return docs;
+            }
+
+            if (reqKey === 'bir_tin') {
+                return [
+                    {
+                        id: 'bir_tin',
+                        reqKey: 'bir_tin',
+                        label: 'Branch TIN Reference',
+                        fileName: '',
+                        hasFile: false,
+                        isInfoOnly: true,
+                        subtitle: req.number
+                            ? `Encoded Branch TIN: ${req.number}`
+                            : 'No TIN encoded yet · Enter TIN via Edit or Create',
+                        optionalizable: this.isPermitOptionalizable(reqKey),
+                        isOptional: this.isBpOptional(reqKey),
+                    },
+                ];
+            }
+
+            const docs = [
+                {
+                    id: reqKey,
+                    reqKey,
+                    label: meta.label || reqKey,
+                    fileName: req.file_name || '',
+                    hasFile: Boolean(req.file_name),
+                    subtitle: req.file_name
+                        ? `${req.file_name}${req.number ? ` · Ref ${req.number}` : ''}`
+                        : (this.isPermitOptionalizable(reqKey)
+                            ? 'No file attached yet · Can be marked optional'
+                            : 'No file attached yet · Required'),
+                    optionalizable: this.isPermitOptionalizable(reqKey),
+                    isOptional: this.isBpOptional(reqKey),
+                },
+            ];
+
+            if (reqKey === 'dti_permit' && this.dealer?.requirements?.performance_bond) {
+                const bond = this.dealer.requirements.performance_bond;
+                const bondOpt = this.isBpOptional('performance_bond');
+                docs.push({
+                    id: 'dti-performance-bond',
+                    reqKey: 'performance_bond',
+                    label: '5-Star Performance Bond Copy',
+                    fileName: bond.file_name || '',
+                    hasFile: Boolean(bond.file_name),
+                    subtitle: bondOpt
+                        ? 'Marked optional for this dealership'
+                        : (bond.file_name
+                            ? `${bond.file_name} · Ref ${bond.number || 'Recorded'}`
+                            : 'No file attached yet · Can be marked optional'),
+                    optionalizable: true,
+                    isOptional: bondOpt,
+                });
+            }
+
+            return docs;
+        },
+
+        handleRowQuickUpload(event, reqKey) {
+            const file = event.target?.files?.[0];
+            if (!file) return;
+            const check = validateFileCandidate(file);
+            const store = Alpine.store('plProto');
+            if (!check.ok) {
+                store.showToast('Invalid File', check.error, 'warning');
+                event.target.value = '';
+                return;
+            }
+
+            const targetDealer = store.state.dealers.find((d) => d.key === this.dealerKey);
+            const targetReq = targetDealer?.requirements?.[reqKey];
+            const meta = this.catalog[reqKey];
+            if (!targetReq || !meta) return;
+
+            targetReq.file_name = file.name;
+            targetReq.draft_started = true;
+            if (targetReq.bp_optional) targetReq.bp_optional = false;
+
+            if (reqKey === 'business_permit' && targetDealer.business_permit_package) {
+                targetDealer.business_permit_package.file_name = file.name;
+            } else if (reqKey === 'business_permit_receipt' && targetDealer.business_permit_package?.receipt) {
+                targetDealer.business_permit_package.receipt.file_name = file.name;
+            } else if (reqKey === 'business_permit_ctc' && targetDealer.business_permit_package?.ctc) {
+                targetDealer.business_permit_package.ctc.file_name = file.name;
+            }
+
+            if (this.inlineRequirements[reqKey]) {
+                this.resetInlineRequirement(reqKey, file);
+            }
+
+            targetDealer.activity_at = new Date().toISOString();
+            store.persist();
+            store.showToast(
+                'Document Attached',
+                `${file.name} attached to ${meta.label}. Complete remaining details to mark Completed.`,
+                'info'
+            );
+            event.target.value = '';
+        },
+
+        get applicablePermits() {
+            return Object.entries(config.dataset.filter_options.permit_types)
+                .filter(([key]) => this.dealer?.requirements?.[key]?.applicability === 'applicable')
+                .map(([key, label]) => {
+                    const req = this.dealer.requirements[key];
+                    const workflowStatus = this.workflowStatusFor(key);
+                    const validity = this.validityFor(key);
+                    const validityBadge = this.validityBadgeFor(key);
+                    const prerequisites = this.prerequisitesFor(key);
+                    const prereqReadyCount = prerequisites.filter((p) => p.ready).length;
+
+                    return {
+                        key,
+                        label,
+                        status: req.status,
+                        workflowStatus,
+                        isOptional: this.isBpOptional(key),
+                        optionalizable: this.isPermitOptionalizable(key),
+                        number: String(req.number ?? '').trim(),
+                        validity,
+                        validityBadge,
+                        prerequisites,
+                        prereqReadyCount,
+                        prereqTotalCount: prerequisites.length,
+                        infoFields: this.permitInfoFields(key),
+                        documents: this.permitDocuments(key),
+                    };
+                });
+        },
+
+        get permitSummary() {
+            const list = this.applicablePermits;
+            return {
+                total: list.length,
+                completed: list.filter((p) => p.workflowStatus === 'Completed').length,
+                incomplete: list.filter((p) => p.workflowStatus === 'Incomplete').length,
+                pending: list.filter((p) => p.workflowStatus === 'Pending').length,
+                optional: list.filter((p) => p.workflowStatus === 'Optional').length,
+                attention: list.filter((p) => Boolean(p.validityBadge)).length,
+            };
+        },
+
+        get filteredApplicablePermits() {
+            const q = this.permitSearch.trim().toLowerCase();
+            return this.applicablePermits.filter((permit) => {
+                if (this.permitFilter === 'pending' && permit.workflowStatus !== 'Pending') return false;
+                if (this.permitFilter === 'incomplete' && permit.workflowStatus !== 'Incomplete') return false;
+                if (this.permitFilter === 'completed' && permit.workflowStatus !== 'Completed') return false;
+                if (this.permitFilter === 'attention' && !permit.validityBadge) return false;
+
+                if (q) {
+                    const hay = `${permit.label} ${permit.number}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            });
+        },
+
         isBpOptional(reqKey) {
             return isOptional(this.dealer?.requirements?.[reqKey]);
         },
@@ -1075,7 +1698,7 @@ export function registerPermitsLicensesPrototype(Alpine) {
             Alpine.store('plProto').persist();
             Alpine.store('plProto').showToast(
                 meta.label,
-                req.bp_optional ? 'Marked as Optional for Business Permit.' : 'Marked as Required for Business Permit.',
+                req.bp_optional ? 'Marked as Optional.' : 'Marked as Required.',
                 'info'
             );
         },
@@ -1384,6 +2007,10 @@ export function registerPermitsLicensesPrototype(Alpine) {
             }
 
             targetReq.status = mode === 'complete' ? 'Completed' : 'Pending';
+            targetReq.draft_started = mode !== 'complete';
+            if (mode === 'complete' && targetReq.bp_optional) {
+                targetReq.bp_optional = false;
+            }
 
             // Keep Business Permit package mirror synchronized
             if (form.reqKey === 'business_permit') {
@@ -1411,7 +2038,7 @@ export function registerPermitsLicensesPrototype(Alpine) {
             targetDealer.activity_at = new Date().toISOString();
             store.persist();
             store.showToast(
-                mode === 'complete' ? `${meta.label} Marked Completed` : `${meta.label} Saved as Pending`,
+                mode === 'complete' ? `${meta.label} Marked Completed` : `${meta.label} Saved as Incomplete`,
                 `Updated ${targetDealer.dealer_name}. Requirement totals and status badges refreshed.`,
                 mode === 'complete' ? 'success' : 'info'
             );
@@ -1592,7 +2219,13 @@ export function registerPermitsLicensesPrototype(Alpine) {
                     const meta = store.state.requirement_catalog[this.startReqKey];
                     const req = dealer?.requirements?.[this.startReqKey];
                     if (dealer && meta && req) {
-                        const newKey = `rnw-${dealer.key}-${this.startReqKey}-draft`;
+                        const base = 'rnw-' + dealer.key + '-' + this.startReqKey + '-draft';
+                        const used = new Set(store.state.renewals.map((row) => row.key));
+                        let cycle = 1;
+                        let newKey = base;
+                        while (used.has(newKey)) {
+                            newKey = base + '-' + (++cycle);
+                        }
                         store.state.renewals.unshift({
                             key: newKey,
                             dealer_key: dealer.key,
@@ -1618,6 +2251,12 @@ export function registerPermitsLicensesPrototype(Alpine) {
                         store.persist();
                     }
                 }
+            }
+
+            if (this.renewal && this.startDealerKey) {
+                const url = new URL(window.location.href);
+                url.pathname = new URL(config.routes.renewalShowBase).pathname + '/' + encodeURIComponent(this.renewalKey);
+                window.history.replaceState(window.history.state, '', url);
             }
 
             if (this.renewal) {

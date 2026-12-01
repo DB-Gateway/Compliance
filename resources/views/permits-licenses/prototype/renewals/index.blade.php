@@ -125,7 +125,7 @@
             </x-slot:head>
 
             <template x-for="row in filteredCandidates" :key="row.id">
-                <tr>
+                <tr class="cursor-pointer" :data-row-href="manageUrl(row)">
                     <td data-label="Dealership">
                         <div class="min-w-0 flex-1">
                             <div class="font-bold text-[var(--ui-ink-strong)]" x-text="row.dealer_name"></div>

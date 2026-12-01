@@ -6,7 +6,10 @@
         'companies' => $companies,
         'distributors' => $distributors,
         'companyDocuments' => $companyDocuments,
-        'storeUrl' => route('dnd.dealer-development.store'),
+        'companyDocumentsByCompany' => $companyDocumentsByCompany ?? [],
+        'initialFiles' => $initialFiles ?? [],
+        'dealerApplicationId' => $dealerApplicationId ?? null,
+        'storeUrl' => $storeUrl ?? route('dnd.dealer-development.store'),
         'companyStoreUrl' => route('dnd.dealer-development.companies.store'),
         'cancelUrl' => $dealerDevelopmentIndexRoute,
         'initial' => $formState,
@@ -51,7 +54,7 @@
         <div class="dd-sections">
             <form
                 method="POST"
-                action="{{ route('dnd.dealer-development.store') }}"
+                action="{{ $storeUrl ?? route('dnd.dealer-development.store') }}"
                 novalidate
                 @submit.prevent="submitSection('continue')"
             >

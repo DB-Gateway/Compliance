@@ -4,6 +4,7 @@
 @import './ui.css';
 @import './dealer-development.css';
 @import './permits-licenses-prototype.css';
+@import './document-renewal.css';
 
 @tailwind base;
 @tailwind components;

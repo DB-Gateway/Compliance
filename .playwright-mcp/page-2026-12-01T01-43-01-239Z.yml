@@ -1,0 +1,60 @@
+- main [ref=e2]:
+  - region "Compliance Management System" [ref=e3]:
+    - generic [ref=e4]:
+      - link "Gateway home" [ref=e5] [cursor=pointer]:
+        - /url: http://127.0.0.1:8007
+        - img "Gateway Logo" [ref=e6]
+      - paragraph [ref=e7]: Compliance Management System
+      - paragraph [ref=e8]: Sign in to your account
+    - generic [ref=e9]:
+      - generic [ref=e10]:
+        - generic [ref=e11]: Username
+        - textbox "Username" [active] [ref=e13]:
+          - /placeholder: Enter username
+      - generic [ref=e14]:
+        - generic [ref=e15]: Password
+        - generic [ref=e16]:
+          - textbox "Password" [ref=e17]:
+            - /placeholder: ••••••••
+          - button "Show password" [ref=e18] [cursor=pointer]
+      - generic [ref=e22]:
+        - generic [ref=e23] [cursor=pointer]:
+          - checkbox "Remember me" [ref=e24]
+          - generic [ref=e25]: Remember me
+        - link "Forgot your password?" [ref=e26] [cursor=pointer]:
+          - /url: http://127.0.0.1:8007/forgot-password
+      - button "Log in" [ref=e27] [cursor=pointer]
+    - paragraph [ref=e28]: © 2026 Gateway Motors. All Rights Reserved.
+  - complementary "Demo accounts" [ref=e29]:
+    - heading "Demo accounts" [level=2] [ref=e30]
+    - generic [ref=e31]:
+      - generic [ref=e32]:
+        - heading "System Administration" [level=3] [ref=e33]
+        - button "Use System Administrator (System Administrator) demo account" [ref=e35] [cursor=pointer]:
+          - generic [ref=e36]:
+            - strong [ref=e37]: System Administrator
+            - generic [ref=e38]: System Administrator
+            - generic [ref=e39]: Full Access — All Areas
+            - generic [ref=e40]:
+              - text: Username
+              - code [ref=e41]: admin
+            - generic [ref=e42]:
+              - text: Password
+              - code [ref=e43]: admin1234
+          - generic [aria-hidden] [ref=e44]: →
+      - generic [ref=e45]:
+        - heading "Dealers Network Development" [level=3] [ref=e46]
+        - button "Use DND Officer (DND (Dealers Network Development)) demo account" [ref=e48] [cursor=pointer]:
+          - generic [ref=e49]:
+            - strong [ref=e50]: DND Officer
+            - generic [ref=e51]: DND (Dealers Network Development)
+            - generic [ref=e52]: Dealers Network Development
+          - generic [aria-hidden] [ref=e53]: →
+      - generic [ref=e54]:
+        - heading "Permits & Licenses" [level=3] [ref=e55]
+        - button "Use Permits & Licenses Officer (Permits & Licenses) demo account" [ref=e57] [cursor=pointer]:
+          - generic [ref=e58]:
+            - strong [ref=e59]: Permits & Licenses Officer
+            - generic [ref=e60]: Permits & Licenses
+            - generic [ref=e61]: Network-Wide Permits & Corporate Docs
+          - generic [aria-hidden] [ref=e62]: →

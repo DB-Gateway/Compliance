@@ -1,0 +1,543 @@
+<?php
+
+namespace App\Services\Dnd;
+
+use App\Http\Controllers\Dnd\DealerDevelopmentController;
+use App\Models\Company;
+use App\Models\CorporateDocument;
+use App\Models\DealerApplication;
+use App\Models\Site;
+use App\Models\SiteFile;
+use App\Models\SiteLease;
+use App\Models\SiteProjectContractor;
+use App\Models\SiteProjectPlan;
+use App\Models\User;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+final class DealerDevelopmentPersistence
+{
+    /**
+     * @return array<int, array<string, string>>
+     */
+    public function activeCompanies(): array
+    {
+        return Company::query()
+            ->where('is_active', true)
+            ->orderBy('legal_name')
+            ->get(['id', 'legal_name', 'legal_address', 'tin'])
+            ->map(fn (Company $company) => [
+                'id' => (string) $company->id,
+                'name' => $company->legal_name,
+                'address' => $company->legal_address,
+                'tin' => (string) ($company->tin ?? ''),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return array<string, array<string, array<int, array<string, mixed>>>>
+     */
+    public function corporateDocumentsByCompany(): array
+    {
+        $docs = CorporateDocument::query()
+            ->where('is_current', true)
+            ->orderByDesc('version_number')
+            ->get();
+
+        $grouped = [];
+        foreach ($docs as $doc) {
+            $companyKey = (string) $doc->company_id;
+            $grouped[$companyKey] ??= [
+                'financial_statements' => [],
+                'vat_registrations' => [],
+                'sec_registrations' => [],
+                'gis_records' => [],
+            ];
+
+            $bucket = match ($doc->document_type) {
+                CorporateDocument::TYPE_VAT_2303 => 'vat_registrations',
+                CorporateDocument::TYPE_SEC_REGISTRATION => 'sec_registrations',
+                CorporateDocument::TYPE_GIS => 'gis_records',
+                default => null,
+            };
+
+            if ($bucket === null) {
+                continue;
+            }
+
+            $grouped[$companyKey][$bucket][] = [
+                'id' => (string) $doc->id,
+                'label' => $doc->document_label,
+                'file_name' => $doc->original_file_name,
+                'maintained_by' => 'Permits & Licenses',
+                'updated_at' => $doc->updated_at?->format('M d, Y') ?? '',
+                'download_url' => route('corporate-documents.download', $doc),
+            ];
+        }
+
+        return $grouped;
+    }
+
+    public function resolveCompany(?string $companyId, string $companyName): ?Company
+    {
+        $trimmedId = trim((string) $companyId);
+        if ($trimmedId !== '' && ctype_digit($trimmedId)) {
+            $byId = Company::query()->where('is_active', true)->find((int) $trimmedId);
+            if ($byId) {
+                return $byId;
+            }
+        }
+
+        $trimmedName = trim($companyName);
+        if ($trimmedName === '') {
+            return null;
+        }
+
+        return Company::query()
+            ->where('is_active', true)
+            ->whereRaw('LOWER(legal_name) = ?', [Str::lower($trimmedName)])
+            ->first();
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<string, UploadedFile>  $uploadedFiles
+     */
+    public function save(
+        ?DealerApplication $existing,
+        Company $company,
+        array $data,
+        array $uploadedFiles,
+        ?User $user,
+    ): DealerApplication {
+        return DB::transaction(function () use ($existing, $company, $data, $uploadedFiles, $user): DealerApplication {
+            $site = $existing?->site;
+            $leaseData = $data['lease'];
+            $projectPlanData = $data['project_plan'];
+            $documentsData = $data['documents'];
+
+            $sitePayload = [
+                'company_id' => $company->id,
+                'operating_name' => $data['dealer_name'],
+                'origin_type' => Site::ORIGIN_DND_PROPOSAL,
+                'property_tenure' => Site::TENURE_LEASED,
+                'facility_type' => $this->mapFacilityType($data['facility_type']),
+                'facility_classification' => $this->mapFacilityClassification($data['facility_classification']),
+                'has_workshop' => ! str_starts_with($data['facility_classification'], '1S'),
+                'project_type' => $projectPlanData['project_type'] !== '' ? $projectPlanData['project_type'] : null,
+                'lease_reference_address' => $leaseData['site_address'] !== ''
+                    ? $leaseData['site_address']
+                    : ($data['proposed_location'] !== '' ? $data['proposed_location'] : null),
+                'city' => $leaseData['city'] !== '' ? $leaseData['city'] : null,
+                'region' => $leaseData['region'] !== '' ? $leaseData['region'] : null,
+                'status' => $data['status'] === 'completed' ? 'active' : 'draft',
+            ];
+
+            if ($site === null) {
+                $site = Site::create($sitePayload + [
+                    'reference_code' => Site::nextReferenceCode(),
+                    'created_by' => $user?->id,
+                ]);
+            } else {
+                $site->update($sitePayload);
+            }
+
+            $storedFiles = [];
+            foreach ($uploadedFiles as $inputId => $file) {
+                if (! $file instanceof UploadedFile) {
+                    continue;
+                }
+                $path = Storage::disk('local')->putFile("dnd-sites/{$site->id}", $file);
+                $storedFiles[$inputId] = SiteFile::create([
+                    'site_id' => $site->id,
+                    'context' => $inputId,
+                    'original_file_name' => $file->getClientOriginalName(),
+                    'file_path' => $path,
+                    'mime_type' => $file->getClientMimeType(),
+                    'file_size' => $file->getSize(),
+                    'uploaded_by' => $user?->id,
+                ]);
+            }
+
+            $appPayload = [
+                'site_id' => $site->id,
+                'proposed_location' => $data['proposed_location'] !== '' ? $data['proposed_location'] : null,
+                'remarks' => $data['remarks'] !== '' ? $data['remarks'] : null,
+                'status' => $data['status'],
+                'current_stage' => $data['current_stage'],
+                'bp_status' => $this->nullIfEmpty($documentsData['business_plan']['status'] ?? ''),
+                'bp_distributor' => $this->nullIfEmpty($documentsData['business_plan']['distributor'] ?? ''),
+                'bp_date' => $this->nullIfEmpty($documentsData['business_plan']['date'] ?? ''),
+                'bp_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'bp_final_file_input', $documentsData['business_plan']['final_plan_file'] ?? '', $existing?->bp_file_id),
+                'bp_notes' => $this->nullIfEmpty($documentsData['business_plan']['notes'] ?? ''),
+                'noa_status' => $documentsData['notice_of_award']['status'] ?? 'pending',
+                'noa_date' => $this->nullIfEmpty($documentsData['notice_of_award']['date'] ?? ''),
+                'noa_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'noa_award_file_input', $documentsData['notice_of_award']['award_file'] ?? '', $existing?->noa_file_id),
+                'sec_cert_status' => $this->nullIfEmpty($documentsData['secretary_certificate']['notarization_status'] ?? ''),
+                'sec_cert_date' => $this->nullIfEmpty($documentsData['secretary_certificate']['date'] ?? ''),
+                'sec_cert_signatory' => $this->nullIfEmpty($documentsData['secretary_certificate']['signatory_name'] ?? ''),
+                'sec_cert_reused' => (bool) ($documentsData['secretary_certificate']['reused'] ?? false),
+                'sec_cert_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'sc_notarized_file_input', $documentsData['secretary_certificate']['notarized_file'] ?? '', $existing?->sec_cert_file_id),
+                'other_docs_dispatched' => $documentsData['other_documents']['dispatched'] ?? 'not_yet',
+                'other_docs_dispatched_date' => $this->nullIfEmpty($documentsData['other_documents']['dispatched_date'] ?? ''),
+                'selected_fs_id' => $this->nullIfEmpty($documentsData['other_documents']['selected_fs_id'] ?? ''),
+                'selected_vat_id' => $this->nullIfEmpty($documentsData['other_documents']['selected_vat_id'] ?? ''),
+                'selected_sec_id' => $this->nullIfEmpty($documentsData['other_documents']['selected_sec_id'] ?? ''),
+                'selected_gis_id' => $this->nullIfEmpty($documentsData['other_documents']['selected_gis_id'] ?? ''),
+                'da_status' => $documentsData['dealer_agreement']['status'] ?? 'pending',
+                'da_date' => $this->nullIfEmpty($documentsData['dealer_agreement']['date'] ?? ''),
+                'da_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'da_executed_file_input', $documentsData['dealer_agreement']['executed_file'] ?? '', $existing?->da_file_id),
+                'updated_by' => $user?->id,
+            ];
+
+            if ($existing === null) {
+                $application = DealerApplication::create($appPayload + [
+                    'reference_code' => DealerApplication::nextReferenceCode(),
+                    'created_by' => $user?->id,
+                ]);
+            } else {
+                $existing->update($appPayload);
+                $application = $existing;
+            }
+
+            $existingLease = $site->lease;
+            SiteLease::updateOrCreate(
+                ['site_id' => $site->id],
+                [
+                    'lease_contract_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'lease_contract_file_input', $leaseData['lease_contract_file'] ?? '', $existingLease?->lease_contract_file_id),
+                    'tax_declaration_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'tax_declaration_file_input', $leaseData['tax_declaration_file'] ?? '', $existingLease?->tax_declaration_file_id),
+                    'rpt_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'rpt_file_input', $leaseData['rpt_file'] ?? '', $existingLease?->rpt_file_id),
+                    'site_plan_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'lease_site_plan_input', $leaseData['site_plan_file'] ?? '', $existingLease?->site_plan_file_id),
+                    'site_address' => $this->nullIfEmpty($leaseData['site_address'] ?? ''),
+                    'lot_area' => is_numeric($leaseData['lot_area'] ?? null) ? (float) $leaseData['lot_area'] : null,
+                    'city' => $this->nullIfEmpty($leaseData['city'] ?? ''),
+                    'region' => $this->nullIfEmpty($leaseData['region'] ?? ''),
+                    'start_date' => $this->nullIfEmpty($leaseData['start_date'] ?? ''),
+                    'end_date' => $this->nullIfEmpty($leaseData['end_date'] ?? ''),
+                    'monthly_rent' => is_numeric($leaseData['monthly_rent'] ?? null) ? (float) $leaseData['monthly_rent'] : null,
+                    'annual_escalation' => is_numeric($leaseData['annual_escalation'] ?? null) ? (float) $leaseData['annual_escalation'] : null,
+                    'renewal_intent' => $this->nullIfEmpty($leaseData['renewal_intent'] ?? ''),
+                ]
+            );
+
+            $existingPlan = $site->projectPlan;
+            $disciplines = [];
+            foreach ($projectPlanData['disciplines'] ?? [] as $key => $row) {
+                $existingDisc = $existingPlan?->disciplines[$key] ?? [];
+                $inputId = "pp_discipline_{$key}_file";
+                $fileId = $this->resolveFileId($site, $user, $storedFiles, $inputId, $row['plan_file'] ?? '', $existingDisc['plan_file_id'] ?? null);
+                $disciplines[$key] = [
+                    'status' => $row['status'] ?? 'pending',
+                    'plan_file' => $storedFiles[$inputId]->original_file_name ?? ($row['plan_file'] ?? ''),
+                    'plan_file_id' => $fileId,
+                ];
+            }
+
+            $projectPlan = SiteProjectPlan::updateOrCreate(
+                ['site_id' => $site->id],
+                [
+                    'project_type' => $this->nullIfEmpty($projectPlanData['project_type'] ?? ''),
+                    'project_status' => $this->nullIfEmpty($projectPlanData['project_status'] ?? ''),
+                    'start_date' => $this->nullIfEmpty($projectPlanData['start_date'] ?? ''),
+                    'target_completion_date' => $this->nullIfEmpty($projectPlanData['target_completion_date'] ?? ''),
+                    'revised_target_date' => $this->nullIfEmpty($projectPlanData['revised_target_date'] ?? ''),
+                    'target_revision_reason' => $this->nullIfEmpty($projectPlanData['target_revision_reason'] ?? ''),
+                    'actual_end_date' => $this->nullIfEmpty($projectPlanData['actual_end_date'] ?? ''),
+                    'turnover_date' => $this->nullIfEmpty($projectPlanData['turnover_date'] ?? ''),
+                    'punch_list_resolved' => (bool) ($projectPlanData['punch_list_resolved'] ?? false),
+                    'ocular_inspection_status' => $this->nullIfEmpty($projectPlanData['ocular_inspection_status'] ?? ''),
+                    'ocular_inspection_report_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'pp_ocular_inspection_report_input', $projectPlanData['ocular_inspection_report_file'] ?? '', $existingPlan?->ocular_inspection_report_file_id),
+                    'architectural_approval_status' => $this->nullIfEmpty($projectPlanData['architectural_approval_status'] ?? ''),
+                    'final_architectural_plan_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'pp_final_architectural_plan_input', $projectPlanData['final_architectural_plan_file'] ?? '', $existingPlan?->final_architectural_plan_file_id),
+                    'bid_comparison_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'pp_bid_comparison_input', $projectPlanData['bid_comparison_file'] ?? '', $existingPlan?->bid_comparison_file_id),
+                    'building_permit_number' => $this->nullIfEmpty($projectPlanData['building_permit_number'] ?? ''),
+                    'building_permit_date' => $this->nullIfEmpty($projectPlanData['building_permit_date'] ?? ''),
+                    'building_permit_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'pp_building_permit_file_input', $projectPlanData['building_permit_file'] ?? '', $existingPlan?->building_permit_file_id),
+                    'occupancy_permit_number' => $this->nullIfEmpty($projectPlanData['occupancy_permit_number'] ?? ''),
+                    'occupancy_permit_date' => $this->nullIfEmpty($projectPlanData['occupancy_permit_date'] ?? ''),
+                    'occupancy_permit_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'pp_occupancy_permit_file_input', $projectPlanData['occupancy_permit_file'] ?? '', $existingPlan?->occupancy_permit_file_id),
+                    'certificate_of_completion_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'pp_certificate_of_completion_input', $projectPlanData['certificate_of_completion_file'] ?? '', $existingPlan?->certificate_of_completion_file_id),
+                    'gateway_acceptance_status' => $this->nullIfEmpty($projectPlanData['gateway_acceptance_status'] ?? 'pending'),
+                    'disciplines' => $disciplines,
+                ]
+            );
+
+            $existingContractors = $projectPlan->contractors()->get()->values();
+            $projectPlan->contractors()->delete();
+            foreach (array_values($projectPlanData['contractors'] ?? []) as $idx => $row) {
+                $prevContractor = $existingContractors->get($idx);
+                SiteProjectContractor::create([
+                    'site_project_plan_id' => $projectPlan->id,
+                    'sort_order' => $idx,
+                    'name' => $this->nullIfEmpty($row['name'] ?? ''),
+                    'awarded' => ($row['awarded'] ?? 'no') === 'yes',
+                    'award_reason' => $this->nullIfEmpty($row['award_reason'] ?? ''),
+                    'proposal_file_id' => $this->resolveFileId($site, $user, $storedFiles, "pp_contractor_proposal_{$idx}", $row['proposal_file'] ?? '', $prevContractor?->proposal_file_id),
+                    'inspection_report_file_id' => $this->resolveFileId($site, $user, $storedFiles, "pp_contractor_inspection_{$idx}", $row['inspection_report_file'] ?? '', $prevContractor?->inspection_report_file_id),
+                ]);
+            }
+
+            return $application->fresh([
+                'site.company',
+                'site.lease',
+                'site.projectPlan.contractors',
+                'site.files',
+            ]);
+        });
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function toFormState(DealerApplication $application): array
+    {
+        $site = $application->site;
+        $company = $site->company;
+        $lease = $site->lease;
+        $projectPlan = $site->projectPlan;
+        $filesById = $site->files->keyBy('id');
+
+        $fileName = fn (?int $id): string => $id ? (string) ($filesById->get($id)?->original_file_name ?? '') : '';
+
+        $documents = array_replace_recursive(DealerDevelopmentController::defaultDocumentsState(), [
+            'business_plan' => [
+                'status' => (string) ($application->bp_status ?? ''),
+                'distributor' => (string) ($application->bp_distributor ?? ''),
+                'date' => $application->bp_date?->toDateString() ?? '',
+                'final_plan_file' => $fileName($application->bp_file_id),
+                'notes' => (string) ($application->bp_notes ?? ''),
+            ],
+            'notice_of_award' => [
+                'status' => (string) ($application->noa_status ?? 'pending'),
+                'date' => $application->noa_date?->toDateString() ?? '',
+                'award_file' => $fileName($application->noa_file_id),
+            ],
+            'secretary_certificate' => [
+                'notarization_status' => (string) ($application->sec_cert_status ?? 'draft_generated'),
+                'date' => $application->sec_cert_date?->toDateString() ?? '',
+                'signatory_name' => (string) ($application->sec_cert_signatory ?? ''),
+                'reused' => (bool) $application->sec_cert_reused,
+                'notarized_file' => $fileName($application->sec_cert_file_id),
+            ],
+            'other_documents' => [
+                'dispatched' => (string) ($application->other_docs_dispatched ?? 'not_yet'),
+                'dispatched_date' => $application->other_docs_dispatched_date?->toDateString() ?? '',
+                'selected_fs_id' => (string) ($application->selected_fs_id ?? ''),
+                'selected_vat_id' => (string) ($application->selected_vat_id ?? ''),
+                'selected_sec_id' => (string) ($application->selected_sec_id ?? ''),
+                'selected_gis_id' => (string) ($application->selected_gis_id ?? ''),
+            ],
+            'dealer_agreement' => [
+                'status' => (string) ($application->da_status ?? 'pending'),
+                'date' => $application->da_date?->toDateString() ?? '',
+                'executed_file' => $fileName($application->da_file_id),
+            ],
+        ]);
+
+        $leaseState = array_replace(DealerDevelopmentController::defaultLeaseState(), $lease ? [
+            'lease_contract_file' => $fileName($lease->lease_contract_file_id),
+            'tax_declaration_file' => $fileName($lease->tax_declaration_file_id),
+            'rpt_file' => $fileName($lease->rpt_file_id),
+            'site_plan_file' => $fileName($lease->site_plan_file_id),
+            'site_address' => (string) ($lease->site_address ?? ''),
+            'lot_area' => $lease->lot_area !== null ? rtrim(rtrim((string) $lease->lot_area, '0'), '.') : '',
+            'city' => (string) ($lease->city ?? ''),
+            'region' => (string) ($lease->region ?? ''),
+            'start_date' => $lease->start_date?->toDateString() ?? '',
+            'end_date' => $lease->end_date?->toDateString() ?? '',
+            'monthly_rent' => $lease->monthly_rent !== null ? rtrim(rtrim((string) $lease->monthly_rent, '0'), '.') : '',
+            'annual_escalation' => $lease->annual_escalation !== null ? rtrim(rtrim((string) $lease->annual_escalation, '0'), '.') : '',
+            'renewal_intent' => (string) ($lease->renewal_intent ?? ''),
+        ] : []);
+
+        $contractors = $projectPlan?->contractors->map(fn (SiteProjectContractor $c) => [
+            'name' => (string) ($c->name ?? ''),
+            'awarded' => $c->awarded ? 'yes' : 'no',
+            'award_reason' => (string) ($c->award_reason ?? ''),
+            'proposal_file' => $fileName($c->proposal_file_id),
+            'inspection_report_file' => $fileName($c->inspection_report_file_id),
+        ])->values()->all() ?? [];
+
+        $disciplines = [];
+        foreach (array_keys(DealerDevelopmentController::engineeringDisciplines()) as $key) {
+            $row = $projectPlan?->disciplines[$key] ?? [];
+            $disciplines[$key] = [
+                'status' => (string) ($row['status'] ?? 'pending'),
+                'plan_file' => $fileName($row['plan_file_id'] ?? null) ?: (string) ($row['plan_file'] ?? ''),
+            ];
+        }
+
+        $projectPlanState = array_replace(DealerDevelopmentController::defaultProjectPlanState(), $projectPlan ? [
+            'project_type' => (string) ($projectPlan->project_type ?? ''),
+            'project_status' => (string) ($projectPlan->project_status ?? ''),
+            'start_date' => $projectPlan->start_date?->toDateString() ?? '',
+            'target_completion_date' => $projectPlan->target_completion_date?->toDateString() ?? '',
+            'revised_target_date' => $projectPlan->revised_target_date?->toDateString() ?? '',
+            'target_revision_reason' => (string) ($projectPlan->target_revision_reason ?? ''),
+            'actual_end_date' => $projectPlan->actual_end_date?->toDateString() ?? '',
+            'turnover_date' => $projectPlan->turnover_date?->toDateString() ?? '',
+            'punch_list_resolved' => (bool) $projectPlan->punch_list_resolved,
+            'ocular_inspection_status' => (string) ($projectPlan->ocular_inspection_status ?? ''),
+            'ocular_inspection_report_file' => $fileName($projectPlan->ocular_inspection_report_file_id),
+            'architectural_approval_status' => (string) ($projectPlan->architectural_approval_status ?? ''),
+            'final_architectural_plan_file' => $fileName($projectPlan->final_architectural_plan_file_id),
+            'contractors' => $contractors !== [] ? $contractors : DealerDevelopmentController::defaultProjectPlanState()['contractors'],
+            'bid_comparison_file' => $fileName($projectPlan->bid_comparison_file_id),
+            'building_permit_number' => (string) ($projectPlan->building_permit_number ?? ''),
+            'building_permit_date' => $projectPlan->building_permit_date?->toDateString() ?? '',
+            'building_permit_file' => $fileName($projectPlan->building_permit_file_id),
+            'occupancy_permit_number' => (string) ($projectPlan->occupancy_permit_number ?? ''),
+            'occupancy_permit_date' => $projectPlan->occupancy_permit_date?->toDateString() ?? '',
+            'occupancy_permit_file' => $fileName($projectPlan->occupancy_permit_file_id),
+            'disciplines' => $disciplines,
+            'certificate_of_completion_file' => $fileName($projectPlan->certificate_of_completion_file_id),
+            'gateway_acceptance_status' => (string) ($projectPlan->gateway_acceptance_status ?? 'pending'),
+        ] : []);
+
+        return [
+            'id' => $application->id,
+            'reference_code' => $application->reference_code,
+            'dealer_name' => $site->operating_name,
+            'company_id' => (string) $site->company_id,
+            'company_name' => $company?->legal_name ?? '',
+            'proposed_location' => (string) ($application->proposed_location ?? ''),
+            'facility_classification' => $this->unmapFacilityClassification($site->facility_classification),
+            'facility_type' => $this->unmapFacilityType($site->facility_type),
+            'remarks' => (string) ($application->remarks ?? ''),
+            'documents' => $documents,
+            'lease' => $leaseState,
+            'project_plan' => $projectPlanState,
+            'status' => $application->status,
+            'saved_at' => $application->updated_at?->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->format('g:i A'),
+        ];
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    public function initialFilesMap(DealerApplication $application): array
+    {
+        $site = $application->site;
+        $filesById = $site->files->keyBy('id');
+        $lease = $site->lease;
+        $plan = $site->projectPlan;
+
+        $pairs = [
+            'bp_final_file_input' => $application->bp_file_id,
+            'noa_award_file_input' => $application->noa_file_id,
+            'sc_notarized_file_input' => $application->sec_cert_file_id,
+            'da_executed_file_input' => $application->da_file_id,
+            'lease_contract_file_input' => $lease?->lease_contract_file_id,
+            'tax_declaration_file_input' => $lease?->tax_declaration_file_id,
+            'rpt_file_input' => $lease?->rpt_file_id,
+            'lease_site_plan_input' => $lease?->site_plan_file_id,
+            'pp_ocular_inspection_report_input' => $plan?->ocular_inspection_report_file_id,
+            'pp_final_architectural_plan_input' => $plan?->final_architectural_plan_file_id,
+            'pp_bid_comparison_input' => $plan?->bid_comparison_file_id,
+            'pp_building_permit_file_input' => $plan?->building_permit_file_id,
+            'pp_occupancy_permit_file_input' => $plan?->occupancy_permit_file_id,
+            'pp_certificate_of_completion_input' => $plan?->certificate_of_completion_file_id,
+        ];
+
+        foreach ($plan?->contractors ?? [] as $idx => $contractor) {
+            $pairs["pp_contractor_proposal_{$idx}"] = $contractor->proposal_file_id;
+            $pairs["pp_contractor_inspection_{$idx}"] = $contractor->inspection_report_file_id;
+        }
+
+        foreach ($plan?->disciplines ?? [] as $key => $row) {
+            $pairs["pp_discipline_{$key}_file"] = $row['plan_file_id'] ?? null;
+        }
+
+        $result = [];
+        foreach ($pairs as $inputId => $fileId) {
+            if (! $fileId || ! ($file = $filesById->get($fileId))) {
+                continue;
+            }
+            $result[$inputId] = [
+                'name' => $file->original_file_name,
+                'type' => (string) ($file->mime_type ?? ''),
+                'size' => (int) ($file->file_size ?? 0),
+                'url' => route('dnd.dealer-development.files.download', $file),
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  array<string, SiteFile>  $storedFiles
+     */
+    private function resolveFileId(Site $site, ?User $user, array $storedFiles, string $inputId, string $submittedName, ?int $existingId): ?int
+    {
+        if (isset($storedFiles[$inputId])) {
+            return $storedFiles[$inputId]->id;
+        }
+
+        $trimmed = trim($submittedName);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        if ($existingId !== null) {
+            return $existingId;
+        }
+
+        return SiteFile::create([
+            'site_id' => $site->id,
+            'context' => $inputId,
+            'original_file_name' => $trimmed,
+            'file_path' => '',
+            'uploaded_by' => $user?->id,
+        ])->id;
+    }
+
+    private function nullIfEmpty(?string $value): ?string
+    {
+        $trimmed = trim((string) $value);
+
+        return $trimmed === '' ? null : $trimmed;
+    }
+
+    private function mapFacilityType(string $label): string
+    {
+        return match ($label) {
+            'Satellite Dealership' => Site::FACILITY_TYPE_SATELLITE,
+            default => Site::FACILITY_TYPE_MAIN,
+        };
+    }
+
+    private function unmapFacilityType(?string $code): string
+    {
+        return match ($code) {
+            Site::FACILITY_TYPE_SATELLITE => 'Satellite Dealership',
+            Site::FACILITY_TYPE_MAIN => 'Main Dealership',
+            default => (string) ($code ?? ''),
+        };
+    }
+
+    private function mapFacilityClassification(string $label): string
+    {
+        foreach (['3S', '4S', '2S', '1S'] as $prefix) {
+            if (str_starts_with($label, $prefix)) {
+                return $prefix;
+            }
+        }
+
+        return $label !== '' ? $label : '3S';
+    }
+
+    private function unmapFacilityClassification(?string $code): string
+    {
+        return match ($code) {
+            '3S' => '3S (Sales, Service, Spare Parts)',
+            '4S' => '4S (Sales, Service, Spare Parts, Body & Paint)',
+            '2S' => '2S (Service & Spare Parts)',
+            '1S' => '1S (Sales Showroom Only)',
+            default => (string) ($code ?? ''),
+        };
+    }
+}

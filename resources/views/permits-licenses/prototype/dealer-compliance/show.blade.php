@@ -145,6 +145,516 @@
     >
         @include('permits-licenses.prototype.partials.prototype-shell')
 
+        @if ($initialTab === 'permits')
+            <div class="pl-permits-view" @keydown.escape.window="openPrereqKey = null">
+                {{-- Dealership Identity Header Card --}}
+                <section class="pl-permits-dealer-card" aria-labelledby="pl-permits-dealer-name">
+                    <div class="pl-permits-dealer-icon" aria-hidden="true">
+                        <x-icons.building-2 width="20" height="20" />
+                    </div>
+                    <h2 id="pl-permits-dealer-name" class="pl-permits-dealer-title">{{ $dealer['dealer_name'] }}</h2>
+                    <div class="pl-permits-dealer-details">
+                        <p class="pl-permits-dealer-company">{{ $dealer['company_name'] }}</p>
+                        <ul class="pl-permits-dealer-meta" role="list">
+                            <li class="pl-permits-dealer-ref"><span class="sr-only">Facility reference </span>{{ $dealer['reference_id'] }}</li>
+                            <li>{{ $dealer['classification'] }} Dealership</li>
+                            <li>{{ $dealer['city'] }}, {{ $dealer['region'] }}</li>
+                        </ul>
+                        @if (! empty($dealer['site_address']))
+                            <p class="pl-permits-dealer-address">
+                                <x-icons.map-pin width="14" height="14" aria-hidden="true" />
+                                <span>
+                                    <strong>Lease Reference Address</strong>
+                                    <span>{{ $dealer['site_address'] }}</span>
+                                </span>
+                            </p>
+                        @endif
+                    </div>
+                </section>
+
+                {{-- Main Collapsible Applicable Permits Panel --}}
+                <section class="pl-permits-panel" aria-labelledby="applicable-permits-heading">
+                    <div class="pl-permits-panel-head">
+                        <h2 id="applicable-permits-heading" class="pl-permits-panel-title">Applicable permits</h2>
+
+                        <div class="pl-permits-toolbar">
+                            <div class="pl-permits-filters" role="tablist" aria-label="Filter applicable permits">
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    class="pl-permits-filter-pill"
+                                    :class="{ 'is-active': permitFilter === 'all' }"
+                                    :aria-selected="permitFilter === 'all'"
+                                    @click="permitFilter = 'all'"
+                                >
+                                    <span>All</span>
+                                    <span x-text="permitSummary.total"></span>
+                                </button>
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    class="pl-permits-filter-pill"
+                                    :class="{ 'is-active': permitFilter === 'pending' }"
+                                    :aria-selected="permitFilter === 'pending'"
+                                    @click="permitFilter = 'pending'"
+                                >
+                                    <span>Pending</span>
+                                    <span x-text="permitSummary.pending"></span>
+                                </button>
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    class="pl-permits-filter-pill"
+                                    :class="{ 'is-active': permitFilter === 'incomplete' }"
+                                    :aria-selected="permitFilter === 'incomplete'"
+                                    @click="permitFilter = 'incomplete'"
+                                >
+                                    <span>Incomplete</span>
+                                    <span x-text="permitSummary.incomplete"></span>
+                                </button>
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    class="pl-permits-filter-pill"
+                                    :class="{ 'is-active': permitFilter === 'completed' }"
+                                    :aria-selected="permitFilter === 'completed'"
+                                    @click="permitFilter = 'completed'"
+                                >
+                                    <span>Completed</span>
+                                    <span x-text="permitSummary.completed"></span>
+                                </button>
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    class="pl-permits-filter-pill"
+                                    :class="{ 'is-active': permitFilter === 'attention' }"
+                                    :aria-selected="permitFilter === 'attention'"
+                                    @click="permitFilter = 'attention'"
+                                >
+                                    <span>Expiring / Expired</span>
+                                    <span x-text="permitSummary.attention"></span>
+                                </button>
+                            </div>
+
+                            <div class="pl-permits-search">
+                                <span class="pl-permits-search-icon" aria-hidden="true">
+                                    <x-icons.search width="14" height="14" />
+                                </span>
+                                <input
+                                    type="search"
+                                    class="pl-permits-search-input"
+                                    x-model="permitSearch"
+                                    placeholder="Search permits..."
+                                    aria-label="Search applicable permits"
+                                >
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="pl-permits-table-head" aria-hidden="true">
+                        <span>Permit</span>
+                        <span>Status &amp; Validity</span>
+                        <span class="pl-permits-table-head-actions">Actions</span>
+                    </div>
+
+                    <div class="pl-permits-list" role="list" aria-label="Applicable permits">
+                        <template x-for="permit in filteredApplicablePermits" :key="permit.key">
+                            <div
+                                class="pl-permit-row"
+                                :class="{ 'is-expanded': isPermitExpanded(permit.key) }"
+                                role="listitem"
+                            >
+                                {{-- Collapsible Row Header (Badges appear ONLY here, never inside drawer) --}}
+                                <div class="pl-permit-row-head">
+                                    <div class="pl-permit-row-main">
+                                        <button
+                                            type="button"
+                                            class="pl-permit-toggle"
+                                            :aria-expanded="isPermitExpanded(permit.key) ? 'true' : 'false'"
+                                            :aria-controls="`permit-drawer-${permit.key}`"
+                                            @click="togglePermitRow(permit.key)"
+                                        >
+                                            <span class="pl-permit-chevron" aria-hidden="true">
+                                                <span x-show="!isPermitExpanded(permit.key)">
+                                                    <x-icons.chevron-right width="15" height="15" />
+                                                </span>
+                                                <span x-show="isPermitExpanded(permit.key)" x-cloak>
+                                                    <x-icons.chevron-down width="15" height="15" />
+                                                </span>
+                                            </span>
+                                            <span x-text="permit.label"></span>
+                                        </button>
+
+                                        {{-- Prerequisite Icon Badge with Hover / Focus Popover --}}
+                                        <template x-if="permit.prereqTotalCount > 0">
+                                            <div
+                                                class="pl-prereq-wrap"
+                                                @mouseenter="openPrereqKey = permit.key"
+                                                @mouseleave="if (openPrereqKey === permit.key) openPrereqKey = null"
+                                                @focusin="openPrereqKey = permit.key"
+                                                @focusout="if (!$el.contains($event.relatedTarget) && openPrereqKey === permit.key) openPrereqKey = null"
+                                            >
+                                                <button
+                                                    type="button"
+                                                    class="pl-prereq-btn"
+                                                    :aria-label="`Prerequisites for ${permit.label} (${permit.prereqReadyCount} of ${permit.prereqTotalCount} ready)`"
+                                                    :aria-expanded="openPrereqKey === permit.key ? 'true' : 'false'"
+                                                    @click.stop="openPrereqKey = openPrereqKey === permit.key ? null : permit.key"
+                                                >
+                                                    <x-icons.clipboard-list width="13" height="13" aria-hidden="true" />
+                                                </button>
+
+                                                <div
+                                                    class="pl-prereq-popover"
+                                                    role="tooltip"
+                                                    x-show="openPrereqKey === permit.key"
+                                                    x-transition.opacity.duration.150ms
+                                                    x-cloak
+                                                >
+                                                    <div class="pl-prereq-popover-head">
+                                                        <span class="pl-prereq-popover-title">Prerequisites Required</span>
+                                                        <span
+                                                            class="pl-prereq-popover-count"
+                                                            x-text="`${permit.prereqReadyCount} of ${permit.prereqTotalCount} ready`"
+                                                        ></span>
+                                                    </div>
+
+                                                    <ul class="pl-prereq-list">
+                                                        <template x-for="prereq in permit.prerequisites" :key="prereq.key">
+                                                            <li class="pl-prereq-item">
+                                                                <span class="pl-prereq-item-label">
+                                                                    <span
+                                                                        class="pl-prereq-item-icon"
+                                                                        :class="`is-${prereq.stateTone}`"
+                                                                        aria-hidden="true"
+                                                                    >
+                                                                        <template x-if="prereq.stateTone === 'ready'">
+                                                                            <x-icons.circle-check width="14" height="14" />
+                                                                        </template>
+                                                                        <template x-if="prereq.stateTone === 'expired'">
+                                                                            <x-icons.triangle-alert width="14" height="14" />
+                                                                        </template>
+                                                                        <template x-if="prereq.stateTone === 'incomplete'">
+                                                                            <x-icons.circle-dot width="14" height="14" />
+                                                                        </template>
+                                                                        <template x-if="prereq.stateTone === 'pending' || prereq.stateTone === 'optional'">
+                                                                            <x-icons.circle width="14" height="14" />
+                                                                        </template>
+                                                                    </span>
+                                                                    <span class="truncate" x-text="prereq.label"></span>
+                                                                </span>
+                                                                <span
+                                                                    class="pl-prereq-item-state"
+                                                                    :class="`is-${prereq.stateTone}`"
+                                                                    x-text="prereq.stateLabel"
+                                                                ></span>
+                                                            </li>
+                                                        </template>
+                                                    </ul>
+                                                </div>
+                                            </div>
+                                        </template>
+                                    </div>
+
+                                    {{-- Status & Separate Validity Badges (Row Header ONLY) --}}
+                                    <div class="pl-permit-row-badges">
+                                        <template x-if="permit.workflowStatus === 'Completed'">
+                                            <span class="ui-badge ui-badge-resolved ui-badge-sm">
+                                                <span class="ui-badge-dot" aria-hidden="true"></span>
+                                                <span>Completed</span>
+                                            </span>
+                                        </template>
+                                        <template x-if="permit.workflowStatus === 'Incomplete'">
+                                            <span class="ui-badge ui-badge-in-progress ui-badge-sm">
+                                                <span class="ui-badge-dot" aria-hidden="true"></span>
+                                                <span>Incomplete</span>
+                                            </span>
+                                        </template>
+                                        <template x-if="permit.workflowStatus === 'Pending'">
+                                            <span class="ui-badge ui-badge-cancelled ui-badge-sm">
+                                                <span class="ui-badge-dot" aria-hidden="true"></span>
+                                                <span>Pending</span>
+                                            </span>
+                                        </template>
+                                        <template x-if="permit.workflowStatus === 'Optional'">
+                                            <span class="pl-badge-optional">Optional</span>
+                                        </template>
+
+                                        {{-- Separate Expiring / Expired Validity Badge --}}
+                                        <template x-if="permit.validityBadge && permit.validityBadge.code === 'expiring'">
+                                            <span class="pl-badge-expiring" :title="permit.validityBadge.hint">
+                                                <x-icons.clock width="12" height="12" aria-hidden="true" />
+                                                <span x-text="permit.validityBadge.label"></span>
+                                            </span>
+                                        </template>
+                                        <template x-if="permit.validityBadge && permit.validityBadge.code === 'expired'">
+                                            <span class="pl-badge-expired" :title="permit.validityBadge.hint">
+                                                <x-icons.triangle-alert width="12" height="12" aria-hidden="true" />
+                                                <span x-text="permit.validityBadge.label"></span>
+                                            </span>
+                                        </template>
+                                    </div>
+
+                                    {{-- Row Actions --}}
+                                    <div class="pl-permit-row-actions">
+                                        <template x-if="permit.isOptional">
+                                            <button
+                                                type="button"
+                                                class="pl-restore-btn"
+                                                @click="toggleBpOptional(permit.key)"
+                                            >
+                                                Set Required
+                                            </button>
+                                        </template>
+
+                                        <template x-if="!permit.isOptional && permit.optionalizable">
+                                            <button
+                                                type="button"
+                                                class="pl-optional-btn"
+                                                @click="toggleBpOptional(permit.key)"
+                                            >
+                                                Optional
+                                            </button>
+                                        </template>
+
+                                        <template x-if="!permit.isOptional && permit.workflowStatus === 'Pending'">
+                                            <div class="inline-flex">
+                                                <template x-if="permit.key === 'business_permit'">
+                                                    <x-ui.button
+                                                        variant="primary"
+                                                        size="sm"
+                                                        :href="route('permits-licenses.dealer-compliance.show', ['dealerKey' => $dealerKey, 'tab' => 'business_permit_package', 'back' => $backUrl])"
+                                                    >
+                                                        <x-slot:icon><x-icons.plus width="13" height="13" /></x-slot:icon>
+                                                        Create
+                                                    </x-ui.button>
+                                                </template>
+                                                <template x-if="permit.key !== 'business_permit'">
+                                                    <x-ui.button
+                                                        type="button"
+                                                        variant="primary"
+                                                        size="sm"
+                                                        @click="openRequirementForm(permit.key)"
+                                                    >
+                                                        <x-slot:icon><x-icons.plus width="13" height="13" /></x-slot:icon>
+                                                        Create
+                                                    </x-ui.button>
+                                                </template>
+                                            </div>
+                                        </template>
+
+                                        <template x-if="!permit.isOptional && permit.workflowStatus === 'Incomplete'">
+                                            <div class="inline-flex">
+                                                <template x-if="permit.key === 'business_permit'">
+                                                    <x-ui.button
+                                                        variant="secondary"
+                                                        size="sm"
+                                                        :href="route('permits-licenses.dealer-compliance.show', ['dealerKey' => $dealerKey, 'tab' => 'business_permit_package', 'back' => $backUrl])"
+                                                    >
+                                                        Continue
+                                                    </x-ui.button>
+                                                </template>
+                                                <template x-if="permit.key !== 'business_permit'">
+                                                    <x-ui.button
+                                                        type="button"
+                                                        variant="secondary"
+                                                        size="sm"
+                                                        @click="openRequirementForm(permit.key)"
+                                                    >
+                                                        Continue
+                                                    </x-ui.button>
+                                                </template>
+                                            </div>
+                                        </template>
+
+                                        <template x-if="!permit.isOptional && permit.workflowStatus === 'Completed' && permit.validityBadge?.code === 'expired'">
+                                            <a class="ui-btn ui-btn-navy ui-btn-sm" :href="renewalUrlFor(permit.key)">
+                                                <span class="ui-btn-label">Renew</span>
+                                            </a>
+                                        </template>
+
+                                        <template x-if="!permit.isOptional && permit.workflowStatus === 'Completed' && permit.validityBadge?.code !== 'expired'">
+                                            <div class="inline-flex">
+                                                <template x-if="permit.key === 'business_permit'">
+                                                    <x-ui.button
+                                                        variant="secondary"
+                                                        size="sm"
+                                                        :href="route('permits-licenses.dealer-compliance.show', ['dealerKey' => $dealerKey, 'tab' => 'business_permit_package', 'back' => $backUrl])"
+                                                    >
+                                                        Edit
+                                                    </x-ui.button>
+                                                </template>
+                                                <template x-if="permit.key !== 'business_permit'">
+                                                    <x-ui.button
+                                                        type="button"
+                                                        variant="secondary"
+                                                        size="sm"
+                                                        @click="openRequirementForm(permit.key)"
+                                                    >
+                                                        Edit
+                                                    </x-ui.button>
+                                                </template>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </div>
+
+                                {{-- Collapsible Expanded Drawer (Plain Info + Attached Docs, STRICTLY NO BADGES INSIDE) --}}
+                                <div
+                                    class="pl-permit-drawer"
+                                    :id="`permit-drawer-${permit.key}`"
+                                    x-show="isPermitExpanded(permit.key)"
+                                    x-cloak
+                                >
+                                    <dl class="pl-permit-info-grid">
+                                        <template x-for="field in permit.infoFields" :key="field.label">
+                                            <div class="pl-permit-info-item">
+                                                <dt x-text="field.label"></dt>
+                                                <dd :class="{ 'is-muted': field.muted }" x-text="field.value"></dd>
+                                            </div>
+                                        </template>
+                                    </dl>
+
+                                    <div>
+                                        <p class="pl-permit-docs-heading">
+                                            <span x-text="permit.documents.length > 1 ? 'Documents & Requirements' : 'Attached Documents'"></span>
+                                            <span x-text="`(${permit.documents.length})`"></span>
+                                        </p>
+
+                                        <div class="pl-permit-doc-list">
+                                            <template x-for="doc in permit.documents" :key="doc.id">
+                                                <div class="pl-permit-doc-row">
+                                                    <div class="pl-permit-doc-main">
+                                                        <div
+                                                            class="pl-permit-doc-icon"
+                                                            :class="doc.hasFile ? 'is-attached' : (!doc.isOptional && !doc.isInfoOnly ? 'is-missing' : '')"
+                                                            aria-hidden="true"
+                                                        >
+                                                            <x-icons.file-text width="16" height="16" />
+                                                        </div>
+                                                        <div class="min-w-0 flex-1">
+                                                            <div class="pl-permit-doc-title" x-text="doc.label"></div>
+                                                            <div
+                                                                class="pl-permit-doc-sub"
+                                                                :class="{ 'is-missing': !doc.hasFile && !doc.isOptional && !doc.isInfoOnly }"
+                                                                x-text="doc.subtitle"
+                                                            ></div>
+                                                        </div>
+                                                    </div>
+
+                                                    <div class="pl-permit-doc-actions">
+                                                        <template x-if="doc.hasFile">
+                                                            <div class="inline-flex flex-wrap items-center gap-2">
+                                                                <button
+                                                                    type="button"
+                                                                    class="pl-doc-link"
+                                                                    @click="previewEvidence(doc.label, doc.fileName)"
+                                                                >
+                                                                    View
+                                                                </button>
+                                                                <span class="text-[var(--ui-border-strong)]" aria-hidden="true">&middot;</span>
+                                                                <button
+                                                                    type="button"
+                                                                    class="pl-doc-link is-muted"
+                                                                    @click="previewEvidence(doc.label, doc.fileName)"
+                                                                >
+                                                                    Download
+                                                                </button>
+                                                                <span class="text-[var(--ui-border-strong)]" aria-hidden="true">&middot;</span>
+                                                                <label class="pl-doc-link is-muted relative cursor-pointer">
+                                                                    <span>Replace</span>
+                                                                    <input
+                                                                        type="file"
+                                                                        accept=".pdf,.jpg,.jpeg,.png"
+                                                                        class="sr-only"
+                                                                        @change="handleRowQuickUpload($event, doc.reqKey)"
+                                                                    >
+                                                                </label>
+                                                            </div>
+                                                        </template>
+
+                                                        <template x-if="!doc.hasFile">
+                                                            <div class="inline-flex flex-wrap items-center gap-2">
+                                                                <template x-if="doc.optionalizable && !doc.isOptional">
+                                                                    <button
+                                                                        type="button"
+                                                                        class="pl-optional-btn"
+                                                                        @click="toggleBpOptional(doc.reqKey)"
+                                                                    >
+                                                                        Optional
+                                                                    </button>
+                                                                </template>
+                                                                <template x-if="doc.optionalizable && doc.isOptional">
+                                                                    <button
+                                                                        type="button"
+                                                                        class="pl-restore-btn"
+                                                                        @click="toggleBpOptional(doc.reqKey)"
+                                                                    >
+                                                                        Set Required
+                                                                    </button>
+                                                                </template>
+                                                                <template x-if="!doc.isInfoOnly && !doc.isOptional">
+                                                                    <label class="pl-doc-upload-trigger">
+                                                                        <x-icons.upload width="13" height="13" aria-hidden="true" />
+                                                                        <span>+ Upload File</span>
+                                                                        <input
+                                                                            type="file"
+                                                                            accept=".pdf,.jpg,.jpeg,.png"
+                                                                            @change="handleRowQuickUpload($event, doc.reqKey)"
+                                                                        >
+                                                                    </label>
+                                                                </template>
+                                                                <template x-if="doc.isInfoOnly && !doc.isOptional">
+                                                                    <button
+                                                                        type="button"
+                                                                        class="pl-optional-btn"
+                                                                        @click="openRequirementForm(doc.reqKey)"
+                                                                    >
+                                                                        Encode TIN
+                                                                    </button>
+                                                                </template>
+                                                            </div>
+                                                        </template>
+                                                    </div>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </template>
+
+                        <div class="pl-permits-empty" x-show="filteredApplicablePermits.length === 0" x-cloak>
+                            <p class="m-0" x-show="applicablePermits.length === 0">No permits are marked applicable for this dealership.</p>
+                            <p class="m-0" x-show="applicablePermits.length > 0">
+                                No applicable permits match the current filter or search.
+                                <button
+                                    type="button"
+                                    class="pl-restore-btn ml-1"
+                                    @click="permitFilter = 'all'; permitSearch = ''"
+                                >
+                                    Reset filters
+                                </button>
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="pl-permits-panel-footer">
+                        <span class="pl-proto-num" x-text="`Showing ${filteredApplicablePermits.length} of ${applicablePermits.length} applicable permits for ${dealer.dealer_name}`"></span>
+                        <button
+                            type="button"
+                            class="pl-restore-btn"
+                            x-show="permitFilter !== 'all' || permitSearch.trim() !== ''"
+                            @click="permitFilter = 'all'; permitSearch = ''"
+                            x-cloak
+                        >
+                            Clear filters
+                        </button>
+                    </div>
+                </section>
+            </div>
+        @else
+        <a class="ui-link" href="{{ route('permits-licenses.dealer-compliance.show', ['dealerKey' => $dealerKey, 'back' => $backUrl]) }}">Back to applicable permits</a>
         <x-ui.sticky-stepper
             class="permit-stepper"
             heading="Business Permit Requirements"
@@ -195,6 +705,9 @@
                     <span x-show="getStepStatus('prerequisites') === 'incomplete'" x-cloak>
                         <x-ui.badge variant="in-progress" size="sm" :dot="true">Needs Attention</x-ui.badge>
                     </span>
+                    <span x-show="getStepStatus('prerequisites') !== 'completed' && getStepStatus('prerequisites') !== 'incomplete'" x-cloak>
+                        <x-ui.badge variant="pending" size="sm" :dot="true">Pending</x-ui.badge>
+                    </span>
                 </x-slot:actions>
 
                 <div class="dd-repo-list" role="list" aria-label="DND prerequisite documents">
@@ -225,11 +738,6 @@
                             </div>
 
                             <div class="dd-repo-row-actions">
-                                <span
-                                    class="ui-badge ui-badge-sm"
-                                    :class="doc.status === 'Available' ? 'ui-badge-resolved' : 'ui-badge-pending'"
-                                    x-text="doc.status === 'Available' ? 'On File' : 'Pending'"
-                                ></span>
                                 <template x-if="doc.status === 'Available'">
                                     <button
                                         type="button"
@@ -267,41 +775,15 @@
                     </x-slot:icon>
 
                     <x-slot:actions>
-                        <div class="grid gap-2">
-                            @foreach ($section['items'] as $item)
-                                @php
-                                    $reqKey = $item['key'];
-                                @endphp
-                                <div class="flex flex-wrap items-center gap-2" role="group" aria-label="{{ $item['title'] }}">
-                                    @if ($multipleItems)
-                                        <span id="part-{{ $reqKey }}-heading" class="pl-permit-item-label">{{ $item['title'] }}</span>
-                                    @endif
-                                    @if ($item['optionalizable'])
-                                        <span
-                                            class="ui-badge ui-badge-sm"
-                                            :class="isBpOptional('{{ $reqKey }}') ? 'ui-badge-neutral' : 'ui-badge-info'"
-                                            x-text="isBpOptional('{{ $reqKey }}') ? 'Optional' : 'Required'"
-                                        ></span>
-                                        <x-ui.button
-                                            type="button"
-                                            variant="ghost"
-                                            size="sm"
-                                            @click="toggleBpOptional('{{ $reqKey }}')"
-                                        >
-                                            <span x-text="isBpOptional('{{ $reqKey }}') ? 'Set Required' : 'Mark Optional'"></span>
-                                        </x-ui.button>
-                                    @else
-                                        <span class="ui-badge ui-badge-denied ui-badge-sm">Mandatory for BP</span>
-                                    @endif
-
-                                    <span
-                                        class="ui-badge ui-badge-sm"
-                                        :class="dealer.requirements?.['{{ $reqKey }}']?.status === 'Completed' ? 'ui-badge-resolved' : 'ui-badge-pending'"
-                                        x-text="dealer.requirements?.['{{ $reqKey }}']?.status || 'Pending'"
-                                    ></span>
-                                </div>
-                            @endforeach
-                        </div>
+                        <span x-show="getStepStatus('{{ $section['id'] }}') === 'completed'" x-cloak>
+                            <x-ui.badge variant="resolved" size="sm" :dot="true">Completed</x-ui.badge>
+                        </span>
+                        <span x-show="getStepStatus('{{ $section['id'] }}') === 'incomplete'" x-cloak>
+                            <x-ui.badge variant="in-progress" size="sm" :dot="true">Needs Attention</x-ui.badge>
+                        </span>
+                        <span x-show="getStepStatus('{{ $section['id'] }}') !== 'completed' && getStepStatus('{{ $section['id'] }}') !== 'incomplete'" x-cloak>
+                            <x-ui.badge variant="pending" size="sm" :dot="true">Pending</x-ui.badge>
+                        </span>
                     </x-slot:actions>
 
                     <div class="dd-parts-stack">
@@ -313,7 +795,7 @@
                                 $validityId = 'permit-validity-'.$reqKey;
                                 $fileId = 'permit-document-'.$reqKey;
                             @endphp
-                            <section class="dd-part" aria-labelledby="{{ $multipleItems ? 'part-'.$reqKey : $section['id'] }}-heading">
+                            <section class="dd-part" @if ($multipleItems) aria-label="{{ $item['title'] }}" @else aria-labelledby="{{ $section['id'] }}-heading" @endif>
                                 <template x-if="inlineRequirements['{{ $reqKey }}']">
                                     <form
                                         class="grid gap-4"
@@ -337,22 +819,8 @@
                                             </div>
 
                                             @if ($requirement['has_expiry'])
-                                                <div class="ui-field" x-data="{ get validity() { return validityFor('{{ $reqKey }}', draft.validityDate); } }">
-                                                    <div class="dd-field-label-row">
-                                                        <label for="{{ $validityId }}" class="ui-field-label">Validity / Expiry Date</label>
-                                                        <span
-                                                            class="ui-badge ui-badge-sm pl-proto-num"
-                                                            :class="{
-                                                                'ui-badge-denied': validity.badgeVariant === 'danger',
-                                                                'ui-badge-in-progress': validity.badgeVariant === 'in-progress',
-                                                                'ui-badge-resolved': validity.badgeVariant === 'resolved',
-                                                                'ui-badge-neutral': validity.badgeVariant === 'neutral',
-                                                            }"
-                                                            x-show="validity.code !== 'not_recorded'"
-                                                            x-text="validity.label"
-                                                            x-cloak
-                                                        ></span>
-                                                    </div>
+                                                <div class="ui-field">
+                                                    <label for="{{ $validityId }}" class="ui-field-label">Validity / Expiry Date</label>
                                                     <x-ui.input
                                                         :id="$validityId"
                                                         type="date"
@@ -393,6 +861,16 @@
 
                                         <p class="ui-field-error" role="alert" x-show="draft.generalError" x-text="draft.generalError" x-cloak></p>
                                         <div class="flex flex-wrap items-center justify-end gap-2">
+                                            @if ($item['optionalizable'])
+                                                <x-ui.button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    @click="toggleBpOptional('{{ $reqKey }}')"
+                                                >
+                                                    <span x-text="isBpOptional('{{ $reqKey }}') ? 'Set Required' : 'Mark Optional'"></span>
+                                                </x-ui.button>
+                                            @endif
                                             <x-ui.button type="button" variant="secondary" size="sm" @click="openRequirementForm('{{ $reqKey }}')">
                                                 Requirement details
                                             </x-ui.button>
@@ -406,6 +884,7 @@
             @endforeach
         </div>
 
+        @endif
         @include('permits-licenses.prototype.dealer-compliance.partials.requirement-dialogs')
 
         <x-ui.dialog

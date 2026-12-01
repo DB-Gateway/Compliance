@@ -24,14 +24,6 @@
     </x-slot:actions>
 
     <div class="dd-parts-stack">
-        <details class="text-sm" x-show="remainingDocumentMilestones.length" x-cloak>
-            <summary class="cursor-pointer font-semibold">Remaining document requirements</summary>
-            <ul class="mt-1 list-disc space-y-1 pl-5">
-                <template x-for="milestone in remainingDocumentMilestones" :key="milestone">
-                    <li x-text="milestone"></li>
-                </template>
-            </ul>
-        </details>
         <section class="dd-part" aria-labelledby="part-a-business-plan">
             <div class="dd-part-head">
                 <h3 id="part-a-business-plan" class="dd-part-title">Part A. Business Plan</h3>

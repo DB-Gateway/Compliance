@@ -26,33 +26,7 @@
         @include('permits-licenses.prototype.partials.prototype-shell')
 
         {{-- Filters Panel (No Create Dealer button Ã¢â‚¬â€ DND owns dealership master records) --}}
-        <x-ui.panel
-            title="Dealership Compliance Directory"
-            subtitle="Locate authorized dealerships across all areas, inspect applicable permit obligations, and resolve expiring or pending requirements. Master records are maintained by DND."
-            footer-class="ui-panel-footer-compact"
-        >
-            <x-slot:icon><x-icons.shield width="17" height="17" /></x-slot:icon>
-            <x-slot:actions>
-                <div class="pl-proto-tabs" role="tablist" aria-label="Compliance status queues">
-                    <button type="button" role="tab" class="pl-proto-tab" :class="{ 'is-active': queue === 'all' }" :aria-selected="queue === 'all'" @click="setQueue('all')">
-                        <span>All</span>
-                        <span class="pl-proto-tab-count" x-text="queueCounts.all"></span>
-                    </button>
-                    <button type="button" role="tab" class="pl-proto-tab" :class="{ 'is-active': queue === 'pending' }" :aria-selected="queue === 'pending'" @click="setQueue('pending')">
-                        <span>Pending</span>
-                        <span class="pl-proto-tab-count" x-text="queueCounts.pending"></span>
-                    </button>
-                    <button type="button" role="tab" class="pl-proto-tab" :class="{ 'is-active': queue === 'expiring' }" :aria-selected="queue === 'expiring'" @click="setQueue('expiring')">
-                        <span>Expiring</span>
-                        <span class="pl-proto-tab-count" x-text="queueCounts.expiring"></span>
-                    </button>
-                    <button type="button" role="tab" class="pl-proto-tab" :class="{ 'is-active': queue === 'expired' }" :aria-selected="queue === 'expired'" @click="setQueue('expired')">
-                        <span>Expired</span>
-                        <span class="pl-proto-tab-count" x-text="queueCounts.expired"></span>
-                    </button>
-                </div>
-            </x-slot:actions>
-
+        <x-ui.panel>
             <form @submit.prevent class="grid gap-3 sm:grid-cols-2 lg:grid-cols-6" aria-label="Filter dealer compliance records">
                 <x-ui.field label="Search Dealerships" for="pl-dc-search" class="sm:col-span-2">
                     <div class="relative">
@@ -150,7 +124,7 @@
             </x-slot:head>
 
             <template x-for="dealer in filteredDealers" :key="dealer.key">
-                <tr>
+                <tr class="cursor-pointer" :data-row-href="detailUrl(dealer)">
                     <td data-label="Dealership &amp; Ref">
                         <div class="min-w-0 flex-1">
                             <div class="font-bold text-[var(--ui-ink-strong)]" x-text="dealer.dealer_name"></div>
@@ -204,7 +178,7 @@
                             class="ui-btn ui-btn-sm"
                             :class="dealer.metrics.expiredCount > 0 ? 'ui-btn-primary' : 'ui-btn-secondary'"
                         >
-                            <span class="ui-btn-label">View Compliance</span>
+                            <span class="ui-btn-label">View permits</span>
                         </a>
                     </td>
                 </tr>

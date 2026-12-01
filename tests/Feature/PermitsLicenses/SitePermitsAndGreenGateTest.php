@@ -218,19 +218,28 @@ class SitePermitsAndGreenGateTest extends TestCase
             'lease_reference_address' => '1520 Paz St., Paco, Manila 1007',
         ]);
 
-        // Upload BFP FSIC with material mismatch (different street/barangay)
+        // A site edit commits after the upload request has bound its site.
+        $printed = $site->lease_reference_address;
+        $current = '1520 Old Otis Rd., Brgy. 831, Manila 1007';
+        Site::retrieved(function (Site $bound) use ($site, $printed, $current): void {
+            if ($bound->is($site) && $bound->lease_reference_address === $printed) {
+                Site::whereKey($site->id)->update(['lease_reference_address' => $current]);
+            }
+        });
+
         $this->actingAs($uploader)
             ->post(route('permits-licenses.sites.permits.store', $site), [
                 'permit_type' => SitePermit::TYPE_BFP_FSIC,
                 'permit_number' => 'FSIC-2026-01',
                 'expiry_date' => now('Asia/Manila')->addMonths(9)->toDateString(),
-                'printed_address' => '1520 Old Otis Rd., Brgy. 831, Manila 1007',
+                'printed_address' => $printed,
                 'permit_file' => UploadedFile::fake()->create('fsic.pdf', 100, 'application/pdf'),
             ])
             ->assertRedirect()
             ->assertSessionHas('warning');
 
         $bfp = $site->currentPermit(SitePermit::TYPE_BFP_FSIC);
+        $this->assertSame($current, $bfp->compared_reference_address);
         $this->assertSame(SitePermit::ADDRESS_MATERIAL_MISMATCH, $bfp->address_check_status);
 
         $eval = app(GreenPrerequisiteEvaluator::class)->evaluate($site->fresh());
@@ -252,5 +261,13 @@ class SitePermitsAndGreenGateTest extends TestCase
         $evalAfter = app(GreenPrerequisiteEvaluator::class)->evaluate($site->fresh());
         $this->assertSame('valid', $evalAfter['items'][SitePermit::TYPE_BFP_FSIC]['status']);
         $this->assertTrue($evalAfter['items'][SitePermit::TYPE_BFP_FSIC]['passes_gate']);
+
+        $repair = require database_path('migrations/2026_12_01_000002_recheck_current_site_permit_addresses.php');
+        $repair->up();
+        $this->assertSame($reviewer->id, $bfp->fresh()->address_reviewed_by);
+        $bfp->update(['compared_reference_address' => $printed]);
+        $repair->up();
+        $this->assertSame(SitePermit::ADDRESS_MATERIAL_MISMATCH, $bfp->fresh()->address_check_status);
+        $this->assertNull($bfp->fresh()->address_reviewed_by);
     }
 }

@@ -1,0 +1,65 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class SiteLease extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'site_id',
+        'lease_contract_file_id',
+        'tax_declaration_file_id',
+        'rpt_file_id',
+        'site_plan_file_id',
+        'site_address',
+        'lot_area',
+        'city',
+        'region',
+        'start_date',
+        'end_date',
+        'monthly_rent',
+        'annual_escalation',
+        'renewal_intent',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'lot_area' => 'decimal:2',
+            'start_date' => 'date',
+            'end_date' => 'date',
+            'monthly_rent' => 'decimal:2',
+            'annual_escalation' => 'decimal:2',
+        ];
+    }
+
+    public function site(): BelongsTo
+    {
+        return $this->belongsTo(Site::class);
+    }
+
+    public function leaseContractFile(): BelongsTo
+    {
+        return $this->belongsTo(SiteFile::class, 'lease_contract_file_id');
+    }
+
+    public function taxDeclarationFile(): BelongsTo
+    {
+        return $this->belongsTo(SiteFile::class, 'tax_declaration_file_id');
+    }
+
+    public function rptFile(): BelongsTo
+    {
+        return $this->belongsTo(SiteFile::class, 'rpt_file_id');
+    }
+
+    public function sitePlanFile(): BelongsTo
+    {
+        return $this->belongsTo(SiteFile::class, 'site_plan_file_id');
+    }
+}

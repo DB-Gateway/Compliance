@@ -8,6 +8,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
             sec_registrations: [],
             gis_records: [],
         },
+        companyDocumentsByCompany: config.companyDocumentsByCompany || {},
+        dealerApplicationId: config.dealerApplicationId || null,
         storeUrl: config.storeUrl || '',
         companyStoreUrl: config.companyStoreUrl || '',
         cancelUrl: config.cancelUrl || '/dnd/dealer-development',
@@ -175,8 +177,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
         newCompanyError: '',
         isSavingCompany: false,
 
-        // Uploaded file preview modal state (in-session blob URLs keyed by inputId)
-        uploadedFileRegistry: {},
+        // Uploaded file preview modal state (in-session blob URLs or server download URLs keyed by inputId)
+        uploadedFileRegistry: config.initialFiles || {},
         uploadedFilePreview: {
             inputId: '',
             title: '',
@@ -730,10 +732,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         get corporateDocumentsList() {
-            const fs = this.companyDocs.financial_statements?.[0];
-            const vat = this.companyDocs.vat_registrations?.[0];
-            const sec = this.companyDocs.sec_registrations?.[0];
-            const gis = this.companyDocs.gis_records?.[0];
+            const scoped = (this.companyId && this.companyDocumentsByCompany?.[this.companyId]) || null;
+            const fs = scoped?.financial_statements?.[0] || this.companyDocs.financial_statements?.[0];
+            const vat = scoped?.vat_registrations?.[0] || this.companyDocs.vat_registrations?.[0];
+            const sec = scoped?.sec_registrations?.[0] || this.companyDocs.sec_registrations?.[0];
+            const gis = scoped?.gis_records?.[0] || this.companyDocs.gis_records?.[0];
 
             return [
                 {
@@ -1211,7 +1214,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
         registerUploadedFile(inputId, file) {
             if (!inputId || !file) return;
             const existing = this.uploadedFileRegistry[inputId];
-            if (existing?.url) {
+            if (existing?.url && existing.isObjectUrl) {
                 URL.revokeObjectURL(existing.url);
             }
             this.uploadedFileRegistry[inputId] = {
@@ -1219,13 +1222,15 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 type: file.type || '',
                 size: file.size,
                 url: URL.createObjectURL(file),
+                isObjectUrl: true,
+                file,
             };
         },
 
         revokeUploadedFile(inputId) {
             if (!inputId) return;
             const existing = this.uploadedFileRegistry[inputId];
-            if (existing?.url) {
+            if (existing?.url && existing.isObjectUrl) {
                 URL.revokeObjectURL(existing.url);
             }
             delete this.uploadedFileRegistry[inputId];
@@ -1799,27 +1804,35 @@ export function registerDealerDevelopmentEntry(Alpine) {
             ));
 
             try {
+                const formData = new FormData();
+                formData.append('payload', JSON.stringify({
+                    submit_action: action,
+                    section,
+                    company_id: this.companyId,
+                    company_name: this.companyName.trim(),
+                    dealer_name: this.dealerName.trim(),
+                    proposed_location: this.proposedLocation.trim(),
+                    facility_classification: this.facilityClassification.trim(),
+                    facility_type: this.facilityType.trim(),
+                    documents: this.documents,
+                    lease: this.lease,
+                    project_plan: this.projectPlan,
+                    status_changed_at: this.statusChangedAt,
+                }));
+
+                for (const [inputId, entry] of Object.entries(this.uploadedFileRegistry)) {
+                    if (entry?.file instanceof File) {
+                        formData.append(`files[${inputId}]`, entry.file);
+                    }
+                }
+
                 const response = await fetch(this.storeUrl, {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json',
                         Accept: 'application/json',
                         'X-CSRF-TOKEN': this.csrfToken,
                     },
-                    body: JSON.stringify({
-                        submit_action: action,
-                        section,
-                        company_id: this.companyId,
-                        company_name: this.companyName.trim(),
-                        dealer_name: this.dealerName.trim(),
-                        proposed_location: this.proposedLocation.trim(),
-                        facility_classification: this.facilityClassification.trim(),
-                        facility_type: this.facilityType.trim(),
-                        documents: this.documents,
-                        lease: this.lease,
-                        project_plan: this.projectPlan,
-                        status_changed_at: this.statusChangedAt,
-                    }),
+                    body: formData,
                 });
 
                 const payload = await response.json().catch(() => ({}));
@@ -1891,6 +1904,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         return;
                     }
                     this.dealerInfoVisited = true;
+                    this.openSections['dealer-information'] = true;
                     this.errors.company_name = payload.errors.company_name?.[0] || '';
                     this.errors.dealer_name = payload.errors.dealer_name?.[0] || '';
                     this.errors.proposed_location = payload.errors.proposed_location?.[0] || '';
@@ -1908,6 +1922,24 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 this.recordStatus = payload.status || (action === 'draft' ? 'draft' : 'in_progress');
                 this.savedAt = payload.saved_at || null;
                 this.isDirty = false;
+                if (payload.dealer_application_id) {
+                    this.dealerApplicationId = payload.dealer_application_id;
+                }
+                if (payload.update_url) {
+                    this.storeUrl = payload.update_url;
+                }
+                if (payload.edit_url && window.location.pathname.endsWith('/create')) {
+                    window.history.replaceState({}, '', payload.edit_url);
+                }
+                if (payload.files && typeof payload.files === 'object') {
+                    for (const [inputId, fileMeta] of Object.entries(payload.files)) {
+                        const prev = this.uploadedFileRegistry[inputId];
+                        if (prev?.isObjectUrl && prev.url) {
+                            URL.revokeObjectURL(prev.url);
+                        }
+                        this.uploadedFileRegistry[inputId] = fileMeta;
+                    }
+                }
                 for (const [group, date] of Object.entries(payload.document_dates || {})) {
                     const fields = config.statusDates[group];
                     const value = submittedStatuses[group];

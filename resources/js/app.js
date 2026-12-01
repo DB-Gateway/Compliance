@@ -1,6 +1,7 @@
 import './bootstrap';
 import { initUiDialogs } from './ui/dialog';
 import { initPageFilters } from './ui/page-filters';
+import { initClickableRows } from './ui/clickable-rows';
 import { registerDealerDevelopmentEntry } from './ui/dealer-development-entry';
 import { registerPermitsLicensesPrototype } from './ui/permits-licenses-prototype';
 
@@ -13,3 +14,4 @@ registerPermitsLicensesPrototype(Alpine);
 Alpine.start();
 initUiDialogs();
 initPageFilters();
+initClickableRows();

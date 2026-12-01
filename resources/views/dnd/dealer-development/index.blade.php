@@ -139,8 +139,9 @@
                     @php
                         $badgeVariant = $statusBadgeVariant[$entry['status']] ?? 'neutral';
                         $statusLabel = $statusOptions[$entry['status']] ?? ucfirst(str_replace('_', ' ', $entry['status']));
+                        $rowUrl = $entry['edit_url'] ?? route('dnd.dealer-development.create');
                     @endphp
-                    <tr>
+                    <tr class="dd-clickable-row" data-row-href="{{ $rowUrl }}" tabindex="0">
                         <td data-label="Reference" class="dd-ref-col">
                             <span class="ui-table-ref">{{ $entry['reference'] }}</span>
                             @if ($entry['is_session_draft'])
@@ -152,9 +153,6 @@
                             <div class="dd-dealer-cell">
                                 <span class="dd-dealer-name">{{ $entry['dealer_name'] }}</span>
                                 <span class="dd-dealer-company" title="{{ $entry['company_name'] }}">{{ $entry['company_name'] }}</span>
-                                @if ($entry['company_address'] !== '')
-                                    <span class="dd-dealer-address" title="{{ $entry['company_address'] }}">{{ $entry['company_address'] }}</span>
-                                @endif
                             </div>
                         </td>
 
@@ -192,7 +190,7 @@
 
                         <td data-label="Actions" class="dd-col-actions">
                             <x-ui.button
-                                :href="route('dnd.dealer-development.create')"
+                                :href="$rowUrl"
                                 variant="{{ $entry['is_session_draft'] ? 'primary' : 'secondary' }}"
                                 size="sm"
                             >

@@ -254,7 +254,7 @@
             <x-ui.button type="button" variant="secondary" data-dialog-close>Cancel</x-ui.button>
             <x-ui.button type="button" variant="secondary" @click="saveRequirement('draft')">
                 <x-slot:icon><x-icons.save width="14" height="14" /></x-slot:icon>
-                <span>Save Draft (Pending)</span>
+                <span>Save Draft (Incomplete)</span>
             </x-ui.button>
             <x-ui.button type="submit" variant="primary">
                 <x-slot:icon><x-icons.check width="14" height="14" /></x-slot:icon>

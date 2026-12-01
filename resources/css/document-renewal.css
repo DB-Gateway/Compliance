@@ -1,0 +1,452 @@
+/* GW-CMS Document Renewal Page — Single-Viewport Desktop Fit, Zero Clutter */
+
+.dr-page {
+    max-width: 1120px;
+    margin: 0 auto;
+    display: grid;
+    gap: 14px;
+}
+
+.dr-overview {
+    display: grid;
+    gap: 4px;
+    overflow-wrap: anywhere;
+}
+
+.dr-overview h1 {
+    margin: 0;
+    color: var(--ui-ink-strong);
+    font-size: clamp(1.125rem, 2vw, var(--ui-type-page-title));
+    font-weight: 800;
+    line-height: 1.3;
+}
+
+.dr-overview p {
+    margin: 0;
+    color: var(--ui-ink-muted);
+    font-size: var(--ui-type-body);
+    line-height: 1.45;
+}
+
+/* Remove extra bottom margin on existing <x-ui.alert> inside dr-page grid */
+.dr-page .dr-alert {
+    margin-bottom: 0;
+    padding: 10px 14px;
+}
+
+/* Equal-height two-column grid fitted to desktop viewport */
+.dr-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+    gap: 18px;
+    align-items: stretch;
+}
+
+@media (max-width: 960px) {
+    .dr-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.dr-panel {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.dr-panel .ui-panel-header {
+    padding: 13px 18px;
+}
+
+.dr-panel .ui-panel-body {
+    padding: 16px 18px;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+}
+
+/* Compact Document File Row — full readable filename */
+.dr-file-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--ui-border);
+    background: var(--ui-surface-subtle);
+}
+
+.dr-doc-thumb {
+    flex: 0 0 42px;
+    width: 42px;
+    height: 48px;
+    border-radius: 7px;
+    border: 1px solid var(--ui-border-strong);
+    background: var(--ui-surface);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    box-shadow: 0 1px 4px rgba(11, 36, 71, 0.05);
+}
+
+.dr-doc-thumb-tag {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--ui-crimson-500);
+    color: #ffffff;
+    font-size: 0.5625rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+}
+
+.dr-doc-thumb-lines {
+    width: 22px;
+    display: grid;
+    gap: 3px;
+}
+
+.dr-doc-thumb-lines span {
+    display: block;
+    height: 2.5px;
+    border-radius: 999px;
+    background: var(--ui-border-strong);
+}
+
+.dr-doc-thumb-lines span:last-child {
+    width: 68%;
+}
+
+.dr-file-body {
+    min-width: 160px;
+    flex: 1 1 180px;
+    display: grid;
+    gap: 2px;
+}
+
+.dr-file-name {
+    margin: 0;
+    font-size: 0.84rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--ui-ink-strong);
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.dr-file-meta {
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--ui-ink-muted);
+}
+
+.dr-file-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+}
+
+.dr-btn-view {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: var(--ui-radius-sm);
+    border: 1px solid rgba(36, 107, 253, 0.25);
+    background: var(--ui-cobalt-soft);
+    color: var(--ui-cobalt-700);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.dr-btn-view:hover {
+    background: #dfeaff;
+    border-color: rgba(20, 87, 219, 0.45);
+}
+
+.dr-btn-view:focus-visible {
+    outline: 2px solid var(--ui-focus-outline);
+    outline-offset: 2px;
+}
+
+/* Compact 2x2 Essential Info Grid */
+.dr-info-grid {
+    margin: 14px 0 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 18px;
+}
+
+@media (max-width: 560px) {
+    .dr-info-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+    }
+}
+
+.dr-info-item dt {
+    margin: 0;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--ui-ink-subtle);
+}
+
+.dr-info-item dd {
+    margin: 3px 0 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--ui-ink-strong);
+}
+
+.dr-info-item dd.is-danger {
+    color: var(--ui-crimson-500);
+    font-weight: 700;
+}
+
+.dr-info-item dd.is-warning {
+    color: var(--ui-status-current);
+    font-weight: 700;
+}
+
+.dr-info-item dd.is-success {
+    color: var(--ui-status-done);
+    font-weight: 700;
+}
+
+/* Compact Prerequisites List inside Current Document Panel */
+.dr-prereq-section {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ui-divider);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1 1 auto;
+}
+
+.dr-prereq-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.dr-prereq-heading {
+    margin: 0;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--ui-ink-muted);
+}
+
+.dr-prereq-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--ui-border);
+    border-radius: 9px;
+    background: var(--ui-surface-subtle);
+    overflow: hidden;
+}
+
+.dr-prereq-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 11px;
+    border-bottom: 1px solid var(--ui-divider);
+}
+
+.dr-prereq-item:last-child {
+    border-bottom: 0;
+}
+
+.dr-prereq-item.is-needed {
+    background: var(--ui-crimson-soft);
+}
+
+.dr-prereq-icon {
+    flex: 0 0 auto;
+    display: inline-flex;
+}
+
+.dr-prereq-icon.is-ready {
+    color: var(--ui-status-done);
+}
+
+.dr-prereq-icon.is-needed {
+    color: var(--ui-crimson-500);
+}
+
+.dr-prereq-icon.is-required {
+    color: var(--ui-ink-muted);
+}
+
+.dr-prereq-main {
+    min-width: 0;
+    flex: 1 1 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+}
+
+.dr-prereq-title {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--ui-ink-strong);
+}
+
+.dr-prereq-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--ui-cobalt-700);
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.dr-prereq-link:hover {
+    text-decoration: underline;
+}
+
+.dr-prereq-badge {
+    flex: 0 0 auto;
+}
+
+/* Right Panel: Inline Renew Document Form */
+.dr-renew-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    flex: 1 1 auto;
+}
+
+.dr-blocker-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 10px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--ui-crimson-border);
+    background: var(--ui-crimson-soft);
+}
+
+.dr-blocker-text {
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--ui-crimson-700);
+}
+
+/* Compact Accessible Upload Box */
+.dr-upload-box {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    padding: 14px 12px;
+    border-radius: 9px;
+    border: 1.5px dashed var(--ui-input-border);
+    background: var(--ui-surface-subtle);
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.dr-upload-box:hover {
+    border-color: var(--ui-cobalt-600);
+    background: var(--ui-cobalt-soft);
+}
+
+.dr-upload-box.has-file {
+    border-style: solid;
+    border-color: var(--ui-status-done-accent);
+    background: var(--ui-status-done-bg);
+}
+
+.dr-upload-box.is-disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
+.dr-upload-box input[type="file"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+}
+
+.dr-upload-title {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--ui-ink-strong);
+    overflow-wrap: anywhere;
+}
+
+.dr-upload-sub {
+    font-size: 0.75rem;
+    color: var(--ui-ink-muted);
+}
+
+/* Primary Renew Action Pinned at Bottom of Renew Panel */
+.dr-action-area {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--ui-divider);
+}
+
+.dr-action-btn {
+    min-height: 44px;
+    font-size: 0.9375rem;
+    font-weight: 600;
+}
+
+.dr-action-btn[disabled] {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+/* Inline PDF / Image Viewer inside Dialog */
+.dr-preview-frame-wrap {
+    border-radius: 10px;
+    border: 1px solid var(--ui-border);
+    overflow: hidden;
+    background: #f1f5f9;
+}
+
+.dr-pdf-frame {
+    display: block;
+    width: 100%;
+    height: min(68vh, 620px);
+    border: 0;
+    background: #ffffff;
+}
+
+.dr-image-preview {
+    display: block;
+    max-width: 100%;
+    max-height: min(68vh, 620px);
+    margin: 0 auto;
+}

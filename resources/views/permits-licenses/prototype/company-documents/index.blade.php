@@ -25,290 +25,365 @@
     >
         @include('permits-licenses.prototype.partials.prototype-shell')
 
-        {{-- Filters & Scope Panel (No Create Company button Ã¢â‚¬â€ DND owns legal company registry) --}}
-        <x-ui.panel
-            title="Registered Legal Companies"
-            subtitle="Maintain VAT Registration (2303), SEC Registration, and General Information Sheet (GIS) for authorized DND downloads. Companies are registered by DND."
-            footer-class="ui-panel-footer-compact"
-        >
-            <x-slot:icon><x-icons.scroll-text width="17" height="17" /></x-slot:icon>
-            <x-slot:actions>
-                <div class="pl-proto-tabs" role="tablist" aria-label="Company registry scope">
-                    <button
-                        type="button"
-                        role="tab"
-                        class="pl-proto-tab"
-                        :class="{ 'is-active': scope === 'active' }"
-                        :aria-selected="scope === 'active'"
-                        @click="setScope('active')"
-                    >
-                        <span>Active Companies</span>
-                        <span class="pl-proto-tab-count" x-text="activeCount"></span>
-                    </button>
-                    <button
-                        type="button"
-                        role="tab"
-                        class="pl-proto-tab"
-                        :class="{ 'is-active': scope === 'archived' }"
-                        :aria-selected="scope === 'archived'"
-                        @click="setScope('archived')"
-                    >
-                        <span>Archived (Read-Only)</span>
-                        <span class="pl-proto-tab-count" x-text="archivedCount"></span>
-                    </button>
-                </div>
-            </x-slot:actions>
+        <section class="pl-fm-panel" aria-label="Company documents file manager">
+            {{-- Breadcrumb & Controls Header --}}
+            <div class="pl-fm-header">
+                <div class="pl-fm-breadcrumb-bar">
+                    <nav class="pl-fm-breadcrumbs" aria-label="Folder path">
+                        <template x-if="activeCompanyKey">
+                            <button
+                                type="button"
+                                class="pl-fm-back-btn"
+                                aria-label="Back to parent folder"
+                                @click="goBack()"
+                            >
+                                <x-icons.arrow-left width="15" height="15" />
+                            </button>
+                        </template>
 
-            <form @submit.prevent class="flex w-full flex-wrap items-end gap-3" aria-label="Filter company documents">
-                <x-ui.field label="Search Companies" for="pl-co-search" class="min-w-0 flex-[1_1_16rem]">
-                    <div class="relative">
-                        <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[var(--ui-ink-subtle)]" aria-hidden="true">
+                        <button
+                            type="button"
+                            class="pl-fm-crumb"
+                            :class="{ 'is-current': !activeCompanyKey }"
+                            :aria-current="!activeCompanyKey ? 'location' : false"
+                            @click="goRoot()"
+                        >
+                            <x-icons.folder width="16" height="16" />
+                            <span>Company Documents</span>
+                        </button>
+
+                        <template x-if="activeCompany">
+                            <span class="pl-fm-crumb-sep" aria-hidden="true">/</span>
+                        </template>
+
+                        <template x-if="activeCompany">
+                            <button
+                                type="button"
+                                class="pl-fm-crumb"
+                                :class="{ 'is-current': !activeCategoryKey }"
+                                :aria-current="!activeCategoryKey ? 'location' : false"
+                                @click="activeCategoryKey = null"
+                            >
+                                <span x-text="activeCompany.name"></span>
+                            </button>
+                        </template>
+
+                        <template x-if="activeCategory">
+                            <span class="pl-fm-crumb-sep" aria-hidden="true">/</span>
+                        </template>
+
+                        <template x-if="activeCategory">
+                            <span class="pl-fm-crumb is-current" aria-current="location" x-text="activeCategory.name"></span>
+                        </template>
+                    </nav>
+
+                    <div class="pl-fm-view-toggle" role="group" aria-label="View options">
+                        <button
+                            type="button"
+                            class="pl-fm-view-btn"
+                            :class="{ 'is-active': viewMode === 'grid' }"
+                            :aria-pressed="viewMode === 'grid'"
+                            aria-label="Grid view"
+                            title="Grid view"
+                            @click="viewMode = 'grid'"
+                        >
+                            <x-icons.layout-grid width="15" height="15" />
+                        </button>
+                        <button
+                            type="button"
+                            class="pl-fm-view-btn"
+                            :class="{ 'is-active': viewMode === 'list' }"
+                            :aria-pressed="viewMode === 'list'"
+                            aria-label="List view"
+                            title="List view"
+                            @click="viewMode = 'list'"
+                        >
+                            <x-icons.list width="15" height="15" />
+                        </button>
+                    </div>
+                </div>
+
+                <form @submit.prevent class="pl-fm-toolbar" aria-label="Search, filter, and sort company documents">
+                    <div class="pl-fm-search-wrap">
+                        <label for="pl-fm-search" class="sr-only">Search</label>
+                        <span class="pl-fm-search-icon" aria-hidden="true">
                             <x-icons.search width="15" height="15" />
                         </span>
                         <x-ui.input
-                            id="pl-co-search"
+                            id="pl-fm-search"
                             type="search"
                             x-model="search"
-                            @input="page = 1"
-                            placeholder="Legal company name, code, or address"
+                            x-bind:placeholder="activeCompany ? `Search folders or documents in ${activeCompany.code}...` : 'Search company folders or documents...'"
                             class="!pl-9"
                             x-bind:class="search.trim() !== '' ? 'ui-filter-control-active' : ''"
                         />
                     </div>
-                </x-ui.field>
 
-                <x-ui.field label="Document Type" for="pl-co-doc-type" class="min-w-0 flex-[1_1_13rem]">
-                    <x-ui.select
-                        id="pl-co-doc-type"
-                        x-model="documentType"
-                        @change="page = 1"
-                        x-bind:class="documentType !== '' ? 'ui-filter-control-active' : ''"
-                    >
-                        <option value="">All corporate documents (3)</option>
-                        <option value="vat_2303">VAT Registration (Form 2303)</option>
-                        <option value="sec_registration">SEC Registration</option>
-                        <option value="gis">General Information Sheet (GIS)</option>
-                    </x-ui.select>
-                </x-ui.field>
-
-                <x-ui.field label="Requirement Status" for="pl-co-status" class="min-w-0 flex-[1_1_11rem]">
-                    <x-ui.select
-                        id="pl-co-status"
-                        x-model="status"
-                        @change="page = 1"
-                        x-bind:class="status !== '' ? 'ui-filter-control-active' : ''"
-                    >
-                        <option value="">All statuses</option>
-                        <option value="Pending">Pending</option>
-                        <option value="Completed">Completed</option>
-                    </x-ui.select>
-                </x-ui.field>
-
-                <div class="flex flex-wrap items-center gap-2">
-                    <x-ui.button type="button" variant="secondary" @click="resetFilters()" x-bind:disabled="!hasActiveFilters">
-                        Reset
-                    </x-ui.button>
-                </div>
-            </form>
-
-            <x-slot:footer>
-                <div class="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-[var(--ui-ink-muted)]">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <span class="pl-proto-num">
-                            Showing <strong x-text="filteredCompanies.length"></strong> of <strong x-text="scopedCompanies.length"></strong>
-                            <span x-text="scope === 'archived' ? 'archived companies' : 'active companies'"></span>
-                        </span>
-                        <template x-if="search.trim() !== ''">
-                            <x-ui.badge variant="info" size="sm">
-                                Search Ã‚Â· <span x-text="search.trim()"></span>
-                            </x-ui.badge>
-                        </template>
-                        <template x-if="documentType !== ''">
-                            <x-ui.badge variant="info" size="sm">
-                                Type Ã‚Â· <span x-text="docTypes[documentType]?.short_label || documentType"></span>
-                            </x-ui.badge>
-                        </template>
-                        <template x-if="status !== ''">
-                            <x-ui.badge variant="info" size="sm">
-                                Status Ã‚Â· <span x-text="status"></span>
-                            </x-ui.badge>
-                        </template>
-                    </div>
-
-                    <label class="inline-flex cursor-pointer items-center gap-1.5 text-[11.5px] font-semibold text-[var(--ui-ink-subtle)]">
-                        <input type="checkbox" x-model="simulateEmptyRegistry" class="rounded border-slate-400">
-                        <span>Preview empty registry state</span>
-                    </label>
-                </div>
-            </x-slot:footer>
-        </x-ui.panel>
-
-        {{-- Responsive Company Documents Table --}}
-        <x-ui.table caption="Registered legal companies and corporate document availability">
-            <x-slot:toolbar>
-                <div class="dd-table-header-bar">
-                    <div class="dd-table-header-title-wrap">
-                        <h2 class="dd-table-header-title" x-text="scope === 'archived' ? 'Archived Legal Companies (Read-Only)' : 'Company Document Repository'"></h2>
-                        <span class="dd-table-count-pill pl-proto-num" x-text="`${filteredCompanies.length} ${filteredCompanies.length === 1 ? 'company' : 'companies'}`"></span>
-                    </div>
-                    <span class="text-xs text-[var(--ui-ink-subtle)]">
-                        Master records owned by DND Ã‚Â· Corporate files shared read-only with DND
-                    </span>
-                </div>
-            </x-slot:toolbar>
-
-            <x-slot:head>
-                <tr>
-                    <th scope="col">Code</th>
-                    <th scope="col">Legal Company &amp; Head Office</th>
-                    <th scope="col">VAT 2303</th>
-                    <th scope="col">SEC Reg</th>
-                    <th scope="col">GIS</th>
-                    <th scope="col">Overall</th>
-                    <th scope="col" class="text-right">Action</th>
-                </tr>
-            </x-slot:head>
-
-            <template x-for="company in paginatedCompanies" :key="company.key">
-                <tr>
-                    <td data-label="Code" class="whitespace-nowrap">
-                        <span class="ui-table-ref" x-text="company.code"></span>
-                        <div class="mt-1" x-show="!company.is_active" x-cloak>
-                            <x-ui.badge variant="closed" size="sm">Archived</x-ui.badge>
+                    <div class="pl-fm-controls">
+                        <div class="pl-fm-select-wrap">
+                            <label for="pl-fm-expiry" class="sr-only">Filter by expiry status</label>
+                            <x-ui.select
+                                id="pl-fm-expiry"
+                                x-model="expiryStatus"
+                                x-bind:class="expiryStatus !== '' ? 'ui-filter-control-active' : ''"
+                            >
+                                <option value="">Expiry: All</option>
+                                <option value="expired">Expired</option>
+                                <option value="expiring_soon">Expiring Soon</option>
+                                <option value="valid">Valid</option>
+                                <option value="no_expiry">No Expiry</option>
+                            </x-ui.select>
                         </div>
-                    </td>
 
-                    <td data-label="Legal Company &amp; Head Office">
-                        <div class="min-w-0 flex-1">
-                            <div class="font-bold text-[var(--ui-ink-strong)]" x-text="company.legal_name"></div>
-                            <div class="mt-0.5 text-xs text-[var(--ui-ink-muted)]" x-text="company.legal_address"></div>
-                            <div class="mt-1 flex flex-wrap items-center justify-end gap-1.5 text-[11px] text-[var(--ui-ink-subtle)] sm:justify-start">
-                                <span x-text="company.linked_dealers_count === 1 ? '1 linked dealership' : `${company.linked_dealers_count} linked dealerships`"></span>
-                                <template x-if="companyHasUnavailableFile(company)">
-                                    <x-ui.badge variant="danger" size="sm">File unavailable</x-ui.badge>
+                        <div class="pl-fm-select-wrap" x-show="!activeCategoryKey">
+                            <label for="pl-fm-category" class="sr-only">Filter by document category</label>
+                            <x-ui.select
+                                id="pl-fm-category"
+                                x-model="category"
+                                x-bind:class="category !== '' ? 'ui-filter-control-active' : ''"
+                            >
+                                <option value="">Category: All</option>
+                                <option value="corporate">Corporate Documents</option>
+                                <option value="business_local">Business &amp; Local Permits</option>
+                                <option value="dti_insurance">DTI &amp; Insurance</option>
+                                <option value="bir_denr">BIR &amp; DENR</option>
+                            </x-ui.select>
+                        </div>
+
+                        <div class="pl-fm-select-wrap">
+                            <label for="pl-fm-sort" class="sr-only">Sort items</label>
+                            <x-ui.select id="pl-fm-sort" x-model="sortBy">
+                                <option value="name_asc">Sort: Name (A–Z)</option>
+                                <option value="name_desc">Sort: Name (Z–A)</option>
+                                <option value="urgency">Sort: Expiry Urgency</option>
+                                <option value="expiry_asc">Sort: Nearest Expiry</option>
+                                <option value="updated_desc">Sort: Recently Updated</option>
+                            </x-ui.select>
+                        </div>
+
+                        <template x-if="hasActiveFilters">
+                            <x-ui.button type="button" variant="secondary" size="sm" @click="resetFilters()">
+                                Reset
+                            </x-ui.button>
+                        </template>
+                    </div>
+                </form>
+            </div>
+
+            {{-- File Manager Content Area --}}
+            <div class="pl-fm-body">
+                {{-- LEVEL 1: Root Company Folders --}}
+                <template x-if="!activeCompanyKey">
+                    <div>
+                        <div
+                            x-show="filteredCompanyFolders.length > 0"
+                            :class="viewMode === 'grid' ? 'pl-fm-folder-grid' : 'pl-fm-folder-list'"
+                            role="list"
+                            aria-label="Company folders"
+                        >
+                            <template x-for="company in filteredCompanyFolders" :key="company.key">
+                                <button
+                                    type="button"
+                                    role="listitem"
+                                    :class="viewMode === 'grid' ? 'pl-fm-folder-tile' : 'pl-fm-folder-row'"
+                                    @click="openCompany(company.key)"
+                                >
+                                    <span class="pl-fm-folder-icon" aria-hidden="true">
+                                        <x-icons.folder width="36" height="36" />
+                                    </span>
+                                    <span class="pl-fm-folder-name" x-text="company.name"></span>
+                                </button>
+                            </template>
+                        </div>
+
+                        <div x-show="filteredCompanyFolders.length === 0" x-cloak class="pl-fm-empty">
+                            <p class="pl-fm-empty-title">No company folders match your current search or filters.</p>
+                            <x-ui.button type="button" variant="secondary" size="sm" @click="resetFilters()">
+                                Reset Filters
+                            </x-ui.button>
+                        </div>
+                    </div>
+                </template>
+
+                {{-- LEVEL 2 & 3: Inside Company Folder (Document Category Folders + Listed Documents) --}}
+                <template x-if="activeCompanyKey && activeCompany">
+                    <div class="pl-fm-sections">
+                        {{-- Category Subfolders (only shown at company root level) --}}
+                        <div x-show="!activeCategoryKey && visibleCategoryFolders.length > 0">
+                            <h2 class="pl-fm-section-label">Folders</h2>
+                            <div
+                                :class="viewMode === 'grid' ? 'pl-fm-subfolder-grid' : 'pl-fm-subfolder-strip'"
+                                role="list"
+                                aria-label="Document category folders"
+                            >
+                                <template x-for="cat in visibleCategoryFolders" :key="cat.key">
+                                    <button
+                                        type="button"
+                                        role="listitem"
+                                        class="pl-fm-subfolder-tile"
+                                        @click="openCategory(cat.key)"
+                                    >
+                                        <span class="pl-fm-subfolder-icon" aria-hidden="true">
+                                            <x-icons.folder width="20" height="20" />
+                                        </span>
+                                        <span class="pl-fm-subfolder-name" x-text="cat.name"></span>
+                                    </button>
                                 </template>
                             </div>
                         </div>
-                    </td>
 
-                    <td data-label="VAT 2303">
-                        <div class="flex flex-col items-start gap-1">
-                            <span
-                                class="ui-badge ui-badge-sm"
-                                :class="company.documents.vat_2303.status === 'Completed' ? 'ui-badge-resolved' : 'ui-badge-pending'"
-                            >
-                                <span class="ui-badge-dot" aria-hidden="true"></span>
-                                <span x-text="company.documents.vat_2303.status"></span>
-                            </span>
-                            <span
-                                class="text-[11px] text-[var(--ui-ink-subtle)] pl-proto-num"
-                                x-show="company.documents.vat_2303.current_version > 0"
-                                x-text="`v${company.documents.vat_2303.current_version}`"
-                            ></span>
-                        </div>
-                    </td>
-
-                    <td data-label="SEC Reg">
-                        <div class="flex flex-col items-start gap-1">
-                            <span
-                                class="ui-badge ui-badge-sm"
-                                :class="company.documents.sec_registration.status === 'Completed' ? 'ui-badge-resolved' : 'ui-badge-pending'"
-                            >
-                                <span class="ui-badge-dot" aria-hidden="true"></span>
-                                <span x-text="company.documents.sec_registration.status"></span>
-                            </span>
-                            <span
-                                class="text-[11px] font-semibold text-[var(--ui-crimson-600)]"
-                                x-show="company.documents.sec_registration.status === 'Completed' && company.documents.sec_registration.file_available === false"
-                            >File unavailable</span>
-                            <span
-                                class="text-[11px] text-[var(--ui-ink-subtle)] pl-proto-num"
-                                x-show="company.documents.sec_registration.current_version > 0 && company.documents.sec_registration.file_available !== false"
-                                x-text="`v${company.documents.sec_registration.current_version}`"
-                            ></span>
-                        </div>
-                    </td>
-
-                    <td data-label="GIS">
-                        <div class="flex flex-col items-start gap-1">
-                            <span
-                                class="ui-badge ui-badge-sm"
-                                :class="company.documents.gis.status === 'Completed' ? 'ui-badge-resolved' : 'ui-badge-pending'"
-                            >
-                                <span class="ui-badge-dot" aria-hidden="true"></span>
-                                <span x-text="company.documents.gis.status"></span>
-                            </span>
-                            <span
-                                class="text-[11px] text-[var(--ui-ink-subtle)] pl-proto-num"
-                                x-show="company.documents.gis.current_version > 0"
-                                x-text="`v${company.documents.gis.current_version}`"
-                            ></span>
-                        </div>
-                    </td>
-
-                    <td data-label="Overall">
-                        <div class="flex flex-col items-start gap-1">
-                            <span
-                                class="ui-badge ui-badge-sm"
-                                :class="companyCompletedCount(company) === 3 ? 'ui-badge-resolved' : 'ui-badge-in-progress'"
-                                x-text="`${companyCompletedCount(company)}/3 Completed`"
-                            ></span>
-                        </div>
-                    </td>
-
-                    <td data-label="Action" class="text-right">
-                        <a
-                            :href="manageUrl(company)"
-                            class="ui-btn ui-btn-sm"
-                            :class="companyCompletedCount(company) < 3 && company.is_active ? 'ui-btn-primary' : 'ui-btn-secondary'"
-                        >
-                            <span class="ui-btn-label" x-text="company.is_active ? 'Manage Documents' : 'View Archive'"></span>
-                        </a>
-                    </td>
-                </tr>
-            </template>
-
-            <x-slot:empty>
-                <div x-show="filteredCompanies.length === 0" x-cloak class="py-4 text-center">
-                    <template x-if="simulateEmptyRegistry">
+                        {{-- Listed License Team Documents (Badges appear strictly per permit / document / file) --}}
                         <div>
-                            <p class="font-bold text-[var(--ui-ink-strong)]">No legal companies registered yet.</p>
-                            <p class="mt-1 text-xs text-[var(--ui-ink-muted)]">Legal company master records are created by DND in Dealer Development. Once registered, they appear here automatically.</p>
-                        </div>
-                    </template>
-                    <template x-if="!simulateEmptyRegistry && scope === 'archived' && scopedCompanies.length === 0">
-                        <div>
-                            <p class="font-bold text-[var(--ui-ink-strong)]">No archived companies.</p>
-                            <p class="mt-1 text-xs text-[var(--ui-ink-muted)]">Inactive companies moved to archive will remain accessible here in read-only mode.</p>
-                        </div>
-                    </template>
-                    <template x-if="!simulateEmptyRegistry && scopedCompanies.length > 0">
-                        <div>
-                            <p class="font-bold text-[var(--ui-ink-strong)]">No companies match your current filters.</p>
-                            <p class="mt-1 text-xs text-[var(--ui-ink-muted)]">Try clearing your search term or switching the status/document type filter.</p>
-                            <div class="mt-3">
-                                <x-ui.button type="button" variant="secondary" size="sm" @click="resetFilters()">Reset Filters</x-ui.button>
+                            <h2 class="pl-fm-section-label">Documents</h2>
+
+                            {{-- List View Table --}}
+                            <div x-show="viewMode === 'list' && visibleFiles.length > 0" class="pl-fm-table-wrap">
+                                <table class="pl-fm-table">
+                                    <caption class="sr-only">Company permits and license documents</caption>
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Document</th>
+                                            <th scope="col">Category</th>
+                                            <th scope="col">Expiry Date</th>
+                                            <th scope="col">Status</th>
+                                            <th scope="col" class="text-right">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <template x-for="file in visibleFiles" :key="file.id">
+                                            <tr>
+                                                <td data-label="Document">
+                                                    <div class="pl-fm-file-cell">
+                                                        <span class="pl-fm-file-icon" aria-hidden="true">
+                                                            <x-icons.file-text width="17" height="17" />
+                                                        </span>
+                                                        <div class="min-w-0">
+                                                            <div class="pl-fm-file-title" x-text="file.title"></div>
+                                                            <div class="pl-fm-file-name" x-text="file.file_name"></div>
+                                                        </div>
+                                                    </div>
+                                                </td>
+
+                                                <td data-label="Category" class="text-[var(--ui-ink-muted)]">
+                                                    <span x-text="file.category_label"></span>
+                                                </td>
+
+                                                <td data-label="Expiry Date" class="whitespace-nowrap pl-proto-num text-[var(--ui-ink)]">
+                                                    <span x-text="formatDate(file.expiry_date)"></span>
+                                                </td>
+
+                                                <td data-label="Status" class="whitespace-nowrap">
+                                                    <span
+                                                        class="ui-badge ui-badge-sm pl-proto-num whitespace-nowrap"
+                                                        :class="{
+                                                            'ui-badge-denied': file.validity.code === 'expired',
+                                                            'ui-badge-in-progress': file.validity.code === 'expiring_soon',
+                                                            'ui-badge-resolved': file.validity.code === 'valid',
+                                                            'ui-badge-cancelled': file.validity.code === 'no_expiry' || file.validity.code === 'not_recorded',
+                                                        }"
+                                                    >
+                                                        <span class="ui-badge-dot" aria-hidden="true"></span>
+                                                        <span x-text="file.validity.badgeLabel"></span>
+                                                    </span>
+                                                </td>
+
+                                                <td data-label="Actions" class="text-right whitespace-nowrap">
+                                                    <div class="pl-fm-row-actions">
+                                                        <button
+                                                            type="button"
+                                                            class="pl-fm-icon-action"
+                                                            :aria-label="`Preview ${file.title}`"
+                                                            title="Preview"
+                                                            @click="previewFile(file)"
+                                                        >
+                                                            <x-icons.eye width="15" height="15" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            class="pl-fm-icon-action"
+                                                            :aria-label="`Download ${file.title}`"
+                                                            title="Download"
+                                                            @click="downloadFile(file)"
+                                                        >
+                                                            <x-icons.download width="15" height="15" />
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            {{-- Grid View Cards --}}
+                            <div
+                                x-show="viewMode === 'grid' && visibleFiles.length > 0"
+                                class="pl-fm-file-grid"
+                                role="list"
+                                aria-label="Company documents grid"
+                            >
+                                <template x-for="file in visibleFiles" :key="`grid-${file.id}`">
+                                    <article class="pl-fm-file-card" role="listitem">
+                                        <div class="pl-fm-file-card-top">
+                                            <span class="pl-fm-file-icon" aria-hidden="true">
+                                                <x-icons.file-text width="18" height="18" />
+                                            </span>
+                                            <span
+                                                class="ui-badge ui-badge-sm pl-proto-num whitespace-nowrap"
+                                                :class="{
+                                                    'ui-badge-denied': file.validity.code === 'expired',
+                                                    'ui-badge-in-progress': file.validity.code === 'expiring_soon',
+                                                    'ui-badge-resolved': file.validity.code === 'valid',
+                                                    'ui-badge-cancelled': file.validity.code === 'no_expiry' || file.validity.code === 'not_recorded',
+                                                }"
+                                            >
+                                                <span class="ui-badge-dot" aria-hidden="true"></span>
+                                                <span x-text="file.validity.badgeLabel"></span>
+                                            </span>
+                                        </div>
+
+                                        <div class="min-w-0">
+                                            <div class="pl-fm-file-title" x-text="file.title"></div>
+                                            <div class="pl-fm-file-name mt-0.5" x-text="file.file_name"></div>
+                                        </div>
+
+                                        <div class="pl-fm-file-card-footer">
+                                            <span class="pl-fm-file-meta pl-proto-num" x-text="file.expiry_date ? `Expiry: ${formatDate(file.expiry_date)}` : file.category_label"></span>
+                                            <div class="pl-fm-row-actions">
+                                                <button
+                                                    type="button"
+                                                    class="pl-fm-icon-action"
+                                                    :aria-label="`Preview ${file.title}`"
+                                                    title="Preview"
+                                                    @click="previewFile(file)"
+                                                >
+                                                    <x-icons.eye width="15" height="15" />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    class="pl-fm-icon-action"
+                                                    :aria-label="`Download ${file.title}`"
+                                                    title="Download"
+                                                    @click="downloadFile(file)"
+                                                >
+                                                    <x-icons.download width="15" height="15" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </article>
+                                </template>
+                            </div>
+
+                            <div x-show="visibleFiles.length === 0" x-cloak class="pl-fm-empty">
+                                <p class="pl-fm-empty-title">No documents match your current search or filters.</p>
+                                <x-ui.button type="button" variant="secondary" size="sm" @click="resetFilters()">
+                                    Reset Filters
+                                </x-ui.button>
                             </div>
                         </div>
-                    </template>
-                </div>
-            </x-slot:empty>
-
-            <x-slot:pagination>
-                <div class="pl-proto-pagination" x-show="filteredCompanies.length > 0">
-                    <span class="pl-proto-num">
-                        Page <strong x-text="Math.min(page, totalPages)"></strong> of <strong x-text="totalPages"></strong>
-                    </span>
-                    <div class="flex items-center gap-2">
-                        <x-ui.button type="button" variant="secondary" size="sm" @click="page = Math.max(1, page - 1)" x-bind:disabled="page <= 1">
-                            Previous
-                        </x-ui.button>
-                        <x-ui.button type="button" variant="secondary" size="sm" @click="page = Math.min(totalPages, page + 1)" x-bind:disabled="page >= totalPages">
-                            Next
-                        </x-ui.button>
                     </div>
-                </div>
-            </x-slot:pagination>
-        </x-ui.table>
+                </template>
+            </div>
+        </section>
     </div>
 </x-app-layout>

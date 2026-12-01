@@ -41,15 +41,6 @@
     </div>
 
     <div class="dd-parts-stack dd-project-layout">
-        <details class="text-sm" x-show="remainingProjectPlanMilestones.length" x-cloak>
-            <summary class="cursor-pointer font-semibold">Remaining project plan requirements</summary>
-            <ul class="mt-1 list-disc space-y-1 pl-5">
-                <template x-for="milestone in remainingProjectPlanMilestones" :key="milestone">
-                    <li x-text="milestone"></li>
-                </template>
-            </ul>
-        </details>
-
         {{-- 1. PROJECT TIMELINE & SCOPE --}}
         <section class="dd-part" aria-labelledby="pp-timeline-heading">
             <div class="dd-part-head">

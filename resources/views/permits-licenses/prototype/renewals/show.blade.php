@@ -28,10 +28,6 @@
         @include('permits-licenses.prototype.partials.prototype-shell')
 
         <div class="pl-proto-nav-row">
-            <x-ui.button :href="$backUrl" variant="secondary" size="sm">
-                &larr; Back to Renewals
-            </x-ui.button>
-
             <template x-if="dealer">
                 <a
                     :href="`/permits-licenses/dealer-compliance/${encodeURIComponent(dealer.key)}`"

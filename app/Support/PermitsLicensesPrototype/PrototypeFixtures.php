@@ -48,6 +48,7 @@ final class PrototypeFixtures
             'corporate_doc_types' => self::corporateDocTypes(),
             'requirement_catalog' => self::requirementCatalog(),
             'companies' => self::companies(),
+            'company_document_folders' => self::companyDocumentFolders(),
             'dealers' => self::dealers(),
             'renewals' => self::renewals(),
             'notifications' => self::notifications(),
@@ -2857,5 +2858,354 @@ final class PrototypeFixtures
         }
 
         return null;
+    }
+
+    /**
+     * Per-company file manager fixture directory for the Permits & Licenses team.
+     *
+     * Uses the five active Gateway legal companies and includes every document
+     * relevant to the Permits & Licenses team grouped into four category folders.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function companyDocumentFolders(): array
+    {
+        $categories = [
+            ['key' => 'corporate', 'name' => 'Corporate Documents'],
+            ['key' => 'business_local', 'name' => 'Business & Local Permits'],
+            ['key' => 'dti_insurance', 'name' => 'DTI & Insurance'],
+            ['key' => 'bir_denr', 'name' => 'BIR & DENR'],
+        ];
+
+        $companySpecs = [
+            [
+                'key' => 'gmci',
+                'code' => 'GMCI',
+                'name' => 'Gateway Motors (Cebu) Inc. (GMCI)',
+                'updated_at' => '2026-11-28',
+                'dates' => [
+                    'business_permit' => '2026-11-23', // Expired · 5 days ago
+                    'bfp_fsic' => '2026-12-10',        // Expiring · 12 days left
+                    'sanitary_permit' => '2026-12-17', // Expiring · 19 days left
+                    'building_inspection' => '2027-08-10',
+                    'dti_permit' => '2026-12-31',      // Expiring · 33 days left
+                    'cgli' => '2027-01-12',            // Expiring · 45 days left
+                    'performance_bond' => '2027-05-20',
+                    'pco_denr_coa' => '2028-11-30',
+                ],
+            ],
+            [
+                'key' => 'mggmc',
+                'code' => 'MGGMC',
+                'name' => 'MG Gateway Mantrade Corp. (MGGMC)',
+                'updated_at' => '2026-11-26',
+                'dates' => [
+                    'business_permit' => '2026-12-31', // Expiring · 33 days left
+                    'bfp_fsic' => '2026-12-23',        // Expiring · 25 days left
+                    'sanitary_permit' => '2026-11-14', // Expired · 14 days ago
+                    'building_inspection' => '2027-06-15',
+                    'dti_permit' => '2026-12-19',      // Expiring · 21 days left
+                    'cgli' => '2027-04-30',
+                    'performance_bond' => '2027-07-01',
+                    'pco_denr_coa' => '2028-09-15',
+                ],
+            ],
+            [
+                'key' => 'mggsc',
+                'code' => 'MGGSC',
+                'name' => 'MG Gateway South Corp. (MGGSC)',
+                'updated_at' => '2026-11-25',
+                'dates' => [
+                    'business_permit' => '2026-12-31', // Expiring · 33 days left
+                    'bfp_fsic' => '2027-03-18',
+                    'sanitary_permit' => '2027-04-12',
+                    'building_inspection' => '2027-09-05',
+                    'dti_permit' => '2026-12-31',      // Expiring · 33 days left
+                    'cgli' => '2026-12-06',            // Expiring · 8 days left
+                    'performance_bond' => '2027-06-30',
+                    'pco_denr_coa' => '2028-08-22',
+                ],
+            ],
+            [
+                'key' => 'gfmc',
+                'code' => 'GFMC',
+                'name' => 'Gatewayfairview Motors Corp. (GFMC)',
+                'updated_at' => '2026-11-24',
+                'dates' => [
+                    'business_permit' => '2026-12-31', // Expiring · 33 days left
+                    'bfp_fsic' => '2026-12-16',        // Expiring · 18 days left
+                    'sanitary_permit' => '2027-05-14',
+                    'building_inspection' => '2027-07-28',
+                    'dti_permit' => '2027-06-30',
+                    'cgli' => '2027-04-10',
+                    'performance_bond' => '2027-08-19',
+                    'pco_denr_coa' => '2026-11-26',    // Expired · 2 days ago
+                ],
+            ],
+            [
+                'key' => 'autowelt',
+                'code' => 'AUTOWELT',
+                'name' => 'Autowelt Inc.',
+                'updated_at' => '2026-11-20',
+                'dates' => [
+                    'business_permit' => '2027-06-30',
+                    'bfp_fsic' => '2027-05-12',
+                    'sanitary_permit' => '2027-04-28',
+                    'building_inspection' => '2027-10-01',
+                    'dti_permit' => '2027-08-15',
+                    'cgli' => '2027-03-22',
+                    'performance_bond' => '2027-07-14',
+                    'pco_denr_coa' => '2029-01-31',
+                ],
+            ],
+        ];
+
+        return array_map(function (array $spec) use ($categories): array {
+            $prefix = $spec['code'];
+            $d = $spec['dates'];
+
+            $files = [
+                // Corporate Documents (PL-R01 to PL-R03)
+                [
+                    'id' => "{$spec['key']}-vat-2303",
+                    'category_key' => 'corporate',
+                    'category_label' => 'Corporate Documents',
+                    'req_key' => 'vat_2303',
+                    'title' => 'VAT Registration (BIR Form 2303)',
+                    'file_name' => "{$prefix}_VAT_Form_2303_v2.pdf",
+                    'file_size' => '1.4 MB',
+                    'reference_number' => "OCN-2303-{$prefix}-2026",
+                    'has_expiry' => false,
+                    'expiry_date' => null,
+                    'updated_at' => '2026-01-18',
+                    'version' => 'v2',
+                ],
+                [
+                    'id' => "{$spec['key']}-sec-registration",
+                    'category_key' => 'corporate',
+                    'category_label' => 'Corporate Documents',
+                    'req_key' => 'sec_registration',
+                    'title' => 'SEC Registration',
+                    'file_name' => "{$prefix}_SEC_Registration_v2.pdf",
+                    'file_size' => '3.1 MB',
+                    'reference_number' => "CS-{$prefix}-201904",
+                    'has_expiry' => false,
+                    'expiry_date' => null,
+                    'updated_at' => '2025-08-12',
+                    'version' => 'v2',
+                ],
+                [
+                    'id' => "{$spec['key']}-gis",
+                    'category_key' => 'corporate',
+                    'category_label' => 'Corporate Documents',
+                    'req_key' => 'gis',
+                    'title' => 'General Information Sheet (GIS)',
+                    'file_name' => "{$prefix}_GIS_2026_SEC_Received.pdf",
+                    'file_size' => '2.0 MB',
+                    'reference_number' => "EFAST-2026-{$prefix}",
+                    'has_expiry' => false,
+                    'expiry_date' => null,
+                    'updated_at' => '2026-05-22',
+                    'version' => 'v2',
+                ],
+
+                // Business & Local Permits (PL-R04 to PL-R09)
+                [
+                    'id' => "{$spec['key']}-business-permit",
+                    'category_key' => 'business_local',
+                    'category_label' => 'Business & Local Permits',
+                    'req_key' => 'business_permit',
+                    'title' => "Business Permit (Mayor's Permit)",
+                    'file_name' => "{$prefix}_Business_Permit_2026.pdf",
+                    'file_size' => '2.4 MB',
+                    'reference_number' => "BP-2026-{$prefix}-014",
+                    'has_expiry' => true,
+                    'expiry_date' => $d['business_permit'],
+                    'updated_at' => '2026-01-15',
+                    'version' => 'v1',
+                ],
+                [
+                    'id' => "{$spec['key']}-business-permit-receipt",
+                    'category_key' => 'business_local',
+                    'category_label' => 'Business & Local Permits',
+                    'req_key' => 'business_permit_receipt',
+                    'title' => 'Business Permit Official Receipt',
+                    'file_name' => "{$prefix}_BP_Official_Receipt_2026.pdf",
+                    'file_size' => '840 KB',
+                    'reference_number' => "OR-2026-{$prefix}-8821",
+                    'has_expiry' => false,
+                    'expiry_date' => null,
+                    'updated_at' => '2026-01-15',
+                    'version' => 'v1',
+                ],
+                [
+                    'id' => "{$spec['key']}-business-permit-ctc",
+                    'category_key' => 'business_local',
+                    'category_label' => 'Business & Local Permits',
+                    'req_key' => 'business_permit_ctc',
+                    'title' => 'CTC Business Permit (Certified True Copy)',
+                    'file_name' => "{$prefix}_BP_CTC_2026.pdf",
+                    'file_size' => '1.9 MB',
+                    'reference_number' => "CTC-2026-{$prefix}-009",
+                    'has_expiry' => false,
+                    'expiry_date' => null,
+                    'updated_at' => '2026-01-20',
+                    'version' => 'v1',
+                ],
+                [
+                    'id' => "{$spec['key']}-bfp-fsic",
+                    'category_key' => 'business_local',
+                    'category_label' => 'Business & Local Permits',
+                    'req_key' => 'bfp_fsic',
+                    'title' => 'BFP / FSIC (Fire Safety Inspection Certificate)',
+                    'file_name' => "{$prefix}_BFP_FSIC_2026_v2.pdf",
+                    'file_size' => '1.5 MB',
+                    'reference_number' => "FSIC-2026-{$prefix}-418",
+                    'has_expiry' => true,
+                    'expiry_date' => $d['bfp_fsic'],
+                    'updated_at' => '2025-12-14',
+                    'version' => 'v2',
+                ],
+                [
+                    'id' => "{$spec['key']}-sanitary-permit",
+                    'category_key' => 'business_local',
+                    'category_label' => 'Business & Local Permits',
+                    'req_key' => 'sanitary_permit',
+                    'title' => 'Sanitary Permit',
+                    'file_name' => "{$prefix}_Sanitary_Permit_2026.pdf",
+                    'file_size' => '1.1 MB',
+                    'reference_number' => "SAN-2026-{$prefix}-209",
+                    'has_expiry' => true,
+                    'expiry_date' => $d['sanitary_permit'],
+                    'updated_at' => '2025-12-18',
+                    'version' => 'v1',
+                ],
+                [
+                    'id' => "{$spec['key']}-building-inspection",
+                    'category_key' => 'business_local',
+                    'category_label' => 'Business & Local Permits',
+                    'req_key' => 'building_inspection',
+                    'title' => 'Building Inspection Certificate',
+                    'file_name' => "{$prefix}_Building_Inspection_Cert_2026.pdf",
+                    'file_size' => '2.2 MB',
+                    'reference_number' => "BIC-2026-{$prefix}-105",
+                    'has_expiry' => true,
+                    'expiry_date' => $d['building_inspection'],
+                    'updated_at' => '2026-08-11',
+                    'version' => 'v1',
+                ],
+
+                // DTI & Insurance (PL-R10 to PL-R12)
+                [
+                    'id' => "{$spec['key']}-dti-permit",
+                    'category_key' => 'dti_insurance',
+                    'category_label' => 'DTI & Insurance',
+                    'req_key' => 'dti_permit',
+                    'title' => 'DTI Permit & Star Rating',
+                    'file_name' => "{$prefix}_DTI_Permit_5Star_2026.pdf",
+                    'file_size' => '1.6 MB',
+                    'reference_number' => "DTI-5S-{$prefix}-2026",
+                    'has_expiry' => true,
+                    'expiry_date' => $d['dti_permit'],
+                    'updated_at' => '2026-01-08',
+                    'version' => 'v1',
+                ],
+                [
+                    'id' => "{$spec['key']}-cgli",
+                    'category_key' => 'dti_insurance',
+                    'category_label' => 'DTI & Insurance',
+                    'req_key' => 'cgli',
+                    'title' => 'Insurance — CGLI Policy',
+                    'file_name' => "{$prefix}_CGLI_Policy_2026.pdf",
+                    'file_size' => '3.4 MB',
+                    'reference_number' => "CGLI-{$prefix}-90218",
+                    'has_expiry' => true,
+                    'expiry_date' => $d['cgli'],
+                    'updated_at' => '2026-01-12',
+                    'version' => 'v1',
+                ],
+                [
+                    'id' => "{$spec['key']}-performance-bond",
+                    'category_key' => 'dti_insurance',
+                    'category_label' => 'DTI & Insurance',
+                    'req_key' => 'performance_bond',
+                    'title' => 'Insurance — Performance Bond',
+                    'file_name' => "{$prefix}_Performance_Bond_2026.pdf",
+                    'file_size' => '2.7 MB',
+                    'reference_number' => "PBOND-{$prefix}-7731",
+                    'has_expiry' => true,
+                    'expiry_date' => $d['performance_bond'],
+                    'updated_at' => '2026-05-20',
+                    'version' => 'v1',
+                ],
+
+                // BIR & DENR (PL-R13 to PL-R17)
+                [
+                    'id' => "{$spec['key']}-bir-ocn",
+                    'category_key' => 'bir_denr',
+                    'category_label' => 'BIR & DENR',
+                    'req_key' => 'bir_ocn',
+                    'title' => 'BIR OCN / COR & Branch TIN',
+                    'file_name' => "{$prefix}_BIR_OCN_COR_TIN.pdf",
+                    'file_size' => '1.3 MB',
+                    'reference_number' => "OCN-0080-{$prefix}",
+                    'has_expiry' => false,
+                    'expiry_date' => null,
+                    'updated_at' => '2025-04-04',
+                    'version' => 'v1',
+                ],
+                [
+                    'id' => "{$spec['key']}-dealer-denr",
+                    'category_key' => 'bir_denr',
+                    'category_label' => 'BIR & DENR',
+                    'req_key' => 'dealer_denr',
+                    'title' => 'Dealer DENR Certificate',
+                    'file_name' => "{$prefix}_Dealer_DENR_Certificate.pdf",
+                    'file_size' => '1.8 MB',
+                    'reference_number' => "DENR-ECC-{$prefix}",
+                    'has_expiry' => false,
+                    'expiry_date' => null,
+                    'updated_at' => '2024-09-10',
+                    'version' => 'v1',
+                ],
+                [
+                    'id' => "{$spec['key']}-pco-denr-coa",
+                    'category_key' => 'bir_denr',
+                    'category_label' => 'BIR & DENR',
+                    'req_key' => 'pco_denr_coa',
+                    'title' => 'PCO DENR COA',
+                    'file_name' => "{$prefix}_PCO_DENR_COA.pdf",
+                    'file_size' => '1.7 MB',
+                    'reference_number' => "COA-PCO-{$prefix}-3Y",
+                    'has_expiry' => true,
+                    'expiry_date' => $d['pco_denr_coa'],
+                    'updated_at' => '2025-11-30',
+                    'version' => 'v1',
+                ],
+                [
+                    'id' => "{$spec['key']}-dealer-denr-hwgr",
+                    'category_key' => 'bir_denr',
+                    'category_label' => 'BIR & DENR',
+                    'req_key' => 'dealer_denr_hwgr',
+                    'title' => 'Dealer DENR HWGR Certificate',
+                    'file_name' => "{$prefix}_DENR_HWGR_Certificate.pdf",
+                    'file_size' => '1.5 MB',
+                    'reference_number' => "HWGR-{$prefix}-0041",
+                    'has_expiry' => false,
+                    'expiry_date' => null,
+                    'updated_at' => '2025-02-14',
+                    'version' => 'v1',
+                ],
+            ];
+
+            return [
+                'key' => $spec['key'],
+                'code' => $spec['code'],
+                'name' => $spec['name'],
+                'updated_at' => $spec['updated_at'],
+                'categories' => $categories,
+                'files' => $files,
+            ];
+        }, $companySpecs);
     }
 }

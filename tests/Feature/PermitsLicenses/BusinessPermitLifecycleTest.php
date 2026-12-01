@@ -89,6 +89,31 @@ class BusinessPermitLifecycleTest extends TestCase
         $this->assertEquals($user->id, $reviewed->fresh()->address_reviewed_by);
     }
 
+    public function test_references_continue_beyond_display_width_and_reserve_distinct_numbers(): void
+    {
+        $site = $this->createReadySite(User::factory()->permitsLicenses()->create());
+        $year = now('Asia/Manila')->year;
+        foreach ([999, 1000] as $number) {
+            $copy = $site->replicate();
+            $copy->reference_code = "SITE-{$year}-{$number}";
+            $copy->save();
+        }
+        foreach ([9999, 10000] as $number) {
+            $site->businessPermitApplications()->create([
+                'application_reference' => "BP-{$year}-{$number}",
+                'permit_year' => $year,
+                'application_type' => BusinessPermitApplication::TYPE_NEW,
+            ]);
+        }
+
+        $this->assertSame("SITE-{$year}-1001", Site::nextReferenceCode());
+        $this->assertSame("SITE-{$year}-1002", Site::nextReferenceCode());
+        $this->assertSame("BP-{$year}-10001", BusinessPermitApplication::nextReference($year));
+        $this->assertSame("BP-{$year}-10002", BusinessPermitApplication::nextReference($year));
+        $nextYear = $year + 1;
+        $this->assertSame("BP-{$nextYear}-0001", BusinessPermitApplication::nextReference($nextYear));
+    }
+
     private function createReadySite(User $actor): Site
     {
         Storage::fake('local');

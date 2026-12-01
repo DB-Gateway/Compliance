@@ -1,0 +1,45 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class SiteProjectContractor extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'site_project_plan_id',
+        'sort_order',
+        'name',
+        'awarded',
+        'award_reason',
+        'proposal_file_id',
+        'inspection_report_file_id',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'sort_order' => 'integer',
+            'awarded' => 'boolean',
+        ];
+    }
+
+    public function projectPlan(): BelongsTo
+    {
+        return $this->belongsTo(SiteProjectPlan::class, 'site_project_plan_id');
+    }
+
+    public function proposalFile(): BelongsTo
+    {
+        return $this->belongsTo(SiteFile::class, 'proposal_file_id');
+    }
+
+    public function inspectionReportFile(): BelongsTo
+    {
+        return $this->belongsTo(SiteFile::class, 'inspection_report_file_id');
+    }
+}

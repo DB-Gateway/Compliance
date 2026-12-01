@@ -1,0 +1,79 @@
+<?php
+
+namespace App\Http\Requests\PermitsLicenses;
+
+use App\Models\Site;
+use App\Models\SitePermit;
+use App\Models\User;
+use App\Services\PermitsLicenses\DocumentRenewalService;
+use Illuminate\Foundation\Http\FormRequest;
+
+class StoreDocumentRenewalRequest extends FormRequest
+{
+    protected $errorBag = 'renewalUpload';
+
+    public function authorize(): bool
+    {
+        $user = $this->user();
+        /** @var Site|null $site */
+        $site = $this->route('site');
+        $documentType = (string) $this->route('documentType', '');
+
+        if (! $user || ! $site || ! $user->hasRole(User::ROLE_PERMITS_LICENSES, User::ROLE_SYSTEM_ADMIN)) {
+            return false;
+        }
+
+        if (in_array($documentType, SitePermit::DND_HANDOFF_TYPES, true)) {
+            return $site->canUserManageBaselineDocs($user);
+        }
+
+        return true;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->merge([
+            'pco_covered_site_confirmed' => $this->boolean('pco_covered_site_confirmed'),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function rules(): array
+    {
+        $documentType = (string) $this->route('documentType', '');
+        $service = app(DocumentRenewalService::class);
+
+        $requiresExpiry = $service->requiresExpiryDate($documentType);
+        $isPco = $documentType === SitePermit::TYPE_PCO_DENR_ACCREDITATION;
+        $isDti = $documentType === SitePermit::TYPE_DTI_PERMIT;
+
+        return [
+            'permit_number' => ['required', 'string', 'max:120'],
+            'issued_date' => ['nullable', 'date'],
+            'expiry_date' => [$requiresExpiry ? 'required' : 'nullable', 'date'],
+            'dti_star_rating' => $isDti ? ['nullable', 'integer', 'between:1,5'] : ['nullable'],
+            'pco_name' => $isPco ? ['required', 'string', 'max:180'] : ['nullable', 'string', 'max:180'],
+            'pco_covered_site_confirmed' => $isPco ? ['accepted'] : ['boolean'],
+            'permit_file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'permit_number.required' => 'Please enter the new permit or certificate number.',
+            'expiry_date.required' => 'Please enter the new expiry date shown on the renewed document.',
+            'permit_file.required' => 'Please choose the new renewed document file to upload.',
+            'permit_file.mimes' => 'Only PDF, JPG, or PNG files are accepted.',
+            'permit_file.max' => 'The uploaded file must be 10 MB or smaller.',
+            'pco_name.required' => 'Please enter the Pollution Control Officer name.',
+            'pco_covered_site_confirmed.accepted' => 'Please confirm that the PCO certificate covers this branch.',
+        ];
+    }
+}

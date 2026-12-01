@@ -3,19 +3,28 @@
 namespace App\Http\Controllers\Dnd;
 
 use App\Http\Controllers\Controller;
+use App\Models\Company;
+use App\Models\DealerApplication;
 use App\Models\Site;
+use App\Models\SiteFile;
+use App\Services\Dnd\DealerDevelopmentPersistence;
 use App\Support\DndDashboard;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DealerDevelopmentController extends Controller
 {
+    public function __construct(
+        private readonly DealerDevelopmentPersistence $persistence,
+    ) {}
     private const STATUS_DATES = [
         'business_plan' => ['status' => 'status', 'date' => 'date', 'empty' => ''],
         'notice_of_award' => ['status' => 'status', 'date' => 'date', 'empty' => 'pending'],
@@ -450,13 +459,7 @@ class DealerDevelopmentController extends Controller
      */
     private function companiesForSession(Request $request): array
     {
-        $customCompanies = $request->session()->get(self::SESSION_COMPANIES_KEY, []);
-
-        if (! is_array($customCompanies)) {
-            $customCompanies = [];
-        }
-
-        return array_values(array_merge($this->defaultCompanies(), $customCompanies));
+        return $this->persistence->activeCompanies();
     }
 
     /**
@@ -670,7 +673,72 @@ class DealerDevelopmentController extends Controller
                 'updated_at' => 'Today · '.($draft['saved_at'] ?? 'Just now'),
                 'updated_by' => $request->user()?->name ?? 'DND Officer',
                 'is_session_draft' => true,
+                'edit_url' => route('dnd.dealer-development.create'),
             ]);
+        }
+
+        $dbApplications = DealerApplication::query()
+            ->with(['site.company', 'site.lease', 'site.projectPlan.contractors', 'site.files', 'updater', 'creator'])
+            ->latest('updated_at')
+            ->get();
+
+        if ($dbApplications->isNotEmpty()) {
+            $timezone = config('compliance.sla.timezone', 'Asia/Manila');
+            $totalSteps = count(self::availableSteps());
+            $dbEntries = $dbApplications->map(function (DealerApplication $application) use ($timezone, $totalSteps): array {
+                $state = $this->persistence->toFormState($application);
+                $dealerInfoComplete = trim($state['company_name']) !== ''
+                    && trim($state['dealer_name']) !== ''
+                    && trim($state['proposed_location']) !== ''
+                    && trim($state['facility_classification']) !== ''
+                    && trim($state['facility_type']) !== '';
+                $documentsComplete = $this->isDocumentsSectionComplete($state['documents']);
+                $leaseComplete = $this->isLeaseDetailsComplete($state['lease']);
+                $projectPlanComplete = $this->isProjectPlanComplete($state['project_plan']);
+
+                $completedList = array_values(array_filter([
+                    $dealerInfoComplete ? 'dealer-information' : null,
+                    $documentsComplete ? 'documents' : null,
+                    $leaseComplete ? 'lease-details' : null,
+                    $projectPlanComplete ? 'project-plan-billing' : null,
+                ]));
+                $completedSections = count($completedList);
+                $completionPercent = (int) round(($completedSections / $totalSteps) * 100);
+                $stageId = match (true) {
+                    $dealerInfoComplete && $documentsComplete && $leaseComplete => 'project-plan-billing',
+                    $dealerInfoComplete && $documentsComplete => 'lease-details',
+                    $dealerInfoComplete => 'documents',
+                    default => 'dealer-information',
+                };
+                $stageLabel = match ($stageId) {
+                    'project-plan-billing' => 'Project Plan & Billing',
+                    'lease-details' => 'Lease Details',
+                    'documents' => 'Documents',
+                    default => 'Dealer Information',
+                };
+
+                return [
+                    'id' => 'dd-app-'.$application->id,
+                    'dealer_application_id' => $application->id,
+                    'completed_section_ids' => $completedList,
+                    'reference' => $application->reference_code,
+                    'dealer_name' => $state['dealer_name'] ?: 'Untitled Dealer Entry',
+                    'company_name' => $state['company_name'] ?: 'Company not yet selected',
+                    'company_address' => (string) ($state['proposed_location'] ?: $state['lease']['site_address']),
+                    'stage_id' => $stageId,
+                    'stage_label' => $stageLabel,
+                    'completed_sections' => $completedSections,
+                    'total_sections' => $totalSteps,
+                    'completion_percent' => $completionPercent,
+                    'status' => array_key_exists($application->status, self::statusLabels()) ? $application->status : 'draft',
+                    'updated_at' => $application->updated_at?->timezone($timezone)->format('M d, Y · g:i A') ?? 'Just now',
+                    'updated_by' => $application->updater?->name ?? $application->creator?->name ?? 'DND Officer',
+                    'is_session_draft' => false,
+                    'edit_url' => route('dnd.dealer-development.edit', $application),
+                ];
+            })->all();
+
+            $entries = array_merge($dbEntries, $entries);
         }
 
         return $entries;
@@ -949,9 +1017,28 @@ class DealerDevelopmentController extends Controller
 
     public function create(Request $request): View
     {
+        return $this->renderEntryForm($request, null);
+    }
+
+    public function edit(Request $request, DealerApplication $dealerApplication): View
+    {
+        $dealerApplication->load([
+            'site.company',
+            'site.lease',
+            'site.projectPlan.contractors',
+            'site.files',
+        ]);
+
+        return $this->renderEntryForm($request, $dealerApplication);
+    }
+
+    private function renderEntryForm(Request $request, ?DealerApplication $dealerApplication): View
+    {
         $steps = self::availableSteps();
         $companies = $this->companiesForSession($request);
-        $draft = $request->session()->get(self::SESSION_DRAFT_KEY, []);
+        $draft = $dealerApplication
+            ? $this->persistence->toFormState($dealerApplication)
+            : $request->session()->get(self::SESSION_DRAFT_KEY, []);
 
         if (! is_array($draft)) {
             $draft = [];
@@ -1015,12 +1102,22 @@ class DealerDevelopmentController extends Controller
         return view('dnd.dealer-development.create', [
             'statusDates' => self::STATUS_DATES,
             'todayDate' => now($timezone)->toDateString(),
-            'pageTitle' => 'Create New Entry — Dealer Development',
+            'pageTitle' => $dealerApplication
+                ? "{$dealerName} — Dealer Development"
+                : 'Create New Entry — Dealer Development',
+            'storeUrl' => $dealerApplication
+                ? route('dnd.dealer-development.update', $dealerApplication)
+                : route('dnd.dealer-development.store'),
+            'dealerApplicationId' => $dealerApplication?->id,
+            'initialFiles' => $dealerApplication
+                ? $this->persistence->initialFilesMap($dealerApplication)
+                : [],
             'steps' => $steps,
             'upcomingSteps' => array_filter(self::workflowSteps(), fn (array $step) => ! $step['implemented']),
             'companies' => $companies,
             'distributors' => self::distributorOptions(),
             'companyDocuments' => self::companyDocumentRepository(),
+            'companyDocumentsByCompany' => $this->persistence->corporateDocumentsByCompany(),
             'facilityClassificationOptions' => self::facilityClassificationOptions(),
             'facilityTypeOptions' => self::facilityTypeOptions(),
             'regionOptions' => self::regionOptions(),
@@ -1049,6 +1146,30 @@ class DealerDevelopmentController extends Controller
 
     public function store(Request $request): JsonResponse|RedirectResponse
     {
+        return $this->persistEntry($request, null);
+    }
+
+    public function update(Request $request, DealerApplication $dealerApplication): JsonResponse|RedirectResponse
+    {
+        $dealerApplication->load([
+            'site.company',
+            'site.lease',
+            'site.projectPlan.contractors',
+            'site.files',
+        ]);
+
+        return $this->persistEntry($request, $dealerApplication);
+    }
+
+    private function persistEntry(Request $request, ?DealerApplication $dealerApplication): JsonResponse|RedirectResponse
+    {
+        if ($request->has('payload') && is_string($request->input('payload'))) {
+            $decoded = json_decode($request->input('payload'), true);
+            if (is_array($decoded)) {
+                $request->merge($decoded);
+            }
+        }
+
         $action = $request->input('submit_action', 'continue');
         $section = (string) $request->input('section', 'dealer-information');
 
@@ -1068,14 +1189,15 @@ class DealerDevelopmentController extends Controller
         $ocularInspectionRule = Rule::in(array_keys(self::ocularInspectionOptions()));
         $architecturalApprovalRule = Rule::in(array_keys(self::architecturalApprovalOptions()));
 
+        $requireIdentity = $dealerApplication === null || ($action === 'continue' && $section === 'dealer-information');
         $requireDealerInfo = $action === 'continue' && $section === 'dealer-information';
         $requireLeaseDetails = $action === 'continue' && $section === 'lease-details';
         $requireProjectPlan = $action === 'continue' && $section === 'project-plan-billing';
 
         $rules = [
             'company_id' => ['nullable', 'string', 'max:64'],
-            'company_name' => [$requireDealerInfo ? 'required' : 'nullable', 'string', 'max:200'],
-            'dealer_name' => [$requireDealerInfo ? 'required' : 'nullable', 'string', 'max:160'],
+            'company_name' => [$requireIdentity ? 'required' : 'nullable', 'string', 'max:200'],
+            'dealer_name' => [$requireIdentity ? 'required' : 'nullable', 'string', 'max:160'],
             'proposed_location' => [$requireDealerInfo ? 'required' : 'nullable', 'string', 'max:500'],
             'facility_classification' => [$requireDealerInfo ? 'required' : 'nullable', 'string', $classificationRule],
             'facility_type' => [$requireDealerInfo ? 'required' : 'nullable', 'string', $facilityTypeRule],
@@ -1085,6 +1207,8 @@ class DealerDevelopmentController extends Controller
             'project_plan' => ['nullable', 'array'],
             'status_changed_at' => ['sometimes', 'array:'.implode(',', array_keys(self::STATUS_DATES))],
             'status_changed_at.*' => ['required', 'date_format:Y-m-d\TH:i:s.v\Z'],
+            'files' => ['nullable', 'array'],
+            'files.*' => ['nullable', 'file', 'max:10240', 'mimes:pdf,png,jpg,jpeg,doc,docx,xls,xlsx,dwg,dxf'],
         ];
 
         $messages = [
@@ -1127,10 +1251,9 @@ class DealerDevelopmentController extends Controller
 
         $validated = $request->validate($rules, $messages);
 
-        $existingDraft = $request->session()->get(self::SESSION_DRAFT_KEY, []);
-        if (! is_array($existingDraft)) {
-            $existingDraft = [];
-        }
+        $existingDraft = $dealerApplication
+            ? $this->persistence->toFormState($dealerApplication)
+            : [];
 
         $companyId = trim((string) ($validated['company_id'] ?? $existingDraft['company_id'] ?? ''));
         $companyName = trim((string) ($validated['company_name'] ?? $existingDraft['company_name'] ?? ''));
@@ -1365,24 +1488,49 @@ class DealerDevelopmentController extends Controller
         $completionPercent = (int) round(($completedCount / $totalSteps) * 100);
         $savedAt = now(config('compliance.sla.timezone', 'Asia/Manila'))->format('g:i A');
 
-        $draft = [
-            'company_id' => $companyId,
-            'company_name' => $companyName,
-            'dealer_name' => $dealerName,
-            'proposed_location' => $proposedLocation,
-            'facility_classification' => $facilityClassification,
-            'facility_type' => $facilityType,
-            'remarks' => $remarks,
-            'documents' => $documentsState,
-            'lease' => $leaseState,
-            'project_plan' => $projectPlanState,
-            'status' => $action === 'draft' ? 'draft' : 'in_progress',
-            'saved_at' => $savedAt,
-            'saved_at_iso' => $savedMoment->toIso8601String(),
-            'completed_sections' => $completedSections,
-        ];
+        $company = $this->persistence->resolveCompany($companyId, $companyName);
+        if (! $company) {
+            return response()->json([
+                'message' => 'Please select a registered company or register a new one.',
+                'errors' => [
+                    'company_name' => ['Please select a registered company or register a new one.'],
+                ],
+            ], 422);
+        }
 
-        $request->session()->put(self::SESSION_DRAFT_KEY, $draft);
+        $status = $completedCount === $totalSteps
+            ? 'completed'
+            : ($action === 'draft' ? 'draft' : 'in_progress');
+        $currentStage = match (true) {
+            $dealerInfoComplete && $documentsComplete && $leaseComplete => 'project-plan-billing',
+            $dealerInfoComplete && $documentsComplete => 'lease-details',
+            $dealerInfoComplete => 'documents',
+            default => 'dealer-information',
+        };
+
+        $uploadedFiles = $request->file('files', []);
+        if (! is_array($uploadedFiles)) {
+            $uploadedFiles = [];
+        }
+
+        $savedApplication = $this->persistence->save(
+            $dealerApplication,
+            $company,
+            [
+                'dealer_name' => $dealerName,
+                'proposed_location' => $proposedLocation,
+                'facility_classification' => $facilityClassification,
+                'facility_type' => $facilityType,
+                'remarks' => $remarks,
+                'status' => $status,
+                'current_stage' => $currentStage,
+                'documents' => $documentsState,
+                'lease' => $leaseState,
+                'project_plan' => $projectPlanState,
+            ],
+            $uploadedFiles,
+            $request->user()
+        );
 
         $nextSection = match (true) {
             $action === 'continue' && $section === 'dealer-information' => 'documents',
@@ -1402,12 +1550,17 @@ class DealerDevelopmentController extends Controller
         if ($request->expectsJson()) {
             return response()->json([
                 'ok' => true,
+                'dealer_application_id' => $savedApplication->id,
+                'reference_code' => $savedApplication->reference_code,
+                'update_url' => route('dnd.dealer-development.update', $savedApplication),
+                'edit_url' => route('dnd.dealer-development.edit', $savedApplication),
+                'files' => $this->persistence->initialFilesMap($savedApplication),
                 'action' => $action,
                 'section' => $section,
                 'message' => $feedbackMessage,
                 'saved_at' => $savedAt,
                 'document_dates' => $documentDates,
-                'status' => $draft['status'],
+                'status' => $savedApplication->status,
                 'dealer_information_completed' => $dealerInfoComplete,
                 'documents_completed' => $documentsComplete,
                 'lease_details_completed' => $leaseComplete,
@@ -1419,8 +1572,17 @@ class DealerDevelopmentController extends Controller
         }
 
         return redirect()
-            ->route('dnd.dealer-development.create')
+            ->route('dnd.dealer-development.edit', $savedApplication)
             ->with('dealer_development_status', $feedbackMessage);
+    }
+
+    public function downloadFile(SiteFile $siteFile): StreamedResponse
+    {
+        if (! filled($siteFile->file_path) || ! Storage::disk('local')->exists($siteFile->file_path)) {
+            abort(404);
+        }
+
+        return Storage::disk('local')->response($siteFile->file_path, $siteFile->original_file_name);
     }
 
     public function storeCompany(Request $request): JsonResponse
@@ -1434,36 +1596,35 @@ class DealerDevelopmentController extends Controller
 
         $name = trim((string) $validated['name']);
         $address = trim((string) ($validated['address'] ?? ''));
-        $existingCompanies = $this->companiesForSession($request);
 
-        foreach ($existingCompanies as $existing) {
-            if (Str::lower($existing['name']) === Str::lower($name)) {
-                return response()->json([
-                    'message' => 'A company with this name already exists. Please select it from the list.',
-                    'errors' => [
-                        'name' => ['A company with this name already exists.'],
-                    ],
-                ], 422);
-            }
+        $duplicate = Company::query()
+            ->whereRaw('LOWER(legal_name) = ?', [Str::lower($name)])
+            ->exists();
+
+        if ($duplicate) {
+            return response()->json([
+                'message' => 'A company with this name already exists. Please select it from the list.',
+                'errors' => [
+                    'name' => ['A company with this name already exists.'],
+                ],
+            ], 422);
         }
 
-        $company = [
-            'id' => 'cmp-'.Str::slug(Str::limit($name, 28, '')).'-'.Str::lower(Str::random(5)),
-            'name' => $name,
-            'address' => $address,
-        ];
-
-        $customCompanies = $request->session()->get(self::SESSION_COMPANIES_KEY, []);
-        if (! is_array($customCompanies)) {
-            $customCompanies = [];
-        }
-
-        $customCompanies[] = $company;
-        $request->session()->put(self::SESSION_COMPANIES_KEY, $customCompanies);
+        $created = Company::create([
+            'legal_name' => $name,
+            'legal_address' => $address !== '' ? $address : 'Address not provided',
+            'is_active' => true,
+            'created_by' => $request->user()?->id,
+        ]);
 
         return response()->json([
             'ok' => true,
-            'company' => $company,
+            'company' => [
+                'id' => (string) $created->id,
+                'name' => $created->legal_name,
+                'address' => $created->legal_address,
+                'tin' => (string) ($created->tin ?? ''),
+            ],
         ], 201);
     }
 }

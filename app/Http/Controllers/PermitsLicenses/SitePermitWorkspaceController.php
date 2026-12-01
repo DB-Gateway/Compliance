@@ -323,9 +323,6 @@ class SitePermitWorkspaceController extends Controller
         $isBir = $permitType === SitePermit::TYPE_BIR_REGISTRATION_OCN;
 
         $printedAddress = $requiresAddress ? (string) ($data['printed_address'] ?? '') : null;
-        $addressComparison = $requiresAddress
-            ? $comparator->compare($site->lease_reference_address, $printedAddress)
-            : null;
 
         $storedFile = $storage->store(
             $request->file('permit_file'),
@@ -339,10 +336,15 @@ class SitePermitWorkspaceController extends Controller
             $permitType,
             $isBir,
             $printedAddress,
-            $addressComparison,
+            $comparator,
             $storedFile,
             $audit
         ): SitePermit {
+            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            $addressComparison = $printedAddress !== null
+                ? $comparator->compare($site->lease_reference_address, $printedAddress)
+                : null;
+
             $previousCurrent = SitePermit::query()
                 ->where('site_id', $site->id)
                 ->where('permit_type', $permitType)
