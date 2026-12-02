@@ -2,8 +2,11 @@
 
 namespace App\Http\Requests\PermitsLicenses;
 
+use App\Models\BusinessPermitApplication;
+use App\Models\SitePermit;
 use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\ValidationException;
 
 class ConfirmPermitAddressRequest extends FormRequest
 {
@@ -19,7 +22,17 @@ class ConfirmPermitAddressRequest extends FormRequest
     {
         return [
             'reason' => ['required', 'string', 'min:10', 'max:1000'],
+            'reviewed_reference_address' => ['nullable', 'string'],
         ];
+    }
+
+    public function ensureCurrentComparison(SitePermit|BusinessPermitApplication $permit, ?string $originalReference): void
+    {
+        $reviewedReference = $this->input('reviewed_reference_address', $originalReference);
+        if ($permit->address_check_status !== SitePermit::ADDRESS_MATERIAL_MISMATCH
+            || $reviewedReference !== $permit->compared_reference_address) {
+            throw ValidationException::withMessages(['reason' => 'The address comparison changed. Review the current addresses before confirming.']);
+        }
     }
 
     /**

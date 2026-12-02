@@ -4,6 +4,7 @@ namespace Tests\Feature\PermitsLicenses;
 
 use App\Models\BusinessPermitApplication;
 use App\Models\Company;
+use App\Models\DealerApplication;
 use App\Models\Site;
 use App\Models\SitePermit;
 use App\Models\SitePrerequisiteDecision;
@@ -196,6 +197,46 @@ class BusinessPermitLifecycleTest extends TestCase
         }
 
         return $site;
+    }
+
+    public function test_business_permit_submission_captures_all_five_dnd_uploads_and_rechecks_the_lease_term(): void
+    {
+        $permits = User::factory()->permitsLicenses()->create();
+        $site = $this->createReadySite($permits);
+        $site->permits()->whereIn('permit_type', SitePermit::DND_HANDOFF_TYPES)->delete();
+        $dealer = DealerApplication::create(['reference_code' => 'DD-TEST-001', 'site_id' => $site->id]);
+        $slots = [
+            'lease_contract_file_input' => SitePermit::TYPE_LEASE_CONTRACT,
+            'tax_declaration_file_input' => SitePermit::TYPE_TAX_DECLARATION,
+            'rpt_file_input' => SitePermit::TYPE_RPT_DOCUMENT,
+            'pp_building_permit_file_input' => SitePermit::TYPE_BUILDING_PERMIT,
+            'pp_occupancy_permit_file_input' => SitePermit::TYPE_OCCUPANCY_PERMIT,
+        ];
+        $uploads = [];
+        foreach ($slots as $slot => $type) {
+            $uploads[$slot] = UploadedFile::fake()->createWithContent("$type.pdf", "%PDF-1.4\n$type\n%%EOF");
+        }
+        $this->actingAs(User::factory()->dnd()->create())->post(route('dnd.dealer-development.update', $dealer), [
+            'payload' => json_encode([
+                'submit_action' => 'draft', 'lease' => ['site_address' => $site->lease_reference_address],
+                'project_plan' => ['project_type' => Site::PROJECT_GROUND_UP],
+            ]), 'files' => $uploads,
+        ], ['Accept' => 'application/json'])->assertOk();
+        $this->actingAs($permits)->post(route('permits-licenses.sites.business-permits.store', $site), [
+            'application_type' => BusinessPermitApplication::TYPE_NEW, 'permit_year' => now()->year,
+        ])->assertSessionHasNoErrors();
+        $application = $site->businessPermitApplications()->sole();
+        $submit = route('permits-licenses.sites.business-permits.submit', [$site, $application]);
+        $site->lease()->update(['end_date' => now('Asia/Manila')->subDay()->toDateString()]);
+        $this->post($submit)->assertSessionHasErrors('business_permit');
+        $this->assertSame(0, $application->submissions()->count());
+        $site->lease()->update(['end_date' => now('Asia/Manila')->toDateString()]);
+        $this->post($submit)->assertSessionHasNoErrors();
+        $items = $application->submissions()->sole()->checklist_snapshot['items'];
+        foreach ($slots as $type) {
+            $this->assertSame("$type.pdf", $items[$type]['dnd_file']['original_file_name']);
+            $this->assertSame(hash('sha256', "%PDF-1.4\n$type\n%%EOF"), $items[$type]['dnd_file']['file_sha256']);
+        }
     }
 
     public function test_business_permit_start_blocked_until_green_gate_clears(): void

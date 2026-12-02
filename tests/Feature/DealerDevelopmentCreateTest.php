@@ -51,6 +51,39 @@ class DealerDevelopmentCreateTest extends TestCase
         ];
     }
 
+    public function test_removing_a_bidder_keeps_the_other_bidders_own_evidence(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(User::factory()->dnd()->create());
+        $bidders = [['name' => 'First bidder'], ['name' => 'Second bidder']];
+        $uploads = [];
+        foreach ($bidders as $index => &$bidder) {
+            foreach (['proposal' => 'proposal_file', 'inspection' => 'inspection_report_file'] as $slot => $field) {
+                $bidder[$field] = "$slot.pdf";
+                $uploads["pp_contractor_{$slot}_{$index}"] = UploadedFile::fake()->createWithContent("$slot.pdf", "%PDF-1.4\n$index $slot\n%%EOF");
+            }
+        }
+        unset($bidder);
+        $payload = $this->identityPayload($this->createCompany()) + [
+            'submit_action' => 'draft', 'project_plan' => ['contractors' => $bidders],
+        ];
+        $response = $this->post(route('dnd.dealer-development.store'), [
+            'payload' => json_encode($payload), 'files' => $uploads,
+        ], ['Accept' => 'application/json'])->assertOk();
+        $plan = DealerApplication::firstOrFail()->site->projectPlan;
+        $second = $plan->contractors->last();
+        $this->assertSame($second->id, $response->json('contractor_ids.1'));
+        $this->postJson($response->json('update_url'), [
+            'submit_action' => 'draft',
+            'project_plan' => ['contractors' => [['id' => $second->id, ...$bidders[1], 'name' => 'Renamed bidder']]],
+        ])->assertOk();
+        $remaining = $plan->contractors()->sole();
+        $this->assertSame($second->id, $remaining->id);
+        $this->assertSame($second->proposal_file_id, $remaining->proposal_file_id);
+        $this->assertSame($second->inspection_report_file_id, $remaining->inspection_report_file_id);
+        $this->assertSame(0, $remaining->sort_order);
+    }
+
     private function fileCompanyDocuments(Company $company, array $types): void
     {
         foreach ($types as $type => $label) {
@@ -130,7 +163,6 @@ class DealerDevelopmentCreateTest extends TestCase
 
         // Existing Dealer Information fields remain intact (without hint texts)
         $response
-            ->assertDontSee('id="remarks"', false)
             ->assertSeeInOrder([
                 'Company Name',
                 'Register New Company',
@@ -138,9 +170,10 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Proposed Location',
                 'Facility Classification',
                 'Facility Type',
+                '<label for="remarks" class="ui-field-label">',
             ], false)
-            ->assertSee('3S (Sales, Service, Spare Parts)')
-            ->assertSee('Main Dealership');
+            ->assertViewHas('facilityClassificationOptions', fn (array $options) => array_values($options) === ['4s', '3s', '2s', '1s'])
+            ->assertViewHas('facilityTypeOptions', fn (array $options) => array_values($options) === ['Main Dealership', 'Satelite Dealership']);
         $dealerInfo = str($response->getContent())->after('id="section-dealer-information"')->before('id="section-documents"');
         $this->assertStringNotContainsString('ui-field-hint', (string) $dealerInfo);
         foreach (['bp-status-help', 'noa-status-help', 'sc-status-help'] as $id) {
@@ -156,7 +189,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Submitted',
                 'Revise',
                 'Approved',
-                'Upload Final Business Plan',
+                'class="dd-dropzone-title">Final Business Plan</span>',
                 'Part B. Notice of Award',
                 'Notice of Award status',
                 'Pending Receipt',
@@ -174,6 +207,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 '<option value="pending">Pending</option>',
                 '<option value="executed">Signed &amp; notarized</option>',
                 'Upload Executed Dealer Agreement',
+                '<span class="dd-dropzone-title">Executed Dealer Agreement</span>',
             ], false)
             ->assertDontSee('Final Draft Received')
             ->assertDontSee('Business Plan Copy Sent')
@@ -187,6 +221,10 @@ class DealerDevelopmentCreateTest extends TestCase
 
         $this->assertSame(21, substr_count($response->getContent(), 'class="dd-dropzone-input"'));
         $this->assertSame(21, substr_count($response->getContent(), 'class="dd-dropzone-file-trigger"'));
+        $this->assertSame(21, preg_match_all('/\bdd-attached-file(?=[ "\s])/', $response->getContent()));
+        $this->assertSame(5, substr_count($response->getContent(), 'dd-attached-file-inline-actions'));
+        $this->assertSame(21, substr_count($response->getContent(), 'aria-label="Replace '));
+        $this->assertSame(21, substr_count($response->getContent(), 'aria-label="Remove file for '));
         $response->assertDontSee('class="dd-inline-upload"', false);
         $response->assertDontSee('class="dd-lease-doc-card"', false);
         $response->assertDontSee('class="dd-blueprint-card"', false);
@@ -199,7 +237,9 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSee('printUploadedFile()', false)
             ->assertSee('downloadUploadedFile()', false)
             ->assertSee('closeUploadedFileModal()', false);
-        $this->assertSame(2, substr_count($response->getContent(), 'dd-file-preview-dialog'));
+        $this->assertSame(1, substr_count($response->getContent(), 'dd-file-preview-dialog'));
+        $response->assertSee('@click="openCorporateDocPreview(doc)"', false)
+            ->assertSee(':href="doc.download_url"', false);
 
         // Lease Details section (Section 3)
         $response
@@ -323,7 +363,16 @@ class DealerDevelopmentCreateTest extends TestCase
             ->get($editUrl)
             ->assertOk()
             ->assertSee('Gateway Partial Dealer')
-            ->assertDontSee('Early draft note');
+            ->assertSee('placeholder="Add remarks about this dealer"', false)
+            ->assertSee('>Early draft note</textarea>', false);
+
+        $this->postJson($response->json('update_url'), [
+            'submit_action' => 'draft',
+            'section' => 'dealer-information',
+            'remarks' => '',
+        ])->assertOk();
+
+        $this->get($editUrl)->assertOk()->assertDontSee('Early draft note');
     }
 
     public function test_save_and_continue_validates_all_required_dealer_information_fields(): void
@@ -348,6 +397,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 'proposed_location',
                 'facility_classification',
                 'facility_type',
+                'remarks',
             ]);
     }
 
@@ -593,7 +643,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 'proposed_location' => 'Km. 72 Pres. Jose P. Laurel Hwy, Lipa City, Batangas',
                 'facility_classification' => '3S (Sales, Service, Spare Parts)',
                 'facility_type' => 'Main Dealership',
-                'remarks' => '',
+                'remarks' => 'Confirm showroom opening schedule.',
             ])
             ->assertOk()
             ->assertJson([
@@ -1051,6 +1101,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 'section' => 'dealer-information', 'submit_action' => 'continue',
                 'proposed_location' => 'Showroom', 'facility_classification' => '3S (Sales, Service, Spare Parts)',
                 'facility_type' => 'Main Dealership',
+                'remarks' => 'Confirm showroom opening schedule.',
             ])->assertOk();
         }
 

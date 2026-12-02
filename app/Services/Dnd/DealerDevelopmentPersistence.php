@@ -12,9 +12,11 @@ use App\Models\SiteLease;
 use App\Models\SiteProjectContractor;
 use App\Models\SiteProjectPlan;
 use App\Models\User;
+use App\Services\PermitsLicenses\PermitAddressComparator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 final class DealerDevelopmentPersistence
 {
@@ -61,9 +63,11 @@ final class DealerDevelopmentPersistence
                 'title' => $doc->typeLabel(),
                 'subtitle' => $doc->downloadName(),
                 'file_name' => $doc->downloadName(),
+                'mime_type' => $doc->mime_type,
                 'owner' => $doc->document_type === CorporateDocument::TYPE_FINANCIAL_STATEMENT ? 'BIR' : 'Permits & Licenses',
                 'updated_at' => $doc->updated_at?->format('M d, Y'),
                 'available' => Storage::disk('local')->exists($doc->file_path),
+                'preview_url' => route('corporate-documents.download', [$doc, 'preview' => 1]),
                 'download_url' => route('corporate-documents.download', $doc),
             ])->all())
             ->all();
@@ -116,7 +120,7 @@ final class DealerDevelopmentPersistence
         ?User $user,
     ): DealerApplication {
         return DB::transaction(function () use ($existing, $company, $data, $uploadedFiles, $user): DealerApplication {
-            $site = $existing?->site;
+            $site = $existing ? Site::query()->lockForUpdate()->findOrFail($existing->site_id) : null;
             $leaseData = $data['lease'];
             $projectPlanData = $data['project_plan'];
             $documentsData = $data['documents'];
@@ -145,6 +149,43 @@ final class DealerDevelopmentPersistence
                 ]);
             } else {
                 $site->update($sitePayload);
+                if ($site->wasChanged('lease_reference_address')) {
+                    app(PermitAddressComparator::class)->recheckSite($site);
+                }
+            }
+
+            $previousBidders = $site->projectPlan?->contractors()->get()->keyBy('id') ?? collect();
+            $previousFiles = null;
+            $bidders = [];
+            foreach ($projectPlanData['contractors'] as $idx => $row) {
+                $bidder = null;
+                if (isset($row['id'])) {
+                    $bidder = $previousBidders->pull($row['id']);
+                    if (! $bidder) {
+                        throw ValidationException::withMessages(['project_plan.contractors' => 'The contractor list changed. Reload the entry before saving.']);
+                    }
+                } elseif (! array_key_exists('id', $row) && $previousBidders->isNotEmpty()) {
+                    // Older open forms have no row IDs. Only reuse an unambiguous bidder.
+                    $matches = $previousBidders->where('name', $row['name']);
+                    $hasPriorEvidence = false;
+                    foreach (['proposal' => 'proposal_file', 'inspection' => 'inspection_report_file'] as $slot => $field) {
+                        if ($row[$field] !== '' && ! isset($uploadedFiles["pp_contractor_{$slot}_{$idx}"])) {
+                            $previousFiles ??= $site->files->keyBy('id');
+                            $owners = $previousBidders->filter(fn ($candidate) => $previousFiles
+                                ->get($candidate->getAttribute($field.'_id'))?->original_file_name === $row[$field]);
+                            if ($owners->isNotEmpty()) {
+                                $hasPriorEvidence = true;
+                                $matches = $matches->intersectByKeys($owners);
+                            }
+                        }
+                    }
+                    if ($matches->count() === 1) {
+                        $bidder = $previousBidders->pull($matches->first()->id);
+                    } elseif ($hasPriorEvidence) {
+                        throw ValidationException::withMessages(['project_plan.contractors' => 'Reload the entry to identify the contractor for these attachments.']);
+                    }
+                }
+                $bidders[$idx] = $bidder ?? new SiteProjectContractor;
             }
 
             $storedFiles = [];
@@ -267,19 +308,18 @@ final class DealerDevelopmentPersistence
                 ]
             );
 
-            $existingContractors = $projectPlan->contractors()->get()->values();
-            $projectPlan->contractors()->delete();
+            $projectPlan->contractors()->whereKey($previousBidders->keys()->all())->delete();
             foreach (array_values($projectPlanData['contractors'] ?? []) as $idx => $row) {
-                $prevContractor = $existingContractors->get($idx);
-                SiteProjectContractor::create([
+                $bidder = $bidders[$idx];
+                $bidder->fill([
                     'site_project_plan_id' => $projectPlan->id,
                     'sort_order' => $idx,
                     'name' => $this->nullIfEmpty($row['name'] ?? ''),
                     'awarded' => ($row['awarded'] ?? 'no') === 'yes',
                     'award_reason' => $this->nullIfEmpty($row['award_reason'] ?? ''),
-                    'proposal_file_id' => $this->resolveFileId($site, $user, $storedFiles, "pp_contractor_proposal_{$idx}", $row['proposal_file'] ?? '', $prevContractor?->proposal_file_id),
-                    'inspection_report_file_id' => $this->resolveFileId($site, $user, $storedFiles, "pp_contractor_inspection_{$idx}", $row['inspection_report_file'] ?? '', $prevContractor?->inspection_report_file_id),
-                ]);
+                    'proposal_file_id' => $this->resolveFileId($site, $user, $storedFiles, "pp_contractor_proposal_{$idx}", $row['proposal_file'] ?? '', $bidder->proposal_file_id),
+                    'inspection_report_file_id' => $this->resolveFileId($site, $user, $storedFiles, "pp_contractor_inspection_{$idx}", $row['inspection_report_file'] ?? '', $bidder->inspection_report_file_id),
+                ])->save();
             }
 
             return $application->fresh([
@@ -355,6 +395,7 @@ final class DealerDevelopmentPersistence
         ] : []);
 
         $contractors = $projectPlan?->contractors->map(fn (SiteProjectContractor $c) => [
+            'id' => $c->id,
             'name' => (string) ($c->name ?? ''),
             'awarded' => $c->awarded ? 'yes' : 'no',
             'award_reason' => (string) ($c->award_reason ?? ''),

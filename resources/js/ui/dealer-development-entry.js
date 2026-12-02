@@ -24,6 +24,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
         proposedLocation: config.initial?.proposed_location || '',
         facilityClassification: config.initial?.facility_classification || '',
         facilityType: config.initial?.facility_type || '',
+        remarks: config.initial?.remarks || '',
         recordStatus: config.initial?.status || 'incomplete',
         savedAt: config.initial?.saved_at || null,
 
@@ -39,7 +40,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
         secretaryCertificateError: '',
         statusChangedAt: {},
         savedStatuses: {},
-        previewDoc: null,
 
         // Section 3: Lease Details
         todayDate: config.todayDate || new Intl.DateTimeFormat('en-CA', {
@@ -79,6 +79,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
         escalationToastTimer: null,
 
         // Section 4: Project Plan (SPEC-001 Construction / Project Plan)
+        nextContractorKey: config.initial?.project_plan?.contractors?.length || 1,
         projectPlan: (() => {
             const initial = config.initial?.project_plan || {};
             const defaultDisciplines = {
@@ -93,14 +94,16 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 mergedDisciplines[key] = { ...def, ...(initial.disciplines?.[key] || {}) };
             }
             const contractors = Array.isArray(initial.contractors) && initial.contractors.length
-                ? initial.contractors.map((c) => ({
+                ? initial.contractors.map((c, index) => ({
+                    id: c.id || null,
+                    rowKey: index,
                     name: c.name || '',
                     awarded: c.awarded === 'yes' ? 'yes' : 'no',
                     award_reason: c.award_reason || '',
                     proposal_file: c.proposal_file || '',
                     inspection_report_file: c.inspection_report_file || '',
                 }))
-                : [{ name: '', awarded: 'no', award_reason: '', proposal_file: '', inspection_report_file: '' }];
+                : [{ id: null, rowKey: 0, name: '', awarded: 'no', award_reason: '', proposal_file: '', inspection_report_file: '' }];
 
             return {
                 project_type: '',
@@ -181,6 +184,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             proposed_location: config.serverErrors?.proposed_location || '',
             facility_classification: config.serverErrors?.facility_classification || '',
             facility_type: config.serverErrors?.facility_type || '',
+            remarks: config.serverErrors?.remarks || '',
         },
         validationSummary: config.hasServerErrors
             ? 'Please complete the required fields in Dealer Information before continuing.'
@@ -201,6 +205,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             type: '',
             sizeLabel: '',
             url: '',
+            downloadUrl: '',
             kind: 'other',
         },
 
@@ -396,7 +401,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 this.dealerName.trim() !== '' &&
                 this.proposedLocation.trim() !== '' &&
                 this.facilityClassification.trim() !== '' &&
-                this.facilityType.trim() !== ''
+                this.facilityType.trim() !== '' &&
+                this.remarks.trim() !== ''
             );
         },
 
@@ -930,6 +936,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     { label: 'Proposed Location', completed: this.proposedLocation.trim() !== '', focusSelector: '#proposed_location', focusField: true },
                     { label: 'Facility Classification', completed: this.facilityClassification.trim() !== '', focusSelector: '#facility_classification', focusField: true },
                     { label: 'Facility Type', completed: this.facilityType.trim() !== '', focusSelector: '#facility_type', focusField: true },
+                    { label: 'Remarks', completed: this.remarks.trim() !== '', focusSelector: '#remarks', focusField: true },
                 ];
             }
 
@@ -1294,6 +1301,18 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }, 650);
         },
 
+        handleDealerPanelClick(event) {
+            const target = event.target;
+            if (!(target instanceof Element) || target.closest('dialog, [data-dd-save-progress]')) return;
+
+            const panel = target.closest('[data-dd-section]');
+            const section = panel && this.$root.contains(panel) ? panel.dataset.ddSection : null;
+            for (const key of Object.keys(this.openSections)) {
+                if (key !== section && this.openSections[key]) this.openSections[key] = false;
+            }
+            if (section && target.closest('.ui-panel-header')) this.activeStepId = section;
+        },
+
         setupScrollTracking() {
             const updateStickyState = () => {
                 const wrap = this.$refs.stickyStepperWrap;
@@ -1553,11 +1572,13 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         // ---- Section 2: Documents handlers ----
         openCorporateDocPreview(doc) {
-            this.previewDoc = doc;
-            const dialog = document.getElementById('corporateDocPreviewDialog');
-            if (dialog && typeof dialog.showModal === 'function' && !dialog.open) {
-                dialog.showModal();
-            }
+            this.showUploadedFilePreview({
+                title: doc.title,
+                name: doc.file_name,
+                type: doc.mime_type,
+                url: doc.preview_url,
+                downloadUrl: doc.download_url,
+            });
         },
 
         // ---- Uploaded File Preview Modal (Browser native PDF viewer + Print/Download/Cancel) ----
@@ -1619,18 +1640,27 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         openUploadedFileModal(inputId, fallbackName, title = '') {
-            const entry = this.uploadedFileRegistry[inputId] || null;
-            const name = entry?.name || String(fallbackName || '').trim();
+            const entry = this.uploadedFileRegistry[inputId];
+            this.showUploadedFilePreview({
+                ...entry,
+                inputId,
+                title,
+                name: entry?.name || String(fallbackName || '').trim(),
+            });
+        },
+
+        showUploadedFilePreview({ inputId = '', title, name, type = '', size, url = '', downloadUrl = url }) {
             if (!name) return;
 
             this.uploadedFilePreview = {
                 inputId,
                 title: title || 'Uploaded File',
                 name,
-                type: entry?.type || '',
-                sizeLabel: entry ? this.formatFileSize(entry.size) : '',
-                url: entry?.url || '',
-                kind: this.detectPreviewKind(name, entry?.type || ''),
+                type,
+                sizeLabel: this.formatFileSize(size),
+                url,
+                downloadUrl,
+                kind: this.detectPreviewKind(name, type),
             };
 
             const dialog = document.getElementById('uploadedFilePreviewDialog');
@@ -1647,9 +1677,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         downloadUploadedFile() {
-            const { url, name } = this.uploadedFilePreview;
-            if (!url) return;
-            this.downloadFile(url, name || 'document');
+            const { downloadUrl, name } = this.uploadedFilePreview;
+            if (!downloadUrl) return;
+            this.downloadFile(downloadUrl, name || 'document');
         },
 
         downloadFile(url, name) {
@@ -1822,7 +1852,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         // ---- Section 4: Project Plan handlers ----
         addContractor() {
+            if (this.isSubmitting) return;
             this.projectPlan.contractors.push({
+                id: null,
+                rowKey: this.nextContractorKey++,
                 name: '',
                 awarded: 'no',
                 award_reason: '',
@@ -1833,10 +1866,19 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         removeContractor(index) {
-            if (this.projectPlan.contractors.length <= 1) {
+            if (this.isSubmitting || this.projectPlan.contractors.length <= 1) {
                 return;
             }
             this.projectPlan.contractors.splice(index, 1);
+            for (const slot of ['proposal', 'inspection']) {
+                const prefix = 'pp_contractor_' + slot + '_';
+                this.revokeUploadedFile(prefix + index);
+                for (let i = index; i < this.projectPlan.contractors.length; i++) {
+                    const next = this.uploadedFileRegistry[prefix + (i + 1)];
+                    if (next) this.uploadedFileRegistry[prefix + i] = next;
+                    delete this.uploadedFileRegistry[prefix + (i + 1)];
+                }
+            }
             this.isDirty = true;
             this.projectPlanErrors.contractors = '';
             this.refreshProjectPlanValidationSummary();
@@ -1875,7 +1917,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             const input = document.getElementById(inputId);
             if (input) {
                 input.value = '';
-                input.focus();
+                this.$nextTick(() => input.focus());
             }
         },
 
@@ -2102,6 +2144,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 firstInvalidId = firstInvalidId || 'facility_type';
             }
 
+            if (this.remarks.trim() === '') {
+                this.errors.remarks = 'Remarks are required before continuing.';
+                firstInvalidId = firstInvalidId || 'remarks';
+            }
+
             if (firstInvalidId) {
                 this.dealerInfoVisited = true;
                 this.validationSummary = 'Please complete the required fields in Dealer Information before continuing.';
@@ -2172,6 +2219,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     proposed_location: this.proposedLocation.trim(),
                     facility_classification: this.facilityClassification.trim(),
                     facility_type: this.facilityType.trim(),
+                    remarks: this.remarks.trim(),
                     documents: this.documents,
                     lease: this.lease,
                     project_plan: this.projectPlan,
@@ -2274,15 +2322,19 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     this.errors.proposed_location = payload.errors.proposed_location?.[0] || '';
                     this.errors.facility_classification = payload.errors.facility_classification?.[0] || '';
                     this.errors.facility_type = payload.errors.facility_type?.[0] || '';
+                    this.errors.remarks = payload.errors.remarks?.[0] || '';
                     this.validationSummary = 'Please review the highlighted fields before continuing.';
                     return;
                 }
 
-                if (!response.ok) {
+                if (!response.ok || payload.ok !== true) {
                     this.showToast('Unable to Save', 'Something went wrong while saving. Please try again.', 'warning');
                     return;
                 }
 
+                if (Array.isArray(payload.contractor_ids)) {
+                    payload.contractor_ids.forEach((id, index) => { this.projectPlan.contractors[index].id = id; });
+                }
                 this.recordStatus = payload.status || 'incomplete';
                 if (payload.company_documents) {
                     this.companyDocumentsByCompany[payload.company_id] = payload.company_documents;
@@ -2340,11 +2392,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         payload.message || 'Progress saved.',
                         'success'
                     );
-                    if (payload.next_section) {
-                        this.openSections = {};
-                        this.navigateToStep(payload.next_section, false);
-                        this.$nextTick(() => document.querySelector(`[aria-controls="${payload.next_section}-content"]`)?.focus({ preventScroll: true }));
-                    }
                 }
             } catch (error) {
                 this.showToast('Connection Issue', 'Could not reach the server. Please try again.', 'warning');

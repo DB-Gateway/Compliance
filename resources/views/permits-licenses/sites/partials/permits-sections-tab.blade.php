@@ -68,10 +68,10 @@
                         <div class="dd-repo-row !border-0 !p-0">
                             <div class="dd-repo-row-main">
                                 <span
-                                    class="dd-repo-check {{ ! $doc['available'] && ! $doc['is_not_applicable'] ? 'bg-[var(--ui-surface-subtle)] text-[var(--ui-ink-subtle)]' : '' }}"
+                                    class="dd-repo-check {{ ! $evalItem['passes_gate'] ? 'bg-[var(--ui-surface-subtle)] text-[var(--ui-ink-subtle)]' : '' }}"
                                     aria-hidden="true"
                                 >
-                                    @if ($doc['available'] || $doc['is_not_applicable'])
+                                    @if ($evalItem['passes_gate'])
                                         <x-icons.circle-check width="15" height="15" />
                                     @else
                                         <x-icons.clock width="15" height="15" />
@@ -84,6 +84,9 @@
                                             Not Applicable — {{ $evalItem['not_applicable_reason'] ?: 'Waived' }}
                                         @elseif ($doc['available'])
                                             Maintained by DND · {{ $doc['file_name'] ?: 'On file' }}{{ $doc['uploaded_at'] ? ' · Uploaded '.$doc['uploaded_at'] : '' }}
+                                            @if (! $evalItem['passes_gate'])
+                                                · {{ $evalItem['blocking_reason'] }}
+                                            @endif
                                         @else
                                             Maintained by DND · Waiting for upload
                                         @endif
@@ -653,6 +656,7 @@
     <x-ui.dialog id="confirmAddressDialog" title="Confirm Same-Site Address Discrepancy" size="md">
         <form method="POST" :action="confirmAction" class="grid gap-4">
             @csrf
+            <input type="hidden" name="reviewed_reference_address" value="{{ $site->lease_reference_address }}">
             <p class="text-xs font-semibold text-[var(--ui-ink-strong)]" x-text="confirmTitle"></p>
 
             <div class="grid gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-3 text-xs">

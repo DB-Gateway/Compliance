@@ -52,7 +52,7 @@
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header>
         <div class="flex min-w-0 items-center gap-3">
-            <x-ui.back-button :href="route('bir.supporting-documents.index')" label="Supporting Documents" />
+            <x-ui.back-button :href="route('bir.supporting-documents.index')" label="DND Documents" />
             <h1 class="gateway-topbar-title truncate">{{ $dealerName }}</h1>
             <x-ui.badge variant="info" size="sm">{{ $dealerApplication->reference_code }}</x-ui.badge>
         </div>
@@ -74,13 +74,13 @@
 
         <x-ui.sticky-stepper
             class="permit-stepper"
-            heading="Supporting Documents"
+            heading="DND Documents"
             :show-percentage="true"
             :steps="$steps"
             :initial-completion="$initialCompletion"
             :initial-completed-count="$initialCompletedCount"
             initial-active-id="documents"
-            aria-label="Supporting Documents sections"
+            aria-label="DND Documents sections"
         />
 
         <div class="dd-sections">

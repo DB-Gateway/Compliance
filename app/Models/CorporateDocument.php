@@ -72,6 +72,16 @@ class CorporateDocument extends Model
         ];
     }
 
+    public static function uploadTypesFor(User $user): array
+    {
+        return match ($user->system_role) {
+            User::ROLE_SYSTEM_ADMIN => self::TYPES,
+            User::ROLE_PERMITS_LICENSES => array_diff_key(self::TYPES, self::BIR_TYPES),
+            User::ROLE_BIR => self::BIR_TYPES,
+            default => [],
+        };
+    }
+
     public function company(): BelongsTo
     {
         return $this->belongsTo(Company::class);

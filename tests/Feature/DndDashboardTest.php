@@ -24,6 +24,21 @@ class DndDashboardTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_dnd_and_bir_lacking_documents_cards_show_only_category_counts(): void
+    {
+        foreach ([User::factory()->dnd()->create(), User::factory()->bir()->create()] as $user) {
+            $response = $this->actingAs($user)->get(route('dashboard', ['activity' => 'missing']))->assertOk();
+            $document = new \DOMDocument;
+            $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+            $xpath = new \DOMXPath($document);
+            $card = $xpath->query('//article[a[@aria-label="Lacking Documents" and @aria-current="page"]]')->item(0);
+
+            $this->assertNotNull($card);
+            $this->assertSame(0, $xpath->query('.//strong[@class="branch-total"]', $card)->length);
+            $this->assertSame(3, $xpath->query('.//a[contains(@class, "branch-substat")]/strong', $card)->length);
+        }
+    }
+
     public function test_activity_uses_only_persisted_applications_and_their_lease_terms(): void
     {
         $this->actingAs(User::factory()->dnd()->create());

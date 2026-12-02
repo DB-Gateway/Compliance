@@ -285,12 +285,7 @@
                                             @click="togglePermitRow(permit.key)"
                                         >
                                             <span class="pl-permit-chevron" aria-hidden="true">
-                                                <span x-show="!isPermitExpanded(permit.key)">
-                                                    <x-icons.chevron-right width="15" height="15" />
-                                                </span>
-                                                <span x-show="isPermitExpanded(permit.key)" x-cloak>
-                                                    <x-icons.chevron-down width="15" height="15" />
-                                                </span>
+                                                <x-icons.chevron-down class="ui-disclosure-chevron" width="15" height="15" />
                                             </span>
                                             <span x-text="permit.label"></span>
                                         </button>
@@ -510,11 +505,10 @@
                                 </div>
 
                                 {{-- Collapsible Expanded Drawer (Plain Info + Attached Docs, STRICTLY NO BADGES INSIDE) --}}
-                                <div
-                                    class="pl-permit-drawer"
-                                    :id="`permit-drawer-${permit.key}`"
-                                    x-show="isPermitExpanded(permit.key)"
-                                    x-cloak
+                                <x-ui.disclosure-body
+                                    body-class="pl-permit-drawer"
+                                    x-bind:id="`permit-drawer-${permit.key}`"
+                                    expanded="isPermitExpanded(permit.key)"
                                 >
                                     <dl class="pl-permit-info-grid">
                                         <template x-for="field in permit.infoFields" :key="field.label">
@@ -630,7 +624,7 @@
                                             </template>
                                         </div>
                                     </div>
-                                </div>
+                                </x-ui.disclosure-body>
                             </div>
                         </template>
 

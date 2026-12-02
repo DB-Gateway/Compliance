@@ -11,7 +11,6 @@ use App\Http\Requests\PermitsLicenses\StoreSiteSupportingDocumentsRequest;
 use App\Http\Requests\PermitsLicenses\UpdatePrerequisiteDecisionRequest;
 use App\Http\Requests\PermitsLicenses\UpdateSiteRequest;
 use App\Models\Area;
-use App\Models\BusinessPermitApplication;
 use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\Site;
@@ -54,6 +53,7 @@ class SitePermitWorkspaceController extends Controller
 
         $sites = Site::query()
             ->with([
+                ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS),
                 'company:id,legal_name',
                 'area:id,name,code',
                 'currentPermits.uploader:id,name',
@@ -281,16 +281,7 @@ class SitePermitWorkspaceController extends Controller
             ]);
 
             if ($addressChanged) {
-                $currentChecked = $site->currentPermits()
-                    ->whereIn('permit_type', SitePermit::ADDRESS_CHECKED_TYPES)
-                    ->get();
-
-                $issued = $site->businessPermitApplications()
-                    ->where('status', BusinessPermitApplication::STATUS_ISSUED)
-                    ->lockForUpdate()->get();
-                foreach ($currentChecked->toBase()->concat($issued) as $permit) {
-                    $permit->update($comparator->recheckAttributes($newAddress, $permit->printed_address));
-                }
+                $comparator->recheckSite($site);
             }
 
             $audit->log(
@@ -491,7 +482,7 @@ class SitePermitWorkspaceController extends Controller
         abort_unless($company !== null, 404);
 
         $uploadedFiles = $request->file('files', []);
-        $uploadedLabels = [];
+        $uploads = [];
 
         foreach (array_keys(CorporateDocument::SHARED_TYPES) as $type) {
             $file = is_array($uploadedFiles) ? ($uploadedFiles[$type] ?? null) : null;
@@ -499,9 +490,11 @@ class SitePermitWorkspaceController extends Controller
                 continue;
             }
 
-            $document = $repository->upload($company, $file, ['document_type' => $type], $request);
-            $uploadedLabels[] = "{$document->typeLabel()} (v{$document->version_number})";
+            $uploads[] = ['file' => $file, 'data' => ['document_type' => $type]];
         }
+
+        $documents = $repository->uploadBatch($company, $uploads, $request);
+        $uploadedLabels = array_map(fn (CorporateDocument $document) => "{$document->typeLabel()} (v{$document->version_number})", $documents);
 
         return redirect()
             ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents'])
@@ -558,6 +551,9 @@ class SitePermitWorkspaceController extends Controller
         $reason = trim((string) $request->validated()['reason']);
 
         DB::transaction(function () use ($request, $site, $sitePermit, $reason, $audit): void {
+            $originalReference = $sitePermit->compared_reference_address;
+            $sitePermit = $site->currentPermits()->lockForUpdate()->findOrFail($sitePermit->id);
+            $request->ensureCurrentComparison($sitePermit, $originalReference);
             $oldValues = $sitePermit->only(['address_check_status', 'address_reviewed_by', 'address_review_reason']);
 
             $sitePermit->update([
@@ -689,7 +685,8 @@ class SitePermitWorkspaceController extends Controller
             && trim((string) ($state['dealer_name'] ?? '')) !== ''
             && trim((string) ($state['proposed_location'] ?? '')) !== ''
             && trim((string) ($state['facility_classification'] ?? '')) !== ''
-            && trim((string) ($state['facility_type'] ?? '')) !== '';
+            && trim((string) ($state['facility_type'] ?? '')) !== ''
+            && trim((string) ($state['remarks'] ?? '')) !== '';
 
         $docs = $state['documents'] ?? DealerDevelopmentController::defaultDocumentsState();
         $companyDocs = $dndPersistence->corporateDocumentsByCompany();
@@ -822,18 +819,6 @@ class SitePermitWorkspaceController extends Controller
         string $rawTab,
         string $timezone
     ): array {
-        $filesById = $site->files->keyBy('id');
-        $lease = $site->lease;
-        $plan = $site->projectPlan;
-
-        $dndFileIds = [
-            SitePermit::TYPE_LEASE_CONTRACT => $lease?->lease_contract_file_id,
-            SitePermit::TYPE_TAX_DECLARATION => $lease?->tax_declaration_file_id,
-            SitePermit::TYPE_RPT_DOCUMENT => $lease?->rpt_file_id,
-            SitePermit::TYPE_BUILDING_PERMIT => $plan?->building_permit_file_id,
-            SitePermit::TYPE_OCCUPANCY_PERMIT => $plan?->occupancy_permit_file_id,
-        ];
-
         $dndPrerequisites = [];
         $prereqCompleteCount = 0;
         $prereqStartedCount = 0;
@@ -842,16 +827,14 @@ class SitePermitWorkspaceController extends Controller
             $evalItem = $evaluation['items'][$key] ?? null;
             /** @var SitePermit|null $permit */
             $permit = $evalItem['permit'] ?? null;
-            $dndFileId = $dndFileIds[$key] ?? null;
             /** @var SiteFile|null $dndFile */
-            $dndFile = $dndFileId ? $filesById->get($dndFileId) : null;
-
-            $hasDndFile = $dndFile !== null && filled($dndFile->file_path) && Storage::disk('local')->exists($dndFile->file_path);
+            $dndFile = $evalItem['dnd_file'] ?? null;
+            $hasDndFile = $dndFile !== null;
             $hasPermitFile = $permit !== null && filled($permit->file_path) && Storage::disk('local')->exists($permit->file_path);
             $isAvailable = $hasPermitFile || $hasDndFile || $permit !== null;
             $isNa = ($evalItem['status'] ?? null) === 'not_applicable';
 
-            if ($isNa || ($permit !== null && ($evalItem['passes_gate'] ?? false)) || ($permit === null && $hasDndFile)) {
+            if ($evalItem['passes_gate']) {
                 $prereqCompleteCount++;
             }
             if ($isAvailable || $isNa || ($evalItem['status'] ?? null) === 'expired') {

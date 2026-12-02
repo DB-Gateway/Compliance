@@ -19,6 +19,80 @@ function newEntry() {
     });
 }
 
+test('Save and Continue confirms saved progress without closing or navigating away from the current panel', async (context) => {
+    const entry = newEntry();
+    entry.activeStepId = 'documents';
+    entry.openSections = { documents: true };
+    entry.documents.business_plan.status = 'submitted';
+    entry.remarks = 'Follow up with the dealer.';
+    entry.storeUrl = '/dealer/123';
+    entry.isDirty = true;
+    context.mock.method(entry, 'showToast', () => {});
+    context.mock.method(entry, 'navigateToStep', () => {});
+    context.mock.method(globalThis, 'fetch', async (url, options) => {
+        assert.equal(url, '/dealer/123');
+        const payload = JSON.parse(options.body.get('payload'));
+        assert.equal(payload.section, 'documents');
+        assert.equal(payload.documents.business_plan.status, 'submitted');
+        assert.equal(payload.remarks, 'Follow up with the dealer.');
+        return Response.json({
+            ok: true,
+            message: 'Documents saved.',
+            saved_at: '10:00 AM',
+            next_section: 'lease-details',
+        });
+    });
+
+    await entry.submitSection('continue', 'documents');
+
+    assert.deepEqual(entry.openSections, { documents: true });
+    assert.equal(entry.activeStepId, 'documents');
+    assert.equal(entry.navigateToStep.mock.callCount(), 0);
+    assert.equal(entry.savedAt, '10:00 AM');
+    assert.equal(entry.isDirty, false);
+    assert.deepEqual(entry.showToast.mock.calls[0].arguments, ['Section Saved', 'Documents saved.', 'success']);
+});
+
+test('Other Documents opens the shared modal and downloads from the attachment URL', (context) => {
+    const entry = newEntry();
+    const showModal = context.mock.fn();
+    context.mock.method(entry, 'downloadFile', () => {});
+    const previousDocument = globalThis.document;
+    globalThis.document = {
+        getElementById(id) {
+            assert.equal(id, 'uploadedFilePreviewDialog');
+            return { showModal };
+        },
+    };
+    context.after(() => { globalThis.document = previousDocument; });
+
+    entry.openCorporateDocPreview({
+        title: 'Financial Statement',
+        file_name: 'Financial Statement.pdf',
+        preview_url: '/document/1/download?preview=1',
+        download_url: '/document/1/download',
+    });
+
+    assert.equal(showModal.mock.callCount(), 1);
+    assert.equal(entry.uploadedFilePreview.kind, 'pdf');
+    assert.equal(entry.uploadedFilePreview.url, '/document/1/download?preview=1');
+    entry.downloadUploadedFile();
+    assert.deepEqual(entry.downloadFile.mock.calls[0].arguments, ['/document/1/download', 'Financial Statement.pdf']);
+});
+
+test('removing a bidder moves pending and saved file previews with the remaining bidder', () => {
+    const entry = newEntry();
+    entry.addContractor();
+    entry.uploadedFileRegistry.pp_contractor_proposal_0 = { name: 'A.pdf' };
+    const pending = new File(['bid B'], 'B.pdf', { type: 'application/pdf' });
+    entry.uploadedFileRegistry.pp_contractor_proposal_1 = { file: pending };
+    entry.uploadedFileRegistry.pp_contractor_inspection_1 = { url: '/inspection-B' };
+    entry.removeContractor(0);
+    assert.equal(entry.uploadedFileRegistry.pp_contractor_proposal_0.file, pending);
+    assert.equal(entry.uploadedFileRegistry.pp_contractor_inspection_0.url, '/inspection-B');
+    assert.equal(entry.uploadedFileRegistry.pp_contractor_proposal_1, undefined);
+});
+
 test('Documents progress requires the selected company’s four available files and dispatch', () => {
     const entry = newEntry();
     entry.companyId = '1';

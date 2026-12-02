@@ -27,7 +27,8 @@ Introduces the **Permits & Licenses** team account role (`permits_licenses`), re
 ## Workflow & State Transitions
 
 ### 1. Site Origin & Baseline Document Ownership
-- **`dnd_proposal` sites:** DND-supplied prerequisites (`lease_contract`, `tax_declaration`, `rpt_document`, `building_permit`, `occupancy_permit`) are read-only for `permits_licenses` users (editable by `system_admin` or future DND persistence).
+- On DND proposal sites, the checklist uses the files linked in Dealer Development for the lease contract, tax declaration, RPT document, building permit and occupancy permit. The files must exist in private storage. A recorded lease end date determines its last valid day. An existing current site permit takes precedence for that item. Submission preserves the exact DND file ID, filename, storage path and SHA-256 digest. Permits officers have read access to these baseline files.
+- Changing the lease reference address in either workspace rechecks current address-checked permits and issued Business Permits. A reviewer who opened the comparison before an address change must review the new reference.
 - **`existing_operating_site` sites:** Legacy operating sites onboarded directly for compliance/renewals allow `permits_licenses` and `system_admin` to maintain site identity, lease reference address, and baseline lease/permit evidence without recreating historical DND workflows.
 - **Property tenure:** v1 supports `leased` sites only; `sites.property_tenure` is stored as an extensible string column for future company-owned rules.
 
@@ -109,3 +110,8 @@ The dashboard, site expiry filter, and reminders use the most recent issued Busi
 - Site permit uploads compare the printed address with the lease address under the same site lock used for address edits. Recheck current evidence whose stored comparison used an older address and retain reviews against the current reference.
 - The Permits frontend lists each saved DND dealer, including drafts, using its dealer application reference and linked site. Reopening the directory reflects DND edits. View permits opens the linked site workspace. The dashboard and renewals queue exclude verified renewal-seeder sample sites. An empty account shows empty directories and queues.
 - Each renewal cycle has a stable detail link. Starting or refreshing a pending renewal reopens that cycle. A subsequent cycle preserves access to earlier completed records, including existing browser drafts.
+
+## Dashboard recent activity
+
+- Permits activity shows the current DND Documents, Business Permits, BFP Permit, BIR Permit, and Other Permits progress for each tracked site. Business permit completion uses the Sales Support handoff rule.
+- Renewals activity shows Not Started for a permit due for renewal, In Progress for a saved business permit renewal awaiting issuance, and Completed for an issued renewal or a recorded site permit renewal. If the renewed document is due again, the next cycle takes precedence.

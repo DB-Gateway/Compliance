@@ -67,6 +67,7 @@
                     ],
                 ] as $docCard)
                     <x-ui.file-dropzone
+                        replaceable
                         :id="$docCard['id']"
                         :title="$docCard['title']"
                         :model="'lease.' . $docCard['key']"
@@ -226,6 +227,7 @@
                 <span id="lease_site_plan_label" class="ui-field-label">Official Site Plan Blueprint</span>
 
                 <x-ui.file-dropzone
+                    replaceable
                     id="lease_site_plan_input"
                     title="{{ $readOnlyDnd ? 'Official Site Plan Blueprint' : 'Upload Official Site Plan Blueprint' }}"
                     model="lease.site_plan_file"
@@ -446,25 +448,21 @@
                             <button
                                 type="button"
                                 class="dd-escalation-toggle"
+                                aria-expanded="true"
                                 :aria-expanded="leaseEscalationTableOpen ? 'true' : 'false'"
                                 aria-controls="lease-escalation-table-wrap"
                                 @click="leaseEscalationTableOpen = !leaseEscalationTableOpen"
                             >
                                 <span x-text="leaseEscalationTableOpen ? 'Hide Table' : 'Show Table'">Hide Table</span>
-                                <span
-                                    class="dd-escalation-toggle-icon"
-                                    :class="{ 'is-open': leaseEscalationTableOpen }"
-                                    aria-hidden="true"
-                                >
-                                    <x-icons.chevron-down width="15" height="15" />
-                                </span>
+                                <x-icons.chevron-down class="ui-disclosure-chevron" width="15" height="15" />
                             </button>
                         </div>
 
-                        <div
+                        <x-ui.disclosure-body
                             id="lease-escalation-table-wrap"
-                            class="dd-escalation-table-wrap"
-                            x-show="leaseEscalationTableOpen"
+                            body-class="dd-escalation-table-wrap"
+                            expanded="leaseEscalationTableOpen"
+                            :initially-open="true"
                         >
                             <table class="dd-escalation-table">
                                 <caption class="sr-only">Projected yearly rent escalation schedule</caption>
@@ -511,7 +509,7 @@
                                     </template>
                                 </tbody>
                             </table>
-                        </div>
+                        </x-ui.disclosure-body>
                     </div>
 
                     {{-- Critical Renewal Reminder Banner --}}

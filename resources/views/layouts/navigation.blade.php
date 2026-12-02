@@ -47,7 +47,7 @@
             </a>
         @endif
 
-        @if ($user->hasRole(\App\Models\User::ROLE_BIR, \App\Models\User::ROLE_SYSTEM_ADMIN))
+        @if ($user->hasRole(\App\Models\User::ROLE_BIR))
             @php
                 $birSupportingActive = request()->routeIs('bir.supporting-documents.*');
             @endphp
@@ -59,28 +59,16 @@
                 @if ($birSupportingActive) aria-current="page" @endif
             >
                 <span class="gateway-menu-icon"><x-icons.file-text /></span>
-                <span>Supporting Documents</span>
+                <span>DND Documents</span>
             </a>
         @endif
 
         @if (config('compliance.features.permits_licenses', true) && $user->hasRole(\App\Models\User::ROLE_PERMITS_LICENSES, \App\Models\User::ROLE_SYSTEM_ADMIN))
             @php
-                $permitsDashboardActive = request()->routeIs('permits-licenses.dashboard');
                 $dealerComplianceActive = request()->routeIs('permits-licenses.dealer-compliance.*', 'permits-licenses.sites.*');
                 $renewalsActive = request()->routeIs('permits-licenses.renewals.*');
             @endphp
             <span class="gateway-menu-label">PERMITS &amp; LICENSES</span>
-
-            @if ($user->isSystemAdministrator())
-                <a
-                    class="gateway-menu-link {{ $permitsDashboardActive ? 'is-active' : '' }}"
-                    href="{{ route('permits-licenses.dashboard') }}"
-                    @if ($permitsDashboardActive) aria-current="page" @endif
-                >
-                    <span class="gateway-menu-icon"><x-icons.house /></span>
-                    <span>Permits Dashboard</span>
-                </a>
-            @endif
 
             <a
                 class="gateway-menu-link {{ $dealerComplianceActive ? 'is-active' : '' }}"

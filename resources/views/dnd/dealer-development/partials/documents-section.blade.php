@@ -70,8 +70,9 @@
                     @endunless
                 >
                     <x-ui.file-dropzone
+                        replaceable
                         id="bp_final_file_input"
-                        title="{{ $readOnlyDnd ? 'Final Business Plan' : 'Upload Final Business Plan' }}"
+                        title="Final Business Plan"
                         model="documents.business_plan.final_plan_file"
                         accept=".pdf,.ppt,.pptx,.xlsx,.doc,.docx"
                         formats="PDF, PowerPoint, Excel or Word"
@@ -126,6 +127,7 @@
                     @endunless
                 >
                     <x-ui.file-dropzone
+                        replaceable
                         id="noa_award_file_input"
                         title="{{ $readOnlyDnd ? 'Notice of Award' : 'Upload Notice of Award' }}"
                         model="documents.notice_of_award.award_file"
@@ -176,6 +178,7 @@
                     </div>
 
                     <x-ui.file-dropzone
+                        replaceable
                         id="sc_notarized_file_input"
                         title="{{ $readOnlyDnd ? 'Secretary Certificate' : 'Upload Secretary Certificate' }}"
                         model="documents.secretary_certificate.notarized_file"
@@ -381,10 +384,15 @@
                                     type="button"
                                     class="dd-view-pdf-btn"
                                     @click="openCorporateDocPreview(doc)"
+                                    :aria-label="'View ' + doc.title"
                                 >
-                                    <x-icons.download width="13" height="13" />
-                                    <span>View file</span>
+                                    <x-icons.eye width="13" height="13" class="text-[var(--ui-crimson-600)]" />
+                                    <span>View</span>
                                 </button>
+                                <a class="dd-view-pdf-btn" :href="doc.download_url" :aria-label="'Download ' + doc.title">
+                                    <x-icons.download width="13" height="13" class="text-[var(--ui-crimson-600)]" />
+                                    <span x-text="doc.file_name?.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Download'"></span>
+                                </a>
                             </div>
                         </div>
                     </template>
@@ -464,6 +472,7 @@
                 </div>
 
                 <x-ui.file-dropzone
+                    replaceable
                     id="da_executed_file_input"
                     title="{{ $readOnlyDnd ? 'Executed Dealer Agreement' : 'Upload Executed Dealer Agreement' }}"
                     model="documents.dealer_agreement.executed_file"

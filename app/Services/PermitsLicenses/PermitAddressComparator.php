@@ -2,6 +2,8 @@
 
 namespace App\Services\PermitsLicenses;
 
+use App\Models\BusinessPermitApplication;
+use App\Models\Site;
 use App\Models\SitePermit;
 use Illuminate\Support\Str;
 
@@ -16,7 +18,22 @@ use Illuminate\Support\Str;
  */
 class PermitAddressComparator
 {
-    public function recheckAttributes(string $reference, ?string $printed): array
+    /** The caller holds the site lock for the duration of the transaction. */
+    public function recheckSite(Site $site): void
+    {
+        $checked = $site->currentPermits()->whereIn('permit_type', SitePermit::ADDRESS_CHECKED_TYPES)
+            ->lockForUpdate()->get();
+        $issued = $site->businessPermitApplications()->where('status', BusinessPermitApplication::STATUS_ISSUED)
+            ->lockForUpdate()->get();
+
+        foreach ($checked->toBase()->concat($issued) as $permit) {
+            if ($permit->compared_reference_address !== $site->lease_reference_address) {
+                $permit->update($this->recheckAttributes($site->lease_reference_address, $permit->printed_address));
+            }
+        }
+    }
+
+    public function recheckAttributes(?string $reference, ?string $printed): array
     {
         $comparison = $this->compare($reference, $printed);
 

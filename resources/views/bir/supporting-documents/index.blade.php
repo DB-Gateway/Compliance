@@ -15,7 +15,7 @@
 
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header>
-        <h1 class="gateway-topbar-title">Supporting Documents</h1>
+        <h1 class="gateway-topbar-title">{{ $pageTitle }}</h1>
     </x-slot:topbar-header>
 
     <div class="dd-index-page">

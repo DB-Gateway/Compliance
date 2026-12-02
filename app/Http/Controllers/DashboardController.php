@@ -9,6 +9,7 @@ use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\Site;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
+use App\Services\PermitsLicenses\PermitsDashboardActivity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -19,7 +20,8 @@ class DashboardController extends Controller
         Request $request,
         GreenPrerequisiteEvaluator $evaluator,
         DealerDevelopmentController $dealerDevelopment,
-        BirSupportingDocumentsController $birSupportingDocuments
+        BirSupportingDocumentsController $birSupportingDocuments,
+        PermitsDashboardActivity $activity
     ): View|RedirectResponse {
         $user = $request->user();
 
@@ -28,7 +30,7 @@ class DashboardController extends Controller
         }
 
         if ($user->isPermitsLicenses() && config('compliance.features.permits_licenses', true)) {
-            return $this->permitsLicensesDashboard($evaluator);
+            return $this->permitsLicensesDashboard($request, $evaluator, $activity);
         }
 
         if ($user->isBir()) {
@@ -47,16 +49,21 @@ class DashboardController extends Controller
         return view('dashboard', ['pageTitle' => 'System Admin Dashboard']);
     }
 
-    public function permits(GreenPrerequisiteEvaluator $evaluator): View
+    public function permits(Request $request, GreenPrerequisiteEvaluator $evaluator, PermitsDashboardActivity $activity): View
     {
-        return $this->permitsLicensesDashboard($evaluator);
+        return $this->permitsLicensesDashboard($request, $evaluator, $activity);
     }
 
-    private function permitsLicensesDashboard(GreenPrerequisiteEvaluator $evaluator): View
-    {
+    private function permitsLicensesDashboard(
+        Request $request,
+        GreenPrerequisiteEvaluator $evaluator,
+        PermitsDashboardActivity $activity
+    ): View {
         $sites = Site::query()
             ->with([
+                ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS),
                 'company:id,legal_name',
+                'dealerApplication:id,site_id,updated_at',
                 'currentPermits.uploader:id,name',
                 'currentPermits.addressReviewer:id,name',
                 'prerequisiteDecisions.decider:id,name',
@@ -65,41 +72,24 @@ class DashboardController extends Controller
             ->orderByDesc('id')
             ->get();
 
+        $evaluations = [];
         $readyCount = 0;
         $blockedCount = 0;
-        $expiringItems = collect();
-        $addressPendingItems = collect();
+        $expiringCount = 0;
+        $expiredCount = 0;
         $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
 
         foreach ($sites as $site) {
-            $eval = $evaluator->evaluate($site, $today);
+            $eval = $evaluations[$site->id] = $evaluator->evaluate($site, $today);
             if ($eval['ready_for_business_permit']) {
                 $readyCount++;
             } else {
                 $blockedCount++;
             }
 
-            foreach ($site->currentPermits as $permit) {
-                if ($permit->requiresAddressCheck() && ! $permit->isAddressCleared()) {
-                    $addressPendingItems->push([
-                        'site' => $site,
-                        'permit' => $permit,
-                        'kind' => 'Site Permit',
-                    ]);
-                }
-
-            }
-
             foreach ($site->expiringPermits($today) as $permit) {
-                $business = $permit instanceof BusinessPermitApplication;
-                $expiringItems->push([
-                    'site' => $site,
-                    'label' => $business ? "Business Permit ({$permit->permit_year})" : $permit->typeLabel(),
-                    'number' => $business ? ($permit->issued_permit_number ?: $permit->application_reference) : $permit->permit_number,
-                    'expiry_date' => $business ? $permit->confirmed_expiry_date : $permit->expiry_date,
-                    'is_expired' => $permit->isExpired($today),
-                    'url' => route('permits-licenses.sites.show', $business ? ['site' => $site, 'tab' => 'business-permits'] : ['site' => $site]),
-                ]);
+                $expiringCount++;
+                $expiredCount += (int) $permit->isExpired($today);
             }
         }
 
@@ -124,15 +114,13 @@ class DashboardController extends Controller
                 'sites_total' => $sites->count(),
                 'sites_ready' => $readyCount,
                 'sites_blocked' => $blockedCount,
-                'companies_total' => Company::count(),
                 'company_doc_gaps' => $this->companyDocumentGapCount(),
-                'expiring_total' => $expiringItems->count(),
-                'address_pending_total' => $addressPendingItems->count(),
+                'expiring_total' => $expiringCount,
+                'expired_total' => $expiredCount,
                 'active_applications' => $pendingAppsCount,
                 'issued_pending_post' => $pendingCtcOrReceiptCount,
             ],
-            'expiringItems' => $expiringItems->sortBy('expiry_date')->take(10)->values(),
-            'addressPendingItems' => $addressPendingItems->take(10)->values(),
+            'activity' => $activity->build($request, $sites, $evaluations, $today),
         ]);
     }
 

@@ -23,7 +23,7 @@ class StoreCorporateDocumentRequest extends FormRequest
     {
         return [
             'company_id' => ['required', 'integer', 'exists:companies,id'],
-            'document_type' => ['required', 'string', Rule::in(array_keys(CorporateDocument::TYPES))],
+            'document_type' => ['required', 'string', Rule::in(array_keys(CorporateDocument::uploadTypesFor($this->user())))],
             'document_label' => ['nullable', 'string', 'max:200'],
             'document_number' => ['nullable', 'string', 'max:120'],
             'filing_date' => ['nullable', 'date'],

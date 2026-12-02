@@ -183,6 +183,7 @@
                     <div class="ui-field">
                         <span class="ui-field-label">Inspection Report Upload</span>
                         <x-ui.file-dropzone
+                            replaceable
                             id="pp_ocular_inspection_report_input"
                             title="{{ $readOnlyDnd ? 'Ocular Inspection Report' : 'Drop Ocular Inspection Report' }}"
                             model="projectPlan.ocular_inspection_report_file"
@@ -230,6 +231,7 @@
                     <div class="ui-field">
                         <span class="ui-field-label">Final Architectural Blueprint</span>
                         <x-ui.file-dropzone
+                            replaceable
                             id="pp_final_architectural_plan_input"
                             title="{{ $readOnlyDnd ? 'Final CAD / Blueprint Package' : 'Drop Final CAD / Blueprint Package' }}"
                             model="projectPlan.final_architectural_plan_file"
@@ -259,7 +261,7 @@
             </div>
 
             <div class="dd-contractor-stack">
-                <template x-for="(contractor, index) in projectPlan.contractors" :key="index">
+                <template x-for="(contractor, index) in projectPlan.contractors" :key="contractor.rowKey">
                     <div class="dd-part-box">
                         <div class="dd-contractor-grid">
                             <div class="ui-field">
@@ -305,121 +307,39 @@
 
                         <div class="dd-contractor-meta-row">
                             <div class="dd-contractor-uploads">
-                                <div class="ui-field">
-                                    @unless ($readOnlyDnd)
-                                        <label
-                                            class="dd-dropzone is-compact"
-                                            :for="'pp_contractor_proposal_' + index"
-                                            :class="{ 'has-file': Boolean(contractor.proposal_file) }"
-                                        >
-                                            <input
-                                                :id="'pp_contractor_proposal_' + index"
-                                                type="file"
-                                                class="dd-dropzone-input"
-                                                accept=".pdf,.xlsx,.doc,.docx"
-                                                :aria-labelledby="'pp_contractor_proposal_' + index + '-title'"
-                                                :aria-describedby="'pp_contractor_proposal_' + index + '-hint'"
-                                                @change="onContractorFileSelected(index, 'proposal_file', $event)"
-                                            >
-                                            <span class="dd-dropzone-icon" aria-hidden="true">
-                                                <span x-show="!contractor.proposal_file">
-                                                    <x-icons.paperclip width="20" height="20" />
-                                                </span>
-                                                <span x-show="Boolean(contractor.proposal_file)" x-cloak>
-                                                    <x-icons.circle-check width="20" height="20" />
-                                                </span>
-                                            </span>
-                                            <span :id="'pp_contractor_proposal_' + index + '-title'" class="dd-dropzone-title">Bid Proposal</span>
-                                            <span :id="'pp_contractor_proposal_' + index + '-hint'" class="dd-dropzone-sub">Drop or choose a file &middot; PDF, Excel or Word</span>
-                                        </label>
-                                    @else
-                                        <div class="dd-dropzone-file-row is-compact" x-show="!Boolean(contractor.proposal_file)">
-                                            <span class="flex min-w-0 items-center gap-2 text-xs text-[var(--ui-ink-subtle)]">
-                                                <x-icons.paperclip width="15" height="15" />
-                                                <span>Bid Proposal — Not uploaded yet</span>
-                                            </span>
-                                        </div>
-                                    @endunless
-                                    <div class="dd-dropzone-file-row is-compact" x-show="Boolean(contractor.proposal_file)" x-cloak>
-                                        <button
-                                            type="button"
-                                            class="dd-dropzone-file-trigger"
-                                            aria-label="View uploaded Bid Proposal"
-                                            @click="openUploadedFileModal('pp_contractor_proposal_' + index, contractor.proposal_file, 'Bid Proposal')"
-                                        >
-                                            <x-icons.paperclip width="15" height="15" />
-                                            <span class="dd-dropzone-filename" x-text="contractor.proposal_file" :title="contractor.proposal_file"></span>
-                                        </button>
-                                        @unless ($readOnlyDnd)
-                                            <button
-                                                type="button"
-                                                class="dd-dropzone-remove"
-                                                aria-label="Remove Bid Proposal"
-                                                @click="clearContractorFile(index, 'proposal_file', 'pp_contractor_proposal_' + index)"
-                                            >
-                                                Remove
-                                            </button>
-                                        @endunless
-                                    </div>
-                                </div>
+                                <x-ui.file-dropzone
+                                    replaceable
+                                    id="pp_contractor_proposal_"
+                                    indexed
+                                    title="Bid Proposal"
+                                    model="contractor.proposal_file"
+                                    accept=".pdf,.xlsx,.doc,.docx"
+                                    formats="PDF, Excel or Word"
+                                    :compact="true"
+                                    :full="false"
+                                    :readonly="$readOnlyDnd"
+                                    on-change="onContractorFileSelected(index, 'proposal_file', $event)"
+                                    on-remove="clearContractorFile(index, 'proposal_file', 'pp_contractor_proposal_' + index)"
+                                >
+                                    <x-slot:icon><x-icons.paperclip width="20" height="20" /></x-slot:icon>
+                                </x-ui.file-dropzone>
 
-                                <div class="ui-field">
-                                    @unless ($readOnlyDnd)
-                                        <label
-                                            class="dd-dropzone is-compact"
-                                            :for="'pp_contractor_inspection_' + index"
-                                            :class="{ 'has-file': Boolean(contractor.inspection_report_file) }"
-                                        >
-                                            <input
-                                                :id="'pp_contractor_inspection_' + index"
-                                                type="file"
-                                                class="dd-dropzone-input"
-                                                accept=".pdf,.png,.jpg,.jpeg"
-                                                :aria-labelledby="'pp_contractor_inspection_' + index + '-title'"
-                                                :aria-describedby="'pp_contractor_inspection_' + index + '-hint'"
-                                                @change="onContractorFileSelected(index, 'inspection_report_file', $event)"
-                                            >
-                                            <span class="dd-dropzone-icon" aria-hidden="true">
-                                                <span x-show="!contractor.inspection_report_file">
-                                                    <x-icons.file-text width="20" height="20" />
-                                                </span>
-                                                <span x-show="Boolean(contractor.inspection_report_file)" x-cloak>
-                                                    <x-icons.circle-check width="20" height="20" />
-                                                </span>
-                                            </span>
-                                            <span :id="'pp_contractor_inspection_' + index + '-title'" class="dd-dropzone-title">Site Inspection Report</span>
-                                            <span :id="'pp_contractor_inspection_' + index + '-hint'" class="dd-dropzone-sub">Drop or choose a file &middot; PDF, PNG or JPEG</span>
-                                        </label>
-                                    @else
-                                        <div class="dd-dropzone-file-row is-compact" x-show="!Boolean(contractor.inspection_report_file)">
-                                            <span class="flex min-w-0 items-center gap-2 text-xs text-[var(--ui-ink-subtle)]">
-                                                <x-icons.file-text width="15" height="15" />
-                                                <span>Site Inspection Report — Not uploaded yet</span>
-                                            </span>
-                                        </div>
-                                    @endunless
-                                    <div class="dd-dropzone-file-row is-compact" x-show="Boolean(contractor.inspection_report_file)" x-cloak>
-                                        <button
-                                            type="button"
-                                            class="dd-dropzone-file-trigger"
-                                            aria-label="View uploaded Site Inspection Report"
-                                            @click="openUploadedFileModal('pp_contractor_inspection_' + index, contractor.inspection_report_file, 'Site Inspection Report')"
-                                        >
-                                            <x-icons.paperclip width="15" height="15" />
-                                            <span class="dd-dropzone-filename" x-text="contractor.inspection_report_file" :title="contractor.inspection_report_file"></span>
-                                        </button>
-                                        @unless ($readOnlyDnd)
-                                            <button
-                                                type="button"
-                                                class="dd-dropzone-remove"
-                                                aria-label="Remove Site Inspection Report"
-                                                @click="clearContractorFile(index, 'inspection_report_file', 'pp_contractor_inspection_' + index)"
-                                            >
-                                                Remove
-                                            </button>
-                                        @endunless
-                                    </div>
-                                </div>
+                                <x-ui.file-dropzone
+                                    replaceable
+                                    id="pp_contractor_inspection_"
+                                    indexed
+                                    title="Site Inspection Report"
+                                    model="contractor.inspection_report_file"
+                                    accept=".pdf,.png,.jpg,.jpeg"
+                                    formats="PDF, PNG or JPEG"
+                                    :compact="true"
+                                    :full="false"
+                                    :readonly="$readOnlyDnd"
+                                    on-change="onContractorFileSelected(index, 'inspection_report_file', $event)"
+                                    on-remove="clearContractorFile(index, 'inspection_report_file', 'pp_contractor_inspection_' + index)"
+                                >
+                                    <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
+                                </x-ui.file-dropzone>
                             </div>
 
                             @unless ($readOnlyDnd)
@@ -455,6 +375,7 @@
                 <div class="ui-field">
                     <span class="ui-field-label">Bid Comparison Sheet (Required for Multiple Bids)</span>
                     <x-ui.file-dropzone
+                        replaceable
                         id="pp_bid_comparison_input"
                         title="{{ $readOnlyDnd ? 'Bid Comparison Sheet' : 'Upload Bid Comparison Sheet' }}"
                         model="projectPlan.bid_comparison_file"
@@ -534,6 +455,7 @@
                         <div class="ui-field">
                             <span class="ui-field-label">Building Permit File</span>
                             <x-ui.file-dropzone
+                                replaceable
                                 id="pp_building_permit_file_input"
                                 title="Building Permit"
                                 model="projectPlan.building_permit_file"
@@ -591,6 +513,7 @@
                         <div class="ui-field">
                             <span class="ui-field-label">Occupancy Permit File</span>
                             <x-ui.file-dropzone
+                                replaceable
                                 id="pp_occupancy_permit_file_input"
                                 title="Occupancy Permit"
                                 model="projectPlan.occupancy_permit_file"
@@ -613,85 +536,23 @@
             <div class="dd-disciplines-grid">
                 @foreach ($engineeringDisciplines as $disciplineKey => $discipline)
                     <div class="dd-discipline-card">
-                        @unless ($readOnlyDnd)
-                            <label
-                                class="dd-dropzone is-compact dd-discipline-dropzone"
-                                for="pp_discipline_{{ $disciplineKey }}_file"
-                                :class="{ 'has-file': Boolean(projectPlan.disciplines.{{ $disciplineKey }}.plan_file) }"
-                            >
-                                <input
-                                    id="pp_discipline_{{ $disciplineKey }}_file"
-                                    type="file"
-                                    class="dd-dropzone-input"
-                                    accept=".pdf,.dwg,.dxf,.png,.jpg,.jpeg"
-                                    aria-labelledby="pp_discipline_{{ $disciplineKey }}_title"
-                                    aria-describedby="pp_discipline_{{ $disciplineKey }}_hint"
-                                    @change="onDisciplineFileSelected('{{ $disciplineKey }}', $event)"
-                                >
-                                <span class="dd-dropzone-icon" aria-hidden="true">
-                                    <span x-show="!projectPlan.disciplines.{{ $disciplineKey }}.plan_file">
-                                        @if ($discipline['icon'] === 'wrench')
-                                            <x-icons.wrench width="20" height="20" />
-                                        @elseif ($discipline['icon'] === 'zap')
-                                            <x-icons.zap width="20" height="20" />
-                                        @elseif ($discipline['icon'] === 'landmark')
-                                            <x-icons.landmark width="20" height="20" />
-                                        @elseif ($discipline['icon'] === 'droplets')
-                                            <x-icons.droplets width="20" height="20" />
-                                        @else
-                                            <x-icons.cpu width="20" height="20" />
-                                        @endif
-                                    </span>
-                                    <span x-show="Boolean(projectPlan.disciplines.{{ $disciplineKey }}.plan_file)" x-cloak>
-                                        <x-icons.circle-check width="20" height="20" />
-                                    </span>
-                                </span>
-
-                                <span id="pp_discipline_{{ $disciplineKey }}_title" class="dd-dropzone-title">{{ $discipline['label'] }}</span>
-                                <span
-                                    id="pp_discipline_{{ $disciplineKey }}_hint"
-                                    class="dd-dropzone-sub"
-                                    x-text="projectPlan.disciplines.{{ $disciplineKey }}.plan_file ? 'Change plan' : 'Drop or choose plan'"
-                                >Drop or choose plan</span>
-                            </label>
-                        @else
-                            <div class="dd-dropzone-file-row is-compact" x-show="!Boolean(projectPlan.disciplines.{{ $disciplineKey }}.plan_file)">
-                                <span class="flex min-w-0 items-center gap-2 text-xs text-[var(--ui-ink-subtle)]">
-                                    <x-icons.file-text width="14" height="14" />
-                                    <span>{{ $discipline['label'] }} — Not uploaded yet</span>
-                                </span>
-                            </div>
-                        @endunless
-
-                        <div
-                            class="dd-dropzone-file-row is-compact"
-                            x-show="Boolean(projectPlan.disciplines.{{ $disciplineKey }}.plan_file)"
-                            x-cloak
+                        <x-ui.file-dropzone
+                            replaceable
+                            inline-icon-actions
+                            :id="'pp_discipline_'.$disciplineKey.'_file'"
+                            :title="$discipline['label']"
+                            :model="'projectPlan.disciplines.'.$disciplineKey.'.plan_file'"
+                            accept=".pdf,.dwg,.dxf,.png,.jpg,.jpeg"
+                            formats="PDF, DWG, DXF, PNG or JPEG"
+                            subtitle="Drop or choose plan"
+                            :compact="true"
+                            :full="false"
+                            :readonly="$readOnlyDnd"
+                            on-change="onDisciplineFileSelected('{{ $disciplineKey }}', $event)"
+                            on-remove="clearDisciplineFile('{{ $disciplineKey }}', 'pp_discipline_{{ $disciplineKey }}_file')"
                         >
-                            <button
-                                type="button"
-                                class="dd-dropzone-file-trigger"
-                                aria-label="View uploaded {{ $discipline['label'] }} plan"
-                                @click="openUploadedFileModal('pp_discipline_{{ $disciplineKey }}_file', projectPlan.disciplines.{{ $disciplineKey }}.plan_file, @js($discipline['label']))"
-                            >
-                                <x-icons.paperclip width="14" height="14" />
-                                <span
-                                    class="dd-dropzone-filename"
-                                    x-text="projectPlan.disciplines.{{ $disciplineKey }}.plan_file"
-                                    :title="projectPlan.disciplines.{{ $disciplineKey }}.plan_file"
-                                ></span>
-                            </button>
-                            @unless ($readOnlyDnd)
-                                <button
-                                    type="button"
-                                    class="dd-dropzone-remove"
-                                    aria-label="Remove {{ $discipline['label'] }} plan"
-                                    @click="clearDisciplineFile('{{ $disciplineKey }}', 'pp_discipline_{{ $disciplineKey }}_file')"
-                                >
-                                    Remove
-                                </button>
-                            @endunless
-                        </div>
+                            <x-slot:icon><x-dynamic-component :component="'icons.'.$discipline['icon']" width="20" height="20" /></x-slot:icon>
+                        </x-ui.file-dropzone>
                     </div>
                 @endforeach
             </div>
@@ -756,6 +617,7 @@
                 <div class="ui-field dd-coc-field">
                     <span class="ui-field-label">Certificate of Completion</span>
                     <x-ui.file-dropzone
+                        replaceable
                         id="pp_certificate_of_completion_input"
                         title="{{ $readOnlyDnd ? 'Certificate of Completion' : 'Upload Certificate of Completion' }}"
                         model="projectPlan.certificate_of_completion_file"

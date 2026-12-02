@@ -17,6 +17,7 @@
     $bodyClass = $flush ? 'ui-panel-body ui-panel-body-flush' : 'ui-panel-body';
     $isFilled = $filled || $variant === 'filled';
     $panelClasses = trim('ui-panel'.($isFilled ? ' ui-panel-filled' : ''));
+    $disclosureState = $disclosure ? "openSections['{$disclosure}']" : null;
 @endphp
 
 <section {{ $attributes->merge(['class' => $panelClasses]) }}>
@@ -37,9 +38,9 @@
                                 @if ($disclosure)
                                     <button type="button" class="inline-flex min-h-11 items-center gap-2 text-left"
                                         aria-controls="{{ $disclosure }}-content" aria-expanded="{{ $initiallyOpen ? 'true' : 'false' }}"
-                                        :aria-expanded="Boolean(openSections['{{ $disclosure }}'])"
-                                        @click="openSections['{{ $disclosure }}'] = !openSections['{{ $disclosure }}']">
-                                        <x-icons.chevron-right width="16" height="16" aria-hidden="true" x-bind:class="openSections['{{ $disclosure }}'] && 'rotate-90'" />
+                                        :aria-expanded="Boolean({{ $disclosureState }})"
+                                        @click="{{ $disclosureState }} = !{{ $disclosureState }}">
+                                        <x-icons.chevron-down width="16" height="16" class="ui-disclosure-chevron" />
                                         {{ $title }}
                                     </button>
                                 @else
@@ -62,21 +63,21 @@
         </div>
     @endif
 
-    @if ($disclosure)
-        <div id="{{ $disclosure }}-content" x-show="openSections['{{ $disclosure }}']" @unless($initiallyOpen) x-cloak @endunless>
-    @endif
-    @if (trim((string) $slot) !== '')
-        <div class="{{ $bodyClass }}">
-            {{ $slot }}
-        </div>
-    @endif
+    <x-ui.disclosure-body
+        :id="$disclosure ? $disclosure.'-content' : null"
+        :expanded="$disclosureState"
+        :initially-open="$initiallyOpen"
+    >
+        @if (trim((string) $slot) !== '')
+            <div class="{{ $bodyClass }}">
+                {{ $slot }}
+            </div>
+        @endif
 
-    @isset($footer)
-        <div @class(['ui-panel-footer', $footerClass])>
-            {{ $footer }}
-        </div>
-    @endisset
-    @if ($disclosure)
-        </div>
-    @endif
+        @isset($footer)
+            <div @class(['ui-panel-footer', $footerClass])>
+                {{ $footer }}
+            </div>
+        @endisset
+    </x-ui.disclosure-body>
 </section>

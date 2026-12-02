@@ -331,10 +331,10 @@ class DealerDevelopmentController extends Controller
     public static function facilityClassificationOptions(): array
     {
         return [
-            '3S (Sales, Service, Spare Parts)' => '3S (Sales, Service, Spare Parts)',
-            '4S (Sales, Service, Spare Parts, Body & Paint)' => '4S (Sales, Service, Spare Parts, Body & Paint)',
-            '2S (Service & Spare Parts)' => '2S (Service & Spare Parts)',
-            '1S (Sales Showroom Only)' => '1S (Sales Showroom Only)',
+            '4S (Sales, Service, Spare Parts, Body & Paint)' => '4s',
+            '3S (Sales, Service, Spare Parts)' => '3s',
+            '2S (Service & Spare Parts)' => '2s',
+            '1S (Sales Showroom Only)' => '1s',
         ];
     }
 
@@ -345,10 +345,7 @@ class DealerDevelopmentController extends Controller
     {
         return [
             'Main Dealership' => 'Main Dealership',
-            'Satellite Dealership' => 'Satellite Dealership',
-            'Branch Outlet' => 'Branch Outlet',
-            'Service Center' => 'Service Center',
-            'Pop-Up / Mall Showroom' => 'Pop-Up / Mall Showroom',
+            'Satellite Dealership' => 'Satelite Dealership',
         ];
     }
 
@@ -455,7 +452,8 @@ class DealerDevelopmentController extends Controller
                 && trim($state['dealer_name']) !== ''
                 && trim($state['proposed_location']) !== ''
                 && trim($state['facility_classification']) !== ''
-                && trim($state['facility_type']) !== '';
+                && trim($state['facility_type']) !== ''
+                && trim($state['remarks']) !== '';
             $documentsComplete = $this->persistence->isDocumentsSectionComplete($state['documents'], $companyDocs[$state['company_id']] ?? []);
             $leaseComplete = $this->isLeaseDetailsComplete($state['lease']);
             $projectPlanComplete = $this->isProjectPlanComplete($state['project_plan']);
@@ -674,6 +672,7 @@ class DealerDevelopmentController extends Controller
                 continue;
             }
             $contractors[] = [
+                ...Arr::only($row, ['id']),
                 'name' => trim((string) ($row['name'] ?? '')),
                 'awarded' => ($row['awarded'] ?? 'no') === 'yes' ? 'yes' : 'no',
                 'award_reason' => trim((string) ($row['award_reason'] ?? '')),
@@ -801,6 +800,7 @@ class DealerDevelopmentController extends Controller
         $proposedLocation = (string) old('proposed_location', $draft['proposed_location'] ?? '');
         $facilityClassification = (string) old('facility_classification', $draft['facility_classification'] ?? '');
         $facilityType = (string) old('facility_type', $draft['facility_type'] ?? '');
+        $remarks = (string) old('remarks', $draft['remarks'] ?? '');
 
         $documentsState = array_replace_recursive(
             self::defaultDocumentsState(),
@@ -821,7 +821,8 @@ class DealerDevelopmentController extends Controller
             && trim($dealerName) !== ''
             && trim($proposedLocation) !== ''
             && trim($facilityClassification) !== ''
-            && trim($facilityType) !== '';
+            && trim($facilityType) !== ''
+            && trim($remarks) !== '';
         $companyDocs = $this->persistence->corporateDocumentsByCompany();
         $documentsComplete = $this->persistence->isDocumentsSectionComplete($documentsState, $companyDocs[$companyId] ?? []);
         $leaseComplete = $this->isLeaseDetailsComplete($leaseState);
@@ -884,6 +885,7 @@ class DealerDevelopmentController extends Controller
                 'proposed_location' => $proposedLocation,
                 'facility_classification' => $facilityClassification,
                 'facility_type' => $facilityType,
+                'remarks' => $remarks,
                 'documents' => $documentsState,
                 'lease' => $leaseState,
                 'project_plan' => $projectPlanState,
@@ -952,7 +954,7 @@ class DealerDevelopmentController extends Controller
             'proposed_location' => [$requireDealerInfo ? 'required' : 'nullable', 'string', 'max:500'],
             'facility_classification' => [$requireDealerInfo ? 'required' : 'nullable', 'string', $classificationRule],
             'facility_type' => [$requireDealerInfo ? 'required' : 'nullable', 'string', $facilityTypeRule],
-            'remarks' => ['nullable', 'string', 'max:2000'],
+            'remarks' => [$requireDealerInfo ? 'required' : 'nullable', 'string', 'max:2000'],
             'documents' => ['nullable', 'array'],
             'documents.secretary_certificate' => ['sometimes', 'array'],
             'documents.secretary_certificate.notarization_status' => ['sometimes', 'required', Rule::in(['pending_notarization', 'notarized'])],
@@ -1028,7 +1030,9 @@ class DealerDevelopmentController extends Controller
         $proposedLocation = trim((string) ($validated['proposed_location'] ?? $existingDraft['proposed_location'] ?? ''));
         $facilityClassification = trim((string) ($validated['facility_classification'] ?? $existingDraft['facility_classification'] ?? ''));
         $facilityType = trim((string) ($validated['facility_type'] ?? $existingDraft['facility_type'] ?? ''));
-        $remarks = trim((string) ($validated['remarks'] ?? $existingDraft['remarks'] ?? ''));
+        $remarks = array_key_exists('remarks', $validated)
+            ? trim((string) $validated['remarks'])
+            : (string) ($existingDraft['remarks'] ?? '');
 
         $previousDocuments = array_replace_recursive(
             self::defaultDocumentsState(),
@@ -1136,6 +1140,7 @@ class DealerDevelopmentController extends Controller
             'project_plan.occupancy_permit_file' => ['nullable', 'string', 'max:255'],
             'project_plan.certificate_of_completion_file' => ['nullable', 'string', 'max:255'],
             'project_plan.gateway_acceptance_status' => ['required', Rule::in(['pending', 'accepted'])],
+            'project_plan.contractors.*.id' => ['nullable', 'integer', 'min:1', 'distinct'],
         ], $messages);
 
         $sectionValidator->after(function ($v) use ($documentsState, $certificateUpload, $previousCertificateName, $requireProjectPlan, $projectPlanState): void {
@@ -1252,7 +1257,8 @@ class DealerDevelopmentController extends Controller
             && $dealerName !== ''
             && $proposedLocation !== ''
             && $facilityClassification !== ''
-            && $facilityType !== '';
+            && $facilityType !== ''
+            && trim($remarks) !== '';
         $companyDocs = $this->persistence->corporateDocumentsByCompany($company->id)[$company->id] ?? [];
         $documentsComplete = $this->persistence->isDocumentsSectionComplete($documentsState, $companyDocs);
         $leaseComplete = $this->isLeaseDetailsComplete($leaseState);
@@ -1322,10 +1328,10 @@ class DealerDevelopmentController extends Controller
 
         $feedbackMessage = match (true) {
             $action === 'draft' => 'Dealer Development draft saved. You can continue completing the remaining details anytime.',
-            $section === 'documents' => 'Documents saved. Proceeding to Lease Details.',
-            $section === 'lease-details' => 'Lease Details saved. Proceeding to Project Plan.',
+            $section === 'documents' => 'Documents saved.',
+            $section === 'lease-details' => 'Lease Details saved.',
             $section === 'project-plan-billing' => 'Project Plan saved.',
-            default => 'Dealer Information saved. Proceeding to Documents.',
+            default => 'Dealer Information saved.',
         };
 
         if ($request->expectsJson()) {
@@ -1336,6 +1342,7 @@ class DealerDevelopmentController extends Controller
                 'update_url' => route('dnd.dealer-development.update', $savedApplication),
                 'edit_url' => route('dnd.dealer-development.edit', $savedApplication),
                 'files' => $this->persistence->initialFilesMap($savedApplication),
+                'contractor_ids' => $savedApplication->site->projectPlan->contractors->modelKeys(),
                 'company_id' => $company->id,
                 'company_documents' => $companyDocs,
                 'action' => $action,

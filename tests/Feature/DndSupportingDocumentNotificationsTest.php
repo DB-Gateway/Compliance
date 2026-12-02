@@ -8,7 +8,9 @@ use App\Models\DealerApplication;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 use Tests\TestCase;
 
 class DndSupportingDocumentNotificationsTest extends TestCase
@@ -85,7 +87,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         }
     }
 
-    public function test_permits_upload_paths_notify_for_required_company_files(): void
+    public function test_permits_uploads_group_files_by_submission_and_name_what_changed(): void
     {
         Storage::fake('local');
         $owner = User::factory()->dnd()->create();
@@ -100,18 +102,97 @@ class DndSupportingDocumentNotificationsTest extends TestCase
             ],
         ])->assertSessionHasNoErrors()->assertRedirect();
 
-        foreach ([CorporateDocument::TYPE_GIS, CorporateDocument::TYPE_SECRETARY_CERTIFICATE] as $type) {
-            $this->post(route('permits-licenses.corporate-documents.store'), [
-                'company_id' => $company->id,
-                'document_type' => $type,
-                'document_file' => $this->pdf("{$type}.pdf"),
-            ])->assertSessionHasNoErrors()->assertRedirect();
-        }
+        $feed = route('notifications.count');
+        $this->actingAs($owner)->getJson($feed)->assertOk()
+            ->assertJsonPath('unread', 1)->assertJsonCount(1, 'notifications')
+            ->assertJsonPath('notifications.0.title', '2 company documents available')
+            ->assertJsonPath('notifications.0.message', 'Permits & Licenses added VAT Form 2303 and SEC Registration for Test Motor Company.')
+            ->assertJsonPath('notifications.0.action_url', $this->documentsUrl($entry));
 
-        $items = $this->actingAs($owner)->getJson(route('notifications.count'))
-            ->assertOk()->assertJsonPath('unread', 3)->json('notifications');
-        $this->assertEqualsCanonicalizing(['VAT Form 2303 available', 'SEC Registration available', 'GIS available'], array_column($items, 'title'));
-        $this->assertSame(['Permits & Licenses added this file for Test Motor Company.'], array_values(array_unique(array_column($items, 'message'))));
+        $this->actingAs($permits)->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
+            'files' => [
+                CorporateDocument::TYPE_VAT_2303 => $this->pdf('vat-replacement.pdf'),
+                CorporateDocument::TYPE_GIS => $this->pdf('gis.pdf'),
+            ],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $this->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
+            'files' => [
+                CorporateDocument::TYPE_VAT_2303 => $this->pdf('vat-v3.pdf'),
+                CorporateDocument::TYPE_SEC_REGISTRATION => $this->pdf('sec-v2.pdf'),
+                CorporateDocument::TYPE_GIS => $this->pdf('gis-v2.pdf'),
+            ],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $this->post(route('permits-licenses.corporate-documents.store'), [
+            'company_id' => $company->id,
+            'document_type' => CorporateDocument::TYPE_GIS,
+            'document_file' => $this->pdf('gis-replacement.pdf'),
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $this->post(route('permits-licenses.corporate-documents.store'), [
+            'company_id' => $company->id,
+            'document_type' => CorporateDocument::TYPE_SECRETARY_CERTIFICATE,
+            'document_file' => $this->pdf('secretary-certificate.pdf'),
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $items = collect($this->actingAs($owner)->getJson($feed)->assertOk()
+            ->assertJsonPath('unread', 4)->assertJsonCount(4, 'notifications')->json('notifications'))->keyBy('title');
+        $this->assertSame('Permits & Licenses added GIS and updated VAT Form 2303 for Test Motor Company.', $items['2 company documents uploaded']['message']);
+        $this->assertSame('Permits & Licenses updated VAT Form 2303, SEC Registration and GIS for Test Motor Company.', $items['3 company documents updated']['message']);
+        $this->assertSame('Permits & Licenses uploaded a new version for Test Motor Company.', $items['GIS updated']['message']);
+    }
+
+    public function test_permits_batch_failure_rolls_back_documents_and_sends_no_notification(): void
+    {
+        Storage::fake('local');
+        $owner = User::factory()->dnd()->create();
+        $permits = User::factory()->permitsLicenses()->create();
+        $company = Company::create(['legal_name' => 'Test Motor Company', 'legal_address' => 'Makati City']);
+        $entry = $this->createEntry($owner, $company, 'Test Dealer');
+
+        Event::listen('eloquent.creating: '.CorporateDocument::class, function (CorporateDocument $document): void {
+            if ($document->document_type === CorporateDocument::TYPE_SEC_REGISTRATION) {
+                throw new RuntimeException('Simulated failure saving the second document.');
+            }
+        });
+
+        $this->actingAs($permits)->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
+            'files' => [
+                CorporateDocument::TYPE_VAT_2303 => $this->pdf('vat.pdf'),
+                CorporateDocument::TYPE_SEC_REGISTRATION => $this->pdf('sec.pdf'),
+            ],
+        ])->assertServerError();
+
+        $this->assertDatabaseCount('corporate_documents', 0);
+        $this->assertDatabaseCount('notifications', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_financial_statement_writes_are_limited_to_bir_and_administrators_across_company_forms(): void
+    {
+        Storage::fake('local');
+        $owner = User::factory()->dnd()->create();
+        $company = Company::create(['legal_name' => 'Statement Company', 'legal_address' => 'Makati']);
+        $entry = $this->createEntry($owner, $company, 'Dealer');
+        $this->actingAs(User::factory()->bir()->create())->post(route('bir.supporting-documents.store', $entry), [
+            'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('original.pdf')],
+        ])->assertSessionHasNoErrors();
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        foreach ([route('permits-licenses.company-documents.store', $company), route('permits-licenses.corporate-documents.store')] as $url) {
+            $this->post($url, [
+                'company_id' => $company->id, 'document_type' => CorporateDocument::TYPE_FINANCIAL_STATEMENT,
+                'document_file' => $this->pdf('replacement.pdf'),
+            ])->assertSessionHasErrors('document_type', null, 'uploadCorporateDocument');
+        }
+        $this->assertSame(1, $company->corporateDocuments()->sole()->version_number);
+        $this->get(route('permits-licenses.company-documents.show', $company))->assertOk()
+            ->assertDontSee('<option value="financial_statement"', false)->assertSee($company->currentCorporateDocuments()->sole()->downloadName());
+        $this->actingAs(User::factory()->admin()->create())->post(route('permits-licenses.company-documents.store', $company), [
+            'document_type' => CorporateDocument::TYPE_FINANCIAL_STATEMENT, 'document_file' => $this->pdf('corrected.pdf'),
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(2, $company->currentCorporateDocuments()->sole()->version_number);
+        $this->assertStringContainsString('System Administrator', $owner->notifications()->get()->firstWhere('data.title', 'Financial Statement updated')->data['message']);
     }
 
     public function test_rejected_uploads_and_disabled_document_notifications_do_not_alert_dnd(): void
@@ -176,6 +257,85 @@ class DndSupportingDocumentNotificationsTest extends TestCase
             'files' => ['sec_registration' => $this->pdf('sec.pdf')],
         ])->assertSessionHasNoErrors();
         $this->getJson($feed)->assertJsonCount(0, 'notifications')->assertJsonPath('unread', 0);
+    }
+
+    public function test_bir_inbox_links_to_financial_statement_upload_and_clears_requests_when_filed(): void
+    {
+        Storage::fake('local');
+        $dnd = User::factory()->dnd()->create();
+        $bir = User::factory()->bir()->create();
+        $otherBir = User::factory()->bir()->create();
+        $inactiveBir = User::factory()->bir()->inactive()->create();
+        $company = Company::create(['legal_name' => 'Dealer Company', 'legal_address' => 'Manila']);
+        $entry = $this->createEntry($dnd, $company, 'Gateway Manila');
+        $otherEntry = $this->createEntry($dnd, $company, 'Gateway Makati');
+        $uploadUrl = route('bir.supporting-documents.show', $entry).'#supporting-other-docs-upload';
+        $feed = route('notifications.count');
+
+        $this->actingAs($dnd)->getJson($feed)->assertOk()->assertJsonCount(0, 'notifications');
+        $this->actingAs($inactiveBir)->getJson($feed)->assertRedirect(route('login'));
+        $this->assertFalse($inactiveBir->notifications()->exists());
+
+        $items = $this->actingAs($bir)->getJson($feed)->assertOk()
+            ->assertJsonPath('unread', 2)->assertJsonCount(2, 'notifications')->json('notifications');
+        $item = collect($items)->firstWhere('action_url', $uploadUrl);
+        $this->assertNotNull($item);
+        $this->assertSame('Upload Financial Statement', $item['title']);
+        $this->assertSame('DND needs it for Dealer Company (Gateway Manila).', $item['message']);
+        $this->get(route('notifications.index'))->assertOk()->assertSee('Upload Financial Statement');
+        $this->post($item['read_url'])->assertRedirect($uploadUrl);
+        $this->get($uploadUrl)->assertOk()->assertSee('id="supporting-other-docs-upload"', false)
+            ->assertSee('name="files[financial_statement]"', false);
+
+        $this->actingAs($dnd)->postJson(route('dnd.dealer-development.update', $entry), [
+            'company_id' => (string) $company->id,
+            'dealer_name' => 'Gateway Manila',
+            'section' => 'dealer-information',
+            'submit_action' => 'draft',
+        ])->assertOk();
+        $items = $this->actingAs($bir)->getJson($feed)->assertJsonCount(2, 'notifications')
+            ->assertJsonPath('unread', 1)->json('notifications');
+        $this->assertFalse(collect($items)->firstWhere('id', $item['id'])['is_unread']);
+        $this->actingAs($otherBir)->getJson($feed)->assertJsonPath('unread', 2);
+        $this->post(route('notifications.item-read', $item['id']))->assertNotFound();
+
+        $this->post(route('bir.supporting-documents.store', $otherEntry), [
+            'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('statement.pdf')],
+        ])->assertSessionHasNoErrors();
+
+        $this->getJson($feed)->assertJsonPath('unread', 0)->assertJsonCount(0, 'notifications');
+        $this->actingAs($bir)->getJson($feed)->assertJsonPath('unread', 0)->assertJsonCount(0, 'notifications');
+        $this->actingAs($dnd)->getJson($feed)->assertJsonPath('notifications.0.title', 'Financial Statement available');
+    }
+
+    public function test_bir_inbox_tracks_only_outstanding_financial_statements_for_active_companies(): void
+    {
+        Storage::fake('local');
+        $dnd = User::factory()->dnd()->create();
+        $bir = User::factory()->bir()->create();
+        $company = Company::create(['legal_name' => 'Dealer Company', 'legal_address' => 'Manila']);
+        $entry = $this->createEntry($dnd, $company, 'Gateway Manila');
+        $feed = route('notifications.count');
+
+        $this->actingAs($bir)->post(route('bir.supporting-documents.store', $entry), [
+            'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('statement.pdf')],
+        ])->assertSessionHasNoErrors();
+        $this->getJson($feed)->assertJsonCount(0, 'notifications');
+
+        Storage::disk('local')->delete($company->currentCorporateDocuments()->sole()->file_path);
+        $this->getJson($feed)->assertJsonPath('unread', 1);
+        $entry->update(['other_docs_dispatched' => 'yes']);
+        $this->getJson($feed)->assertJsonCount(0, 'notifications');
+
+        $entry->update(['other_docs_dispatched' => 'not_yet']);
+        $this->getJson($feed)->assertJsonPath('unread', 1);
+        $company->update(['is_active' => false]);
+        $this->getJson($feed)->assertJsonCount(0, 'notifications');
+
+        $company->update(['is_active' => true]);
+        $this->getJson($feed)->assertJsonPath('unread', 1);
+        config(['compliance.features.dnd_document_notifications' => false]);
+        $this->getJson($feed)->assertJsonCount(0, 'notifications');
     }
 
     private function createEntry(User $owner, Company $company, string $dealer): DealerApplication

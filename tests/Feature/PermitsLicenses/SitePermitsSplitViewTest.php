@@ -9,6 +9,7 @@ use App\Models\Site;
 use App\Models\SiteFile;
 use App\Models\SitePermit;
 use App\Models\User;
+use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -81,6 +82,68 @@ class SitePermitsSplitViewTest extends TestCase
         return [$application, $application->site, $pdfBytes];
     }
 
+    public function test_dnd_handoff_counts_real_files_and_preserves_the_submitted_version(): void
+    {
+        Storage::fake('local');
+        $dnd = User::factory()->dnd()->create();
+        $company = Company::create(['legal_name' => 'Handoff Company', 'legal_address' => 'Lipa']);
+        [, $site, $bytes] = $this->createDndSiteWithFiles($dnd, $company);
+        $evaluator = app(GreenPrerequisiteEvaluator::class);
+        $evaluation = $evaluator->evaluate($site);
+        $lease = $site->lease->leaseContractFile;
+        $this->assertTrue($evaluation['items'][SitePermit::TYPE_LEASE_CONTRACT]['passes_gate']);
+        $this->assertFalse($evaluation['items'][SitePermit::TYPE_TAX_DECLARATION]['passes_gate']);
+
+        $snapshot = $evaluator->buildSubmissionSnapshot($site, $evaluation);
+        $record = $snapshot['items'][SitePermit::TYPE_LEASE_CONTRACT]['dnd_file'];
+        $this->assertSame($lease->id, $record['id']);
+        $this->assertSame(hash('sha256', $bytes), $record['file_sha256']);
+        Storage::disk('local')->delete($lease->file_path);
+        $this->assertFalse($evaluator->evaluate($site->fresh())['items'][SitePermit::TYPE_LEASE_CONTRACT]['passes_gate']);
+    }
+
+    public function test_dnd_address_edit_rechecks_both_current_and_issued_permits(): void
+    {
+        Storage::fake('local');
+        $dnd = User::factory()->dnd()->create();
+        $company = Company::create(['legal_name' => 'Address Company', 'legal_address' => 'Lipa']);
+        [$application, $site] = $this->createDndSiteWithFiles($dnd, $company);
+        $old = $site->lease_reference_address;
+        $matched = [
+            'printed_address' => $old, 'compared_reference_address' => $old,
+            'address_check_status' => SitePermit::ADDRESS_CONFIRMED_SAME_SITE, 'address_reviewed_by' => $dnd->id,
+        ];
+        $permit = $site->permits()->create($matched + [
+            'permit_type' => SitePermit::TYPE_BFP_FSIC, 'permit_number' => 'F01', 'file_path' => 'fire.pdf',
+            'original_file_name' => 'fire.pdf', 'file_sha256' => hash('sha256', 'fire'),
+        ]);
+        $issued = $site->businessPermitApplications()->create($matched + [
+            'application_reference' => 'BP-TEST-001', 'application_type' => 'new', 'permit_year' => 2026, 'status' => 'issued',
+        ]);
+        $this->postJson(route('dnd.dealer-development.update', $application), [
+            'submit_action' => 'draft', 'lease' => ['site_address' => '99 New Avenue'],
+        ])->assertOk();
+        foreach ([$permit->fresh(), $issued->fresh()] as $updated) {
+            $this->assertSame('99 New Avenue', $updated->compared_reference_address);
+            $this->assertSame(SitePermit::ADDRESS_MATERIAL_MISMATCH, $updated->address_check_status);
+            $this->assertNull($updated->address_reviewed_by);
+        }
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        foreach ([
+            route('permits-licenses.sites.permits.confirm-address', [$site, $permit]),
+            route('permits-licenses.sites.business-permits.confirm-address', [$site, $issued]),
+        ] as $url) {
+            $this->post($url, ['reviewed_reference_address' => $old, 'reason' => 'Previously confirmed against the old address.'])
+                ->assertSessionHasErrors('reason');
+        }
+        $permit->refresh()->update($matched);
+        $issued->refresh()->update(['address_check_status' => SitePermit::ADDRESS_CONFIRMED_SAME_SITE, 'address_reviewed_by' => $dnd->id]);
+        $repair = require database_path('migrations/2026_12_02_000001_recheck_dnd_site_permit_addresses.php');
+        $repair->up();
+        $this->assertSame(SitePermit::ADDRESS_MATERIAL_MISMATCH, $permit->fresh()->address_check_status);
+        $this->assertSame(SitePermit::ADDRESS_CONFIRMED_SAME_SITE, $issued->fresh()->address_check_status);
+    }
+
     public function test_supporting_documents_tab_shows_readonly_dnd_form_with_auto_open_documents_and_three_corporate_uploads(): void
     {
         Storage::fake('local');
@@ -94,11 +157,11 @@ class SitePermitsSplitViewTest extends TestCase
 
         [$application, $site, $pdfBytes] = $this->createDndSiteWithFiles($dnd, $company);
 
-        // Supporting Documents tab renders readonly DND form with Documents auto-opened and 3 Part D upload inputs
+        // DND Documents tab renders readonly DND form with Documents auto-opened and 3 Part D upload inputs
         $response = $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']))
             ->assertOk()
-            ->assertSee('Supporting Documents')
+            ->assertSee('<span>DND Documents</span>', false)
             ->assertSee('Permits')
             ->assertSee('Dealer Development Requirements')
             ->assertSee('Part D. Other Documents')

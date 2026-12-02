@@ -57,7 +57,7 @@
                     @if ($activeTab === 'supporting-documents') aria-current="page" @endif
                 >
                     <x-icons.file-text width="15" height="15" aria-hidden="true" />
-                    <span>Supporting Documents</span>
+                    <span>DND Documents</span>
                     <x-ui.badge :variant="$supportingUploadedCount === $supportingTotalCount ? 'resolved' : 'in-progress'" size="sm">
                         {{ $supportingUploadedCount }}/{{ $supportingTotalCount }}
                     </x-ui.badge>

@@ -2,7 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\PermitsLicenses\DndFileRequestInbox;
+use App\Models\User;
+use App\Services\Dnd\DndFileRequestInbox;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,9 +28,9 @@ class NotificationsController extends Controller
             'pageTitle' => 'Notifications',
             'notifications' => $notifications,
             'unreadCount' => $user->unreadNotifications()->count(),
-            'workflowNotificationsEnabled' => ($user->isDnd() || $user->isPermitsLicenses())
+            'workflowNotificationsEnabled' => $user->hasRole(User::ROLE_DND, User::ROLE_PERMITS_LICENSES, User::ROLE_BIR)
                 ? (config('compliance.features.permits_licenses', true) && config('compliance.features.dnd_document_notifications', true))
-                    || ($user->isPermitsLicenses() && config('compliance.features.workflow_notifications', true))
+                    || (! $user->isDnd() && config('compliance.features.workflow_notifications', true))
                 : (bool) config('compliance.features.workflow_notifications', true),
         ]);
     }

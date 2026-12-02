@@ -32,6 +32,11 @@
     --ui-border-strong: #cfdceb;
     --ui-divider: #e8eef6;
 
+    /* In-page disclosures */
+    --ui-disclosure-open: 250ms;
+    --ui-disclosure-close: 200ms;
+    --ui-disclosure-ease: ease-in-out;
+
     /* Form Controls Surface Tokens (Default Subtle Tint) */
     --ui-input-bg: #f8fafc;
     --ui-input-border: #cbd5e1;

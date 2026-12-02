@@ -19,8 +19,7 @@
             :pending="['label' => 'Incomplete', 'count' => $counts['incomplete'], 'href' => $activityUrl('incomplete'), 'active' => $filter === 'incomplete']"
             :completed="['count' => $counts['completed'], 'href' => $activityUrl('completed'), 'active' => $filter === 'completed']" />
         <x-ui.dashboard-card title="Lacking Documents" icon="clipboard-list" tone="neutral"
-            :value="$counts['missing']" :substats="$lacking" :href="$activityUrl('missing')" :active="$filter === 'missing'"
-            hint="Shared documents count once in the total." />
+            :substats="$lacking" :href="$activityUrl('missing')" :active="$filter === 'missing'" />
         <x-ui.dashboard-card-stack>
             <x-ui.dashboard-card title="Expiring Documents" icon="clock" tone="warning"
                 :value="$counts['expiring']" :href="$activityUrl('expiring')" :active="$filter === 'expiring'"
@@ -104,7 +103,7 @@
     </x-ui.table>
     <div class="flex flex-wrap items-center gap-3">
         @if ($isBirDashboard)
-            <x-ui.button :href="route('bir.supporting-documents.index')">View Supporting Documents</x-ui.button>
+            <x-ui.button :href="route('bir.supporting-documents.index')">View DND Documents</x-ui.button>
         @else
             <x-ui.button :href="route('dnd.dealer-development.create')">{{ $hasDealerDraft ? 'Resume Draft' : 'Create New Dealer' }}</x-ui.button>
             <x-ui.button :href="route('dnd.dealer-development.index')" variant="secondary">View Dealer Entries</x-ui.button>

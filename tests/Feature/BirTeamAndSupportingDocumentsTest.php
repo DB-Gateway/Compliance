@@ -60,8 +60,8 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->assertSee('BIR Compliance Dashboard')
             ->assertSee('All Activity')
             ->assertSee('Lacking Documents')
-            ->assertSee('View Supporting Documents')
-            ->assertSee('<span>Supporting Documents</span>', false)
+            ->assertSee('View DND Documents')
+            ->assertSee('<span>DND Documents</span>', false)
             ->assertDontSee('Create New Dealer')
             ->assertViewHas('workflow', fn ($data) => $data['counts']['all'] === 0);
 
@@ -111,7 +111,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         $this->actingAs($bir)
             ->get(route('bir.supporting-documents.index'))
             ->assertOk()
-            ->assertSee('Supporting Documents')
+            ->assertSee('<h1 class="gateway-topbar-title">DND Documents</h1>', false)
             ->assertSee('No dealers have been created in Dealer Development yet.');
 
         $companyA = Company::create(['legal_name' => 'Alpha Motors Corp.', 'legal_address' => 'Cebu City']);
@@ -146,7 +146,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             'dealer_name' => 'Gateway Davao South',
             'proposed_location' => 'Davao City',
             'facility_classification' => '2S (Service & Spare Parts)',
-            'facility_type' => 'Branch Outlet',
+            'facility_type' => 'Satellite Dealership',
             'section' => 'dealer-information',
             'submit_action' => 'draft',
         ])->assertOk();
@@ -170,6 +170,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         $this->actingAs($bir)
             ->get(route('bir.supporting-documents.show', $cebuApp))
             ->assertOk()
+            ->assertSee('aria-label="DND Documents sections"', false)
             ->assertSee('Gateway Cebu North')
             ->assertSee($cebuApp->reference_code)
             ->assertSee('Dealer Information')

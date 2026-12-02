@@ -26,6 +26,7 @@
             'proposed_location' => $errors->first('proposed_location'),
             'facility_classification' => $errors->first('facility_classification'),
             'facility_type' => $errors->first('facility_type'),
+            'remarks' => $errors->first('remarks'),
         ],
         'flashStatus' => session('dealer_development_status'),
     ];
@@ -37,8 +38,9 @@
     </x-slot:topbar-header>
 
     <div
-        class="dd-entry-page"
+        class="dd-entry-page dd-dealer-form"
         x-data="dealerDevelopmentEntry(@js($alpineConfig))"
+        @click.window.capture="handleDealerPanelClick($event)"
     >
         <x-ui.sticky-stepper
             class="permit-stepper"
@@ -52,7 +54,7 @@
             aria-label="Dealer Development entry sections"
         >
             <x-slot:action>
-                <x-ui.button type="button" size="sm" @click="submitSection('continue', activeStepId)" x-bind:disabled="!isDirty || isSubmitting" disabled>
+                <x-ui.button type="button" size="sm" data-dd-save-progress @click="submitSection('continue', activeStepId)" x-bind:disabled="!isDirty || isSubmitting" disabled>
                     <x-slot:icon><x-icons.save width="16" height="16" /></x-slot:icon>
                     <span x-text="activeStepIndex < steps.length - 1 ? 'Save and Continue' : 'Save changes'">Save and Continue</span>
                 </x-ui.button>
@@ -70,7 +72,7 @@
                 method="POST"
                 action="{{ $storeUrl ?? route('dnd.dealer-development.store') }}"
                 novalidate
-                @submit.prevent="submitSection('continue')"
+                @submit.prevent="submitSection('continue', activeStepId)"
             >
                 @csrf
                 <input type="hidden" name="company_id" :value="companyId" value="{{ $formState['company_id'] }}">
@@ -387,6 +389,35 @@
                             >{{ $errors->first('facility_type') }}</p>
                         </div>
 
+                        <div class="ui-field ui-field-full">
+                            <label for="remarks" class="ui-field-label">
+                                <span>Remarks</span>
+                                <span class="ui-field-required" aria-hidden="true">*</span>
+                                <span class="sr-only">(Required)</span>
+                            </label>
+                            <x-ui.textarea
+                                id="remarks"
+                                name="remarks"
+                                rows="3"
+                                maxlength="2000"
+                                placeholder="Add remarks about this dealer"
+                                :invalid="false"
+                                x-model="remarks"
+                                x-on:input="onFieldChange('remarks', $event.target.value)"
+                                x-bind:aria-invalid="errors.remarks ? 'true' : null"
+                                aria-describedby="remarks-error"
+                                required
+                            >{{ $formState['remarks'] }}</x-ui.textarea>
+                            <p
+                                id="remarks-error"
+                                class="ui-field-error"
+                                role="alert"
+                                x-show="errors.remarks !== ''"
+                                x-text="errors.remarks"
+                                @if (! $errors->has('remarks')) x-cloak @endif
+                            >{{ $errors->first('remarks') }}</p>
+                        </div>
+
                     </div>
 
                 </x-ui.panel>
@@ -399,7 +430,7 @@
             @include('dnd.dealer-development.partials.project-plan-section')
         </div>
 
-        @include('dnd.dealer-development.partials.documents-dialogs')
+        <x-ui.file-preview-dialog />
 
         <x-ui.dialog
             id="addNewCompanyDialog"

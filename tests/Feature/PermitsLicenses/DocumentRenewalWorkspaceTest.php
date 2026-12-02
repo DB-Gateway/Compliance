@@ -22,6 +22,46 @@ class DocumentRenewalWorkspaceTest extends TestCase
         Storage::fake('local');
     }
 
+    public function test_dashboard_filters_activity_and_shows_permit_groups_and_renewal_stages(): void
+    {
+        $this->freezeTime();
+        $this->seed(SampleDocumentRenewalSeeder::class);
+        $site = Site::where('reference_code', 'TEST-2026-001')->firstOrFail();
+        $officer = User::factory()->permitsLicenses()->create();
+        $this->actingAs($officer);
+
+        $this->get(route('dashboard', ['activity' => 'permits', 'search' => $site->reference_code, 'region' => $site->region]))
+            ->assertOk()->assertSee('Recent Activity')
+            ->assertSeeInOrder(['DND Documents', 'Business Permits', 'BFP Permit', 'BIR Permit', 'Other Permits'])
+            ->assertViewHas('activity', fn ($activity) => $activity['rows']->count() === 1
+                && $activity['rows']->first()['type'] === 'permits');
+
+        $renewalsUrl = route('permits-licenses.dashboard', [
+            'activity' => 'renewals',
+            'search' => 'Business Permit',
+            'region' => $site->region,
+        ]);
+        $this->get($renewalsUrl)->assertOk()->assertViewHas('activity', fn ($activity) => $activity['rows']->count() === 1
+            && $activity['rows']->first()['progress']['Not Started'] === 'Current');
+
+        $application = $site->businessPermitApplications()->create([
+            'application_reference' => 'BP-DASHBOARD-RENEWAL',
+            'application_type' => BusinessPermitApplication::TYPE_RENEWAL,
+            'permit_year' => now()->year + 1,
+            'status' => BusinessPermitApplication::STATUS_PREPARING,
+        ]);
+        $this->get($renewalsUrl)->assertOk()->assertViewHas('activity', fn ($activity) => $activity['rows']->count() === 1
+            && $activity['rows']->first()['progress']['In Progress'] === 'Current')
+            ->assertSee(route('permits-licenses.renewals.document.show', [$site, 'business_permit']));
+
+        $application->update([
+            'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'confirmed_expiry_date' => now()->addYear()->toDateString(),
+        ]);
+        $this->get($renewalsUrl)->assertOk()->assertViewHas('activity', fn ($activity) => $activity['rows']->count() === 1
+            && $activity['rows']->first()['progress']['Completed'] === 'Completed');
+    }
+
     public function test_historical_sample_sites_leave_the_workspace_until_adopted_or_updated(): void
     {
         Storage::fake('local');
@@ -250,6 +290,10 @@ class DocumentRenewalWorkspaceTest extends TestCase
         $this->assertSame($fairviewSite->lease_reference_address, $newSanitary->printed_address);
         $this->assertSame(SitePermit::ADDRESS_MATCHED, $newSanitary->address_check_status);
         Storage::disk('local')->assertExists($newSanitary->file_path);
+
+        $this->get(route('dashboard', ['activity' => 'renewals', 'search' => $newSanitary->permit_number]))
+            ->assertOk()->assertViewHas('activity', fn ($activity) => $activity['rows']->count() === 1
+                && $activity['rows']->first()['progress']['Completed'] === 'Completed');
 
         $oldSanitary = SitePermit::query()
             ->where('site_id', $fairviewSite->id)

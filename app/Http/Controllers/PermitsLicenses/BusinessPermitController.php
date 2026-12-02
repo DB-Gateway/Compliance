@@ -33,15 +33,15 @@ class BusinessPermitController extends Controller
         PermitsAuditLogger $audit
     ): RedirectResponse {
         $data = $request->validated();
-        $check = $evaluator->evaluateForStart($site, $data['application_type']);
+        $application = DB::transaction(function () use ($request, $site, $data, $evaluator, $audit): BusinessPermitApplication {
+            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            $check = $evaluator->evaluateForStart($site, $data['application_type']);
+            if (! $check['allowed']) {
+                throw ValidationException::withMessages(['green_gate' => $check['message']])
+                    ->errorBag('startBusinessPermit')
+                    ->redirectTo(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits']));
+            }
 
-        if (! $check['allowed']) {
-            return redirect()
-                ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
-                ->withErrors(['green_gate' => $check['message']], 'startBusinessPermit');
-        }
-
-        $application = DB::transaction(function () use ($request, $site, $data, $audit): BusinessPermitApplication {
             $application = BusinessPermitApplication::create([
                 'site_id' => $site->id,
                 'application_reference' => BusinessPermitApplication::nextReference((int) $data['permit_year']),
@@ -86,10 +86,12 @@ class BusinessPermitController extends Controller
         ]);
 
         $submission = DB::transaction(function () use ($request, $site, $application, $validated, $evaluator, $audit): BusinessPermitSubmission {
+            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
             $application = $this->lockForTransition($application, [
                 BusinessPermitApplication::STATUS_PREPARING,
                 BusinessPermitApplication::STATUS_LGU_CORRECTION,
             ], 'Only applications in Preparing or LGU Correction Required status can be submitted.');
+            $application->setRelation('site', $site);
             $check = $evaluator->evaluateForSubmission($application);
             if (! $check['allowed']) {
                 throw ValidationException::withMessages(['business_permit' => $check['message']])
@@ -291,6 +293,9 @@ class BusinessPermitController extends Controller
         $reason = trim((string) $request->validated()['reason']);
 
         DB::transaction(function () use ($request, $site, $application, $reason, $audit): void {
+            $originalReference = $application->compared_reference_address;
+            $application = $site->businessPermitApplications()->lockForUpdate()->findOrFail($application->id);
+            $request->ensureCurrentComparison($application, $originalReference);
             $oldValues = $application->only(['address_check_status', 'address_reviewed_by', 'address_review_reason']);
 
             $application->update([

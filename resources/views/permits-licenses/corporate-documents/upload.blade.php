@@ -20,7 +20,7 @@
             @endisset
             <x-ui.field label="Document Type" for="corp_document_type" error-bag="uploadCorporateDocument" required>
                 <x-ui.select id="corp_document_type" name="document_type" error-bag="uploadCorporateDocument" required>
-                    @foreach ($documentTypes as $key => $label)
+                    @foreach (\App\Models\CorporateDocument::uploadTypesFor(auth()->user()) as $key => $label)
                         <option value="{{ $key }}" @selected(old('document_type') === $key)>{{ $label }}</option>
                     @endforeach
                 </x-ui.select>

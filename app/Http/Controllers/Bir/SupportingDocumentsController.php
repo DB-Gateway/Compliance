@@ -121,7 +121,7 @@ class SupportingDocumentsController extends Controller
         })->values();
 
         return view('bir.supporting-documents.index', [
-            'pageTitle' => 'Supporting Documents',
+            'pageTitle' => 'DND Documents',
             'entries' => $filteredEntries,
             'totalCount' => $allEntries->count(),
             'companyOptions' => $companyOptions,
@@ -167,7 +167,8 @@ class SupportingDocumentsController extends Controller
             && trim((string) ($state['dealer_name'] ?? '')) !== ''
             && trim((string) ($state['proposed_location'] ?? '')) !== ''
             && trim((string) ($state['facility_classification'] ?? '')) !== ''
-            && trim((string) ($state['facility_type'] ?? '')) !== '';
+            && trim((string) ($state['facility_type'] ?? '')) !== ''
+            && trim((string) ($state['remarks'] ?? '')) !== '';
 
         $docs = $state['documents'] ?? DealerDevelopmentController::defaultDocumentsState();
         $companyDocs = $this->persistence->corporateDocumentsByCompany();
@@ -250,7 +251,7 @@ class SupportingDocumentsController extends Controller
             : [];
 
         return view('bir.supporting-documents.show', [
-            'pageTitle' => "{$dealerName} — Supporting Documents",
+            'pageTitle' => "{$dealerName} — DND Documents",
             'dealerApplication' => $dealerApplication,
             'site' => $site,
             'dealerName' => $dealerName,

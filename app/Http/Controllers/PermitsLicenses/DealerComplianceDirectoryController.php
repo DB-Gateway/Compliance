@@ -22,7 +22,7 @@ class DealerComplianceDirectoryController extends Controller
         $sites = Site::query()->whereHas('dealerApplication')
             ->with(['dealerApplication:id,site_id,reference_code', 'company:id,legal_name', 'branch.brands',
                 'currentPermits.uploader', 'currentPermits.addressReviewer', 'prerequisiteDecisions.decider',
-                'businessPermitApplications'])
+                'businessPermitApplications', ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS)])
             ->latest('id')->get();
         $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
         $companies = $sites->pluck('company.legal_name', 'company_id')->sort();

@@ -4,17 +4,28 @@ namespace App\Services\PermitsLicenses;
 
 use App\Models\BusinessPermitApplication;
 use App\Models\Site;
+use App\Models\SiteFile;
 use App\Models\SitePermit;
 use App\Models\SitePrerequisiteDecision;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Authoritative server-side Green Prerequisite Gate & DTI/BIR evaluator (SPEC-001 §4, SPEC-003).
  */
 class GreenPrerequisiteEvaluator
 {
+    public const DND_FILE_RELATIONS = [
+        SitePermit::TYPE_LEASE_CONTRACT => 'lease.leaseContractFile',
+        SitePermit::TYPE_TAX_DECLARATION => 'lease.taxDeclarationFile',
+        SitePermit::TYPE_RPT_DOCUMENT => 'lease.rptFile',
+        SitePermit::TYPE_BUILDING_PERMIT => 'projectPlan.buildingPermitFile',
+        SitePermit::TYPE_OCCUPANCY_PERMIT => 'projectPlan.occupancyPermitFile',
+    ];
+
     /**
      * Evaluate all 12 green prerequisites, DTI renewal requirements, and Site BIR OCN/TIN for a site.
      *
@@ -44,6 +55,9 @@ class GreenPrerequisiteEvaluator
         $today = ($asOf ? CarbonImmutable::instance($asOf) : CarbonImmutable::now(config('compliance.sla.timezone', 'Asia/Manila')))->startOfDay();
         $decisionsByKey = $site->prerequisiteDecisions->keyBy('prerequisite_key');
         $permitsByType = $site->currentPermits->keyBy('permit_type');
+        if ($site->isDndProposal()) {
+            $site->loadMissing(array_values(self::DND_FILE_RELATIONS));
+        }
 
         $items = [];
         $blockingReasons = [];
@@ -58,7 +72,17 @@ class GreenPrerequisiteEvaluator
             /** @var SitePermit|null $permit */
             $permit = $permitsByType->get($key);
 
-            $evaluated = $this->evaluateGreenItem($site, $key, $decision, $permit, $today);
+            $dndFile = null;
+            if ($permit === null && $site->isDndProposal() && isset(self::DND_FILE_RELATIONS[$key])) {
+                $file = data_get($site, self::DND_FILE_RELATIONS[$key]);
+                if ($file && (int) $file->site_id === (int) $site->id
+                    && str_starts_with($file->file_path, "dnd-sites/{$site->id}/")
+                    && Storage::disk('local')->exists($file->file_path)) {
+                    $dndFile = $file;
+                }
+            }
+            $evaluated = $this->evaluateGreenItem($site, $key, $decision, $permit, $today, $dndFile);
+            $evaluated['dnd_file'] = $dndFile;
             $items[$key] = $evaluated;
 
             if ($evaluated['passes_gate']) {
@@ -191,6 +215,16 @@ class GreenPrerequisiteEvaluator
         foreach ($evaluation['items'] as $key => $item) {
             /** @var SitePermit|null $permit */
             $permit = $item['permit'];
+            $dndFile = $item['dnd_file'] ?? null;
+            $dndEvidence = null;
+            if (! $permit && $dndFile && $item['status'] === 'valid') {
+                $hash = Storage::disk('local')->checksum($dndFile->file_path, ['checksum_algo' => 'sha256']);
+                if (! $hash) {
+                    throw ValidationException::withMessages(['business_permit' => 'The DND attachment could not be verified. Refresh the checklist before submitting.']);
+                }
+                $dndEvidence = $dndFile->only(['id', 'file_path', 'original_file_name', 'uploaded_by'])
+                    + ['file_sha256' => $hash, 'expiry_date' => $item['dnd_expiry_date']];
+            }
 
             $snapshotItems[$key] = [
                 'label' => $item['label'],
@@ -199,6 +233,7 @@ class GreenPrerequisiteEvaluator
                 'is_auto_resolved' => $item['is_auto_resolved'],
                 'not_applicable_reason' => $item['not_applicable_reason'],
                 'status' => $item['status'],
+                'dnd_file' => $dndEvidence,
                 'permit' => $permit ? [
                     'id' => $permit->id,
                     'version_number' => $permit->version_number,
@@ -264,7 +299,8 @@ class GreenPrerequisiteEvaluator
         string $key,
         ?SitePrerequisiteDecision $decision,
         ?SitePermit $permit,
-        CarbonImmutable $today
+        CarbonImmutable $today,
+        ?SiteFile $dndFile
     ): array {
         $label = SitePermit::TYPES[$key] ?? $key;
         $isDndSource = in_array($key, SitePermit::DND_HANDOFF_TYPES, true);
@@ -374,19 +410,27 @@ class GreenPrerequisiteEvaluator
 
         // 5. Applicable — evaluate permit file, validity, PCO fields, and address verification
         if ($permit === null) {
+            $expiry = $dndFile && $key === SitePermit::TYPE_LEASE_CONTRACT ? $site->lease->end_date?->toDateString() : null;
+            $expired = $expiry !== null && $expiry < $today->toDateString();
+            $status = $dndFile ? ($expired ? 'expired' : 'valid') : 'missing';
             return $this->makeItemResult($key, $label, $source, [
                 'applicability' => SitePrerequisiteDecision::APPLICABLE,
                 'is_auto_resolved' => false,
                 'can_decide' => $canDecide,
                 'can_mark_na' => $canMarkNa,
                 'not_applicable_reason' => null,
-                'status' => 'missing',
-                'passes_gate' => false,
-                'blocking_reason' => 'Required document has not been uploaded yet.',
+                'status' => $status,
+                'passes_gate' => $status === 'valid',
+                'blocking_reason' => match ($status) {
+                    'missing' => 'Required document has not been uploaded yet.',
+                    'expired' => "Lease expired on {$expiry}. Update the lease evidence in Dealer Development.",
+                    default => '',
+                },
+                'dnd_expiry_date' => $expiry,
                 'permit' => null,
                 'decision' => $decision,
                 'requires_address_check' => $requiresAddressCheck,
-                'expiring_soon' => false,
+                'expiring_soon' => $expiry !== null && ! $expired && $expiry <= $today->addMonthsNoOverflow($reminderMonths)->toDateString(),
                 'reminder_months' => $reminderMonths,
             ]);
         }

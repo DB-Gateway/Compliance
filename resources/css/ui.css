@@ -1194,6 +1194,52 @@
     }
 
     /* 8. Standardized Content Panels (<x-ui.panel>) */
+    .ui-disclosure {
+        display: grid;
+        grid-template-rows: minmax(0, 1fr);
+        overflow: visible;
+        opacity: 1;
+        visibility: visible;
+        transition-property: grid-template-rows, opacity, visibility, overflow;
+        transition-duration: var(--ui-disclosure-open), var(--ui-disclosure-open), 0s, 0s;
+        transition-timing-function: var(--ui-disclosure-ease);
+        /* Release clipping after opening so pickers can extend beyond the panel. */
+        transition-delay: 0s, 0s, 0s, var(--ui-disclosure-open);
+        transition-behavior: allow-discrete;
+    }
+
+    .ui-disclosure[inert] {
+        grid-template-rows: minmax(0, 0fr);
+        overflow: clip;
+        opacity: 0.85;
+        visibility: hidden;
+        transition-duration: var(--ui-disclosure-close), var(--ui-disclosure-close), 0s, 0s;
+        transition-delay: 0s, 0s, var(--ui-disclosure-close), 0s;
+    }
+
+    .ui-disclosure > div {
+        min-height: 0;
+        min-width: 0;
+    }
+
+    .ui-disclosure-chevron {
+        transition: transform var(--ui-disclosure-close) var(--ui-disclosure-ease);
+    }
+
+    [aria-expanded="true"] .ui-disclosure-chevron {
+        transform: rotate(180deg);
+        transition-duration: var(--ui-disclosure-open);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .ui-disclosure,
+        .ui-disclosure[inert],
+        .ui-disclosure-chevron,
+        [aria-expanded="true"] .ui-disclosure-chevron {
+            transition: none;
+        }
+    }
+
     .ui-panel {
         border: 1px solid var(--ui-border);
         border-radius: var(--ui-radius-lg);

@@ -322,6 +322,8 @@
                                                     {{ ucwords(str_replace('_', ' ', $snapItem['status'])) }}
                                                     @if (! empty($snapItem['permit']['permit_number']))
                                                         ({{ $snapItem['permit']['permit_number'] }} · v{{ $snapItem['permit']['version_number'] }})
+                                                    @elseif (! empty($snapItem['dnd_file']))
+                                                        <a href="{{ route('permits-licenses.sites.files.download', [$site, $snapItem['dnd_file']['id']]) }}" class="underline">{{ $snapItem['dnd_file']['original_file_name'] }}</a>
                                                     @elseif (! empty($snapItem['not_applicable_reason']))
                                                         — {{ $snapItem['not_applicable_reason'] }}
                                                     @endif

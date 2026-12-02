@@ -6,12 +6,14 @@ use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 
 class DndSupportingDocumentNotification extends Notification
 {
+    /** @param non-empty-list<CorporateDocument> $documents */
     public function __construct(
-        private readonly CorporateDocument $document,
+        private readonly array $documents,
         private readonly Company $company,
         private readonly DealerApplication $application,
     ) {}
@@ -23,22 +25,57 @@ class DndSupportingDocumentNotification extends Notification
 
     public function toArray(object $notifiable): array
     {
-        $label = match ($this->document->document_type) {
-            CorporateDocument::TYPE_VAT_2303 => 'VAT Form 2303',
-            CorporateDocument::TYPE_GIS => 'GIS',
-            default => $this->document->typeLabel(),
-        };
-        $team = $this->document->document_type === CorporateDocument::TYPE_FINANCIAL_STATEMENT ? 'BIR' : 'Permits & Licenses';
-        $isUpdate = $this->document->version_number > 1;
+        $document = $this->documents[0];
+        $uploader = $document->uploader;
+        $team = $uploader?->isBir() ? 'BIR' : $uploader?->role_display_name;
+        $isUpdate = $document->version_number > 1;
+        $title = $this->label($document).($isUpdate ? ' updated' : ' available');
         $action = $isUpdate ? 'uploaded a new version' : 'added this file';
 
+        $count = count($this->documents);
+        if ($count > 1) {
+            $added = [];
+            $updated = [];
+            foreach ($this->documents as $document) {
+                if ($document->version_number > 1) {
+                    $updated[] = $this->label($document);
+                } else {
+                    $added[] = $this->label($document);
+                }
+            }
+
+            $status = match (true) {
+                $updated === [] => 'available',
+                $added === [] => 'updated',
+                default => 'uploaded',
+            };
+            $title = "{$count} company documents {$status}";
+            $changes = [];
+            if ($added !== []) {
+                $changes[] = 'added '.Arr::join($added, ', ', ' and ');
+            }
+            if ($updated !== []) {
+                $changes[] = 'updated '.Arr::join($updated, ', ', ' and ');
+            }
+            $action = implode(' and ', $changes);
+        }
+
         return [
-            'title' => $label.($isUpdate ? ' updated' : ' available'),
+            'title' => $title,
             'message' => Str::finish("{$team} {$action} for {$this->company->legal_name}", '.'),
             'action_url' => route('dnd.dealer-development.edit', [
                 'dealerApplication' => $this->application,
                 'section' => 'documents',
             ]).'#part-d-other-documents',
         ];
+    }
+
+    private function label(CorporateDocument $document): string
+    {
+        return match ($document->document_type) {
+            CorporateDocument::TYPE_VAT_2303 => 'VAT Form 2303',
+            CorporateDocument::TYPE_GIS => 'GIS',
+            default => $document->typeLabel(),
+        };
     }
 }

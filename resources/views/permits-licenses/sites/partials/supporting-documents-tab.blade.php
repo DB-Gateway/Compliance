@@ -61,7 +61,7 @@
         :initial-completion="$initialCompletion"
         :initial-completed-count="$initialCompletedCount"
         initial-active-id="documents"
-        aria-label="Supporting Documents sections"
+        aria-label="DND Documents sections"
     />
 
     <div class="dd-sections">

@@ -68,6 +68,7 @@ class ShellAccessTest extends TestCase
             ->assertSee('<title>System Admin Dashboard</title>', false)
             ->assertSee('class="gateway-menu-link is-active" href="'.route('admin.dashboard').'"', false)
             ->assertSeeInOrder(['<span>Dashboard</span>', '<span>Notifications</span>', '<span>My Profile</span>', '<span>Log Out</span>'], false)
+            ->assertDontSee(['href="'.route('permits-licenses.dashboard').'"', 'href="'.route('bir.supporting-documents.index').'"'], false)
             ->assertDontSee(['Compliance Hub', 'User Management', 'Areas & Branches', 'Role Management', 'Audit Logs', 'System Settings', 'Reset Database']);
 
         $this->assertMatchesRegularExpression('/<div class="gateway-page">\s*<\/div>/', $response->getContent());

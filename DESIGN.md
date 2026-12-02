@@ -82,6 +82,7 @@ For dashboard totals, use `<x-ui.dashboard-cards>` with `<x-ui.dashboard-card>`.
 | Validation or a request fails | Name the affected field and the correction. Keep the user’s entries. For a request failure, say which action failed and offer retry when available. Keep information needed for recovery visible until the user can act. |
 | An action is unavailable | If a prerequisite blocks progress, explain it beside the action. For a value the user can inspect but cannot edit, use the read-only treatment. |
 | A state changes | Use brief feedback on the affected control or region. Shared buttons and inputs transition in about 150–160ms. Respect reduced motion for transitions and scrolling, and make the final state clear immediately. |
+| An in-page panel expands | Use the shared disclosure body for natural-height movement and a subtle fade. Its Lucide down chevron rotates 180°. Opening takes 250ms and closing takes 200ms. Reduced motion applies the final state immediately. |
 
 ## Do's and Don'ts
 
