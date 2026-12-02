@@ -1123,6 +1123,7 @@
         font-weight: 500;
     }
 
+    #section-dealer-information .dd-form-grid,
     .dd-part-box {
         --ui-input-bg: var(--ui-surface);
         --ui-input-hover-bg: var(--ui-surface);
@@ -1130,6 +1131,9 @@
         --ui-input-filled-bg: var(--ui-surface);
         --ui-input-filled-hover-bg: var(--ui-surface);
         --ui-input-filled-focus-bg: var(--ui-surface);
+    }
+
+    .dd-part-box {
         padding: 16px;
         border: 1px solid var(--ui-border);
         border-radius: 10px;
@@ -1435,6 +1439,7 @@
     }
 
     .dd-repo-row {
+        position: relative;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -1446,6 +1451,17 @@
 
     .dd-repo-row:last-child {
         border-bottom: 0;
+    }
+
+    .dd-repo-row-preview::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+    }
+
+    .dd-repo-row-download {
+        position: relative;
+        z-index: 1;
     }
 
     .dd-repo-row-main {
@@ -2836,5 +2852,787 @@
     100% {
         border-color: var(--ui-border);
         box-shadow: 0 0 0 2px rgba(22, 163, 74, 0), 0 0 0 5px rgba(22, 163, 74, 0);
+    }
+}
+
+/* Completed Dealer Read-Only Dossier (Synced with Stitch "Read-Only UX Redesign") */
+@layer components {
+    .dd-completed-page {
+        max-width: 1024px;
+        margin: 0 auto;
+        padding: 8px 12px 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+        color: #1b1b1d;
+        font-family: var(--ui-font-sans);
+    }
+
+    .dd-completed-tabular {
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* Dossier Title Header Card */
+    .dd-completed-header-card {
+        border-radius: 12px;
+        background: #ffffff;
+        border: 1px solid #e1e2ea;
+        padding: 24px;
+    }
+
+    .dd-completed-header-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+    }
+
+    .dd-completed-header-copy {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        flex: 1 1 320px;
+    }
+
+    .dd-completed-title-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .dd-completed-title {
+        margin: 0;
+        color: #1b1b1d;
+        font-size: 28px;
+        line-height: 36px;
+        letter-spacing: -0.4px;
+        font-weight: 700;
+        text-wrap: balance;
+        overflow-wrap: anywhere;
+    }
+
+    .dd-completed-subtitle {
+        margin: 0;
+        color: #44474d;
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 400;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .dd-completed-header-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+    }
+
+    .dd-completed-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 8px 16px;
+        border-radius: 8px;
+        font-family: var(--ui-font-sans);
+        font-size: 14px;
+        line-height: 20px;
+        letter-spacing: 0.1px;
+        font-weight: 500;
+        text-decoration: none;
+        cursor: pointer;
+        transition: background-color 120ms ease-out, opacity 120ms ease-out, border-color 120ms ease-out;
+    }
+
+    .dd-completed-btn-secondary {
+        background: #ffffff;
+        color: #1b1b1d;
+        border: 1px solid #e1e2ea;
+    }
+
+    .dd-completed-btn-secondary:hover {
+        background: #f8f9fb;
+    }
+
+    .dd-completed-btn-secondary:focus-visible {
+        outline: 2px solid #0f1e36;
+        outline-offset: 2px;
+    }
+
+    .dd-completed-btn-primary {
+        background: #b6191a;
+        color: #ffffff;
+        border: 1px solid #b6191a;
+    }
+
+    .dd-completed-btn-primary:hover {
+        opacity: 0.9;
+    }
+
+    .dd-completed-btn-primary:focus-visible {
+        outline: 2px solid #b6191a;
+        outline-offset: 2px;
+    }
+
+    /* Status & Meta Badges */
+    .dd-completed-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 8px;
+        border-radius: 9999px;
+        font-size: 12px;
+        line-height: 16px;
+        letter-spacing: 0.2px;
+        font-weight: 500;
+        white-space: nowrap;
+    }
+
+    .dd-completed-badge-compact {
+        padding: 2px 8px;
+    }
+
+    .dd-completed-badge-success {
+        background: #dcfce7;
+        color: #14532d;
+    }
+
+    .dd-completed-badge-neutral {
+        background: #efedf0;
+        color: #44474d;
+    }
+
+    /* Sticky Horizontal Pill-Style Stepper & Jump Navigation */
+    .dd-completed-stepper {
+        position: sticky;
+        top: 8px;
+        z-index: 20;
+        border-radius: 12px;
+        background: #ffffff;
+        border: 1px solid #e1e2ea;
+        padding: 8px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        box-shadow: 0 2px 8px rgba(15, 30, 54, 0.04);
+    }
+
+    .dd-completed-stepper-nav {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        overflow-x: auto;
+        padding: 4px;
+        scrollbar-width: none;
+    }
+
+    .dd-completed-stepper-nav::-webkit-scrollbar {
+        display: none;
+    }
+
+    .dd-completed-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 16px;
+        border-radius: 9999px;
+        background: #dcfce7;
+        color: #14532d;
+        border: 1px solid rgba(21, 128, 61, 0.3);
+        font-family: var(--ui-font-sans);
+        font-size: 12px;
+        line-height: 16px;
+        letter-spacing: 0.2px;
+        font-weight: 500;
+        white-space: nowrap;
+        flex-shrink: 0;
+        cursor: pointer;
+        transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
+    }
+
+    .dd-completed-pill:hover {
+        border-color: #15803d;
+    }
+
+    .dd-completed-pill.is-active {
+        border-color: #0053db;
+        box-shadow: 0 0 0 2px #dbe1ff;
+    }
+
+    .dd-completed-pill:focus-visible {
+        outline: 2px solid #0053db;
+        outline-offset: 2px;
+    }
+
+    .dd-completed-pill-icon {
+        color: #15803d;
+        flex-shrink: 0;
+    }
+
+    .dd-completed-stepper-line {
+        height: 2px;
+        background: #15803d;
+        flex: 1 1 auto;
+        min-width: 16px;
+    }
+
+    .dd-completed-toggle-all {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 6px 8px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: #44474d;
+        font-family: var(--ui-font-sans);
+        font-size: 12px;
+        line-height: 16px;
+        letter-spacing: 0.2px;
+        font-weight: 500;
+        white-space: nowrap;
+        flex-shrink: 0;
+        cursor: pointer;
+        transition: background-color 120ms ease-out, color 120ms ease-out;
+    }
+
+    .dd-completed-toggle-all:hover {
+        background: #f8f9fb;
+        color: #1b1b1d;
+    }
+
+    .dd-completed-toggle-all:focus-visible {
+        outline: 2px solid #0f1e36;
+        outline-offset: 2px;
+    }
+
+    /* Collapsible Accordion Group */
+    .dd-completed-sections {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .dd-completed-section {
+        scroll-margin-top: 84px;
+        border-radius: 12px;
+        background: #ffffff;
+        border: 1px solid #e1e2ea;
+        overflow: hidden;
+    }
+
+    .dd-completed-section-summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 16px 24px;
+        cursor: pointer;
+        list-style: none;
+        user-select: none;
+        transition: background-color 120ms ease-out;
+    }
+
+    .dd-completed-section-summary::-webkit-details-marker {
+        display: none;
+    }
+
+    .dd-completed-section-summary:hover {
+        background: #f8f9fb;
+    }
+
+    .dd-completed-section-summary:focus-visible {
+        outline: 2px solid #0f1e36;
+        outline-offset: -2px;
+    }
+
+    .dd-completed-section-heading {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+    }
+
+    .dd-completed-section-icon {
+        display: grid;
+        place-items: center;
+        flex: 0 0 34px;
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        border: 1px solid var(--ui-divider, #e8eef6);
+        background: linear-gradient(180deg, #ffffff 0%, var(--ui-surface-subtle, #f8fafc) 100%);
+        color: var(--ui-crimson-500, #b42338);
+        box-shadow:
+            0 1px 2px rgba(15, 30, 54, 0.06),
+            0 2px 6px rgba(180, 35, 56, 0.06),
+            inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    }
+
+    .dd-completed-section-title {
+        margin: 0;
+        color: #1b1b1d;
+        font-size: 18px;
+        line-height: 24px;
+        letter-spacing: -0.1px;
+        font-weight: 600;
+    }
+
+    .dd-completed-chevron {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #44474d;
+        flex-shrink: 0;
+        transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .dd-completed-section[open] > .dd-completed-section-summary .dd-completed-chevron {
+        transform: rotate(180deg);
+    }
+
+    .dd-completed-section-body {
+        padding: 16px 24px 24px;
+        border-top: 1px solid #e1e2ea;
+    }
+
+    .dd-completed-section-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+    }
+
+    /* Key-Value Definition Lists */
+    .dd-completed-dl {
+        margin: 0;
+        display: grid;
+        gap: 24px;
+    }
+
+    .dd-completed-dl-2 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .dd-completed-dl-3 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .dd-completed-dl-span-2 {
+        grid-column: span 2 / span 2;
+    }
+
+    .dd-completed-dl-item {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+    }
+
+    .dd-completed-dl-item dt {
+        margin: 0;
+        color: #44474d;
+        font-size: 12px;
+        line-height: 16px;
+        letter-spacing: 0.2px;
+        font-weight: 500;
+    }
+
+    .dd-completed-dl-item dd {
+        margin: 0;
+        color: #1b1b1d;
+        font-size: 15px;
+        line-height: 22px;
+        font-weight: 400;
+        overflow-wrap: anywhere;
+    }
+
+    .dd-completed-dl-item dd.dd-completed-mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 13px;
+        line-height: 18px;
+    }
+
+    .dd-completed-acceptance {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 600;
+    }
+
+    .dd-completed-acceptance.is-accepted {
+        color: #15803d;
+    }
+
+    /* Subgroups (Rent Schedule, Property Files, Project Files) */
+    .dd-completed-subgroup {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .dd-completed-subgroup-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .dd-completed-subgroup-title {
+        margin: 0;
+        color: #1b1b1d;
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 600;
+    }
+
+    .dd-completed-subgroup-meta {
+        color: #44474d;
+        font-size: 13px;
+        line-height: 18px;
+        font-weight: 400;
+    }
+
+    /* Data & File Tables */
+    .dd-completed-table-wrap {
+        width: 100%;
+        overflow-x: auto;
+        border-radius: 8px;
+        border: 1px solid #e1e2ea;
+        background: #ffffff;
+    }
+
+    .dd-completed-table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+    }
+
+    .dd-completed-table thead {
+        background: #f8f9fb;
+        border-bottom: 1px solid #e1e2ea;
+    }
+
+    .dd-completed-table th {
+        padding: 8px 16px;
+        color: #44474d;
+        font-size: 12px;
+        line-height: 16px;
+        letter-spacing: 0.2px;
+        font-weight: 500;
+        white-space: nowrap;
+    }
+
+    .dd-completed-table tbody tr {
+        transition: background-color 120ms ease-out;
+    }
+
+    .dd-completed-table tbody tr + tr {
+        border-top: 1px solid #e1e2ea;
+    }
+
+    .dd-completed-table tbody tr:hover {
+        background: #f8f9fb;
+    }
+
+    .dd-completed-table td {
+        padding: 10px 16px;
+        vertical-align: middle;
+    }
+
+    .dd-completed-col-doc {
+        width: 256px;
+    }
+
+    .dd-completed-col-num,
+    .dd-completed-col-actions {
+        text-align: right;
+    }
+
+    .dd-completed-cell-title {
+        color: #1b1b1d;
+        font-size: 13px;
+        line-height: 18px;
+        letter-spacing: 0.1px;
+        font-weight: 600;
+    }
+
+    .dd-completed-cell-status {
+        color: #44474d;
+        font-size: 13px;
+        line-height: 18px;
+        font-weight: 400;
+    }
+
+    .dd-completed-cell-file {
+        color: #44474d;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 400;
+        word-break: break-word;
+    }
+
+    .dd-completed-cell-amount {
+        text-align: right;
+        color: #1b1b1d;
+        font-size: 13px;
+        line-height: 18px;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .dd-completed-cell-actions {
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    .dd-completed-action-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 0;
+        border: 0;
+        background: transparent;
+        color: #0053db;
+        font-family: var(--ui-font-sans);
+        font-size: 12px;
+        line-height: 16px;
+        letter-spacing: 0.2px;
+        font-weight: 500;
+        text-decoration: none;
+        cursor: pointer;
+    }
+
+    .dd-completed-action-link:hover {
+        text-decoration: underline;
+    }
+
+    .dd-completed-action-link:focus-visible {
+        outline: 2px solid #0053db;
+        outline-offset: 2px;
+        border-radius: 4px;
+    }
+
+    .dd-completed-action-view {
+        margin-right: 16px;
+    }
+
+    .dd-completed-action-muted {
+        color: #75777e;
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+    }
+
+    /* Floating Multi-File Download Popover Menu */
+    .dd-completed-download-menu {
+        position: fixed;
+        z-index: 60;
+        min-width: 240px;
+        max-width: min(320px, calc(100vw - 24px));
+        padding: 6px;
+        border-radius: 10px;
+        background: #ffffff;
+        border: 1px solid #e1e2ea;
+        box-shadow: 0 12px 32px rgba(15, 30, 54, 0.14);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+
+    .dd-completed-download-menu-item {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 8px 10px;
+        border-radius: 6px;
+        text-decoration: none;
+        transition: background-color 120ms ease-out;
+    }
+
+    .dd-completed-download-menu-item:hover,
+    .dd-completed-download-menu-item:focus-visible {
+        background: #f8f9fb;
+        outline: none;
+    }
+
+    .dd-completed-download-menu-label {
+        color: #1b1b1d;
+        font-size: 12.5px;
+        line-height: 17px;
+        font-weight: 600;
+    }
+
+    .dd-completed-download-menu-file {
+        color: #44474d;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 11px;
+        line-height: 15px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* Multi-File Tabs inside Preview Dialog */
+    .dd-completed-preview-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 10px 14px;
+        background: #f8f9fb;
+        border-bottom: 1px solid #e1e2ea;
+    }
+
+    .dd-completed-preview-tab {
+        display: inline-flex;
+        align-items: center;
+        padding: 5px 12px;
+        border-radius: 9999px;
+        border: 1px solid #e1e2ea;
+        background: #ffffff;
+        color: #44474d;
+        font-family: var(--ui-font-sans);
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+    }
+
+    .dd-completed-preview-tab:hover {
+        border-color: #0053db;
+        color: #0053db;
+    }
+
+    .dd-completed-preview-tab.is-active {
+        background: #eef4ff;
+        border-color: #0053db;
+        color: #0053db;
+        font-weight: 600;
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 900px) {
+        .dd-completed-dl-3 {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @media (max-width: 768px) {
+        .dd-completed-page {
+            padding: 4px 0 20px;
+            gap: 16px;
+        }
+
+        .dd-completed-header-card {
+            padding: 18px;
+        }
+
+        .dd-completed-stepper {
+            padding: 8px 12px;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .dd-completed-section-summary {
+            padding: 14px 16px;
+        }
+
+        .dd-completed-section-body {
+            padding: 14px 16px 18px;
+        }
+
+        .dd-completed-dl-2,
+        .dd-completed-dl-3 {
+            grid-template-columns: 1fr;
+            gap: 16px;
+        }
+
+        .dd-completed-dl-span-2 {
+            grid-column: span 1 / span 1;
+        }
+
+        .dd-completed-col-doc {
+            width: auto;
+        }
+    }
+
+    @media (max-width: 640px) {
+        .dd-completed-title {
+            font-size: 22px;
+            line-height: 28px;
+            letter-spacing: -0.25px;
+        }
+
+        .dd-completed-header-actions {
+            width: 100%;
+        }
+
+        .dd-completed-header-actions .dd-completed-btn {
+            flex: 1 1 auto;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .dd-completed-btn,
+        .dd-completed-pill,
+        .dd-completed-toggle-all,
+        .dd-completed-section-summary,
+        .dd-completed-chevron,
+        .dd-completed-table tbody tr {
+            transition: none !important;
+        }
+    }
+}
+
+/* Print / Export PDF Styles for Completed Dealer Dossier */
+@media print {
+    .gateway-sidebar,
+    .gateway-topbar,
+    .dd-completed-header-actions,
+    .dd-completed-stepper,
+    .dd-completed-chevron,
+    .dd-completed-cell-actions,
+    .dd-completed-col-actions,
+    .dd-completed-download-menu {
+        display: none !important;
+    }
+
+    .gateway-shell,
+    .gateway-main,
+    .gateway-page {
+        display: block !important;
+        width: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        background: #ffffff !important;
+    }
+
+    .dd-completed-page {
+        max-width: 100% !important;
+        padding: 0 !important;
+        gap: 16px !important;
+    }
+
+    .dd-completed-header-card,
+    .dd-completed-section {
+        break-inside: avoid-page;
+        border-color: #d1d5db !important;
+        box-shadow: none !important;
+    }
+
+    .dd-completed-table-wrap {
+        overflow: visible !important;
     }
 }

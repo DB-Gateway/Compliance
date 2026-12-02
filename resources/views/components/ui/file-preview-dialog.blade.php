@@ -33,6 +33,7 @@
     </x-slot:header>
 
     <div class="dd-file-preview-shell">
+        {{ $slot }}
         <div class="dd-file-preview-stage">
             <template x-if="uploadedFilePreview.url && uploadedFilePreview.kind === 'pdf'">
                 <iframe

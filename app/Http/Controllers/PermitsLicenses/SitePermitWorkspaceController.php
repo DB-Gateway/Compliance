@@ -13,6 +13,7 @@ use App\Http\Requests\PermitsLicenses\UpdateSiteRequest;
 use App\Models\Area;
 use App\Models\Company;
 use App\Models\CorporateDocument;
+use App\Models\DealerApplication;
 use App\Models\Site;
 use App\Models\SiteFile;
 use App\Models\SitePermit;
@@ -716,7 +717,7 @@ class SitePermitWorkspaceController extends Controller
             + ($documentsComplete ? 1 : 0)
             + ($leaseComplete ? 1 : 0)
             + ($projectPlanComplete ? 1 : 0);
-        $completionPercent = count($steps) > 0 ? (int) round(($completedCount / count($steps)) * 100) : 0;
+        $completionPercent = DealerApplication::completionPercent($completedCount, count($steps), $application?->status === 'completed');
 
         $steps = array_map(function (array $step) use ($dealerInfoComplete, $documentsComplete, $leaseComplete, $projectPlanComplete): array {
             $step['status'] = match ($step['id']) {

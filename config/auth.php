@@ -42,4 +42,6 @@ return [
 
     'bir_bootstrap_password' => env('CMS_BIR_BOOTSTRAP_PASSWORD'),
 
+    'sales_support_bootstrap_password' => env('CMS_SALES_SUPPORT_BOOTSTRAP_PASSWORD'),
+
 ];

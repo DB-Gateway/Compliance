@@ -63,6 +63,28 @@
             </a>
         @endif
 
+        @if (config('compliance.features.sales_support') && $user->isSalesSupport())
+            @php
+                $ltoApplicationActive = request()->routeIs('sales-support.applications.*');
+                $ltoRenewalActive = request()->routeIs('sales-support.renewals.*');
+            @endphp
+            <span class="gateway-menu-label">SALES SUPPORT</span>
+
+            <a class="gateway-menu-link {{ $ltoApplicationActive ? 'is-active' : '' }}"
+                href="{{ route('sales-support.applications.index') }}"
+                @if ($ltoApplicationActive) aria-current="page" @endif>
+                <span class="gateway-menu-icon"><x-icons.file-text /></span>
+                <span>LTO Application</span>
+            </a>
+
+            <a class="gateway-menu-link {{ $ltoRenewalActive ? 'is-active' : '' }}"
+                href="{{ route('sales-support.renewals.index') }}"
+                @if ($ltoRenewalActive) aria-current="page" @endif>
+                <span class="gateway-menu-icon"><x-icons.clock /></span>
+                <span>LTO Renewal</span>
+            </a>
+        @endif
+
         @if (config('compliance.features.permits_licenses', true) && $user->hasRole(\App\Models\User::ROLE_PERMITS_LICENSES, \App\Models\User::ROLE_SYSTEM_ADMIN))
             @php
                 $dealerComplianceActive = request()->routeIs('permits-licenses.dealer-compliance.*', 'permits-licenses.sites.*');

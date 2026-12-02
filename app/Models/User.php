@@ -26,6 +26,8 @@ class User extends Authenticatable
 
     public const ROLE_BIR = 'bir';
 
+    public const ROLE_SALES_SUPPORT = 'sales_support';
+
     /**
      * Active roles currently supported by GW-CMS.
      * Additional compliance roles can be added here as business rules are defined.
@@ -35,6 +37,7 @@ class User extends Authenticatable
         self::ROLE_DND => 'DND (Dealers Network Development)',
         self::ROLE_PERMITS_LICENSES => 'Permits & Licenses',
         self::ROLE_BIR => 'BIR Team',
+        self::ROLE_SALES_SUPPORT => 'Sales Support',
     ];
 
     public static function defaultDepartmentForRole(string $role): string
@@ -43,6 +46,7 @@ class User extends Authenticatable
             self::ROLE_DND => 'Dealers Network Development',
             self::ROLE_PERMITS_LICENSES => 'Permits And Licenses',
             self::ROLE_BIR => 'Financial Reporting And Bir Compliance Department',
+            self::ROLE_SALES_SUPPORT => 'Sales Support',
             default => 'Information Technology Department',
         };
     }
@@ -188,6 +192,11 @@ class User extends Authenticatable
         return $this->hasRole(self::ROLE_BIR);
     }
 
+    public function isSalesSupport(): bool
+    {
+        return $this->hasRole(self::ROLE_SALES_SUPPORT);
+    }
+
     public function isActive(): bool
     {
         return $this->account_status === self::STATUS_ACTIVE;
@@ -211,6 +220,10 @@ class User extends Authenticatable
 
         if ($this->isBir()) {
             return 'BIR — Network-Wide';
+        }
+
+        if ($this->isSalesSupport()) {
+            return 'Sales Support — LTO Workspace';
         }
 
         if ($this->isDnd()) {

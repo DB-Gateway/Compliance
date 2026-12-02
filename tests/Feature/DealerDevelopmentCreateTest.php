@@ -146,7 +146,7 @@ class DealerDevelopmentCreateTest extends TestCase
 
         // Topbar header (no subtitle or breadcrumbs)
         $response
-            ->assertSee('<h1 class="gateway-topbar-title dd-entry-title">Dealer Development</h1>', false)
+            ->assertDontSee('<h1 class="gateway-topbar-title dd-entry-title">Dealer Development</h1>', false)
             ->assertDontSee('aria-label="Breadcrumb"', false)
             ->assertDontSee('Create an initial dealer development record and complete the required sections progressively.');
 
@@ -172,7 +172,9 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Facility Type',
                 '<label for="remarks" class="ui-field-label">',
             ], false)
-            ->assertViewHas('facilityClassificationOptions', fn (array $options) => array_values($options) === ['4s', '3s', '2s', '1s'])
+            ->assertViewHas('facilityClassificationOptions', fn (array $options) => array_values($options) === [
+                '4s', '3s', '2s', '1s', 'Mall Inline', 'Car Display only', 'Service only', 'Stock Yard',
+            ])
             ->assertViewHas('facilityTypeOptions', fn (array $options) => array_values($options) === ['Main Dealership', 'Satelite Dealership']);
         $dealerInfo = str($response->getContent())->after('id="section-dealer-information"')->before('id="section-documents"');
         $this->assertStringNotContainsString('ui-field-hint', (string) $dealerInfo);
@@ -266,6 +268,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ], false)
             ->assertDontSee('class="ui-panel-footer', false)
             ->assertSee('Save and Continue')
+            ->assertSeeInOrder(['Complete this dealer entry?', 'Cancel', 'Save and Complete'])
             ->assertSee('South Luzon')
             ->assertSee('NCR District 1');
 
@@ -304,7 +307,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Structural',
                 'Plumbing',
                 'Electronics',
-                'Accepted by Gateway?',
+                'Gateway acceptance',
                 'Certificate of Completion',
             ], false);
 
@@ -327,6 +330,31 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertOk()
             ->assertSee('Dealer Information')
             ->assertSee('Documents');
+    }
+
+    public function test_additional_facility_classifications_save_and_reload(): void
+    {
+        $this->actingAs(User::factory()->dnd()->create());
+        $company = $this->createCompany();
+
+        foreach (['Mall Inline', 'Car Display only', 'Service only', 'Stock Yard'] as $classification) {
+            $response = $this->postJson(route('dnd.dealer-development.store'), $this->identityPayload($company, $classification) + [
+                'submit_action' => 'continue',
+                'section' => 'dealer-information',
+                'proposed_location' => 'Makati City',
+                'facility_classification' => $classification,
+                'facility_type' => 'Main Dealership',
+                'remarks' => 'Confirm site details.',
+            ])->assertOk();
+
+            $this->assertDatabaseHas('sites', [
+                'operating_name' => $classification,
+                'facility_classification' => $classification,
+                'has_workshop' => $classification === 'Service only',
+            ]);
+            $this->get($response->json('edit_url'))->assertOk()
+                ->assertViewHas('formState', fn (array $state) => $state['facility_classification'] === $classification);
+        }
     }
 
     public function test_save_as_draft_allows_incomplete_data(): void
@@ -523,6 +551,72 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->assertMatchesRegularExpression($checkedNo, $page->getContent());
     }
 
+    public function test_gateway_acceptance_follows_uploaded_files_and_allows_partial_saves(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(User::factory()->dnd()->create());
+        $files = [];
+        foreach (['mechanical', 'electrical', 'structural', 'plumbing'] as $key) {
+            $files["pp_discipline_{$key}_file"] = UploadedFile::fake()->createWithContent("$key.pdf", "%PDF-1.4\n$key plan\n%%EOF");
+        }
+        $draft = $this->post(route('dnd.dealer-development.store'), [
+            'payload' => json_encode($this->identityPayload($this->createCompany()) + [
+                'section' => 'project-plan-billing',
+                'submit_action' => 'draft',
+                'project_plan' => ['project_type' => 'renovation'],
+            ]),
+            'files' => $files,
+        ], ['Accept' => 'application/json'])->assertOk();
+
+        $plan = DealerApplication::sole()->site->projectPlan;
+        $savedPlanIds = array_column($plan->disciplines, 'plan_file_id');
+        $this->assertCount(4, array_filter($savedPlanIds));
+        $this->assertSame('compliant', $plan->disciplines['mechanical']['status']);
+        $this->assertSame('pending', $plan->gateway_acceptance_status);
+        $this->get($draft->json('edit_url'))->assertOk()->assertSee('mechanical.pdf')
+            ->assertDontSee('Compliance status', false)
+            ->assertDontSee('Accepted by Gateway?', false);
+
+        $update = ['section' => 'project-plan-billing', 'submit_action' => 'continue'];
+        $this->postJson($draft->json('update_url'), $update + ['project_plan' => [
+            'gateway_acceptance_status' => 'accepted',
+            'certificate_of_completion_file' => 'certificate.pdf',
+            'disciplines' => ['electronics' => ['status' => 'not_applicable', 'plan_file' => 'electronics.pdf']],
+        ]])->assertOk()->assertJsonPath('project_plan_completed', false);
+        $this->assertSame('pending', $plan->refresh()->gateway_acceptance_status);
+        $this->assertNull($plan->certificate_of_completion_file_id);
+        $this->assertNull($plan->disciplines['electronics']['plan_file_id']);
+
+        $this->post($draft->json('update_url'), [
+            'payload' => json_encode($update),
+            'files' => [
+                'pp_discipline_electronics_file' => UploadedFile::fake()->createWithContent('electronics.pdf', "%PDF-1.4\nElectronics plan\n%%EOF"),
+                'pp_certificate_of_completion_input' => UploadedFile::fake()->createWithContent('certificate.pdf', "%PDF-1.4\nCertificate\n%%EOF"),
+            ],
+        ], ['Accept' => 'application/json'])->assertOk();
+
+        $plan->refresh();
+        $this->assertSame('accepted', $plan->gateway_acceptance_status);
+        $this->assertSame(array_slice($savedPlanIds, 0, 4), array_slice(array_column($plan->disciplines, 'plan_file_id'), 0, 4));
+        $this->assertSame('compliant', $plan->disciplines['electronics']['status']);
+        $plan->update(['gateway_acceptance_status' => 'pending']);
+        $this->get($draft->json('edit_url'))->assertOk()
+            ->assertViewHas('formState', fn (array $state) => $state['project_plan']['gateway_acceptance_status'] === 'accepted');
+
+        $this->postJson($draft->json('update_url'), $update + ['project_plan' => [
+            'disciplines' => ['mechanical' => ['plan_file' => '']],
+        ]])->assertOk();
+        $this->assertSame('pending', $plan->refresh()->gateway_acceptance_status);
+        $this->assertNull($plan->disciplines['mechanical']['plan_file_id']);
+
+        $plan->update(['disciplines' => array_replace($plan->disciplines, [
+            'mechanical' => ['status' => 'not_applicable', 'plan_file' => '', 'plan_file_id' => null],
+        ])]);
+        $this->postJson($draft->json('update_url'), $update)->assertOk();
+        $this->assertSame('accepted', $plan->refresh()->gateway_acceptance_status);
+        $this->assertSame('not_applicable', $plan->disciplines['mechanical']['status']);
+    }
+
     public function test_project_plan_enforces_spec_001_prerequisites_and_allows_incomplete_draft(): void
     {
         $this->actingAs(User::factory()->dnd()->create());
@@ -585,8 +679,6 @@ class DealerDevelopmentCreateTest extends TestCase
                 'project_plan.building_permit_file',
                 'project_plan.actual_end_date',
                 'project_plan.punch_list_resolved',
-                'project_plan.certificate_of_completion_file',
-                'project_plan.gateway_acceptance_status',
             ]);
 
         // Turnover succeeds with single bid + resolved punch-list even while occupancy permit is still pending
@@ -662,6 +754,11 @@ class DealerDevelopmentCreateTest extends TestCase
 
         $updateUrl = $step1->json('update_url');
         $editUrl = $step1->json('edit_url');
+        $application = DealerApplication::findOrFail($step1->json('dealer_application_id'));
+        $completeUrl = route('dnd.dealer-development.complete', $application);
+        $completedUrl = route('dnd.dealer-development.completed', $application);
+        $this->postJson($completeUrl)->assertUnprocessable();
+        $this->get($completedUrl)->assertNotFound();
 
         // Step 2: Documents milestones completed (2 of 4 = 50%)
         $this->uploadSecretaryCertificate($updateUrl, [
@@ -739,9 +836,15 @@ class DealerDevelopmentCreateTest extends TestCase
                 'next_section' => 'project-plan-billing',
             ]);
 
-        // Step 4: Project Plan completed (4 of 4 = 100%)
+        // All four sections are ready, and final confirmation is still pending.
+        $projectPlanFiles = [
+            'pp_certificate_of_completion_input' => UploadedFile::fake()->createWithContent('Certificate_of_Completion_Lipa.pdf', "%PDF-1.4\nCertificate\n%%EOF"),
+        ];
+        foreach (['mechanical', 'electrical', 'structural', 'plumbing', 'electronics'] as $key) {
+            $projectPlanFiles["pp_discipline_{$key}_file"] = UploadedFile::fake()->createWithContent("$key.pdf", "%PDF-1.4\n$key plan\n%%EOF");
+        }
         $this->actingAs($dnd)
-            ->postJson($updateUrl, [
+            ->post($updateUrl, ['files' => $projectPlanFiles, 'payload' => json_encode([
                 'submit_action' => 'continue',
                 'section' => 'project-plan-billing',
                 'project_plan' => [
@@ -771,39 +874,57 @@ class DealerDevelopmentCreateTest extends TestCase
                     'occupancy_permit_number' => 'OP-2026-0099',
                     'occupancy_permit_date' => '2026-11-05',
                     'occupancy_permit_file' => 'OP_2026_0099.pdf',
-                    'disciplines' => [
-                        'mechanical' => ['status' => 'compliant', 'plan_file' => 'Mech_Plan.pdf'],
-                        'electrical' => ['status' => 'compliant', 'plan_file' => 'Elec_Plan.pdf'],
-                        'structural' => ['status' => 'compliant', 'plan_file' => 'Struct_Plan.pdf'],
-                        'plumbing' => ['status' => 'compliant', 'plan_file' => 'Plumb_Plan.pdf'],
-                        'electronics' => ['status' => 'compliant', 'plan_file' => 'Electronics_Plan.pdf'],
-                    ],
-                    'certificate_of_completion_file' => 'Certificate_of_Completion_Lipa.pdf',
-                    'gateway_acceptance_status' => 'accepted',
                 ],
-            ])
+            ])], ['Accept' => 'application/json'])
             ->assertOk()
             ->assertJson([
                 'ok' => true,
                 'action' => 'continue',
                 'section' => 'project-plan-billing',
+                'status' => 'incomplete',
+                'ready_to_complete' => true,
+                'completion_url' => $completeUrl,
                 'dealer_information_completed' => true,
                 'documents_completed' => true,
                 'lease_details_completed' => true,
                 'project_plan_completed' => true,
                 'completed_count' => 4,
-                'completion_percent' => 100,
+                'completion_percent' => 99,
                 'next_section' => null,
             ]);
 
         $this->actingAs($dnd)
             ->get($editUrl)
             ->assertOk()
-            ->assertSee('100%')
+            ->assertSee('aria-valuenow="99"', false)
             ->assertSee('Gateway Motors Lipa')
             ->assertSee('Km. 72 Pres. Jose P. Laurel Hwy, Brgy. Marawoy')
             ->assertSee('Site_Plan_Lipa_Rev3.pdf')
             ->assertSee('BP-2026-0042');
+
+        $application->refresh();
+        $this->assertSame('incomplete', $application->status);
+        $this->assertSame('draft', $application->site->status);
+        $siteFileCount = $application->site->files()->count();
+        $this->get(route('dnd.dealer-development.index', ['status' => 'incomplete']))
+            ->assertOk()->assertSee('Gateway Motors Lipa')->assertSee('99%');
+
+        $this->postJson($completeUrl)->assertOk()->assertJsonPath('redirect_url', $completedUrl);
+        $this->postJson($completeUrl)->assertOk()->assertJsonPath('redirect_url', $completedUrl);
+        $this->assertSame('completed', $application->refresh()->status);
+        $this->assertSame('active', $application->site->status);
+        $this->assertSame($siteFileCount, $application->site->files()->count());
+        $this->get($completedUrl)->assertOk()->assertSee('Completed')->assertDontSee('Save and Complete');
+        $this->get(route('dnd.dealer-development.index', ['status' => 'completed']))
+            ->assertOk()->assertSee($completedUrl)->assertSee('100%');
+
+        $this->postJson($updateUrl, [
+            'submit_action' => 'continue',
+            'section' => 'project-plan-billing',
+            'project_plan' => ['certificate_of_completion_file' => ''],
+        ])->assertOk()
+            ->assertJsonPath('project_plan_completed', false)
+            ->assertJsonPath('completion_percent', 75);
     }
 
     public function test_document_dates_follow_status_transitions_in_manila(): void

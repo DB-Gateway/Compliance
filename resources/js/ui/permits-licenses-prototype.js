@@ -555,6 +555,10 @@ export function registerPermitsLicensesPrototype(Alpine) {
                 return true;
             },
 
+            matchesDealerFolder(folder, query) {
+                return `${folder.name} ${folder.reference}`.toLowerCase().includes(query);
+            },
+
             get filteredCompanyFolders() {
                 const q = this.search.trim().toLowerCase();
                 const list = this.companyFolders.filter((company) => {
@@ -576,7 +580,8 @@ export function registerPermitsLicensesPrototype(Alpine) {
                     if (q) {
                         const companyMatch = `${company.name} ${company.code}`.toLowerCase().includes(q);
                         const fileMatch = files.some((f) => `${f.title} ${f.file_name} ${f.category_label}`.toLowerCase().includes(q));
-                        if (!companyMatch && !fileMatch) return false;
+                        const dealerMatch = (company.dealer_folders || []).some(folder => this.matchesDealerFolder(folder, q));
+                        if (!companyMatch && !fileMatch && !dealerMatch) return false;
                     }
 
                     return true;
@@ -627,6 +632,17 @@ export function registerPermitsLicensesPrototype(Alpine) {
                     }
                     return true;
                 });
+            },
+
+            get visibleDealerFolders() {
+                const company = this.activeCompany;
+                if (!company || this.activeCategoryKey || this.category || this.expiryStatus) return [];
+
+                const query = this.search.trim().toLowerCase();
+                const folders = company.dealer_folders || [];
+                if (!query || `${company.name} ${company.code}`.toLowerCase().includes(query)) return folders;
+
+                return folders.filter(folder => this.matchesDealerFolder(folder, query));
             },
 
             get visibleFiles() {

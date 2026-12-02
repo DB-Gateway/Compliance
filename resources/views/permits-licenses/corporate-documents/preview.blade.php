@@ -17,15 +17,17 @@
         </div>
 
         <x-slot:footer>
-            <x-ui.button type="button" variant="secondary" data-dialog-close>Cancel</x-ui.button>
-            <x-ui.button type="button" variant="secondary" @click="printUploadedFile()">
-                <x-slot:icon><x-icons.printer width="15" height="15" /></x-slot:icon>
-                Print
-            </x-ui.button>
-            <x-ui.button type="button" variant="primary" @click="downloadUploadedFile()">
-                <x-slot:icon><x-icons.download width="15" height="15" /></x-slot:icon>
-                Download
-            </x-ui.button>
+            <x-ui.button type="button" variant="secondary" data-dialog-close>{{ ($previewOnly ?? false) ? 'Close' : 'Cancel' }}</x-ui.button>
+            @unless ($previewOnly ?? false)
+                <x-ui.button type="button" variant="secondary" @click="printUploadedFile()">
+                    <x-slot:icon><x-icons.printer width="15" height="15" /></x-slot:icon>
+                    Print
+                </x-ui.button>
+                <x-ui.button type="button" variant="primary" @click="downloadUploadedFile()">
+                    <x-slot:icon><x-icons.download width="15" height="15" /></x-slot:icon>
+                    Download
+                </x-ui.button>
+            @endunless
         </x-slot:footer>
     </x-ui.dialog>
 </div>

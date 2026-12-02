@@ -26,5 +26,9 @@ class DatabaseSeeder extends Seeder
                 BirUserSeeder::class,
             ]);
         }
+
+        if (filled(config('auth.sales_support_bootstrap_password'))) {
+            $this->call(SalesSupportUserSeeder::class);
+        }
     }
 }

@@ -15,6 +15,7 @@ use App\Http\Controllers\PermitsLicenses\DealerComplianceDirectoryController;
 use App\Http\Controllers\PermitsLicenses\DocumentRenewalController;
 use App\Http\Controllers\PermitsLicenses\SitePermitWorkspaceController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SalesSupport\LtoWorkspaceController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -81,6 +82,14 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->whereNumber('dealerApplication')
                 ->name('edit');
 
+            Route::get('/{dealerApplication}/completed', [DealerDevelopmentController::class, 'completed'])
+                ->whereNumber('dealerApplication')
+                ->name('completed');
+
+            Route::post('/{dealerApplication}/complete', [DealerDevelopmentController::class, 'complete'])
+                ->whereNumber('dealerApplication')
+                ->name('complete');
+
             Route::post('/', [DealerDevelopmentController::class, 'store'])
                 ->name('store');
 
@@ -137,6 +146,11 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
 
             Route::get('/company-documents/{company}', [CorporateDocumentController::class, 'show'])->whereNumber('company')
                 ->name('company-documents.show');
+
+            Route::get('/company-documents/{company}/dealers/{dealerApplication}/{section?}', [CorporateDocumentController::class, 'completedDealerFolder'])
+                ->middleware('role:system_admin')
+                ->whereNumber(['company', 'dealerApplication'])
+                ->name('company-documents.dealer');
 
             Route::get('/company-documents/gfmc/secretary-certificate', [CorporateDocumentController::class, 'certificate'])
                 ->name('company-documents.secretary-certificate');
@@ -239,6 +253,16 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
     Route::middleware(['feature:permits_licenses', 'role:permits_licenses,dnd,bir,system_admin'])
         ->get('/corporate-documents/{corporateDocument}/download', [CorporateDocumentController::class, 'download'])
         ->name('corporate-documents.download');
+
+    Route::middleware(['feature:sales_support', 'role:sales_support'])
+        ->prefix('sales-support')
+        ->name('sales-support.')
+        ->group(function () {
+            Route::get('/lto-application', [LtoWorkspaceController::class, 'applications'])
+                ->name('applications.index');
+            Route::get('/lto-renewal', [LtoWorkspaceController::class, 'renewals'])
+                ->name('renewals.index');
+        });
 
     /*
     |--------------------------------------------------------------------------

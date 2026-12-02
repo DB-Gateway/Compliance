@@ -52,6 +52,14 @@ class DndSupportingDocumentNotificationsTest extends TestCase
             'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('statement.pdf')],
         ])->assertRedirect();
 
+        // Older uploads captured the uploader's host, which can have a different signed-in account.
+        $stored = $owner->notifications()->sole();
+        $stored->update(['data' => array_merge($stored->data, [
+            'action_url' => 'http://127.0.0.2:8000'.route('dnd.dealer-development.edit', [
+                'dealerApplication' => $newest, 'section' => 'documents',
+            ], false).'#part-d-other-documents',
+        ])]);
+
         $items = $this->actingAs($owner)->getJson(route('notifications.count'))
             ->assertOk()
             ->assertJsonPath('unread', 1)

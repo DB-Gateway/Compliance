@@ -75,6 +75,11 @@
     font-size: var(--ui-type-caption);
 }
 
+.dr-site-chip-reference {
+    background-color: var(--ui-navy-900);
+    color: #fff;
+}
+
 .dr-site-address {
     display: flex;
     flex-wrap: wrap;

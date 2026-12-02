@@ -63,6 +63,15 @@ class DealerApplication extends Model
         return PermitReferenceSequence::reserve("DD-{$year}-", 3, static::query()->toBase(), 'reference_code');
     }
 
+    public static function completionPercent(int $completedSections, int $totalSections, bool $confirmed = false): int
+    {
+        if ($totalSections === 0) {
+            return 0;
+        }
+
+        return min((int) round(($completedSections / $totalSections) * 100), $confirmed ? 100 : 99);
+    }
+
     public static function normalizeSecretaryCertificateStatus(?string $status): string
     {
         return in_array($status, ['notarized', 'reused'], true) ? 'notarized' : 'pending_notarization';

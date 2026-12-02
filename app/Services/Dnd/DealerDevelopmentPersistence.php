@@ -121,9 +121,12 @@ final class DealerDevelopmentPersistence
     ): DealerApplication {
         return DB::transaction(function () use ($existing, $company, $data, $uploadedFiles, $user): DealerApplication {
             $site = $existing ? Site::query()->lockForUpdate()->findOrFail($existing->site_id) : null;
+            $existing?->refresh();
+            $status = $existing?->status === 'completed' && $data['requirements_complete'] ? 'completed' : 'incomplete';
             $leaseData = $data['lease'];
             $projectPlanData = $data['project_plan'];
             $documentsData = $data['documents'];
+            $classification = $this->mapFacilityClassification($data['facility_classification']);
 
             $sitePayload = [
                 'company_id' => $company->id,
@@ -131,15 +134,17 @@ final class DealerDevelopmentPersistence
                 'origin_type' => Site::ORIGIN_DND_PROPOSAL,
                 'property_tenure' => Site::TENURE_LEASED,
                 'facility_type' => $this->mapFacilityType($data['facility_type']),
-                'facility_classification' => $this->mapFacilityClassification($data['facility_classification']),
-                'has_workshop' => ! str_starts_with($data['facility_classification'], '1S'),
+                'facility_classification' => $classification,
+                'has_workshop' => $site?->facility_classification === $classification
+                    ? $site->has_workshop
+                    : in_array($classification, ['4S', '3S', '2S', 'Service only'], true),
                 'project_type' => $projectPlanData['project_type'] !== '' ? $projectPlanData['project_type'] : null,
                 'lease_reference_address' => $leaseData['site_address'] !== ''
                     ? $leaseData['site_address']
                     : ($data['proposed_location'] !== '' ? $data['proposed_location'] : null),
                 'city' => $leaseData['city'] !== '' ? $leaseData['city'] : null,
                 'region' => $leaseData['region'] !== '' ? $leaseData['region'] : null,
-                'status' => $data['status'] === 'completed' ? 'active' : 'draft',
+                'status' => $status === 'completed' ? 'active' : 'draft',
             ];
 
             if ($site === null) {
@@ -194,6 +199,9 @@ final class DealerDevelopmentPersistence
                     continue;
                 }
                 $path = Storage::disk('local')->putFile("dnd-sites/{$site->id}", $file);
+                if ($path === false) {
+                    throw ValidationException::withMessages(['files.'.$inputId => 'The file could not be stored. Try uploading it again.']);
+                }
                 $storedFiles[$inputId] = SiteFile::create([
                     'site_id' => $site->id,
                     'context' => $inputId,
@@ -209,7 +217,7 @@ final class DealerDevelopmentPersistence
                 'site_id' => $site->id,
                 'proposed_location' => $data['proposed_location'] !== '' ? $data['proposed_location'] : null,
                 'remarks' => $data['remarks'] !== '' ? $data['remarks'] : null,
-                'status' => $data['status'],
+                'status' => $status,
                 'current_stage' => $data['current_stage'],
                 'bp_status' => $this->nullIfEmpty($documentsData['business_plan']['status'] ?? ''),
                 'bp_distributor' => $this->nullIfEmpty($documentsData['business_plan']['distributor'] ?? ''),
@@ -343,6 +351,12 @@ final class DealerDevelopmentPersistence
         $filesById = $site->files->keyBy('id');
 
         $fileName = fn (?int $id): string => $id ? (string) ($filesById->get($id)?->original_file_name ?? '') : '';
+        $uploadedFileName = function (?int $id) use ($filesById): string {
+            $file = $filesById->get($id);
+
+            return filled($file?->file_path) && Storage::disk('local')->exists($file->file_path)
+                ? $file->original_file_name : '';
+        };
 
         $documents = array_replace_recursive(DealerDevelopmentController::defaultDocumentsState(), [
             'business_plan' => [
@@ -408,7 +422,7 @@ final class DealerDevelopmentPersistence
             $row = $projectPlan?->disciplines[$key] ?? [];
             $disciplines[$key] = [
                 'status' => (string) ($row['status'] ?? 'pending'),
-                'plan_file' => $fileName($row['plan_file_id'] ?? null) ?: (string) ($row['plan_file'] ?? ''),
+                'plan_file' => $uploadedFileName($row['plan_file_id'] ?? null),
             ];
         }
 
@@ -435,8 +449,7 @@ final class DealerDevelopmentPersistence
             'occupancy_permit_date' => $projectPlan->occupancy_permit_date?->toDateString() ?? '',
             'occupancy_permit_file' => $fileName($projectPlan->occupancy_permit_file_id),
             'disciplines' => $disciplines,
-            'certificate_of_completion_file' => $fileName($projectPlan->certificate_of_completion_file_id),
-            'gateway_acceptance_status' => (string) ($projectPlan->gateway_acceptance_status ?? 'pending'),
+            'certificate_of_completion_file' => $uploadedFileName($projectPlan->certificate_of_completion_file_id),
         ] : []);
 
         return [
@@ -451,7 +464,7 @@ final class DealerDevelopmentPersistence
             'remarks' => (string) ($application->remarks ?? ''),
             'documents' => $documents,
             'lease' => $leaseState,
-            'project_plan' => $projectPlanState,
+            'project_plan' => DealerDevelopmentController::withAutomaticGatewayAcceptance($projectPlanState),
             'status' => $application->status,
             'saved_at' => $application->updated_at?->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->format('g:i A'),
         ];

@@ -25,7 +25,7 @@
                     </div>
                     <div class="flex min-w-0 flex-wrap items-center gap-1.5">
                         @if ($dealerRef)
-                            <span class="dr-site-chip bg-[var(--ui-navy-900)] font-mono font-bold text-white">
+                            <span class="dr-site-chip dr-site-chip-reference font-mono font-bold">
                                 <x-icons.tag width="12" height="12" aria-hidden="true" /> {{ $dealerRef }}
                             </span>
                         @endif

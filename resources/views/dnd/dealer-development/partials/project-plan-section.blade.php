@@ -556,62 +556,14 @@
                     </div>
                 @endforeach
             </div>
+            <p class="ui-field-error" role="alert" x-show="projectPlanErrors.engineering_plans !== ''" x-text="projectPlanErrors.engineering_plans" x-cloak></p>
 
             {{-- Gateway Acceptance & Certificate of Completion (SPEC-001) --}}
             <div class="dd-part-box">
-                <div class="ui-field dd-acceptance-field">
-                    <div
-                        id="pp_gateway_acceptance_status"
-                        class="dd-acceptance-row"
-                        role="radiogroup"
-                        aria-labelledby="pp_gateway_acceptance_label"
-                        aria-describedby="pp_gateway_acceptance_status-error"
-                    >
-                        <span id="pp_gateway_acceptance_label" class="dd-acceptance-question">Accepted by Gateway?</span>
-
-                        <div class="dd-choice-group">
-                            <label
-                                class="dd-choice-pill"
-                                :class="{ 'is-selected is-yes': projectPlan.gateway_acceptance_status === 'accepted' }"
-                            >
-                                <input
-                                    type="radio"
-                                    name="project_plan[gateway_acceptance_status]"
-                                    value="accepted"
-                                    class="dd-choice-input"
-                                    @disabled($readOnlyDnd)
-                                    x-model="projectPlan.gateway_acceptance_status"
-                                    @change="onProjectPlanFieldChange('gateway_acceptance_status', 'accepted')"
-                                >
-                                <span>Yes</span>
-                            </label>
-
-                            <label
-                                class="dd-choice-pill"
-                                :class="{ 'is-selected is-no': projectPlan.gateway_acceptance_status === 'pending' }"
-                            >
-                                <input
-                                    type="radio"
-                                    name="project_plan[gateway_acceptance_status]"
-                                    value="pending"
-                                    class="dd-choice-input"
-                                    @disabled($readOnlyDnd)
-                                    x-model="projectPlan.gateway_acceptance_status"
-                                    @change="onProjectPlanFieldChange('gateway_acceptance_status', 'pending')"
-                                >
-                                <span>No</span>
-                            </label>
-                        </div>
-                    </div>
-
-                    <p
-                        id="pp_gateway_acceptance_status-error"
-                        class="ui-field-error"
-                        role="alert"
-                        x-show="projectPlanErrors.gateway_acceptance_status !== ''"
-                        x-text="projectPlanErrors.gateway_acceptance_status"
-                        x-cloak
-                    ></p>
+                <div class="dd-acceptance-row dd-acceptance-field" role="status">
+                    <span class="dd-acceptance-question">Gateway acceptance</span>
+                    <x-ui.badge variant="resolved" size="sm" x-show="hasGatewayAcceptanceEvidence" x-cloak>Accepted</x-ui.badge>
+                    <x-ui.badge variant="neutral" size="sm" x-show="!hasGatewayAcceptanceEvidence" x-cloak>Pending</x-ui.badge>
                 </div>
 
                 <div class="ui-field dd-coc-field">

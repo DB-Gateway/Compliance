@@ -198,7 +198,7 @@ class SupportingDocumentsController extends Controller
             + ($documentsComplete ? 1 : 0)
             + ($leaseComplete ? 1 : 0)
             + ($projectPlanComplete ? 1 : 0);
-        $completionPercent = count($steps) > 0 ? (int) round(($completedCount / count($steps)) * 100) : 0;
+        $completionPercent = DealerApplication::completionPercent($completedCount, count($steps), $dealerApplication->status === 'completed');
 
         $steps = array_map(function (array $step) use ($dealerInfoComplete, $documentsComplete, $leaseComplete, $projectPlanComplete): array {
             $step['status'] = match ($step['id']) {

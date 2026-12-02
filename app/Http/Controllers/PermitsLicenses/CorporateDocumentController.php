@@ -7,6 +7,8 @@ use App\Http\Requests\PermitsLicenses\StoreCompanyRequest;
 use App\Http\Requests\PermitsLicenses\StoreCorporateDocumentRequest;
 use App\Models\Company;
 use App\Models\CorporateDocument;
+use App\Models\DealerApplication;
+use App\Services\Dnd\CompletedDealerDossier;
 use App\Services\PermitsLicenses\CompanyDocumentDirectory;
 use App\Services\PermitsLicenses\CorporateDocumentRepository;
 use App\Services\PermitsLicenses\PermitComplianceStorage;
@@ -27,10 +29,13 @@ class CorporateDocumentController extends Controller
             $filters[$key] = is_string($value) ? trim($value) : '';
         }
 
+        $showCompletedDealers = $request->user()->isSystemAdministrator();
+
         return view('permits-licenses.prototype.company-documents.index', [
             'pageTitle' => 'Company Documents',
             'readOnly' => $request->user()->isDnd(),
-            'folders' => $directory->folders(),
+            'folders' => $directory->folders($showCompletedDealers),
+            'showCompletedDealers' => $showCompletedDealers,
             'initialFilters' => $filters,
         ]);
     }
@@ -43,6 +48,44 @@ class CorporateDocumentController extends Controller
             'company' => $company->load(['corporateDocuments' => fn ($query) => $query->whereIn('document_type', array_keys($types))]),
             'documentTypes' => $types,
             'canUpload' => ! $request->user()->isDnd() && $company->is_active,
+        ]);
+    }
+
+    public function completedDealerFolder(
+        Company $company,
+        DealerApplication $dealerApplication,
+        CompletedDealerDossier $dossiers,
+        ?string $section = null,
+    ): View {
+        abort_unless($dealerApplication->status === 'completed'
+            && (int) $dealerApplication->site?->company_id === (int) $company->id, 404);
+
+        $sections = [
+            'dealer-information' => 'Dealer Information',
+            'documents' => 'Documents',
+            'lease-details' => 'Lease Details',
+            'project-plan-billing' => 'Project Plan & Billing',
+        ];
+        abort_unless($section === null || isset($sections[$section]), 404);
+
+        $files = [];
+        if (in_array($section, ['documents', 'lease-details', 'project-plan-billing'], true)) {
+            $dossier = $dossiers->build($dealerApplication);
+            $rows = match ($section) {
+                'documents' => $dossier['documents']['rows'],
+                'lease-details' => $dossier['lease']['files'],
+                'project-plan-billing' => $dossier['project']['files'],
+            };
+            $files = collect($rows)->pluck('files')->collapse()->where('available', true)->values()->all();
+        }
+
+        return view('permits-licenses.company-documents.completed-dealer', [
+            'company' => $company,
+            'application' => $dealerApplication,
+            'dealerName' => $dealerApplication->site->operating_name,
+            'sections' => $sections,
+            'section' => $section,
+            'files' => $files,
         ]);
     }
 

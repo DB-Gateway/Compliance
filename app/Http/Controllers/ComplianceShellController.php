@@ -62,6 +62,7 @@ class ComplianceShellController extends Controller
     public function dealerNetwork(Request $request): View|RedirectResponse
     {
         $user = $request->user();
+        abort_if($user->isSalesSupport(), 403);
 
         if ($user->isSystemAdministrator()) {
             return redirect()->route('admin.areas-branches.index');

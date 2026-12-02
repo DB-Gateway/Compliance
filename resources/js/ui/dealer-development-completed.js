@@ -1,0 +1,224 @@
+import { printUploadedFile } from './print-uploaded-file.js';
+
+export function registerDealerDevelopmentCompleted(Alpine) {
+    Alpine.data('dealerDevelopmentCompleted', () => ({
+        activeSection: 'section-dealer-info',
+        allOpen: true,
+        previewGroupTitle: '',
+        previewGroupFiles: [],
+        previewGroupIndex: 0,
+        uploadedFilePreview: {
+            title: '',
+            name: '',
+            type: '',
+            sizeLabel: '',
+            url: '',
+            downloadUrl: '',
+            kind: 'other',
+        },
+        downloadMenu: {
+            open: false,
+            key: '',
+            files: [],
+            style: '',
+        },
+        _scrollHandler: null,
+        _resizeHandler: null,
+
+        init() {
+            this.syncAllOpenState();
+
+            const sectionIds = [
+                'section-dealer-info',
+                'section-documents',
+                'section-lease',
+                'section-project',
+            ];
+
+            this._scrollHandler = () => {
+                if (this.downloadMenu.open) {
+                    this.closeDownloadMenu();
+                }
+
+                const threshold = 130;
+                let current = sectionIds[0];
+                for (const id of sectionIds) {
+                    const el = document.getElementById(id);
+                    if (!el) continue;
+                    const rect = el.getBoundingClientRect();
+                    if (rect.top <= threshold) {
+                        current = id;
+                    }
+                }
+                this.activeSection = current;
+            };
+
+            this._resizeHandler = () => {
+                if (this.downloadMenu.open) {
+                    this.closeDownloadMenu();
+                }
+            };
+
+            window.addEventListener('scroll', this._scrollHandler, { passive: true });
+            window.addEventListener('resize', this._resizeHandler, { passive: true });
+        },
+
+        destroy() {
+            if (this._scrollHandler) {
+                window.removeEventListener('scroll', this._scrollHandler);
+            }
+            if (this._resizeHandler) {
+                window.removeEventListener('resize', this._resizeHandler);
+            }
+        },
+
+        get canPrintUploadedFile() {
+            return Boolean(
+                this.uploadedFilePreview.url
+                && (this.uploadedFilePreview.kind === 'pdf' || this.uploadedFilePreview.kind === 'image'),
+            );
+        },
+
+        jumpToSection(targetId) {
+            const section = document.getElementById(targetId);
+            if (!section) return;
+
+            if (section.tagName === 'DETAILS') {
+                section.open = true;
+            }
+            this.syncAllOpenState();
+            this.activeSection = targetId;
+
+            const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            section.scrollIntoView({
+                behavior: prefersReduced ? 'auto' : 'smooth',
+                block: 'start',
+            });
+        },
+
+        toggleAllSections() {
+            const sections = Array.from(this.$el.querySelectorAll('details.dossier-section'));
+            const nextOpen = !sections.every((section) => section.open);
+            sections.forEach((section) => {
+                section.open = nextOpen;
+            });
+            this.allOpen = nextOpen;
+        },
+
+        syncAllOpenState() {
+            const sections = Array.from(this.$el.querySelectorAll('details.dossier-section'));
+            this.allOpen = sections.length > 0 && sections.every((section) => section.open);
+        },
+
+        exportPdf() {
+            const sections = Array.from(this.$el.querySelectorAll('details.dossier-section'));
+            sections.forEach((section) => {
+                section.open = true;
+            });
+            this.syncAllOpenState();
+            this.closeDownloadMenu();
+            window.print();
+        },
+
+        toggleDownloadMenu(key, files, triggerEl) {
+            if (this.downloadMenu.open && this.downloadMenu.key === key) {
+                this.closeDownloadMenu();
+                return;
+            }
+
+            const rect = triggerEl.getBoundingClientRect();
+            const menuWidth = Math.min(300, window.innerWidth - 24);
+            const left = Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12));
+            const estimatedHeight = Math.min(320, (files?.length || 1) * 52 + 16);
+            const openUpward = rect.bottom + estimatedHeight + 12 > window.innerHeight && rect.top > estimatedHeight + 16;
+            const top = openUpward
+                ? Math.max(12, rect.top - estimatedHeight - 6)
+                : Math.min(window.innerHeight - 64, rect.bottom + 6);
+
+            this.downloadMenu = {
+                open: true,
+                key,
+                files: Array.isArray(files) ? files : [],
+                style: `top: ${Math.round(top)}px; left: ${Math.round(left)}px; width: ${Math.round(menuWidth)}px;`,
+            };
+        },
+
+        closeDownloadMenu() {
+            this.downloadMenu.open = false;
+            this.downloadMenu.key = '';
+        },
+
+        formatFileSize(bytes) {
+            const num = Number(bytes);
+            if (!Number.isFinite(num) || num <= 0) return '';
+            if (num < 1024) return `${num} B`;
+            if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
+            return `${(num / (1024 * 1024)).toFixed(2)} MB`;
+        },
+
+        detectPreviewKind(fileName, mimeType) {
+            const mime = String(mimeType || '').toLowerCase();
+            const lower = String(fileName || '').toLowerCase();
+            if (mime === 'application/pdf' || lower.endsWith('.pdf')) {
+                return 'pdf';
+            }
+            if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|svg)$/.test(lower)) {
+                return 'image';
+            }
+            return 'other';
+        },
+
+        openFileGroup(groupTitle, files) {
+            const list = Array.isArray(files) ? files.filter((item) => item && item.name) : [];
+            if (list.length === 0) return;
+
+            this.closeDownloadMenu();
+            this.previewGroupTitle = groupTitle || 'Uploaded File';
+            this.previewGroupFiles = list;
+            this.selectPreviewGroupFile(0);
+
+            const dialog = document.getElementById('uploadedFilePreviewDialog');
+            if (dialog && typeof dialog.showModal === 'function' && !dialog.open) {
+                dialog.showModal();
+            }
+        },
+
+        selectPreviewGroupFile(index) {
+            const file = this.previewGroupFiles[index];
+            if (!file) return;
+
+            this.previewGroupIndex = index;
+            this.uploadedFilePreview = {
+                title: file.label || this.previewGroupTitle || 'Uploaded File',
+                name: file.name || 'Uploaded File',
+                type: file.mime || '',
+                sizeLabel: this.formatFileSize(file.size),
+                url: file.preview_url || '',
+                downloadUrl: file.download_url || file.preview_url || '',
+                kind: this.detectPreviewKind(file.name, file.mime),
+            };
+        },
+
+        closeUploadedFileModal() {
+            const dialog = document.getElementById('uploadedFilePreviewDialog');
+            if (dialog && dialog.open) {
+                dialog.close();
+            }
+        },
+
+        printUploadedFile,
+
+        downloadUploadedFile() {
+            const url = this.uploadedFilePreview.downloadUrl || this.uploadedFilePreview.url;
+            if (!url) return;
+
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = this.uploadedFilePreview.name || 'document';
+            link.rel = 'noopener';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        },
+    }));
+}

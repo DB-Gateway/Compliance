@@ -382,14 +382,14 @@
                                 <x-ui.badge variant="resolved" size="sm">On File</x-ui.badge>
                                 <button
                                     type="button"
-                                    class="dd-view-pdf-btn"
+                                    class="dd-view-pdf-btn dd-repo-row-preview"
                                     @click="openCorporateDocPreview(doc)"
                                     :aria-label="'View ' + doc.title"
                                 >
                                     <x-icons.eye width="13" height="13" class="text-[var(--ui-crimson-600)]" />
                                     <span>View</span>
                                 </button>
-                                <a class="dd-view-pdf-btn" :href="doc.download_url" :aria-label="'Download ' + doc.title">
+                                <a class="dd-view-pdf-btn dd-repo-row-download" :href="doc.download_url" :aria-label="'Download ' + doc.title">
                                     <x-icons.download width="13" height="13" class="text-[var(--ui-crimson-600)]" />
                                     <span x-text="doc.file_name?.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Download'"></span>
                                 </a>

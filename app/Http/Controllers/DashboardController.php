@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Bir\SupportingDocumentsController as BirSupportingDocumentsController;
 use App\Http\Controllers\Dnd\DealerDevelopmentController;
+use App\Http\Controllers\SalesSupport\LtoWorkspaceController;
 use App\Models\BusinessPermitApplication;
 use App\Models\Company;
 use App\Models\CorporateDocument;
@@ -21,6 +22,7 @@ class DashboardController extends Controller
         GreenPrerequisiteEvaluator $evaluator,
         DealerDevelopmentController $dealerDevelopment,
         BirSupportingDocumentsController $birSupportingDocuments,
+        LtoWorkspaceController $ltoWorkspace,
         PermitsDashboardActivity $activity
     ): View|RedirectResponse {
         $user = $request->user();
@@ -35,6 +37,10 @@ class DashboardController extends Controller
 
         if ($user->isBir()) {
             return $birSupportingDocuments->dashboard($request);
+        }
+
+        if ($user->isSalesSupport()) {
+            return $ltoWorkspace->dashboard($request);
         }
 
         if ($user->isDnd()) {

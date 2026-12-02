@@ -13,6 +13,8 @@
         'initialFiles' => $initialFiles ?? [],
         'dealerApplicationId' => $dealerApplicationId ?? null,
         'storeUrl' => $storeUrl ?? route('dnd.dealer-development.store'),
+        'completionUrl' => $dealerApplicationId ? route('dnd.dealer-development.complete', $dealerApplicationId) : null,
+        'readyToComplete' => $dealerApplicationId && $initialCompletedCount === count($steps) && $formState['status'] !== 'completed' && !$errors->any(),
         'companyStoreUrl' => route('dnd.dealer-development.companies.store'),
         'cancelUrl' => $dealerDevelopmentIndexRoute,
         'initial' => $formState,
@@ -33,9 +35,6 @@
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
-    <x-slot:topbar-header>
-        <h1 class="gateway-topbar-title dd-entry-title">Dealer Development</h1>
-    </x-slot:topbar-header>
 
     <div
         class="dd-entry-page dd-dealer-form"
@@ -54,9 +53,17 @@
             aria-label="Dealer Development entry sections"
         >
             <x-slot:action>
-                <x-ui.button type="button" size="sm" data-dd-save-progress @click="submitSection('continue', activeStepId)" x-bind:disabled="!isDirty || isSubmitting" disabled>
+                <x-ui.button
+                    type="button"
+                    size="sm"
+                    data-dd-save-progress
+                    @click="submitSection('continue', activeStepId)"
+                    x-bind:disabled="isSubmitting || (!isDirty && !canCompleteSavedEntry)"
+                    x-bind:aria-haspopup="canCompleteSavedEntry ? 'dialog' : null"
+                    disabled
+                >
                     <x-slot:icon><x-icons.save width="16" height="16" /></x-slot:icon>
-                    <span x-text="activeStepIndex < steps.length - 1 ? 'Save and Continue' : 'Save changes'">Save and Continue</span>
+                    <span x-text="completedCount === steps.length || activeStepIndex === steps.length - 1 ? 'Save Changes' : 'Save and Continue'">Save and Continue</span>
                 </x-ui.button>
             </x-slot:action>
         </x-ui.sticky-stepper>
@@ -431,6 +438,26 @@
         </div>
 
         <x-ui.file-preview-dialog />
+
+        <x-ui.dialog
+            id="completeDealerEntryDialog"
+            x-ref="completeEntryDialog"
+            title="Complete this dealer entry?"
+            aria-describedby="completeDealerEntryDescription"
+            size="sm"
+            :dismissible="false"
+            @cancel="if (isSubmitting) $event.preventDefault()"
+        >
+            <p id="completeDealerEntryDescription" class="m-0 text-[var(--ui-ink-muted)]">
+                Your files and changes are saved. Confirm to mark this dealer entry as Completed.
+            </p>
+            <p class="ui-field-error" role="alert" x-show="completionError" x-text="completionError" x-cloak></p>
+
+            <x-slot:footer>
+                <x-ui.button type="button" variant="secondary" data-dialog-close x-bind:disabled="isSubmitting" autofocus>Cancel</x-ui.button>
+                <x-ui.button type="button" @click="confirmCompletion()" x-bind:disabled="isSubmitting">Save and Complete</x-ui.button>
+            </x-slot:footer>
+        </x-ui.dialog>
 
         <x-ui.dialog
             id="addNewCompanyDialog"

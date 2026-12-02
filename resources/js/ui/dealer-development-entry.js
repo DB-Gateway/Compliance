@@ -27,6 +27,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
         remarks: config.initial?.remarks || '',
         recordStatus: config.initial?.status || 'incomplete',
         savedAt: config.initial?.saved_at || null,
+        completionUrl: config.completionUrl || '',
+        readyToComplete: Boolean(config.readyToComplete),
+        completionError: '',
 
         // Section 2: Documents (Parts A–E)
         documents: config.initial?.documents || {
@@ -127,7 +130,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 occupancy_permit_date: '',
                 occupancy_permit_file: '',
                 certificate_of_completion_file: '',
-                gateway_acceptance_status: 'pending',
                 ...initial,
                 punch_list_resolved: Boolean(initial.punch_list_resolved),
                 contractors,
@@ -148,7 +150,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             building_permit_date: '',
             building_permit_file: '',
             certificate_of_completion_file: '',
-            gateway_acceptance_status: '',
+            engineering_plans: '',
         },
         projectPlanValidationSummary: '',
 
@@ -721,7 +723,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (scalarKeys.some((k) => String(pp[k] || '').trim() !== '')) {
                 return true;
             }
-            if (pp.punch_list_resolved || pp.gateway_acceptance_status === 'accepted') {
+            if (pp.punch_list_resolved) {
                 return true;
             }
             if ((pp.contractors || []).some((c) => c.name || c.awarded === 'yes' || c.award_reason || c.proposal_file || c.inspection_report_file)) {
@@ -762,14 +764,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (!pp.building_permit_number || !this.parseIsoDate(pp.building_permit_date) || !pp.building_permit_file) {
                 remaining.push('Enter the Building Permit number, permit date, and upload the permit file.');
             }
-            const allDisciplinesDone = Object.values(pp.disciplines || {}).every(
-                (d) => d.status === 'not_applicable' || (d.status === 'compliant' && Boolean(d.plan_file))
-            );
-            if (!allDisciplinesDone) {
-                remaining.push('Complete compliance checks and plan uploads for all applicable engineering disciplines.');
+            if (this.missingEngineeringPlans.length) {
+                remaining.push('Upload the remaining engineering plans.');
             }
-            if (!pp.certificate_of_completion_file || pp.gateway_acceptance_status !== 'accepted') {
-                remaining.push('Upload the Certificate of Completion and record Gateway acceptance.');
+            if (!pp.certificate_of_completion_file) {
+                remaining.push('Upload the Certificate of Completion.');
             }
             return remaining;
         },
@@ -791,7 +790,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (!this.steps.length) {
                 return 0;
             }
-            return Math.round((this.completedCount / this.steps.length) * 100);
+            const progress = Math.round((this.completedCount / this.steps.length) * 100);
+            return Math.min(progress, this.recordStatus === 'completed' ? 100 : 99);
         },
 
         get activeStepIndex() {
@@ -1036,10 +1036,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     && String(awarded[0].proposal_file || '').trim() !== ''
                     && String(awarded[0].award_reason || '').trim() !== ''
                     && (named.length <= 1 || String(pp.bid_comparison_file || '').trim() !== '');
-                const allDisciplinesDone = Object.values(pp.disciplines || {}).every(
-                    (d) => d.status === 'not_applicable' || (d.status === 'compliant' && Boolean(d.plan_file))
-                );
-
                 return [
                     {
                         label: 'Project Type',
@@ -1084,13 +1080,13 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     },
                     {
                         label: 'Engineering Disciplines & Plans',
-                        completed: allDisciplinesDone,
-                        focusSelector: '#pp_discipline_mechanical_file',
+                        completed: this.missingEngineeringPlans.length === 0,
+                        focusSelector: `#pp_discipline_${this.missingEngineeringPlans[0] || 'mechanical'}_file`,
                         preferPartBox: true,
                     },
                     {
-                        label: 'Certificate of Completion & Acceptance',
-                        completed: Boolean(pp.certificate_of_completion_file && pp.gateway_acceptance_status === 'accepted'),
+                        label: 'Certificate of Completion',
+                        completed: Boolean(pp.certificate_of_completion_file),
                         focusSelector: '#pp_certificate_of_completion_input',
                         preferPartBox: true,
                     },
@@ -1945,14 +1941,30 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }
         },
 
+        get missingEngineeringPlans() {
+            const disciplines = this.projectPlan.disciplines;
+            return Object.keys(disciplines).filter(key =>
+                disciplines[key].status !== 'not_applicable' && !String(disciplines[key].plan_file || '').trim()
+            );
+        },
+
+        get hasGatewayAcceptanceEvidence() {
+            return this.missingEngineeringPlans.length === 0
+                && Boolean(this.projectPlan.certificate_of_completion_file);
+        },
+
+        onDisciplineChanged() {
+            this.isDirty = true;
+            this.projectPlanErrors.engineering_plans = '';
+            this.refreshProjectPlanValidationSummary();
+        },
+
         onDisciplineFileSelected(disciplineKey, event) {
             const files = event?.target?.files;
             if (files && files.length && this.projectPlan.disciplines[disciplineKey]) {
                 this.registerUploadedFile(event.target?.id, files[0]);
                 this.projectPlan.disciplines[disciplineKey].plan_file = files[0].name;
-                this.isDirty = true;
-                this.projectPlanErrors.gateway_acceptance_status = '';
-                this.refreshProjectPlanValidationSummary();
+                this.onDisciplineChanged();
             }
         },
 
@@ -1960,7 +1972,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             this.revokeUploadedFile(inputId);
             if (this.projectPlan.disciplines[disciplineKey]) {
                 this.projectPlan.disciplines[disciplineKey].plan_file = '';
-                this.isDirty = true;
+                this.onDisciplineChanged();
             }
             const input = document.getElementById(inputId);
             if (input) {
@@ -2071,20 +2083,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 }
             }
 
-            if (pp.gateway_acceptance_status === 'accepted') {
-                if (!String(pp.certificate_of_completion_file || '').trim()) {
-                    this.projectPlanErrors.certificate_of_completion_file = 'Upload the Certificate of Completion before recording Gateway acceptance.';
-                    firstInvalidId = firstInvalidId || 'pp_certificate_of_completion_input';
-                }
-                const allDisciplinesDone = Object.values(pp.disciplines || {}).every(
-                    (d) => d.status === 'not_applicable' || (d.status === 'compliant' && Boolean(d.plan_file))
-                );
-                if (!allDisciplinesDone) {
-                    this.projectPlanErrors.gateway_acceptance_status = 'Gateway acceptance requires all applicable engineering disciplines to be compliant with plans on file.';
-                    firstInvalidId = firstInvalidId || 'pp_gateway_acceptance_status';
-                }
-            }
-
             if (firstInvalidId) {
                 this.projectPlanVisited = true;
                 this.projectPlanValidationSummary = 'Please complete the required fields and prerequisites in Project Plan before saving.';
@@ -2170,8 +2168,25 @@ export function registerDealerDevelopmentEntry(Alpine) {
             this.$nextTick(() => this.$root.querySelector('#sc_status')?.focus());
         },
 
+        get canCompleteSavedEntry() {
+            return this.readyToComplete && Boolean(this.completionUrl) && !this.isDirty;
+        },
+
+        openCompletionDialog() {
+            const dialog = this.$refs.completeEntryDialog;
+            if (dialog.open) return;
+
+            this.completionError = '';
+            dialog.showModal();
+        },
+
         async submitSection(action, section = 'dealer-information') {
             if (this.isSubmitting) {
+                return;
+            }
+
+            if (action === 'continue' && this.canCompleteSavedEntry) {
+                this.openCompletionDialog();
                 return;
             }
 
@@ -2296,12 +2311,16 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         'project_plan.building_permit_date': ['building_permit_date', 'pp_building_permit_date'],
                         'project_plan.building_permit_file': ['building_permit_file', 'pp_building_permit_file_input'],
                         'project_plan.certificate_of_completion_file': ['certificate_of_completion_file', 'pp_certificate_of_completion_input'],
-                        'project_plan.gateway_acceptance_status': ['gateway_acceptance_status', 'pp_gateway_acceptance_status'],
+                        'files.pp_certificate_of_completion_input': ['certificate_of_completion_file', 'pp_certificate_of_completion_input'],
                     };
+                    for (const key of Object.keys(this.projectPlan.disciplines)) {
+                        const inputId = `pp_discipline_${key}_file`;
+                        projectPlanFieldMap[`files.${inputId}`] = ['engineering_plans', inputId];
+                    }
                     let firstProjectErrorId = null;
                     for (const [errorKey, [field, elId]] of Object.entries(projectPlanFieldMap)) {
                         if (payload.errors[errorKey]?.[0]) {
-                            this.projectPlanErrors[field] = payload.errors[errorKey][0];
+                            this.projectPlanErrors[field] ||= payload.errors[errorKey][0];
                             firstProjectErrorId = firstProjectErrorId || elId;
                         }
                     }
@@ -2336,6 +2355,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     payload.contractor_ids.forEach((id, index) => { this.projectPlan.contractors[index].id = id; });
                 }
                 this.recordStatus = payload.status || 'incomplete';
+                this.completionUrl = payload.completion_url || this.completionUrl;
+                this.readyToComplete = payload.ready_to_complete === true;
                 if (payload.company_documents) {
                     this.companyDocumentsByCompany[payload.company_id] = payload.company_documents;
                 }
@@ -2387,14 +2408,41 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     } else if (section === 'project-plan-billing') {
                         this.projectPlanVisited = true;
                     }
-                    this.showToast(
-                        'Section Saved',
-                        payload.message || 'Progress saved.',
-                        'success'
-                    );
+                    if (this.canCompleteSavedEntry) {
+                        this.openCompletionDialog();
+                    } else {
+                        this.showToast('Section Saved', payload.message || 'Progress saved.', 'success');
+                    }
                 }
             } catch (error) {
                 this.showToast('Connection Issue', 'Could not reach the server. Please try again.', 'warning');
+            } finally {
+                this.isSubmitting = false;
+            }
+        },
+
+        async confirmCompletion() {
+            if (this.isSubmitting || !this.canCompleteSavedEntry || !this.$refs.completeEntryDialog.open) return;
+
+            this.isSubmitting = true;
+            this.completionError = '';
+            const fallbackError = 'Unable to complete this entry. Your changes are saved. Try again.';
+            try {
+                const response = await fetch(this.completionUrl, {
+                    method: 'POST',
+                    headers: { Accept: 'application/json', 'X-CSRF-TOKEN': this.csrfToken },
+                });
+                const payload = await response.json().catch(() => ({}));
+                if (!response.ok || !payload.redirect_url) {
+                    this.completionError = payload.errors?.completion?.[0] || fallbackError;
+                    return;
+                }
+
+                this.recordStatus = 'completed';
+                this.readyToComplete = false;
+                window.location.assign(payload.redirect_url);
+            } catch {
+                this.completionError = fallbackError;
             } finally {
                 this.isSubmitting = false;
             }

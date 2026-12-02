@@ -75,9 +75,7 @@ class NotificationsController extends Controller
             ]);
         }
 
-        $targetUrl = $notification->data['action_url'] ?? route('notifications.index');
-
-        return redirect()->to($targetUrl);
+        return redirect()->to($this->actionUrl($notification));
     }
 
     public function markAllRead(Request $request): JsonResponse|RedirectResponse
@@ -103,11 +101,25 @@ class NotificationsController extends Controller
             'title' => (string) ($data['title'] ?? 'Compliance Notification'),
             'message' => (string) ($data['message'] ?? ''),
             'severity' => (string) ($data['severity'] ?? 'info'),
-            'action_url' => (string) ($data['action_url'] ?? route('notifications.index')),
+            'action_url' => $this->actionUrl($notification),
             'read_url' => route('notifications.item-read', $notification->id),
             'is_unread' => $notification->read_at === null,
             'read_at' => $notification->read_at?->timezone($timezone)->format('M d, Y g:i A'),
             'created_at_human' => $notification->created_at?->timezone($timezone)->format('M d, Y g:i A') ?? '',
         ];
+    }
+
+    private function actionUrl(DatabaseNotification $notification): string
+    {
+        $parts = parse_url((string) ($notification->data['action_url'] ?? ''));
+        $path = $parts['path'] ?? '';
+        if (! str_starts_with($path, '/')) {
+            return route('notifications.index');
+        }
+
+        // Notification destinations belong to this app. Keep the reader's session host.
+        return request()->getSchemeAndHttpHost().$path
+            .(isset($parts['query']) ? '?'.$parts['query'] : '')
+            .(isset($parts['fragment']) ? '#'.$parts['fragment'] : '');
     }
 }

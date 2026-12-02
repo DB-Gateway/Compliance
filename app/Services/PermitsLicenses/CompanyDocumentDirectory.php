@@ -5,6 +5,7 @@ namespace App\Services\PermitsLicenses;
 use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\SitePermit;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Storage;
 
 class CompanyDocumentDirectory
@@ -19,12 +20,15 @@ class CompanyDocumentDirectory
         'bir_denr' => 'BIR & DENR',
     ];
 
-    public function folders(): array
+    public function folders(bool $includeCompletedDealers = false): array
     {
         $companies = Company::with(['currentCorporateDocuments', 'sites.currentPermits', 'sites.businessPermitApplications'])
+            ->when($includeCompletedDealers, fn (Builder $query) => $query->with([
+                'sites.dealerApplication' => fn ($applications) => $applications->where('status', 'completed'),
+            ]))
             ->orderBy('legal_name')->get();
 
-        return $companies->map(function (Company $company) {
+        return $companies->map(function (Company $company) use ($includeCompletedDealers) {
             $files = [];
             foreach ($company->currentCorporateDocuments as $doc) {
                 $url = route('corporate-documents.download', $doc);
@@ -81,6 +85,15 @@ class CompanyDocumentDirectory
                 'updated_at' => collect($files)->max('updated_at') ?? $company->updated_at?->toDateString(),
                 'categories' => collect(self::CATEGORIES)->map(fn ($name, $key) => compact('key', 'name'))->values()->all(),
                 'files' => $files,
+                'dealer_folders' => $includeCompletedDealers ? $company->sites
+                    ->filter(fn ($site) => $site->dealerApplication !== null)
+                    ->sortBy('operating_name', SORT_NATURAL | SORT_FLAG_CASE)
+                    ->map(fn ($site) => [
+                        'key' => (string) $site->dealerApplication->id,
+                        'name' => $site->operating_name,
+                        'reference' => $site->dealerApplication->reference_code,
+                        'url' => route('permits-licenses.company-documents.dealer', [$company, $site->dealerApplication]),
+                    ])->values()->all() : [],
             ];
         })->all();
     }

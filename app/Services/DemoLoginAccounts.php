@@ -19,6 +19,7 @@ class DemoLoginAccounts
             'dnd' => config('auth.dnd_bootstrap_password'),
             'permits' => config('auth.permits_licenses_bootstrap_password'),
             'bir' => config('auth.bir_bootstrap_password'),
+            'sales-support' => config('auth.sales_support_bootstrap_password'),
         ], fn ($password) => is_string($password) && $password !== '');
 
         if ($credentials === []) {
@@ -77,6 +78,18 @@ class DemoLoginAccounts
                     'type' => 'BIR Team',
                     'scope' => $bir->department ?: 'Financial Reporting & BIR Compliance',
                     'accent' => '#f9a8d4',
+                ];
+            }
+
+            $salesSupport = $users->get('sales-support');
+            if ($salesSupport?->isSalesSupport()) {
+                $groups['Sales Support'][] = [
+                    'username' => $salesSupport->username,
+                    'password' => $credentials[$salesSupport->username],
+                    'name' => $salesSupport->name,
+                    'type' => $salesSupport->role_display_name,
+                    'scope' => 'LTO Applications & Renewals',
+                    'accent' => '#c4b5fd',
                 ];
             }
         } catch (QueryException $exception) {

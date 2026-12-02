@@ -229,6 +229,27 @@
                             </div>
                         </div>
 
+                        @if ($showCompletedDealers)
+                            <section x-show="visibleDealerFolders.length > 0" aria-labelledby="completed-dealer-folders-label">
+                                <h2 id="completed-dealer-folders-label" class="pl-fm-section-label">Completed Dealers</h2>
+                                <ul class="pl-fm-subfolder-grid">
+                                    <template x-for="dealer in visibleDealerFolders" :key="dealer.key">
+                                        <li class="min-w-0">
+                                            <a :href="dealer.url" class="pl-fm-subfolder-tile h-full">
+                                                <span class="pl-fm-subfolder-icon" aria-hidden="true">
+                                                    <x-icons.folder width="20" height="20" />
+                                                </span>
+                                                <span class="min-w-0">
+                                                    <span class="pl-fm-subfolder-name block break-words" x-text="dealer.name"></span>
+                                                    <span class="block text-xs text-[var(--ui-ink-muted)]" x-text="dealer.reference"></span>
+                                                </span>
+                                            </a>
+                                        </li>
+                                    </template>
+                                </ul>
+                            </section>
+                        @endif
+
                         {{-- Listed License Team Documents (Badges appear strictly per permit / document / file) --}}
                         <div>
                             <h2 class="pl-fm-section-label">Documents</h2>

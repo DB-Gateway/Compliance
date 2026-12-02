@@ -41,6 +41,7 @@ return [
     */
     'features' => [
         'permits_licenses' => filter_var(env('CMS_PERMITS_LICENSES_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'sales_support' => filter_var(env('CMS_SALES_SUPPORT_ENABLED', true), FILTER_VALIDATE_BOOL),
         'compliance_audits' => filter_var(env('CMS_COMPLIANCE_AUDITS_ENABLED', false), FILTER_VALIDATE_BOOL),
         'dealer_checklists' => filter_var(env('CMS_DEALER_CHECKLISTS_ENABLED', false), FILTER_VALIDATE_BOOL),
         'corrective_actions' => filter_var(env('CMS_CORRECTIVE_ACTIONS_ENABLED', false), FILTER_VALIDATE_BOOL),
@@ -108,6 +109,15 @@ return [
                 'Browse the Supporting Documents directory synced live with dealers created in DND',
                 'Inspect synced DND dealer records and download shared supporting files',
                 'Receive compliance alerts and manage personal profile information and account password',
+            ],
+        ],
+        User::ROLE_SALES_SUPPORT => [
+            'name' => 'Sales Support',
+            'scope' => 'Sales Support workspace for LTO dealership accreditation.',
+            'permissions' => [
+                'Access the Sales Support Dashboard and LTO application and renewal pages',
+                'Review the preparation requirements for each LTO workflow',
+                'View personal notifications and manage profile information and account password',
             ],
         ],
     ],

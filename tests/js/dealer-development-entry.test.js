@@ -53,6 +53,67 @@ test('Save and Continue confirms saved progress without closing or navigating aw
     assert.deepEqual(entry.showToast.mock.calls[0].arguments, ['Section Saved', 'Documents saved.', 'success']);
 });
 
+test('progress saves before the confirmation and completion uses the saved entry', async (context) => {
+    const entry = newEntry();
+    const dialog = {
+        open: false,
+        showModal() { this.open = true; },
+        close() { this.open = false; },
+    };
+    entry.$refs = { completeEntryDialog: dialog };
+    entry.activeStepId = 'documents';
+    entry.documents.business_plan.status = 'approved';
+    entry.steps = ['dealer-information', 'documents', 'lease-details', 'project-plan-billing'].map(id => ({ id }));
+    context.mock.getter(entry, 'completedCount', () => 4);
+    entry.isDirty = true;
+    entry.storeUrl = '/dealer/123';
+    const file = new File(['plan'], 'plan.pdf', { type: 'application/pdf' });
+    entry.uploadedFileRegistry.bp_final_file_input = { file };
+    const redirect = context.mock.fn();
+    const previousWindow = globalThis.window;
+    globalThis.window = { location: { assign: redirect } };
+    context.after(() => { globalThis.window = previousWindow; });
+    context.mock.method(entry, 'showToast', () => {});
+    const fetch = context.mock.method(globalThis, 'fetch', async (url, options) => {
+        if (url === '/dealer/123/complete') {
+            assert.equal(options.body, undefined);
+            return Response.json({ redirect_url: '/dealer/123/completed' });
+        }
+
+        assert.equal(url, '/dealer/123');
+        const payload = JSON.parse(options.body.get('payload'));
+        assert.equal(payload.section, 'documents');
+        assert.equal(payload.documents.business_plan.status, 'approved');
+        assert.equal(options.body.get('files[bp_final_file_input]').name, 'plan.pdf');
+        return Response.json({
+            ok: true,
+            status: 'incomplete',
+            ready_to_complete: true,
+            completion_url: '/dealer/123/complete',
+        });
+    });
+
+    assert.equal(entry.completionPercent, 99);
+    await entry.submitSection('continue', entry.activeStepId);
+    assert.equal(dialog.open, true);
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.equal(entry.isDirty, false);
+    assert.equal(entry.recordStatus, 'incomplete');
+
+    dialog.close();
+    await entry.confirmCompletion();
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.equal(redirect.mock.callCount(), 0);
+    assert.equal(entry.completionPercent, 99);
+
+    await entry.submitSection('continue', entry.activeStepId);
+    assert.equal(fetch.mock.callCount(), 1);
+    await entry.confirmCompletion();
+    assert.equal(fetch.mock.callCount(), 2);
+    assert.equal(entry.completionPercent, 100);
+    assert.deepEqual(redirect.mock.calls[0].arguments, ['/dealer/123/completed']);
+});
+
 test('Other Documents opens the shared modal and downloads from the attachment URL', (context) => {
     const entry = newEntry();
     const showModal = context.mock.fn();
@@ -78,6 +139,39 @@ test('Other Documents opens the shared modal and downloads from the attachment U
     assert.equal(entry.uploadedFilePreview.url, '/document/1/download?preview=1');
     entry.downloadUploadedFile();
     assert.deepEqual(entry.downloadFile.mock.calls[0].arguments, ['/document/1/download', 'Financial Statement.pdf']);
+});
+
+test('project plan uploads can be saved before Gateway acceptance is complete', (context) => {
+    const entry = newEntry();
+    entry.projectPlan.project_type = 'renovation';
+    const previousDocument = globalThis.document;
+    globalThis.document = { getElementById: () => null };
+    context.after(() => {
+        globalThis.document = previousDocument;
+        Object.keys(entry.uploadedFileRegistry).forEach(id => entry.revokeUploadedFile(id));
+    });
+
+    const keys = Object.keys(entry.projectPlan.disciplines);
+    for (const key of keys) {
+        const file = new File(['engineering plan'], `${key}.pdf`, { type: 'application/pdf' });
+        entry.onDisciplineFileSelected(key, { target: { id: `pp_discipline_${key}_file`, files: [file] } });
+    }
+    assert.deepEqual(entry.missingEngineeringPlans, []);
+    assert.equal(entry.hasGatewayAcceptanceEvidence, false);
+    assert.equal(entry.validateProjectPlan(), true);
+
+    const certificate = new File(['certificate'], 'certificate.pdf', { type: 'application/pdf' });
+    entry.onProjectPlanFileSelected('certificate_of_completion_file', {
+        target: { id: 'pp_certificate_of_completion_input', files: [certificate] },
+    });
+    assert.equal(entry.isDirty, true);
+    assert.equal(entry.hasGatewayAcceptanceEvidence, true);
+
+    entry.clearDisciplineFile('mechanical', 'pp_discipline_mechanical_file');
+    assert.equal(entry.hasGatewayAcceptanceEvidence, false);
+    assert.deepEqual(entry.missingEngineeringPlans, ['mechanical']);
+    entry.projectPlan.disciplines.mechanical.status = 'not_applicable';
+    assert.equal(entry.hasGatewayAcceptanceEvidence, true);
 });
 
 test('removing a bidder moves pending and saved file previews with the remaining bidder', () => {
