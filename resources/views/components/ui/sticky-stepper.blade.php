@@ -8,11 +8,12 @@
     'showPercentage' => false,
     'alpineControlled' => true,
     'showIncompleteChecklist' => false,
+    'showOptionalStatus' => false,
 ])
 
 @php
     $totalSteps = count($steps);
-    $statusLabels = ['active' => 'In progress', 'pending' => 'Pending', 'completed' => 'Completed', 'incomplete' => 'Needs attention'];
+    $statusLabels = ['optional' => 'Not applicable', 'active' => 'In progress', 'pending' => 'Pending', 'completed' => 'Completed', 'incomplete' => 'Needs attention'];
     $resolvedActiveId = $initialActiveId ?? ($steps[0]['id'] ?? null);
     $activeLabel = $steps[0]['label'] ?? '';
 
@@ -91,6 +92,9 @@
                     $stepLabel = $step['label'] ?? 'Step '.($index + 1);
                     $stepAnchor = $step['anchor'] ?? 'section-'.$stepId;
                     $initialStatus = $step['status'] ?? ($stepId === $resolvedActiveId ? 'active' : 'pending');
+                    if ($showOptionalStatus && !empty($step['optional'])) {
+                        $initialStatus = 'optional';
+                    }
                 @endphp
                 <li class="ui-sticky-stepper-item">
                     <a
@@ -113,6 +117,11 @@
                     >
                         <span class="ui-sticky-stepper-icon" aria-hidden="true">
                             @if ($alpineControlled)
+                                @if ($showOptionalStatus)
+                                    <span x-show="getStepStatus('{{ $stepId }}') === 'optional'" @if ($initialStatus !== 'optional') x-cloak @endif>
+                                        <x-icons.circle-minus width="16" height="16" />
+                                    </span>
+                                @endif
                                 <span x-show="getStepStatus('{{ $stepId }}') === 'completed'" x-cloak>
                                     <x-icons.circle-check width="16" height="16" />
                                 </span>

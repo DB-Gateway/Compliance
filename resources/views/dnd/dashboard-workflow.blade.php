@@ -75,14 +75,7 @@
                 </div></td>
                 <td data-label="Type" class="branch-type"><x-ui.badge :variant="$row['type'] === 'Renewal' ? 'in-progress' : 'info'">{{ $row['type'] }}</x-ui.badge></td>
                 <td data-label="Activity Progress" class="branch-progress-column">
-                    <div class="branch-progress" aria-label="Activity progress">
-                        @foreach ($row['progress'] as $label => $state)
-                            <div @class(['branch-progress-step', 'is-done' => $state === 'Completed', 'is-current' => in_array($state, ['Current', 'In Progress'], true)])>
-                                <span class="branch-progress-label"><i aria-hidden="true"></i>{{ $label }}</span>
-                                <span class="branch-progress-state">{{ $state }}</span>
-                            </div>
-                        @endforeach
-                    </div>
+                    <x-ui.branch-progress :progress="$row['progress']" label="Activity progress" />
                     @if ($row['validity'] || !empty($row['missing_files']))
                         <details class="mt-2 text-xs">
                             <summary class="cursor-pointer">{{ $row['validity'] ? 'Renewal details' : 'Missing documents' }}</summary>

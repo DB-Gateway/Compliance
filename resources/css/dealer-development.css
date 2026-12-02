@@ -74,6 +74,13 @@
         font-weight: 800;
     }
 
+    .dd-dealer-form .ui-sticky-stepper-summary .ui-sticky-stepper-meta {
+        font-size: var(--ui-type-body);
+        line-height: 1.5;
+        flex-wrap: wrap;
+        row-gap: 0;
+    }
+
     .ui-sticky-stepper-meta-sep {
         color: var(--ui-border-strong);
     }
@@ -631,6 +638,11 @@
         transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
 
+    .dd-dealer-form .dd-section-panel > .ui-disclosure {
+        /* Keep positioned fields inside the disclosure's clipping boundary. */
+        position: relative;
+    }
+
     .dd-new-dealer-info {
         position: relative;
     }
@@ -1124,6 +1136,9 @@
     }
 
     #section-dealer-information .dd-form-grid,
+    .dd-site-location-fields,
+    .dd-project-timeline-grid,
+    .dd-part-flat,
     .dd-part-box {
         --ui-input-bg: var(--ui-surface);
         --ui-input-hover-bg: var(--ui-surface);
@@ -1200,6 +1215,46 @@
     .dd-attached-file .dd-dropzone-icon {
         background: var(--ui-status-done-bg);
         color: var(--ui-status-done);
+    }
+
+    .dd-part-flat :is(.dd-part-box, .dd-dropzone) {
+        background-color: var(--ui-surface);
+    }
+
+    .dd-part-flat :is(.dd-dropzone-icon, .ui-badge) {
+        background-color: transparent;
+    }
+
+    .dd-part-flat .dd-dropzone-locked,
+    .dd-part-flat .dd-dropzone-locked:hover {
+        border-color: var(--ui-border-strong);
+        background-color: var(--ui-surface-subtle);
+        cursor: default;
+    }
+
+    .dd-dropzone-locked .dd-dropzone-icon,
+    .dd-dropzone-locked .dd-dropzone-title {
+        color: var(--ui-ink-muted);
+    }
+
+    .dd-entry-page .dd-replaceable-upload .dd-dropzone {
+        background-color: color-mix(in srgb, var(--ui-crimson-soft) 45%, var(--ui-surface));
+    }
+
+    .dd-entry-page .dd-replaceable-upload .dd-dropzone:not(:focus-within) {
+        border-color: color-mix(in srgb, var(--ui-crimson-500) 30%, var(--ui-input-border));
+    }
+
+    .dd-entry-page .dd-replaceable-upload .dd-dropzone:hover:not(:focus-within) {
+        box-shadow: 0 0 8px color-mix(in srgb, var(--ui-crimson-500) 12%, transparent);
+    }
+
+    .dd-entry-page .dd-replaceable-upload .dd-attached-file {
+        background-color: color-mix(in srgb, var(--ui-status-done-bg) 38%, var(--ui-surface));
+    }
+
+    .dd-entry-page .dd-replaceable-upload .dd-attached-file:hover {
+        box-shadow: 0 0 8px color-mix(in srgb, var(--ui-status-done-accent) 16%, transparent);
     }
 
     .dd-dropzone-title {
@@ -2381,34 +2436,61 @@
         color: var(--ui-cobalt-600);
     }
 
-    .dd-contractor-stack {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
+    .dd-bidding-table .dd-bid-upload {
+        min-width: 8.5rem;
     }
 
-    .dd-contractor-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
-        gap: 14px 18px;
+    .dd-bid-upload.dd-replaceable-upload .dd-dropzone {
+        min-height: 40px;
+        grid-template: "icon hint" auto / auto auto;
+        justify-content: center;
+        gap: 6px;
+        padding: 6px 8px;
     }
 
-    .dd-contractor-meta-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        flex-wrap: wrap;
-        padding-top: 12px;
-        border-top: 1px solid var(--ui-divider);
+    .dd-bidding-table .dd-bid-upload .dd-dropzone-icon {
+        width: 20px;
+        height: 20px;
+        font-size: 16px;
     }
 
-    .dd-contractor-uploads {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-        gap: 12px;
-        flex: 1 1 320px;
+    .dd-bidding-table .dd-bid-upload .dd-dropzone-title,
+    .dd-bidding-table .dd-attached-file .dd-dropzone-icon {
+        display: none;
     }
+
+    .dd-bid-upload.dd-replaceable-upload .dd-attached-file {
+        min-height: 40px;
+        padding: 4px 6px;
+        grid-template: "file replace remove" auto / minmax(0, 1fr) 24px 24px;
+    }
+
+    .dd-bidding-table .dd-bid-upload .dd-dropzone-file-trigger {
+        grid-area: file;
+        display: block;
+        overflow: hidden;
+    }
+
+    .dd-bid-upload .dd-dropzone-filename {
+        display: block;
+    }
+
+    .dd-bidding-table .dd-bid-upload .dd-inline-action-link {
+        grid-area: replace;
+    }
+
+    .dd-bidding-table .dd-bid-upload .dd-dropzone-remove {
+        grid-area: remove;
+    }
+
+    .dd-bidding-table .ui-input {
+        min-width: 6rem;
+    }
+
+    .dd-bidding-table td:first-child .ui-input {
+        min-width: 8rem;
+    }
+
 
     .dd-attached-file .dd-dropzone-file-trigger::after {
         content: "";
@@ -2666,6 +2748,10 @@
         color: var(--ui-status-done);
     }
 
+    .dd-choice-input:not(:checked) + .dd-ocular-check {
+        visibility: hidden;
+    }
+
     .dd-choice-input {
         position: absolute;
         inset: 0;
@@ -2721,7 +2807,6 @@
     }
 
     @container project-form (max-width: 44rem) {
-        .dd-contractor-grid,
         .dd-permit-subrow {
             grid-template-columns: minmax(0, 1fr);
         }
@@ -2786,6 +2871,16 @@
         .dd-entry-page .ui-panel-heading {
             flex: 0 1 auto;
             align-items: flex-start;
+        }
+
+        .dd-dealer-form .dd-section-panel > .ui-panel-header {
+            flex-direction: row;
+            align-items: center;
+        }
+
+        .dd-dealer-form .dd-section-panel > .ui-panel-header > .ui-panel-heading {
+            flex: 1 1 auto;
+            align-items: center;
         }
 
         .dd-section-footer {
@@ -2979,7 +3074,8 @@
     }
 
     /* Status & Meta Badges */
-    .dd-completed-badge {
+    .dd-completed-badge,
+    .dossier-panel-header .ui-badge {
         display: inline-flex;
         align-items: center;
         gap: 4px;
@@ -2992,7 +3088,8 @@
         white-space: nowrap;
     }
 
-    .dd-completed-badge-compact {
+    .dd-completed-badge-compact,
+    .dossier-panel-header .ui-badge {
         padding: 2px 8px;
     }
 
@@ -3007,19 +3104,23 @@
     }
 
     /* Sticky Horizontal Pill-Style Stepper & Jump Navigation */
+    .dd-dealer-form .ui-sticky-stepper-wrap > .ui-sticky-stepper,
+    .dd-completed-stepper {
+        border: 1px solid #e1e2ea;
+        border-radius: 12px;
+        box-shadow: 0 2px 8px rgba(15, 30, 54, 0.04);
+    }
+
     .dd-completed-stepper {
         position: sticky;
         top: 8px;
         z-index: 20;
-        border-radius: 12px;
         background: #ffffff;
-        border: 1px solid #e1e2ea;
         padding: 8px 24px;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 16px;
-        box-shadow: 0 2px 8px rgba(15, 30, 54, 0.04);
     }
 
     .dd-completed-stepper-nav {
@@ -3140,11 +3241,51 @@
         transition: background-color 120ms ease-out;
     }
 
+    .dossier-panel-header {
+        position: relative;
+        font-family: var(--ui-font-sans);
+        border-radius: inherit;
+    }
+
+    .dossier-panel-trigger {
+        font: inherit;
+        letter-spacing: inherit;
+        text-align: left;
+    }
+
+    .dossier-panel-trigger::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+    }
+
+    .dossier-panel-header:has(.dossier-panel-trigger:focus-visible) {
+        outline: 2px solid #0f1e36;
+        outline-offset: -2px;
+    }
+
+    .dossier-panel-header .dd-completed-section-icon svg {
+        width: 20px;
+        height: 20px;
+    }
+
+    .dossier-panel-header .ui-badge {
+        border: 0;
+        white-space: normal;
+    }
+
+    .dossier-panel-static,
+    .dossier-panel-static:hover {
+        cursor: default;
+        background: transparent;
+        user-select: text;
+    }
+
     .dd-completed-section-summary::-webkit-details-marker {
         display: none;
     }
 
-    .dd-completed-section-summary:hover {
+    .dd-completed-section-summary:not(.dossier-panel-static):hover {
         background: #f8f9fb;
     }
 
@@ -3177,6 +3318,8 @@
             inset 0 1px 0 rgba(255, 255, 255, 0.9);
     }
 
+    .dd-dealer-form .ui-sticky-stepper-summary > .ui-panel-title,
+    .dd-dealer-form .dd-section-panel > .ui-panel-header .ui-panel-title,
     .dd-completed-section-title {
         margin: 0;
         color: #1b1b1d;
@@ -3184,6 +3327,10 @@
         line-height: 24px;
         letter-spacing: -0.1px;
         font-weight: 600;
+    }
+
+    .dd-dealer-form .ui-sticky-stepper-summary > .ui-panel-title {
+        font-weight: 700;
     }
 
     .dd-completed-chevron {
@@ -3195,6 +3342,7 @@
         transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
     }
 
+    .dossier-panel-header:has([aria-expanded="true"]) .dd-completed-chevron,
     .dd-completed-section[open] > .dd-completed-section-summary .dd-completed-chevron {
         transform: rotate(180deg);
     }

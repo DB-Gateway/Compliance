@@ -230,6 +230,9 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
             Route::post('/sites/{site}/business-permits', [BusinessPermitController::class, 'store'])
                 ->name('sites.business-permits.store');
 
+            Route::post('/sites/{site}/business-permits/record', [BusinessPermitController::class, 'record'])
+                ->name('sites.business-permits.record');
+
             Route::post('/sites/{site}/business-permits/{application}/submit', [BusinessPermitController::class, 'submit'])
                 ->name('sites.business-permits.submit');
 

@@ -130,6 +130,7 @@ class DealerDevelopmentCompletedTest extends TestCase
                 'section' => 'project-plan-billing',
                 'project_plan' => [
                     'project_type' => 'ground_up',
+                    'gateway_acceptance_status' => 'accepted',
                     'start_date' => '2026-11-10',
                     'actual_end_date' => '2026-11-22',
                     'turnover_date' => '2026-11-26',

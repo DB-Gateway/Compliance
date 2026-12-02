@@ -36,6 +36,7 @@ class SiteProjectPlan extends Model
         'certificate_of_completion_file_id',
         'gateway_acceptance_status',
         'disciplines',
+        'soas',
     ];
 
     protected function casts(): array
@@ -50,6 +51,7 @@ class SiteProjectPlan extends Model
             'building_permit_date' => 'date',
             'occupancy_permit_date' => 'date',
             'disciplines' => 'array',
+            'soas' => 'array',
         ];
     }
 

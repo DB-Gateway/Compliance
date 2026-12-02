@@ -1,31 +1,9 @@
-<div class="grid gap-4">
-    {{-- Green Gate Readiness & Start New / Renewal Panel --}}
-    <x-ui.panel title="Start Business Permit Application" subtitle="Renewals automatically reuse still-valid site documents. Expired or unresolved prerequisites block starting.">
-        <x-slot:icon><x-icons.shield width="17" height="17" /></x-slot:icon>
-
-        @if ($startBpErrors->any())
-            <x-ui.alert variant="error" title="Cannot Start Application" :messages="$startBpErrors->all()" class="mb-4" />
-        @endif
-
-        @if (! $evaluation['ready_for_business_permit'])
-            <x-ui.alert variant="warning" title="Green Prerequisite Gate Blocked ({{ $evaluation['blocking_count'] }} item(s))">
-                <ul class="ui-alert-list mt-1">
-                    @foreach ($evaluation['blocking_reasons'] as $blocker)
-                        <li>
-                            <a class="font-semibold underline" href="{{ route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'prerequisites']) }}#prereq-{{ $blocker['key'] }}">
-                                {{ $blocker['label'] }}
-                            </a>
-                            — {{ $blocker['reason'] }}
-                        </li>
-                    @endforeach
-                </ul>
-            </x-ui.alert>
-        @else
-            <x-ui.alert variant="success" title="Green Prerequisite Gate Cleared" class="mb-4">
-                All {{ $evaluation['total_count'] }} green prerequisites are resolved (valid and address-verified, or explicitly marked Not Applicable with recorded reasons).
-            </x-ui.alert>
-
-            <form method="POST" action="{{ route('permits-licenses.sites.business-permits.store', $site) }}" class="grid gap-4 sm:grid-cols-3 items-end">
+<div class="mt-4 grid gap-4">
+    <div id="bp-start-controls">
+    @if ($evaluation['ready_for_business_permit'])
+        <details class="border-t border-[var(--ui-divider)] pt-4" @if ($startBpErrors->any()) open @endif>
+            <summary class="cursor-pointer font-semibold">Start an application before issuance</summary>
+            <form method="POST" action="{{ route('permits-licenses.sites.business-permits.store', $site) }}" class="mt-3 grid gap-4 sm:grid-cols-3 items-end">
                 @csrf
                 <x-ui.field label="Application Type" for="bp_application_type" required>
                     <x-ui.select id="bp_application_type" name="application_type" required>
@@ -45,11 +23,13 @@
                     </x-ui.button>
                 </div>
             </form>
-        @endif
-    </x-ui.panel>
+        </details>
+    @endif
+
+    </div>
 
     {{-- Applications List --}}
-    @forelse ($site->businessPermitApplications as $application)
+    @foreach ($site->businessPermitApplications as $application)
         @php
             $statusVariant = match ($application->status) {
                 \App\Models\BusinessPermitApplication::STATUS_ISSUED => 'resolved',
@@ -60,7 +40,7 @@
             $defaultDec31 = sprintf('%04d-12-31', $application->permit_year);
         @endphp
 
-        <x-ui.panel
+        <x-ui.panel variant="dossier"
             :title="$application->application_reference.' — '.(\App\Models\BusinessPermitApplication::TYPES[$application->application_type] ?? $application->application_type).' ('.$application->permit_year.')'"
             :subtitle="'Started '.($application->started_at?->timezone('Asia/Manila')->format('M d, Y g:i A') ?? '').' by '.($application->starter?->name ?? 'System')"
         >
@@ -79,11 +59,14 @@
             <div class="grid gap-4">
                 {{-- Stage 1: Preparing or LGU Correction -> Submit / Resubmit --}}
                 @if (in_array($application->status, [\App\Models\BusinessPermitApplication::STATUS_PREPARING, \App\Models\BusinessPermitApplication::STATUS_LGU_CORRECTION], true))
+                    <div data-submission-warning="{{ $application->id }}">
                     @if (! $evaluation['ready_for_business_permit'])
                         <x-ui.alert variant="warning" title="Submission Blocked (Application Retained)">
                             One or more prerequisites are currently expired or unresolved. Replace or resolve them in the Prerequisites tab to unlock submission.
                         </x-ui.alert>
                     @endif
+
+                    </div>
 
                     <form method="POST" action="{{ route('permits-licenses.sites.business-permits.submit', [$site, $application]) }}" class="grid gap-3 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-4 sm:grid-cols-3 items-end">
                         @csrf
@@ -96,7 +79,7 @@
                         </x-ui.field>
 
                         <div>
-                            <x-ui.button type="submit" variant="primary" :disabled="! $evaluation['ready_for_business_permit']">
+                            <x-ui.button type="submit" variant="primary" data-submission-gate="{{ $application->id }}" :disabled="! $evaluation['ready_for_business_permit']">
                                 {{ $application->status === \App\Models\BusinessPermitApplication::STATUS_LGU_CORRECTION ? 'Record LGU Resubmission' : 'Record Submission to LGU' }}
                             </x-ui.button>
                         </div>
@@ -122,9 +105,6 @@
                                     <x-ui.input id="issue_num_{{ $application->id }}" name="issued_permit_number" required maxlength="120" />
                                 </x-ui.field>
 
-                                <x-ui.field label="Issued Date" for="issue_date_{{ $application->id }}" required>
-                                    <x-ui.input id="issue_date_{{ $application->id }}" type="date" name="issued_date" required :value="now('Asia/Manila')->toDateString()" />
-                                </x-ui.field>
                             </div>
 
                             <x-ui.field label="Printed Expiry Date (Defaults to Dec 31, {{ $application->permit_year }})" for="issue_exp_{{ $application->id }}">
@@ -136,9 +116,6 @@
                                 <span>Printed expiry date differs from December 31, {{ $application->permit_year }}. I confirm the printed date is authoritative for validity checks.</span>
                             </label>
 
-                            <x-ui.field label="Printed Site Address on Business Permit" for="issue_addr_{{ $application->id }}" required>
-                                <x-ui.textarea id="issue_addr_{{ $application->id }}" name="printed_address" :value="$site->lease_reference_address" required />
-                            </x-ui.field>
 
                             <x-ui.field label="Issued Business Permit File (PDF/Image)" for="issue_file_{{ $application->id }}" required>
                                 <x-ui.file-input id="issue_file_{{ $application->id }}" name="permit_file" accept=".pdf,.jpg,.jpeg,.png" required />
@@ -176,7 +153,9 @@
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <dl class="flex flex-wrap gap-x-6 gap-y-2 text-xs">
                                 <div><dt class="font-bold text-[var(--ui-ink-subtle)]">Permit #</dt><dd class="font-semibold text-[var(--ui-ink-strong)]">{{ $application->issued_permit_number }}</dd></div>
-                                <div><dt class="font-bold text-[var(--ui-ink-subtle)]">Issued</dt><dd>{{ $application->issued_date?->format('M d, Y') }}</dd></div>
+                                @if ($application->issued_date)
+                                    <div><dt class="font-bold text-[var(--ui-ink-subtle)]">Issued</dt><dd>{{ $application->issued_date?->format('M d, Y') }}</dd></div>
+                                @endif
                                 <div><dt class="font-bold text-[var(--ui-ink-subtle)]">Confirmed Validity</dt><dd class="font-semibold">{{ $application->confirmed_expiry_date?->format('M d, Y') }}{{ $application->expiry_override_confirmed ? ' (Custom date confirmed)' : '' }}</dd></div>
                             </dl>
 
@@ -187,6 +166,7 @@
                             @endif
                         </div>
 
+                        @if (filled($application->printed_address))
                         <div class="border-t border-[var(--ui-divider)] pt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                             <div>
                                 <x-ui.badge :variant="$application->isAddressCleared() ? 'resolved' : 'danger'" size="sm">
@@ -209,6 +189,7 @@
                                 </x-ui.button>
                             @endif
                         </div>
+                        @endif
                     </div>
 
                     <div class="grid gap-4 md:grid-cols-2">
@@ -338,9 +319,5 @@
                 @endif
             </div>
         </x-ui.panel>
-    @empty
-        <x-ui.panel title="No Business Permit Applications Yet">
-            <p class="text-sm text-[var(--ui-ink-muted)]">Once all green prerequisites are resolved, start a New or Renewal Business Permit application above.</p>
-        </x-ui.panel>
-    @endforelse
+    @endforeach
 </div>

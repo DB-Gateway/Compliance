@@ -66,7 +66,7 @@ class DndDashboardTest extends TestCase
             'dealer_name' => 'Session Dealer', 'saved_at_iso' => '2026-11-28T09:30:00+08:00',
             'status' => 'incomplete', 'completed_sections' => ['dealer-information', 'lease-details'],
             'lease' => ['end_date' => '2026-11-28', 'lease_contract_file' => 'lease.pdf'],
-            'project_plan' => ['disciplines' => ['mechanical' => ['status' => 'not_applicable']]],
+            'project_plan' => ['building_permit_number' => 'BP-123', 'disciplines' => ['mechanical' => ['status' => 'not_applicable']]],
         ];
         $this->actingAs(User::factory()->dnd()->create())->withSession(['dnd_dealer_development_draft' => $draft]);
         $data = $this->get(route('dashboard'))->assertOk()->viewData('workflow');
@@ -74,9 +74,9 @@ class DndDashboardTest extends TestCase
         $this->assertSame(1, $data['counts']['expiring']);
         $this->assertSame(0, $data['counts']['expired']);
         $application = $data['rows']->firstWhere('dealer', 'Session Dealer');
-        $this->assertSame('Completed', $application['progress']['Lease Details']);
-        $this->assertSame('In Progress', $application['progress']['Documents']);
-        $this->assertSame('Pending', $application['progress']['Project Plan & Billing']);
+        $this->assertSame('In Progress', $application['progress']['Lease Details']);
+        $this->assertSame('Pending', $application['progress']['Documents']);
+        $this->assertSame('In Progress', $application['progress']['Project Plan & Billing']);
 
         $renewals = $this->get(route('dashboard', ['activity' => 'renewals']))->assertOk()->viewData('workflow')['rows'];
         $lease = $renewals->firstWhere('dealer', 'Session Dealer');

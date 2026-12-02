@@ -14,6 +14,7 @@ class SiteProjectContractor extends Model
         'site_project_plan_id',
         'sort_order',
         'name',
+        'bid_comparison',
         'awarded',
         'award_reason',
         'proposal_file_id',
@@ -25,6 +26,7 @@ class SiteProjectContractor extends Model
         return [
             'sort_order' => 'integer',
             'awarded' => 'boolean',
+            'bid_comparison' => 'decimal:2',
         ];
     }
 

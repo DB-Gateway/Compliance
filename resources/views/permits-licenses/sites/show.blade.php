@@ -12,10 +12,9 @@
     </x-slot:topbar-header>
 
     <div class="pl-permit-page grid w-full gap-4">
-        {{-- Dealership Identity Header Card (same layout as before) --}}
         <header class="dr-overview">
-            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div class="flex min-w-0 items-center justify-between gap-3">
+                <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
                     <div class="flex min-w-0 items-center gap-3">
                         <span class="dr-site-icon" aria-hidden="true"><x-icons.building-2 width="20" height="20" /></span>
                         <div class="min-w-0">
@@ -40,41 +39,39 @@
                             </span>
                         @endif
                     </div>
+                    @if ($canManageBaseline)
+                        <x-ui.button type="button" variant="secondary" size="sm" data-dialog-open="editSiteDialog" aria-controls="editSiteDialog">
+                            <x-slot:icon><x-icons.pencil width="14" height="14" /></x-slot:icon>
+                            Edit Site Details
+                        </x-ui.button>
+                    @endif
                 </div>
+                <nav aria-label="Dealership compliance sections" class="pl-header-options">
+                    <a
+                        href="{{ route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']) }}"
+                        class="pl-header-option"
+                        @if ($activeTab === 'supporting-documents') aria-current="page" @endif
+                    >
+                        <x-icons.file-text width="15" height="15" aria-hidden="true" />
+                        <span>DND Documents</span>
+                        <x-ui.badge :variant="$supportingUploadedCount === $supportingTotalCount ? 'resolved' : 'in-progress'" size="sm">
+                            {{ $supportingUploadedCount }}/{{ $supportingTotalCount }}
+                        </x-ui.badge>
+                    </a>
 
-                @if ($canManageBaseline)
-                    <x-ui.button type="button" variant="secondary" size="sm" data-dialog-open="editSiteDialog" aria-controls="editSiteDialog">
-                        <x-slot:icon><x-icons.pencil width="14" height="14" /></x-slot:icon>
-                        Edit Site Details
-                    </x-ui.button>
-                @endif
+                    <a
+                        href="{{ route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']) }}"
+                        class="pl-header-option"
+                        @if ($activeTab === 'permits') aria-current="page" @endif
+                    >
+                        <x-icons.shield width="15" height="15" aria-hidden="true" />
+                        <span>Permits</span>
+                        <x-ui.badge id="bp-tab-progress" :variant="$evaluation['ready_for_business_permit'] ? 'resolved' : 'in-progress'" size="sm">
+                            {{ $evaluation['resolved_count'] }}/{{ $evaluation['total_count'] }}
+                        </x-ui.badge>
+                    </a>
+                </nav>
             </div>
-
-            <nav aria-label="Dealership compliance sections" class="flex flex-wrap items-center gap-2 border-t border-[var(--ui-divider)] pt-2.5">
-                <a
-                    href="{{ route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']) }}"
-                    class="inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition {{ $activeTab === 'supporting-documents' ? 'bg-[var(--ui-navy-800)] text-white' : 'bg-[var(--ui-surface-subtle)] text-[var(--ui-ink)] border border-[var(--ui-border)] hover:bg-white' }}"
-                    @if ($activeTab === 'supporting-documents') aria-current="page" @endif
-                >
-                    <x-icons.file-text width="15" height="15" aria-hidden="true" />
-                    <span>DND Documents</span>
-                    <x-ui.badge :variant="$supportingUploadedCount === $supportingTotalCount ? 'resolved' : 'in-progress'" size="sm">
-                        {{ $supportingUploadedCount }}/{{ $supportingTotalCount }}
-                    </x-ui.badge>
-                </a>
-
-                <a
-                    href="{{ route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']) }}"
-                    class="inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition {{ $activeTab === 'permits' ? 'bg-[var(--ui-navy-800)] text-white' : 'bg-[var(--ui-surface-subtle)] text-[var(--ui-ink)] border border-[var(--ui-border)] hover:bg-white' }}"
-                    @if ($activeTab === 'permits') aria-current="page" @endif
-                >
-                    <x-icons.shield width="15" height="15" aria-hidden="true" />
-                    <span>Permits</span>
-                    <x-ui.badge :variant="$evaluation['ready_for_business_permit'] ? 'resolved' : 'in-progress'" size="sm">
-                        {{ $evaluation['resolved_count'] }}/{{ $evaluation['total_count'] }}
-                    </x-ui.badge>
-                </a>
-            </nav>
         </header>
 
         @if (session('success'))

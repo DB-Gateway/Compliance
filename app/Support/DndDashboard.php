@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 
 final class DndDashboard
@@ -22,18 +23,56 @@ final class DndDashboard
         ],
     ];
 
+    public static function dealerProgress(array $entry, array $sections): array
+    {
+        $state = $entry['state'];
+        $documents = $state['documents'];
+        $plan = $state['project_plan'];
+        $hasValue = static fn ($value) => trim((string) $value) !== '';
+        $started = [
+            'dealer-information' => array_any(Arr::only($state, [
+                'company_id', 'dealer_name', 'proposed_location', 'facility_classification', 'facility_type',
+            ]), $hasValue),
+            'documents' => filled($documents['business_plan']['status'])
+                || filled($documents['business_plan']['final_plan_file'])
+                || $documents['notice_of_award']['status'] === 'received'
+                || filled($documents['notice_of_award']['award_file'])
+                || $documents['secretary_certificate']['notarization_status'] !== 'pending_notarization'
+                || filled($documents['secretary_certificate']['notarized_file'])
+                || $documents['other_documents']['dispatched'] === 'yes'
+                || $documents['dealer_agreement']['status'] !== 'pending'
+                || filled($documents['dealer_agreement']['executed_file']),
+            'lease-details' => array_any($state['lease'], $hasValue),
+            'project-plan-billing' => array_any(Arr::except($plan, ['contractors', 'disciplines', 'gateway_acceptance_status', 'soas']), $hasValue)
+                || array_any($plan['soas'] ?? [], static fn (array $row) => array_any($row, $hasValue))
+                || ($plan['gateway_acceptance_status'] ?? null) === 'accepted'
+                || array_any($plan['contractors'], static fn ($row) => $row['awarded'] === 'yes'
+                    || array_any(Arr::only($row, ['name', 'bid_comparison', 'award_reason', 'proposal_file', 'inspection_report_file']), $hasValue))
+                || array_any($plan['disciplines'], static fn ($row) => $row['status'] !== 'pending' || filled($row['plan_file'])),
+        ];
+        $progress = [];
+        foreach ($sections as $id => $label) {
+            $progress[$label] = match (true) {
+                in_array($id, $entry['completed_section_ids'], true) => 'Completed',
+                $started[$id] ?? false => 'In Progress',
+                default => 'Pending',
+            };
+        }
+
+        return $progress;
+    }
+
     public static function build(array $entries, array $steps, string $filter, CarbonImmutable $today, string $search, string $region): array
     {
         $rows = collect();
         $missingCounts = ['business' => 0, 'lease' => 0, 'project' => 0, 'missing' => 0];
-        $sections = collect($steps)->where('id', '!=', 'review')->pluck('label', 'id');
+        $sections = collect($steps)->where('id', '!=', 'review')->pluck('label', 'id')->all();
 
         foreach ($entries as $entry) {
             $state = $entry['state'];
             $groups = self::FILE_GROUPS;
             $groups['project'] = self::projectFiles($state);
             $missing = array_filter(array_unique(array_merge(...array_values($groups))), fn ($key) => blank(data_get($state, $key)));
-            $done = $entry['completed_section_ids'];
             $updated = $entry['updated_iso'];
 
             $tags = ['applications', $entry['status'] === 'completed' ? 'completed' : 'incomplete'];
@@ -60,19 +99,10 @@ final class DndDashboard
                 'region' => data_get($state, 'lease.region') ?: 'Region not recorded',
                 'url' => $entry['edit_url'],
             ];
-            $progress = [];
-            foreach ($sections as $id => $label) {
-                $progress[$label] = match (true) {
-                    in_array($id, $done, true) => 'Completed',
-                    $entry['stage_id'] === $id => 'In Progress',
-                    default => 'Pending',
-                };
-            }
-
             $stamp = filled($updated) ? CarbonImmutable::parse($updated, $today->timezone)->setTimezone($today->timezone) : null;
             $rows->push($dealer + [
                 'type' => 'Dealer Application', 'subject' => $entry['company_name'], 'updated' => $stamp,
-                'progress' => $progress, 'prerequisites' => [], 'validity' => null, 'tags' => $tags,
+                'progress' => self::dealerProgress($entry, $sections), 'prerequisites' => [], 'validity' => null, 'tags' => $tags,
                 'missing_files' => array_map(self::fileLabel(...), array_unique($visibleMissing)),
             ]);
 
@@ -140,9 +170,6 @@ final class DndDashboard
         $contractors = collect(data_get($draft, 'project_plan.contractors', []))->filter(fn ($row) => filled($row['name'] ?? null));
         foreach ($contractors as $index => $contractor) {
             $files[] = "project_plan.contractors.{$index}.proposal_file";
-        }
-        if ($contractors->count() > 1) {
-            $files[] = 'project_plan.bid_comparison_file';
         }
         foreach (['mechanical', 'electrical', 'structural', 'plumbing', 'electronics'] as $discipline) {
             $prefix = "project_plan.disciplines.{$discipline}";

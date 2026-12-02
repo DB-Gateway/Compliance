@@ -21,7 +21,36 @@
 @endphp
 
 <section {{ $attributes->merge(['class' => $panelClasses]) }}>
-    @if ($title || $eyebrow || isset($header) || isset($icon) || isset($actions))
+    @if ($variant === 'dossier')
+        <div @class(['dd-completed-section-summary dossier-panel-header', 'dossier-panel-static' => ! $disclosure])>
+            <div class="dd-completed-section-heading">
+                @isset($icon)
+                    <span class="dd-completed-section-icon" aria-hidden="true">{{ $icon }}</span>
+                @endisset
+                <div class="min-w-0">
+                    <{{ $headingTag }} @if ($titleId) id="{{ $titleId }}" @endif class="dd-completed-section-title">
+                        @if ($disclosure)
+                            <button type="button" class="dossier-panel-trigger"
+                                aria-controls="{{ $disclosure }}-content" aria-expanded="{{ $initiallyOpen ? 'true' : 'false' }}"
+                                :aria-expanded="Boolean({{ $disclosureState }})"
+                                @click="{{ $disclosureState }} = !{{ $disclosureState }}">
+                                {{ $title }}
+                            </button>
+                        @else
+                            {{ $title }}
+                        @endif
+                    </{{ $headingTag }}>
+                    @if ($subtitle)<p class="ui-panel-subtitle">{{ $subtitle }}</p>@endif
+                </div>
+                @isset($actions){{ $actions }}@endisset
+            </div>
+            @if ($disclosure)
+                <span class="dd-completed-chevron" aria-hidden="true">
+                    <x-icons.chevron-down width="20" height="20" />
+                </span>
+            @endif
+        </div>
+    @elseif ($title || $eyebrow || isset($header) || isset($icon) || isset($actions))
         <div class="ui-panel-header">
             @isset($header)
                 {{ $header }}

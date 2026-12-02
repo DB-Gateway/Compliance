@@ -523,7 +523,8 @@ class GreenPrerequisiteEvaluator
         $bond = $permitsByType->get(SitePermit::TYPE_PERFORMANCE_BOND);
 
         $ratingNeeded = $required && ($dti === null || $dti->dti_star_rating === null);
-        $bondRequired = $required && $dti !== null && $dti->dti_star_rating === 5;
+        $bondLocked = $required && ($ratingNeeded || ! $dti->expiry_date || $dti->isExpired($today) || ! $dti->isAddressCleared());
+        $bondRequired = $required && ! $bondLocked && $dti->dti_star_rating === 5;
 
         return [
             'required' => $required,
@@ -543,10 +544,10 @@ class GreenPrerequisiteEvaluator
                 'required' => $bondRequired,
                 'rating_needed' => $ratingNeeded,
                 'permit' => $bond,
-                'status' => $ratingNeeded
-                    ? 'rating_needed'
+                'status' => $bondLocked
+                    ? 'locked'
                     : $this->simpleExpiryStatus($bondRequired, $bond, $today),
-                'expiring_soon' => $bond !== null && $bond->isExpiringWithinMonths(2, $today),
+                'expiring_soon' => $bondRequired && $bond !== null && $bond->isExpiringWithinMonths(2, $today),
             ],
         ];
     }

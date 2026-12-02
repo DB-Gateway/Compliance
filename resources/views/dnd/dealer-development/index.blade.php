@@ -6,11 +6,6 @@
         'Stage' => $stageOptions[$filters['stage']] ?? null,
         'Status' => $statusOptions[$filters['status']] ?? null,
     ];
-
-    $statusBadgeVariant = [
-        'incomplete' => 'in-progress',
-        'completed' => 'resolved',
-    ];
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
@@ -99,7 +94,7 @@
             </x-ui.panel>
 
             {{-- Existing Dealer Development Table --}}
-            <x-ui.table caption="Existing dealer development records" class="dd-entries-table">
+            <x-ui.table caption="Existing dealer development records" class="dd-entries-table workflow-activity">
                 <x-slot:toolbar>
                     <div class="dd-table-header-bar">
                         <div class="dd-table-header-title-wrap">
@@ -125,23 +120,19 @@
                     <tr>
                         <th scope="col">Reference</th>
                         <th scope="col">Dealer &amp; Company</th>
-                        <th scope="col">Current Stage</th>
                         <th scope="col">Completion</th>
-                        <th scope="col">Status</th>
                         <th scope="col">Last Updated</th>
-                        <th scope="col" class="dd-col-actions">Actions</th>
+                        <th scope="col" class="branch-progress-column">Dealer Development Progress</th>
                     </tr>
                 </x-slot:head>
 
                 @foreach ($entries as $entry)
                     @php
-                        $badgeVariant = $statusBadgeVariant[$entry['status']] ?? 'neutral';
-                        $statusLabel = $statusOptions[$entry['status']] ?? ucfirst(str_replace('_', ' ', $entry['status']));
                         $rowUrl = $entry['edit_url'] ?? route('dnd.dealer-development.create');
                     @endphp
-                    <tr class="dd-clickable-row" data-row-href="{{ $rowUrl }}" tabindex="0">
+                    <tr class="dd-clickable-row" data-row-href="{{ $rowUrl }}">
                         <td data-label="Reference" class="dd-ref-col">
-                            <span class="ui-table-ref">{{ $entry['reference'] }}</span>
+                            <a class="ui-table-ref" href="{{ $rowUrl }}">{{ $entry['reference'] }}</a>
                             @if ($entry['is_session_draft'])
                                 <span class="dd-session-tag">Current Draft</span>
                             @endif
@@ -152,10 +143,6 @@
                                 <span class="dd-dealer-name">{{ $entry['dealer_name'] }}</span>
                                 <span class="dd-dealer-company" title="{{ $entry['company_name'] }}">{{ $entry['company_name'] }}</span>
                             </div>
-                        </td>
-
-                        <td data-label="Current Stage">
-                            <span class="dd-stage-label">{{ $entry['stage_label'] }}</span>
                         </td>
 
                         <td data-label="Completion">
@@ -173,12 +160,6 @@
                             </div>
                         </td>
 
-                        <td data-label="Status">
-                            <x-ui.badge :variant="$badgeVariant" size="sm" :dot="true">
-                                {{ $statusLabel }}
-                            </x-ui.badge>
-                        </td>
-
                         <td data-label="Last Updated">
                             <div class="dd-updated-cell">
                                 <span>{{ $entry['updated_at'] }}</span>
@@ -186,14 +167,11 @@
                             </div>
                         </td>
 
-                        <td data-label="Actions" class="dd-col-actions">
-                            <x-ui.button
-                                :href="$rowUrl"
-                                variant="{{ $entry['is_session_draft'] ? 'primary' : 'secondary' }}"
-                                size="sm"
-                            >
-                                {{ $entry['is_session_draft'] ? 'Resume Draft' : ($entry['status'] === 'completed' ? 'View' : 'Continue') }}
-                            </x-ui.button>
+                        <td data-label="Dealer Development Progress" class="branch-progress-column">
+                            <x-ui.branch-progress
+                                :progress="\App\Support\DndDashboard::dealerProgress($entry, $progressSections)"
+                                label="Dealer Development Progress"
+                            />
                         </td>
                     </tr>
                 @endforeach

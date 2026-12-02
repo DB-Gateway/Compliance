@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\PermitsLicenses\CompanyDocumentDirectory;
 use App\Http\Requests\PermitsLicenses\ConfirmPermitAddressRequest;
 use App\Http\Requests\PermitsLicenses\IssueBusinessPermitRequest;
+use App\Http\Requests\PermitsLicenses\RecordBusinessPermitRequest;
 use App\Http\Requests\PermitsLicenses\RecordPermitCtcRequest;
 use App\Http\Requests\PermitsLicenses\RecordPermitReceiptRequest;
 use App\Http\Requests\PermitsLicenses\StartBusinessPermitRequest;
@@ -198,46 +199,13 @@ class BusinessPermitController extends Controller
     ): RedirectResponse {
         abort_unless((int) $application->site_id === (int) $site->id, 404);
 
-        $data = $request->validated();
-        $defaultDec31 = sprintf('%04d-12-31', (int) $application->permit_year);
-        $printedExpiry = filled($data['printed_expiry_date'] ?? null)
-            ? CarbonImmutable::parse((string) $data['printed_expiry_date'])->toDateString()
-            : $defaultDec31;
-
-        $printedAddress = (string) $data['printed_address'];
-        $application = DB::transaction(function () use (
-            $request, $site, $application, $data, $defaultDec31, $printedExpiry, $printedAddress, $comparator, $storage, $audit
-        ): BusinessPermitApplication {
+        $application = DB::transaction(function () use ($request, $site, $application, $comparator, $storage, $audit): BusinessPermitApplication {
             $site = Site::query()->lockForUpdate()->findOrFail($site->id);
             $application = $this->lockForTransition($application, [BusinessPermitApplication::STATUS_SUBMITTED],
                 'Only submitted applications can record an issued Business Permit.');
-            $addressComparison = $comparator->compare($site->lease_reference_address, $printedAddress);
-            $storedFile = $storage->store(
-                $request->file('permit_file'),
-                "business-permits/site-{$site->id}/app-{$application->id}"
-            );
-
-            $application->update([
-                'status' => BusinessPermitApplication::STATUS_ISSUED,
-                'issued_permit_number' => trim($data['issued_permit_number']),
-                'issued_date' => $data['issued_date'],
-                'printed_expiry_date' => $printedExpiry,
-                'confirmed_expiry_date' => $printedExpiry,
-                'expiry_override_confirmed' => $printedExpiry !== $defaultDec31 && (bool) ($data['expiry_override_confirmed'] ?? false),
-                'permit_file_path' => $storedFile['file_path'],
-                'permit_original_file_name' => $storedFile['original_file_name'],
-                'permit_file_sha256' => $storedFile['file_sha256'],
-                'printed_address' => $printedAddress,
-                'compared_reference_address' => $site->lease_reference_address,
-                'address_check_status' => $addressComparison['status'],
-                'address_check_message' => $addressComparison['message'],
-                'address_reviewed_by' => null,
-                'address_reviewed_at' => null,
-                'address_review_reason' => null,
-                'issued_by' => $request->user()->id,
-                'issued_recorded_at' => now(),
-                'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : $application->notes,
-            ]);
+            $storedFile = $storage->store($request->file('permit_file'), "business-permits/site-{$site->id}/app-{$application->id}");
+            $application->update($this->issuanceAttributes($request, $site, $application, $storedFile, $comparator));
+            $printedExpiry = $application->confirmed_expiry_date->toDateString();
 
             $audit->log(
                 $request,
@@ -254,6 +222,7 @@ class BusinessPermitController extends Controller
             return $application;
         });
 
+        $printedExpiry = $application->confirmed_expiry_date->toDateString();
         $flashType = $application->address_check_status === SitePermit::ADDRESS_MATERIAL_MISMATCH ? 'warning' : 'success';
         $flashMessage = $application->address_check_status === SitePermit::ADDRESS_MATERIAL_MISMATCH
             ? "Business Permit {$application->issued_permit_number} issued, but address discrepancy requires confirmation. Receipt and CTC may be recorded separately."
@@ -262,6 +231,111 @@ class BusinessPermitController extends Controller
         return redirect()
             ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
             ->with($flashType, $flashMessage);
+    }
+
+    private function issuanceAttributes(
+        IssueBusinessPermitRequest $request,
+        Site $site,
+        BusinessPermitApplication $application,
+        array $storedFile,
+        PermitAddressComparator $comparator
+    ): array {
+        $data = $request->validated();
+        $defaultDec31 = sprintf('%04d-12-31', $application->permit_year);
+        $printedExpiry = filled($data['printed_expiry_date'] ?? null)
+            ? CarbonImmutable::parse($data['printed_expiry_date'])->toDateString()
+            : $defaultDec31;
+        $printedAddress = $data['printed_address'] ?? null;
+        $addressComparison = $printedAddress !== null ? $comparator->compare($site->lease_reference_address, $printedAddress) : null;
+
+        return [
+            'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'issued_permit_number' => trim($data['issued_permit_number']),
+            'issued_date' => $data['issued_date'] ?? null,
+            'printed_expiry_date' => $printedExpiry,
+            'confirmed_expiry_date' => $printedExpiry,
+            'expiry_override_confirmed' => $printedExpiry !== $defaultDec31 && (bool) ($data['expiry_override_confirmed'] ?? false),
+            'permit_file_path' => $storedFile['file_path'],
+            'permit_original_file_name' => $storedFile['original_file_name'],
+            'permit_file_sha256' => $storedFile['file_sha256'],
+            'printed_address' => $printedAddress,
+            'compared_reference_address' => $addressComparison ? $site->lease_reference_address : null,
+            'address_check_status' => $addressComparison['status'] ?? SitePermit::ADDRESS_NOT_APPLICABLE,
+            'address_check_message' => $addressComparison['message'] ?? null,
+            'address_reviewed_by' => null,
+            'address_reviewed_at' => null,
+            'address_review_reason' => null,
+            'issued_by' => $request->user()->id,
+            'issued_recorded_at' => now(),
+            'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : $application->notes,
+        ];
+    }
+
+    public function record(
+        RecordBusinessPermitRequest $request,
+        Site $site,
+        GreenPrerequisiteEvaluator $evaluator,
+        PermitAddressComparator $comparator,
+        PermitComplianceStorage $storage,
+        PermitsAuditLogger $audit
+    ): RedirectResponse {
+        $data = $request->validated();
+        $year = $request->permitYear();
+        $destination = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits']);
+        $storedPaths = [];
+        try {
+            $application = DB::transaction(function () use ($request, $site, $evaluator, $storage, $comparator, $audit, $data, $year, $destination, &$storedPaths) {
+                $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+                $type = $site->businessPermitApplications()->where('permit_year', '<', $year)
+                    ->where('status', BusinessPermitApplication::STATUS_ISSUED)->exists()
+                    ? BusinessPermitApplication::TYPE_RENEWAL : BusinessPermitApplication::TYPE_NEW;
+                $check = $evaluator->evaluateForStart($site, $type);
+                if (! $check['allowed'] || $site->businessPermitApplications()->where('permit_year', $year)->exists()) {
+                    $message = $check['allowed'] ? "Use the existing Business Permit application for {$year}." : $check['message'];
+                    throw ValidationException::withMessages(['business_permit' => $message])
+                        ->errorBag('recordBusinessPermit')->redirectTo($destination);
+                }
+
+                $application = $site->businessPermitApplications()->create([
+                    'application_reference' => BusinessPermitApplication::nextReference($year),
+                    'application_type' => $type,
+                    'permit_year' => $year,
+                    'started_at' => now(),
+                    'started_by' => $request->user()->id,
+                ]);
+                $directory = "business-permits/site-{$site->id}/app-{$application->id}";
+                $permit = $storage->store($request->file('permit_file'), $directory);
+                $storedPaths[] = $permit['file_path'];
+                $attributes = $this->issuanceAttributes($request, $site, $application, $permit, $comparator);
+                $attributes['ctc_status'] = $data['ctc_status'];
+                $attributes['receipt_number'] = $data['receipt_number'] ?? null;
+                foreach (['receipt', 'ctc'] as $kind) {
+                    if ($request->hasFile($kind.'_file')) {
+                        $attachment = $storage->store($request->file($kind.'_file'), $directory.'/'.$kind);
+                        $storedPaths[] = $attachment['file_path'];
+                        $attributes[$kind.'_file_path'] = $attachment['file_path'];
+                        $attributes[$kind.'_original_file_name'] = $attachment['original_file_name'];
+                        $attributes[$kind.'_recorded_at'] = now();
+                    }
+                }
+                $application->update($attributes);
+                $audit->log($request, $application, 'business_permit_issued',
+                    "Recorded Business Permit {$application->issued_permit_number} for {$site->operating_name}.",
+                    null, [
+                        ...$application->only(['application_reference', 'issued_permit_number', 'confirmed_expiry_date', 'address_check_status', 'permit_file_sha256', 'receipt_number', 'ctc_status']),
+                        'checklist_snapshot' => $evaluator->buildSubmissionSnapshot($site, $check['evaluation']),
+                    ]);
+
+                return $application;
+            });
+        } catch (\Throwable $error) {
+            foreach ($storedPaths as $path) {
+                $storage->deleteStored($path);
+            }
+            throw $error;
+        }
+
+        return redirect($destination)->with('success', "Business Permit {$application->issued_permit_number} recorded.");
     }
 
     private function lockForTransition(BusinessPermitApplication $application, array $allowedStatuses, string $message): BusinessPermitApplication

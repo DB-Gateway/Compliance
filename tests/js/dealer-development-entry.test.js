@@ -19,6 +19,55 @@ function newEntry() {
     });
 }
 
+test('SOA rows total the paid and outstanding amounts including partial payments', () => {
+    const entry = newEntry();
+    entry.projectPlan.soas[0].amount = '500000';
+    entry.projectPlan.soas[0].paid = '500000';
+    for (const amount of ['600000', '700000', '800000', '900000']) {
+        entry.addSoa();
+        entry.projectPlan.soas.at(-1).amount = amount;
+    }
+    assert.deepEqual(entry.soaTotals, { paid: 500000, outstanding: 3000000 });
+    entry.projectPlan.soas[1].paid = '1000.01';
+    assert.equal(entry.soaOutstanding(entry.projectPlan.soas[1]), 598999.99);
+    assert.deepEqual(entry.soaTotals, { paid: 501000.01, outstanding: 2998999.99 });
+});
+
+test('section navigation scrolls below the sticky stepper before opening the panel', async (context) => {
+    const entry = newEntry();
+    const previousWindow = globalThis.window;
+    const previousFrame = globalThis.requestAnimationFrame;
+    const frames = [];
+    globalThis.requestAnimationFrame = callback => frames.push(callback);
+    globalThis.window = {
+        matchMedia: () => ({ matches: false }), scrollY: 10, innerHeight: 800,
+        scrollTo: context.mock.fn(() => assert.equal(entry.openSections.documents, false)),
+    };
+    context.after(() => { globalThis.window = previousWindow; globalThis.requestAnimationFrame = previousFrame; });
+    const transition = Promise.withResolvers();
+    const panel = { getBoundingClientRect: () => ({ top: 400 }), querySelector: () => null };
+    entry.$nextTick = () => Promise.resolve();
+    entry.$root = {
+        style: {}, getBoundingClientRect: () => ({ top: 0 }),
+        querySelectorAll: () => [{ getAnimations: () => [{ finished: transition.promise }] }],
+    };
+    entry.$refs = { stickyStepperWrap: { getBoundingClientRect: () => ({ height: 184 }) } };
+    entry.openSections = { documents: false };
+
+    const alignment = entry.alignSectionBelowStepper(panel, 'documents');
+    await Promise.resolve();
+    assert.equal(frames.length, 0);
+    transition.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    frames.shift()(performance.now() + 100);
+    assert.equal(entry.openSections.documents, false);
+    frames.shift()(performance.now() + 301);
+    await alignment;
+    assert.deepEqual(window.scrollTo.mock.calls.at(-1).arguments, [{ behavior: 'instant', top: 218 }]);
+    assert.equal(entry.openSections.documents, true);
+    assert.equal(entry.$root.style.minHeight, '');
+});
+
 test('Save and Continue confirms saved progress without closing or navigating away from the current panel', async (context) => {
     const entry = newEntry();
     entry.activeStepId = 'documents';
@@ -157,21 +206,31 @@ test('project plan uploads can be saved before Gateway acceptance is complete', 
         entry.onDisciplineFileSelected(key, { target: { id: `pp_discipline_${key}_file`, files: [file] } });
     }
     assert.deepEqual(entry.missingEngineeringPlans, []);
-    assert.equal(entry.hasGatewayAcceptanceEvidence, false);
+    assert.equal(entry.isGatewayAccepted, false);
     assert.equal(entry.validateProjectPlan(), true);
+
+    entry.projectPlan.gateway_acceptance_status = 'accepted';
+    entry.onGatewayAcceptanceChange('accepted');
+    assert.equal(entry.isGatewayAccepted, true);
+    assert.ok(entry.remainingProjectPlanMilestones.includes('Upload the Certificate of Completion.'));
 
     const certificate = new File(['certificate'], 'certificate.pdf', { type: 'application/pdf' });
     entry.onProjectPlanFileSelected('certificate_of_completion_file', {
         target: { id: 'pp_certificate_of_completion_input', files: [certificate] },
     });
     assert.equal(entry.isDirty, true);
-    assert.equal(entry.hasGatewayAcceptanceEvidence, true);
+    assert.ok(!entry.remainingProjectPlanMilestones.includes('Upload the Certificate of Completion.'));
 
     entry.clearDisciplineFile('mechanical', 'pp_discipline_mechanical_file');
-    assert.equal(entry.hasGatewayAcceptanceEvidence, false);
     assert.deepEqual(entry.missingEngineeringPlans, ['mechanical']);
     entry.projectPlan.disciplines.mechanical.status = 'not_applicable';
-    assert.equal(entry.hasGatewayAcceptanceEvidence, true);
+    assert.deepEqual(entry.missingEngineeringPlans, []);
+
+    entry.projectPlan.gateway_acceptance_status = 'pending';
+    entry.onGatewayAcceptanceChange('pending');
+    assert.equal(entry.isGatewayAccepted, false);
+    assert.equal(entry.projectPlan.certificate_of_completion_file, '');
+    assert.equal(entry.uploadedFileRegistry.pp_certificate_of_completion_input, undefined);
 });
 
 test('removing a bidder moves pending and saved file previews with the remaining bidder', () => {

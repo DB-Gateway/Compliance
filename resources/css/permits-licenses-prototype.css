@@ -59,6 +59,11 @@
         font-weight: 600;
     }
     .permit-stepper .ui-sticky-stepper-btn.is-pending { border-color: var(--ui-border); }
+    .permit-stepper .ui-sticky-stepper-btn.is-optional {
+        background-color: #f0f1f3;
+        border-color: #d5d7dc;
+        color: #525860;
+    }
     .permit-stepper .ui-sticky-stepper-btn:focus-visible { outline-offset: -2px; }
     .permit-stepper .ui-sticky-stepper-icon,
     .permit-stepper .ui-sticky-stepper-icon svg { width: 14px; height: 14px; }
@@ -186,6 +191,8 @@
             animation: none;
         }
     }
+
+    .pl-part-toast[data-permit-validation] { animation: none; grid-column: 1 / -1; }
 
     .pl-part-toast-main {
         display: flex;

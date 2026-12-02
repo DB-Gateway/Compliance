@@ -27,7 +27,7 @@ class PermitAddressComparator
             ->lockForUpdate()->get();
 
         foreach ($checked->toBase()->concat($issued) as $permit) {
-            if ($permit->compared_reference_address !== $site->lease_reference_address) {
+            if (filled($permit->printed_address) && $permit->compared_reference_address !== $site->lease_reference_address) {
                 $permit->update($this->recheckAttributes($site->lease_reference_address, $permit->printed_address));
             }
         }

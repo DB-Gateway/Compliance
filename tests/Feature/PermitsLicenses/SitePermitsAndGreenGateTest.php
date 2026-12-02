@@ -161,7 +161,16 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->assertSame('undecided', $eval2['items'][SitePermit::TYPE_BUILDING_INSPECTION]['status']);
         $this->assertTrue($eval2['dti_renewal']['required']);
         $this->assertTrue($eval2['dti_renewal']['rating_needed']);
-        $this->assertSame('rating_needed', $eval2['dti_renewal']['performance_bond']['status']);
+        $this->assertSame('locked', $eval2['dti_renewal']['performance_bond']['status']);
+
+        $this->actingAs($permitsUser)->get(route('permits-licenses.sites.show', ['site' => $renovationWorkshop, 'tab' => 'permits']))
+            ->assertOk()->assertSee('Locked until DTI is complete')->assertDontSee('id="permit-number-performance_bond"', false);
+        $this->post(route('permits-licenses.sites.permits.store', $renovationWorkshop), [
+            'permit_type' => SitePermit::TYPE_PERFORMANCE_BOND,
+            'permit_number' => 'BOND-01',
+            'expiry_date' => now()->addYear()->toDateString(),
+            'permit_file' => UploadedFile::fake()->create('bond.pdf', 10, 'application/pdf'),
+        ])->assertSessionHasErrors('permit_type', null, 'uploadSitePermit');
 
         // Upload 5-star DTI permit -> Performance Bond becomes required (missing) while outside green gate
         $this->actingAs($permitsUser)

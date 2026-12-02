@@ -258,16 +258,17 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertViewHas('lackingSupportingDocKeys', [])
             ->assertDontSee('data-lacking-upload=', false);
 
-        // Clicking dealer now that supporting docs are complete auto-opens Permits tab on first lacking permit section (BFP)
+        // Clicking dealer now that supporting docs are complete auto-opens Permits tab on the Business Permit checklist
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', $site))
             ->assertOk()
             ->assertViewHas('activeTab', 'permits')
-            ->assertViewHas('initialOpenPermitSection', 'bfp')
-            ->assertViewHas('autoScrollLackingPermit', true)
-            ->assertSee('aria-controls="bfp-content" aria-expanded="true"', false)
+            ->assertViewHas('initialOpenPermitSection', 'business-permit')
+            ->assertViewHas('autoScrollLackingPermit', false)
+            ->assertSee('aria-controls="business-permit-content" aria-expanded="true"', false)
             ->assertSee('class="pl-part-toast"', false)
-            ->assertSee('Upload BFP / FSIC below to complete this requirement.')
+            ->assertSee('<template x-ref="validationToast">', false)
+            ->assertDontSee('lackingToastOpen', false)
             ->assertSee('data-lacking-upload="bfp_fsic"', false);
 
         // DND edit page now sees the 3 uploaded corporate documents for that company
@@ -322,7 +323,7 @@ class SitePermitsSplitViewTest extends TestCase
         $this->assertDatabaseCount('corporate_documents', 0);
     }
 
-    public function test_permits_tab_renders_before_layout_business_permit_sections_and_inline_uploads(): void
+    public function test_permits_tab_opens_the_business_permit_checklist_first_and_keeps_inline_uploads(): void
     {
         Storage::fake('local');
         $dnd = User::factory()->dnd()->create();
@@ -334,12 +335,14 @@ class SitePermitsSplitViewTest extends TestCase
 
         [, $site] = $this->createDndSiteWithFiles($dnd, $company);
 
-        // Permits tab renders before-layout Business Permit Requirements stepper & sections and auto-opens first lacking section (BFP)
+        // All permit panels remain accessible while the Business Permit form is locked.
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
             ->assertOk()
             ->assertSee('Business Permit Requirements')
-            ->assertSee('Prerequisites')
+            ->assertSeeInOrder(['id="section-business-permit"', 'Business Permit checklist', 'id="section-bfp"'], false)
+            ->assertDontSee('id="section-prerequisites"', false)
+            ->assertDontSee('id="bp-package-number"', false)
             ->assertSee('BFP / FSIC (Fire Safety Inspection Certificate)')
             ->assertSee('Sanitary Permit')
             ->assertSee('Building Inspection Certificate')
@@ -351,9 +354,13 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertSee('lipa-lease.pdf')
             ->assertSee('Upload BFP / FSIC')
             ->assertSee('Upload DTI Permit')
-            ->assertSee('aria-controls="bfp-content" aria-expanded="true"', false)
+            ->assertSee('data-checklist-target="permit-item-bfp_fsic"', false)
+            ->assertSee('data-checklist-target="permit-item-pco_denr_accreditation"', false)
+            ->assertDontSee('data-checklist-target="permit-item-lease_contract"', false)
+            ->assertSee('aria-controls="business-permit-content" aria-expanded="true"', false)
             ->assertSee('class="pl-part-toast"', false)
-            ->assertSee('Upload BFP / FSIC below to complete this requirement.')
+            ->assertSee('<template x-ref="validationToast">', false)
+            ->assertDontSee('lackingToastOpen', false)
             ->assertSee('data-lacking-upload="bfp_fsic"', false);
 
         // Inline upload of BFP FSIC persists and redirects back to the BFP section on the Permits tab
@@ -362,7 +369,6 @@ class SitePermitsSplitViewTest extends TestCase
                 'permit_type' => SitePermit::TYPE_BFP_FSIC,
                 'permit_number' => 'FSIC-LIPA-2026-01',
                 'expiry_date' => now('Asia/Manila')->addMonths(9)->toDateString(),
-                'printed_address' => 'Km. 72 Laurel Hwy, Brgy. Marawoy, Lipa City 4217',
                 'permit_file' => UploadedFile::fake()->createWithContent('bfp-fsic.pdf', "%PDF-1.4\nFSIC\n%%EOF"),
             ])
             ->assertSessionHasNoErrors()
@@ -372,7 +378,7 @@ class SitePermitsSplitViewTest extends TestCase
                 'section' => 'bfp',
             ]));
 
-        // After BFP is uploaded, BFP is no longer marked lacking, and reopening Permits tab auto-opens the next lacking section (Sanitary)
+        // Explicit upload links open BFP. Reopening Permits returns to the checklist.
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits', 'section' => 'bfp']))
             ->assertOk()
@@ -384,8 +390,8 @@ class SitePermitsSplitViewTest extends TestCase
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
             ->assertOk()
-            ->assertViewHas('initialOpenPermitSection', 'sanitary')
-            ->assertSee('aria-controls="sanitary-content" aria-expanded="true"', false)
+            ->assertViewHas('initialOpenPermitSection', 'business-permit')
+            ->assertSee('aria-controls="business-permit-content" aria-expanded="true"', false)
             ->assertSee('data-lacking-upload="sanitary_permit"', false);
     }
 }

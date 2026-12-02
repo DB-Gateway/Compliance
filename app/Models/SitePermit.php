@@ -216,7 +216,7 @@ class SitePermit extends Model
 
     public function isAddressCleared(): bool
     {
-        if (! $this->requiresAddressCheck()) {
+        if (! $this->requiresAddressCheck() || ($this->address_check_status === self::ADDRESS_NOT_APPLICABLE && blank($this->printed_address))) {
             return true;
         }
 

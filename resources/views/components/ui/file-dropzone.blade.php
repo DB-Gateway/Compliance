@@ -16,6 +16,7 @@
     'onPreview' => null,
     'fileError' => null,
     'readonly' => false,
+    'required' => false,
     'name' => null,
 ])
 
@@ -32,7 +33,7 @@
         <label @class(['dd-dropzone', 'is-compact' => $compact]) @if ($indexed) :for="{{ $inputId }}" @else for="{{ $id }}" @endif
                @if ($replaceable) x-show="!({{ $model }})" @endif :class="{ 'has-file': Boolean({{ $model }}) }"
                @if ($fileError) :style="({{ $fileError }}) ? { borderColor: 'var(--ui-crimson-500)' } : {}" @endif>
-            <input @if ($indexed) :id="{{ $inputId }}" @else id="{{ $id }}" @endif @if ($name) name="{{ $name }}" @endif type="file" class="dd-dropzone-input" accept="{{ $accept }}"
+            <input @if ($indexed) :id="{{ $inputId }}" @else id="{{ $id }}" @endif @if ($name) name="{{ $name }}" @endif type="file" @required($required) class="dd-dropzone-input" accept="{{ $accept }}"
                    @if ($indexed)
                        :aria-labelledby="{{ $inputId }} + '-title'" :aria-describedby="{{ $inputId }} + '-hint'"
                    @else

@@ -26,6 +26,16 @@ Introduces the **Permits & Licenses** team account role (`permits_licenses`), re
 
 ## Workflow & State Transitions
 
+### Permits tab
+
+Selecting a document in the Business Permit checklist opens its permit section and scrolls to that document. DND handoff documents keep their actions in the checklist.
+
+Performance Bond uploads unlock for a current, address-cleared DTI permit with a valid expiry and a 5-star rating. While waiting for DTI, the bond shows a neutral locked status.
+
+Site permit entry and Business Permit issuance omit the issue date and printed address. New entries may leave both empty. Direct Business Permit recording uses the validity year, defaulting to the current Manila year. The Business Permit checklist owns applicability changes.
+
+The Permits tab opens with Business Permit. Its checklist includes all applicable DND and licensing prerequisites. The checklist groups fixed and adjustable requirements. A single click marks an eligible document optional or restores it to required. The decision records the actor and the checklist action in the audit history. A ready checklist unlocks direct recording of an issued permit with its number, permit file, validity date (December 31 by default), optional receipt number and matching file, and CTC secured Yes/No with evidence required for Yes. Existing applications retain their submission, correction, and issuance workflow.
+
 ### 1. Site Origin & Baseline Document Ownership
 - On DND proposal sites, the checklist uses the files linked in Dealer Development for the lease contract, tax declaration, RPT document, building permit and occupancy permit. The files must exist in private storage. A recorded lease end date determines its last valid day. An existing current site permit takes precedence for that item. Submission preserves the exact DND file ID, filename, storage path and SHA-256 digest. Permits officers have read access to these baseline files.
 - Changing the lease reference address in either workspace rechecks current address-checked permits and issued Business Permits. A reviewer who opened the comparison before an address change must review the new reference.

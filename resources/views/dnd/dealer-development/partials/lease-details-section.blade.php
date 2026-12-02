@@ -2,7 +2,7 @@
     $readOnlyDnd = (bool) ($readOnlyDnd ?? false);
 @endphp
 
-<x-ui.panel
+<x-ui.panel :variant="$sectionPanelVariant ?? 'default'"
     id="section-lease-details"
     data-dd-section="lease-details"
     disclosure="lease-details"
@@ -34,11 +34,7 @@
 
     <div class="dd-parts-stack dd-lease-layout">
         {{-- Primary Property Documents --}}
-        <section class="dd-part" aria-labelledby="lease-primary-docs-heading">
-            <div class="dd-part-head">
-                <h3 id="lease-primary-docs-heading" class="dd-part-title">Primary Property Documents</h3>
-            </div>
-
+        <section class="dd-part" aria-label="Primary Property Documents">
             <div class="dd-lease-doc-grid">
                 @foreach ([
                     [
@@ -97,7 +93,7 @@
         <section class="dd-part" aria-labelledby="lease-site-details-heading">
             <h3 id="lease-site-details-heading" class="dd-part-title">Site Location</h3>
 
-            <div class="dd-form-grid">
+            <div class="dd-form-grid dd-site-location-fields">
                 <div class="ui-field">
                     <label for="lease_site_address" class="ui-field-label">
                         <span>Physical Site Address</span>

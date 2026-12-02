@@ -18,6 +18,93 @@ class BusinessPermitLifecycleTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_checklist_unlocks_recording_and_rechecks_documents_when_saving(): void
+    {
+        $user = User::factory()->permitsLicenses()->create();
+        $site = $this->createReadySite($user);
+        $show = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']);
+        $record = route('permits-licenses.sites.business-permits.record', $site);
+        $this->actingAs($user)->get($show)->assertOk()
+            ->assertSee('id="bp-package-number"', false)
+            ->assertSee('Certified true copy (CTC) secured?');
+
+        $pdf = fn ($name) => UploadedFile::fake()->createWithContent($name, "%PDF-1.4\nPermit\n%%EOF");
+        $data = [
+            'issued_permit_number' => 'BUS-1638',
+            'issued_date' => '2026-03-24',
+            'printed_address' => $site->lease_reference_address,
+            'permit_file' => $pdf('permit.pdf'),
+            'receipt_number' => 'OR-628',
+            'receipt_file' => $pdf('receipt.pdf'),
+            'ctc_status' => 'obtained',
+            'ctc_file' => $pdf('copy.pdf'),
+        ];
+        $this->actingAs(User::factory()->dnd()->create())->post($record, $data)->assertForbidden();
+        $this->actingAs($user);
+        $bfp = $site->currentPermits()->where('permit_type', SitePermit::TYPE_BFP_FSIC)->firstOrFail();
+        $bfp->update(['expiry_date' => now()->subDay()]);
+        $this->post($record, $data)->assertSessionHasErrors('business_permit', null, 'recordBusinessPermit');
+        $this->assertDatabaseCount('business_permit_applications', 0);
+        $this->assertEmpty(Storage::disk('local')->allFiles());
+
+        $bfp->update(['expiry_date' => now()->addMonth()]);
+        $this->post($record, [...$data, 'ctc_file' => null, 'receipt_file' => null])
+            ->assertSessionHasErrors(['ctc_file', 'receipt_file'], null, 'recordBusinessPermit');
+        $this->post($record, $data)->assertSessionHasNoErrors();
+        $application = $site->businessPermitApplications()->sole();
+        $this->assertTrue($application->isIssued());
+        $this->assertTrue($application->hasReceipt());
+        $this->assertTrue($application->hasCtc());
+        $this->assertSame('2026-12-31', $application->confirmed_expiry_date->toDateString());
+        foreach ([$application->permit_file_path, $application->receipt_file_path, $application->ctc_file_path] as $path) {
+            Storage::disk('local')->assertExists($path);
+        }
+        $this->post($record, $data)->assertSessionHasErrors('business_permit', null, 'recordBusinessPermit');
+        $this->assertCount(3, Storage::disk('local')->allFiles());
+        $this->get($show)->assertOk()->assertSee('BUS-1638')->assertSee('OR-628');
+    }
+
+    public function test_direct_recording_accepts_a_confirmed_printed_date_and_pending_receipt_and_ctc(): void
+    {
+        $user = User::factory()->permitsLicenses()->create();
+        $site = $this->createReadySite($user);
+        $record = route('permits-licenses.sites.business-permits.record', $site);
+        $data = [
+            'issued_permit_number' => 'BUS-924',
+            'printed_expiry_date' => '2027-03-14',
+            'permit_file' => UploadedFile::fake()->createWithContent('permit.pdf', "%PDF-1.4\nPermit\n%%EOF"),
+            'ctc_status' => 'pending',
+        ];
+        $this->actingAs($user)->post($record, $data)->assertSessionHasErrors('expiry_override_confirmed', null, 'recordBusinessPermit');
+        $this->post($record, [...$data, 'expiry_override_confirmed' => '1'])->assertSessionHasNoErrors();
+        $application = $site->businessPermitApplications()->sole();
+        $this->assertSame('2027-03-14', $application->confirmed_expiry_date->toDateString());
+        $this->assertNull($application->issued_date);
+        $this->assertNull($application->printed_address);
+        $this->assertSame(2027, $application->permit_year);
+        $this->assertTrue($application->expiry_override_confirmed);
+        $this->assertFalse($application->hasReceipt());
+        $this->assertFalse($application->hasCtc());
+    }
+
+    public function test_optional_document_can_unlock_the_form_and_be_made_required_again(): void
+    {
+        $user = User::factory()->permitsLicenses()->create();
+        $site = $this->createReadySite($user);
+        $site->permits()->where('permit_type', SitePermit::TYPE_SANITARY_PERMIT)->delete();
+        $show = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits', 'section' => 'business-permit']);
+        $update = route('permits-licenses.sites.prerequisites.update', [$site, SitePermit::TYPE_SANITARY_PERMIT]);
+        $optional = ['applicability' => 'not_applicable', 'not_applicable_reason' => 'The LGU waived this document.', 'return_section' => 'business-permit'];
+        $this->actingAs($user)->get($show)->assertDontSee('id="bp-package-number"', false);
+        $this->put(route('permits-licenses.sites.prerequisites.update', [$site, SitePermit::TYPE_BFP_FSIC]), $optional)
+            ->assertSessionHasErrors('applicability');
+        $this->put($update, $optional)->assertSessionHasNoErrors()->assertRedirect($show);
+        $this->get($show)->assertOk()->assertSee('Set as required')->assertSee('id="bp-package-number"', false);
+        $this->put($update, ['applicability' => 'applicable', 'return_section' => 'business-permit'])
+            ->assertSessionHasNoErrors()->assertRedirect($show);
+        $this->get($show)->assertDontSee('id="bp-package-number"', false);
+    }
+
     public function test_expiring_business_permit_appears_in_dashboard_and_filtered_sites(): void
     {
         $user = User::factory()->permitsLicenses()->create();

@@ -1,5 +1,6 @@
 @php
     $readOnlyDnd = true;
+    $sectionPanelVariant = 'dossier';
     $steps = $dndSupportingData['steps'];
     $initialCompletedCount = $dndSupportingData['initialCompletedCount'];
     $initialCompletion = $dndSupportingData['initialCompletion'];
@@ -66,7 +67,7 @@
 
     <div class="dd-sections">
         {{-- Section 1: Dealer Information (Read-only DND Record) --}}
-        <x-ui.panel
+        <x-ui.panel variant="dossier"
             id="section-dealer-information"
             data-dd-section="dealer-information"
             disclosure="dealer-information"

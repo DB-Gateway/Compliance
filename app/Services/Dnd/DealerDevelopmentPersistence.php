@@ -275,6 +275,19 @@ final class DealerDevelopmentPersistence
             );
 
             $existingPlan = $site->projectPlan;
+            $soas = [];
+            foreach ($projectPlanData['soas'] ?? [] as $index => $row) {
+                $statement = [
+                    'date' => $row['date'] ?? '',
+                    'amount' => (string) ($row['amount'] ?? ''),
+                    'paid' => (string) ($row['paid'] ?? ''),
+                ];
+                foreach (['statement', 'voucher'] as $slot) {
+                    $statement[$slot.'_id'] = $storedFiles["pp_soa_{$slot}_{$index}"]->id
+                        ?? (filled($row[$slot] ?? null) ? ($existingPlan?->soas[$index][$slot.'_id'] ?? null) : null);
+                }
+                $soas[] = $statement;
+            }
             $disciplines = [];
             foreach ($projectPlanData['disciplines'] ?? [] as $key => $row) {
                 $existingDisc = $existingPlan?->disciplines[$key] ?? [];
@@ -313,6 +326,7 @@ final class DealerDevelopmentPersistence
                     'certificate_of_completion_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'pp_certificate_of_completion_input', $projectPlanData['certificate_of_completion_file'] ?? '', $existingPlan?->certificate_of_completion_file_id),
                     'gateway_acceptance_status' => $this->nullIfEmpty($projectPlanData['gateway_acceptance_status'] ?? 'pending'),
                     'disciplines' => $disciplines,
+                    'soas' => $soas,
                 ]
             );
 
@@ -324,6 +338,7 @@ final class DealerDevelopmentPersistence
                     'sort_order' => $idx,
                     'name' => $this->nullIfEmpty($row['name'] ?? ''),
                     'awarded' => ($row['awarded'] ?? 'no') === 'yes',
+                    'bid_comparison' => $this->nullIfEmpty((string) ($row['bid_comparison'] ?? '')),
                     'award_reason' => $this->nullIfEmpty($row['award_reason'] ?? ''),
                     'proposal_file_id' => $this->resolveFileId($site, $user, $storedFiles, "pp_contractor_proposal_{$idx}", $row['proposal_file'] ?? '', $bidder->proposal_file_id),
                     'inspection_report_file_id' => $this->resolveFileId($site, $user, $storedFiles, "pp_contractor_inspection_{$idx}", $row['inspection_report_file'] ?? '', $bidder->inspection_report_file_id),
@@ -412,6 +427,7 @@ final class DealerDevelopmentPersistence
             'id' => $c->id,
             'name' => (string) ($c->name ?? ''),
             'awarded' => $c->awarded ? 'yes' : 'no',
+            'bid_comparison' => (string) ($c->bid_comparison ?? ''),
             'award_reason' => (string) ($c->award_reason ?? ''),
             'proposal_file' => $fileName($c->proposal_file_id),
             'inspection_report_file' => $fileName($c->inspection_report_file_id),
@@ -427,6 +443,11 @@ final class DealerDevelopmentPersistence
         }
 
         $projectPlanState = array_replace(DealerDevelopmentController::defaultProjectPlanState(), $projectPlan ? [
+            'soas' => array_map(fn (array $row) => [
+                'date' => $row['date'], 'amount' => $row['amount'], 'paid' => $row['paid'],
+                'statement' => $uploadedFileName($row['statement_id']),
+                'voucher' => $uploadedFileName($row['voucher_id']),
+            ], $projectPlan->soas ?? []),
             'project_type' => (string) ($projectPlan->project_type ?? ''),
             'project_status' => (string) ($projectPlan->project_status ?? ''),
             'start_date' => $projectPlan->start_date?->toDateString() ?? '',
@@ -449,6 +470,7 @@ final class DealerDevelopmentPersistence
             'occupancy_permit_date' => $projectPlan->occupancy_permit_date?->toDateString() ?? '',
             'occupancy_permit_file' => $fileName($projectPlan->occupancy_permit_file_id),
             'disciplines' => $disciplines,
+            'gateway_acceptance_status' => $projectPlan->gateway_acceptance_status ?? 'pending',
             'certificate_of_completion_file' => $uploadedFileName($projectPlan->certificate_of_completion_file_id),
         ] : []);
 
@@ -464,7 +486,7 @@ final class DealerDevelopmentPersistence
             'remarks' => (string) ($application->remarks ?? ''),
             'documents' => $documents,
             'lease' => $leaseState,
-            'project_plan' => DealerDevelopmentController::withAutomaticGatewayAcceptance($projectPlanState),
+            'project_plan' => DealerDevelopmentController::withEngineeringPlanStatuses($projectPlanState),
             'status' => $application->status,
             'saved_at' => $application->updated_at?->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->format('g:i A'),
         ];
@@ -501,6 +523,12 @@ final class DealerDevelopmentPersistence
         foreach ($plan?->contractors ?? [] as $idx => $contractor) {
             $pairs["pp_contractor_proposal_{$idx}"] = $contractor->proposal_file_id;
             $pairs["pp_contractor_inspection_{$idx}"] = $contractor->inspection_report_file_id;
+        }
+
+        foreach ($plan?->soas ?? [] as $index => $row) {
+            foreach (['statement', 'voucher'] as $slot) {
+                $pairs["pp_soa_{$slot}_{$index}"] = $row[$slot.'_id'];
+            }
         }
 
         foreach ($plan?->disciplines ?? [] as $key => $row) {

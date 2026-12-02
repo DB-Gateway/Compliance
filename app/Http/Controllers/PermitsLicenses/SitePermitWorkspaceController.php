@@ -31,6 +31,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
@@ -238,7 +239,7 @@ class SitePermitWorkspaceController extends Controller
             'dndSupportingData' => $dndSupportingData,
             'permitSteps' => $permitsLayout['steps'],
             'permitSections' => $permitsLayout['sections'],
-            'dndPrerequisites' => $permitsLayout['dndPrerequisites'],
+            'businessPrerequisites' => $permitsLayout['businessPrerequisites'],
             'initialOpenPermitSection' => $permitsLayout['initialOpenSection'],
             'lackingPermitSectionIds' => $permitsLayout['lackingSectionIds'],
             'lackingPermitItemKeys' => $permitsLayout['lackingItemKeys'],
@@ -311,6 +312,7 @@ class SitePermitWorkspaceController extends Controller
         $data = $request->validated();
 
         DB::transaction(function () use ($request, $site, $prerequisiteKey, $data, $audit): void {
+            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
             $existing = SitePrerequisiteDecision::query()
                 ->where('site_id', $site->id)
                 ->where('prerequisite_key', $prerequisiteKey)
@@ -349,7 +351,7 @@ class SitePermitWorkspaceController extends Controller
             ->route('permits-licenses.sites.show', [
                 'site' => $site,
                 'tab' => 'permits',
-                'section' => $this->sectionForPermitType($prerequisiteKey),
+                'section' => $request->input('return_section') === 'business-permit' ? 'business-permit' : $this->sectionForPermitType($prerequisiteKey),
             ])
             ->with('success', (SitePermit::TYPES[$prerequisiteKey] ?? $prerequisiteKey).' applicability updated.');
     }
@@ -359,6 +361,7 @@ class SitePermitWorkspaceController extends Controller
         Site $site,
         PermitAddressComparator $comparator,
         PermitComplianceStorage $storage,
+        GreenPrerequisiteEvaluator $evaluator,
         PermitsAuditLogger $audit
     ): RedirectResponse {
         $data = $request->validated();
@@ -366,7 +369,7 @@ class SitePermitWorkspaceController extends Controller
         $requiresAddress = in_array($permitType, SitePermit::ADDRESS_CHECKED_TYPES, true);
         $isBir = $permitType === SitePermit::TYPE_BIR_REGISTRATION_OCN;
 
-        $printedAddress = $requiresAddress ? (string) ($data['printed_address'] ?? '') : null;
+        $printedAddress = $requiresAddress ? ($data['printed_address'] ?? null) : null;
 
         $storedFile = $storage->store(
             $request->file('permit_file'),
@@ -383,9 +386,14 @@ class SitePermitWorkspaceController extends Controller
             $printedAddress,
             $comparator,
             $storedFile,
+            $evaluator,
             $audit
         ): SitePermit {
             $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            if ($permitType === SitePermit::TYPE_PERFORMANCE_BOND && ! $evaluator->evaluate($site)['dti_renewal']['performance_bond']['required']) {
+                throw ValidationException::withMessages(['permit_type' => 'A completed, valid 5-star DTI permit is required to upload a Performance Bond.'])
+                    ->errorBag('uploadSitePermit');
+            }
             $addressComparison = $printedAddress !== null
                 ? $comparator->compare($site->lease_reference_address, $printedAddress)
                 : null;
@@ -616,7 +624,7 @@ class SitePermitWorkspaceController extends Controller
             SitePermit::TYPE_CGLI_INSURANCE, SitePermit::TYPE_PERFORMANCE_BOND => 'insurance',
             SitePermit::TYPE_BIR_REGISTRATION_OCN => 'bir',
             SitePermit::TYPE_DEALER_DENR, SitePermit::TYPE_PCO_DENR_ACCREDITATION, SitePermit::TYPE_DEALER_HWGR => 'denr',
-            default => 'prerequisites',
+            default => 'business-permit',
         };
     }
 
@@ -710,8 +718,7 @@ class SitePermitWorkspaceController extends Controller
         $projectPlanComplete = filled($plan['project_type'] ?? '')
             && filled($plan['turnover_date'] ?? '')
             && filled($plan['building_permit_file'] ?? '')
-            && ($plan['gateway_acceptance_status'] ?? '') === 'accepted'
-            && filled($plan['certificate_of_completion_file'] ?? '');
+            && DealerDevelopmentController::hasCompletedGatewayAcceptance($plan);
 
         $completedCount = ($dealerInfoComplete ? 1 : 0)
             + ($documentsComplete ? 1 : 0)
@@ -820,12 +827,9 @@ class SitePermitWorkspaceController extends Controller
         string $rawTab,
         string $timezone
     ): array {
-        $dndPrerequisites = [];
-        $prereqCompleteCount = 0;
-        $prereqStartedCount = 0;
+        $businessPrerequisites = [];
 
-        foreach (SitePermit::DND_HANDOFF_TYPES as $key) {
-            $evalItem = $evaluation['items'][$key] ?? null;
+        foreach ($evaluation['items'] as $key => $evalItem) {
             /** @var SitePermit|null $permit */
             $permit = $evalItem['permit'] ?? null;
             /** @var SiteFile|null $dndFile */
@@ -834,13 +838,6 @@ class SitePermitWorkspaceController extends Controller
             $hasPermitFile = $permit !== null && filled($permit->file_path) && Storage::disk('local')->exists($permit->file_path);
             $isAvailable = $hasPermitFile || $hasDndFile || $permit !== null;
             $isNa = ($evalItem['status'] ?? null) === 'not_applicable';
-
-            if ($evalItem['passes_gate']) {
-                $prereqCompleteCount++;
-            }
-            if ($isAvailable || $isNa || ($evalItem['status'] ?? null) === 'expired') {
-                $prereqStartedCount++;
-            }
 
             $fileName = $permit?->original_file_name ?: $dndFile?->original_file_name;
             $uploadedAt = $permit?->created_at?->timezone($timezone)->format('M d, Y')
@@ -856,9 +853,10 @@ class SitePermitWorkspaceController extends Controller
                 $downloadUrl = route('permits-licenses.sites.files.download', [$site, $dndFile]);
             }
 
-            $dndPrerequisites[] = [
+            $businessPrerequisites[] = [
                 'key' => $key,
                 'label' => SitePermit::TYPES[$key] ?? $key,
+                'section' => $this->sectionForPermitType($key),
                 'available' => $isAvailable,
                 'is_not_applicable' => $isNa,
                 'file_name' => $fileName,
@@ -869,12 +867,6 @@ class SitePermitWorkspaceController extends Controller
                 'eval' => $evalItem,
             ];
         }
-
-        $prereqStatus = match (true) {
-            $prereqCompleteCount === count(SitePermit::DND_HANDOFF_TYPES) => 'completed',
-            $prereqStartedCount > 0 => 'incomplete',
-            default => 'pending',
-        };
 
         $sections = [
             [
@@ -1050,15 +1042,7 @@ class SitePermitWorkspaceController extends Controller
             ],
         ];
 
-        $steps = [
-            [
-                'id' => 'prerequisites',
-                'label' => 'Prerequisites',
-                'anchor' => 'section-prerequisites',
-                'status' => $prereqStatus,
-            ],
-        ];
-
+        $steps = [];
         $lackingItemKeys = [];
         $lackingSectionIds = [];
         $lackingItemsBySection = [];
@@ -1112,12 +1096,16 @@ class SitePermitWorkspaceController extends Controller
             $allDone = collect($itemStatuses)->every(fn (string $s): bool => in_array($s, ['valid', 'not_applicable'], true));
             $hasActivity = collect($itemStatuses)->contains(fn (string $s): bool => in_array($s, ['valid', 'not_applicable', 'expired', 'address_pending', 'incomplete', 'rating_needed'], true));
 
+            if (in_array('locked', $itemStatuses, true)) {
+                $hasActivity = collect($itemStatuses)->contains(fn (string $status): bool => in_array($status, ['expired', 'incomplete', 'address_pending'], true));
+            }
             $section['status'] = $allDone ? 'completed' : ($hasActivity ? 'incomplete' : 'pending');
             $steps[] = [
                 'id' => $section['id'],
                 'label' => $section['step_label'],
                 'anchor' => 'section-'.$section['id'],
                 'status' => $section['status'],
+                'optional' => count(array_unique($itemStatuses)) === 1 && $itemStatuses[0] === 'not_applicable',
             ];
         }
         unset($section);
@@ -1128,12 +1116,12 @@ class SitePermitWorkspaceController extends Controller
             $latestBp !== null => 'incomplete',
             default => 'pending',
         };
-        $steps[] = [
+        array_unshift($steps, [
             'id' => 'business-permit',
             'label' => 'Business Permit',
             'anchor' => 'section-business-permit',
             'status' => $bpStatus,
-        ];
+        ]);
 
         $completedCount = collect($steps)->where('status', 'completed')->count();
         $completionPercent = count($steps) > 0 ? (int) round(($completedCount / count($steps)) * 100) : 0;
@@ -1141,7 +1129,7 @@ class SitePermitWorkspaceController extends Controller
         $validStepIds = array_column($steps, 'id');
         $requestedSection = (string) $request->query('section', '');
         $oldPermitType = (string) $request->old('permit_type', '');
-        $initialOpenSection = null;
+        $initialOpenSection = 'business-permit';
         $autoScrollLacking = false;
 
         if ($oldPermitType !== '' && $request->session()->get('errors')?->getBag('uploadSitePermit')->any()) {
@@ -1152,17 +1140,12 @@ class SitePermitWorkspaceController extends Controller
             $initialOpenSection = $requestedSection;
         } elseif ($rawTab === 'dti-bir') {
             $initialOpenSection = 'dti';
-        } elseif ($rawTab === 'prerequisites') {
-            $initialOpenSection = 'prerequisites';
-        } elseif ($lackingSectionIds !== []) {
-            $initialOpenSection = $lackingSectionIds[0];
-            $autoScrollLacking = true;
         }
 
         return [
             'steps' => $steps,
             'sections' => $sections,
-            'dndPrerequisites' => $dndPrerequisites,
+            'businessPrerequisites' => $businessPrerequisites,
             'bpStatus' => $bpStatus,
             'initialOpenSection' => $initialOpenSection,
             'lackingSectionIds' => $lackingSectionIds,

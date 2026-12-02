@@ -32,6 +32,9 @@ class PermitComplianceStorage
         $directory = self::ROOT_DIRECTORY.'/'.$safeSubdir;
 
         $path = $file->storeAs($directory, $storedName, 'local');
+        if ($path === false) {
+            throw new \RuntimeException('Unable to save the uploaded compliance document.');
+        }
         $realPath = $file->getRealPath();
         $sha256 = is_string($realPath) && is_file($realPath)
             ? (string) hash_file('sha256', $realPath)

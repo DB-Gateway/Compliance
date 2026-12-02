@@ -1,16 +1,76 @@
 export function registerSitePermitsWorkspace(Alpine) {
     Alpine.data('sitePermitsWorkspace', (config) => ({
         steps: config.steps || [],
-        activeStepId: config.initialActiveId || (config.steps?.[0]?.id ?? 'prerequisites'),
+        activeStepId: config.initialActiveId || (config.steps?.[0]?.id ?? 'business-permit'),
         openSections: config.initialOpenSection ? { [config.initialOpenSection]: true } : {},
-        lackingItemsBySection: config.lackingItemsBySection || {},
         autoScrollLacking: Boolean(config.autoScrollLacking),
-        pulsingUploads: {},
-        pulseTimers: {},
-        prevOpenSections: config.initialOpenSection ? { [config.initialOpenSection]: true } : {},
         isStepperStuck: false,
         isProgrammaticScroll: false,
         scrollTimer: null,
+
+        savingDecision: false,
+        decisionError: '',
+        decisionErrorRow: '',
+
+        async saveChecklistDecision(event, row) {
+            if (this.savingDecision) return;
+
+            const form = event.currentTarget;
+            this.savingDecision = true;
+            this.decisionErrorRow = '';
+            try {
+                const response = await fetch(form.action, {
+                    method: 'POST',
+                    headers: { Accept: 'application/json' },
+                    body: new FormData(form),
+                });
+                if (!response.ok) {
+                    const result = await response.json().catch(() => ({}));
+                    throw new Error(result.message || 'Could not save the change. Please try again.');
+                }
+
+                // The redirect contains the same server-evaluated state as a normal form submission.
+                const updated = new DOMParser().parseFromString(await response.text(), 'text/html');
+                const nextRow = updated.getElementById(row.id);
+                if (!nextRow) throw new Error('Unable to confirm the update. Check your session and try again.');
+
+                const restoreFocus = row.contains(document.activeElement) || document.activeElement === document.body;
+                row.replaceChildren(...nextRow.childNodes);
+                const statusSelector = '[data-permit-item-status="' + CSS.escape(row.id.slice('prereq-'.length)) + '"]';
+                const nextStatus = updated.querySelector(statusSelector);
+                if (nextStatus) document.querySelector(statusSelector)?.replaceWith(nextStatus);
+                for (const id of ['bp-checklist-status', 'bp-tab-progress']) {
+                    document.getElementById(id).replaceWith(updated.getElementById(id));
+                }
+                this.steps = JSON.parse(updated.querySelector('[data-permit-steps]').dataset.permitSteps);
+
+                const controls = document.getElementById('bp-record-controls');
+                const ready = updated.getElementById(controls.id).dataset.ready;
+                if (controls.dataset.ready !== ready) {
+                    controls.dataset.ready = ready;
+                    for (const id of ['bp-record-controls', 'bp-start-controls']) {
+                        const current = document.getElementById(id);
+                        if (ready === '1' && !current.firstElementChild) {
+                            current.replaceChildren(...updated.getElementById(id).childNodes);
+                        }
+                        current.hidden = ready !== '1';
+                    }
+                    for (const button of document.querySelectorAll('[data-submission-gate]')) {
+                        button.disabled = ready !== '1';
+                        const selector = '[data-submission-warning="' + button.dataset.submissionGate + '"]';
+                        document.querySelector(selector).replaceChildren(...updated.querySelector(selector).childNodes);
+                    }
+                }
+                if (restoreFocus) {
+                    this.$nextTick(() => row.querySelector('button[type="submit"]').focus({ preventScroll: true }));
+                }
+            } catch (error) {
+                this.decisionError = error.message || 'Could not save the change. Please try again.';
+                this.decisionErrorRow = row.id;
+            } finally {
+                this.savingDecision = false;
+            }
+        },
 
         // Baseline upload modal state (existing operating site / admin)
         permitType: config.defaultPermitType || 'lease_contract',
@@ -21,19 +81,6 @@ export function registerSitePermitsWorkspace(Alpine) {
         confirmPrintedAddress: '',
 
         init() {
-            if (config.initialOpenSection) {
-                this.pulseLackingForSection(config.initialOpenSection);
-            }
-
-            this.$watch('openSections', (current) => {
-                for (const [sectionId, isOpen] of Object.entries(current || {})) {
-                    if (isOpen && !this.prevOpenSections[sectionId]) {
-                        this.pulseLackingForSection(sectionId);
-                    }
-                }
-                this.prevOpenSections = { ...(current || {}) };
-            });
-
             this.$nextTick(() => {
                 this.setupScrollTracking();
                 if (this.autoScrollLacking && config.initialOpenSection) {
@@ -50,26 +97,30 @@ export function registerSitePermitsWorkspace(Alpine) {
             });
         },
 
-        pulseLackingForSection(sectionId) {
-            const keys = this.lackingItemsBySection[sectionId] || [];
-            if (!keys.length) return;
-
-            for (const key of keys) {
-                if (this.pulseTimers[key]) {
-                    clearTimeout(this.pulseTimers[key]);
-                }
-                this.pulsingUploads = { ...this.pulsingUploads, [key]: true };
-                this.pulseTimers[key] = setTimeout(() => {
-                    const next = { ...this.pulsingUploads };
-                    delete next[key];
-                    this.pulsingUploads = next;
-                    delete this.pulseTimers[key];
-                }, 3000);
+        showPermitValidation(form) {
+            if (!form) return;
+            if (!form.querySelector('[data-permit-validation]')) {
+                form.prepend(this.$refs.validationToast.content.cloneNode(true));
             }
+            this.updatePermitValidation(form);
         },
 
-        isUploadPulsing(permitKey) {
-            return Boolean(this.pulsingUploads[permitKey]);
+        updatePermitValidation(form) {
+            const toast = form?.querySelector('[data-permit-validation]');
+            if (!toast) return;
+            const invalid = Array.from(form.elements).filter(field => field.willValidate && !field.validity.valid);
+            if (!invalid.length) {
+                toast.remove();
+                return;
+            }
+            const labels = invalid.map(field => {
+                const labelledBy = document.getElementById(field.getAttribute('aria-labelledby'));
+                const label = labelledBy || field.labels?.[0];
+                return (label?.textContent || field.name).replace(/\(Required\)|\*/gi, '').replace(/\s+/g, ' ').trim();
+            });
+            const message = 'Complete or correct these fields: ' + labels.join(', ') + '.';
+            const text = toast.querySelector('[data-validation-message]');
+            if (text.textContent !== message) text.textContent = message;
         },
 
         get activeStepLabel() {
@@ -89,6 +140,7 @@ export function registerSitePermitsWorkspace(Alpine) {
         getStepStatus(stepId) {
             const step = this.steps.find((s) => s.id === stepId);
             if (!step) return 'pending';
+            if (step.optional) return 'optional';
             if (step.status === 'completed') return 'completed';
             if (step.status === 'incomplete') return 'incomplete';
             return this.activeStepId === stepId ? 'active' : 'pending';
@@ -103,7 +155,8 @@ export function registerSitePermitsWorkspace(Alpine) {
                 'is-incomplete': status === 'incomplete',
                 'is-active': status === 'active',
                 'is-pending': status === 'pending',
-                'is-current-ring': isActive && (status === 'completed' || status === 'incomplete'),
+                'is-optional': status === 'optional',
+                'is-current-ring': isActive && ['completed', 'incomplete', 'optional'].includes(status),
             };
         },
 
@@ -125,7 +178,7 @@ export function registerSitePermitsWorkspace(Alpine) {
             };
         },
 
-        navigateToStep(stepId, expand = true) {
+        async navigateToStep(stepId, expand = true, documentId = null) {
             const step = this.steps.find((item) => item.id === stepId);
             if (!step) return;
 
@@ -134,26 +187,29 @@ export function registerSitePermitsWorkspace(Alpine) {
                 this.openSections[stepId] = true;
             }
 
-            const targetEl = document.getElementById(step.anchor);
+            await this.$nextTick();
+            const targetEl = document.getElementById(documentId || step.anchor);
             if (!targetEl) return;
 
             this.isProgrammaticScroll = true;
             clearTimeout(this.scrollTimer);
+
+            const stepper = this.$refs.stickyStepperWrap;
+            if (stepper) {
+                const stepperHeight = stepper.getBoundingClientRect().height;
+                const stickyTop = parseFloat(getComputedStyle(stepper).top) || 0;
+                targetEl.style.scrollMarginTop = `${stepperHeight + stickyTop + 8}px`;
+            }
+
+            if (documentId) {
+                targetEl.focus({ preventScroll: true });
+            }
 
             const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             targetEl.scrollIntoView({
                 behavior: prefersReducedMotion ? 'auto' : 'smooth',
                 block: 'start',
             });
-
-            const trigger = this.$root.querySelector(`[data-step-trigger="${stepId}"]`);
-            if (trigger && typeof trigger.scrollIntoView === 'function') {
-                trigger.scrollIntoView({
-                    behavior: prefersReducedMotion ? 'auto' : 'smooth',
-                    inline: 'nearest',
-                    block: 'nearest',
-                });
-            }
 
             this.scrollTimer = setTimeout(() => {
                 this.isProgrammaticScroll = false;

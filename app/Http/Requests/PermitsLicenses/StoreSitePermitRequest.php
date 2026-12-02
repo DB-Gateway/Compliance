@@ -43,7 +43,6 @@ class StoreSitePermitRequest extends FormRequest
     public function rules(): array
     {
         $permitType = (string) $this->input('permit_type', '');
-        $requiresAddress = in_array($permitType, SitePermit::ADDRESS_CHECKED_TYPES, true);
         $requiresExpiry = in_array($permitType, SitePermit::EXPIRING_TYPES_REQUIRING_DATE, true);
         $isPco = $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION;
         $isDti = $permitType === SitePermit::TYPE_DTI_PERMIT;
@@ -61,7 +60,7 @@ class StoreSitePermitRequest extends FormRequest
             'pco_covered_site_confirmed' => $isPco ? ['accepted'] : ['boolean'],
             'bir_ocn' => $isBir ? ['required', 'string', 'max:120'] : ['nullable', 'string', 'max:120'],
             'bir_tin' => $isBir ? ['required', 'string', 'max:50'] : ['nullable', 'string', 'max:50'],
-            'printed_address' => [$requiresAddress ? 'required' : 'nullable', 'string', 'max:1000'],
+            'printed_address' => ['nullable', 'string', 'max:1000'],
             'permit_file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ];

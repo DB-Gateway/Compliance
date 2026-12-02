@@ -3,7 +3,7 @@
     $supportingUploadErrors = $errors->getBag('uploadSupportingDocuments');
 @endphp
 
-<x-ui.panel
+<x-ui.panel :variant="$sectionPanelVariant ?? 'default'"
     id="section-documents"
     data-dd-section="documents"
     disclosure="documents"
@@ -22,7 +22,7 @@
     </x-slot:actions>
 
     <div class="dd-parts-stack">
-        <section class="dd-part" aria-labelledby="part-a-business-plan">
+        <section class="dd-part dd-part-flat" aria-labelledby="part-a-business-plan">
             <div class="dd-part-head">
                 <h3 id="part-a-business-plan" class="dd-part-title">Part A. Business Plan</h3>
             </div>
@@ -84,7 +84,7 @@
             </div>
         </section>
 
-        <section class="dd-part" aria-labelledby="part-b-notice-of-award">
+        <section class="dd-part dd-part-flat" aria-labelledby="part-b-notice-of-award">
             <div class="dd-part-head">
                 <h3 id="part-b-notice-of-award" class="dd-part-title">Part B. Notice of Award</h3>
             </div>
@@ -97,18 +97,11 @@
                             id="noa_status"
                             :disabled="$readOnlyDnd"
                             x-model="documents.notice_of_award.status"
-                            x-bind:disabled="{{ $readOnlyDnd ? 'true' : '!isNoticeOfAwardUnlocked && documents.notice_of_award.status !== \'received\'' }}"
-                            x-bind:aria-describedby="!isNoticeOfAwardUnlocked ? 'noa-status-help' : null"
                             x-on:change="businessPlanStatusError = ''; updateStatusDate('notice_of_award', $event.target.value)"
                         >
                             <option value="pending">Pending Receipt</option>
                             <option value="received">Received</option>
                         </x-ui.select>
-                        @unless ($readOnlyDnd)
-                            <p id="noa-status-help" class="ui-field-hint" x-show="!isNoticeOfAwardUnlocked" x-cloak>
-                                Record Business Plan approval and upload the final Business Plan to confirm receipt and attach the notice.
-                            </p>
-                        @endunless
                     </div>
 
                     <div class="ui-field">
@@ -120,12 +113,15 @@
                     </div>
                 </div>
 
-                <div
-                    @unless ($readOnlyDnd)
-                        x-show="isNoticeOfAwardUnlocked || documents.notice_of_award.award_file"
-                        x-cloak
-                    @endunless
-                >
+                @unless ($readOnlyDnd)
+                    <div class="dd-dropzone dd-dropzone-locked w-full" x-show="!isNoticeOfAwardUnlocked" x-cloak aria-disabled="true">
+                        <span class="dd-dropzone-icon" aria-hidden="true"><x-icons.lock-keyhole width="20" height="20" /></span>
+                        <span class="dd-dropzone-title">Upload locked</span>
+                        <span class="dd-dropzone-sub">Upload the final Business Plan to unlock the Notice of Award upload.</span>
+                    </div>
+                    <fieldset class="min-w-0 w-full" x-show="isNoticeOfAwardUnlocked" x-bind:disabled="!isNoticeOfAwardUnlocked" x-cloak
+                        aria-label="Notice of Award upload" @disabled(blank($formState['documents']['business_plan']['final_plan_file'] ?? null))>
+                @endunless
                     <x-ui.file-dropzone
                         replaceable
                         id="noa_award_file_input"
@@ -137,11 +133,13 @@
                         on-change="onDocumentFileSelected('notice_of_award', 'award_file', $event)"
                         on-remove="clearDocumentFile('notice_of_award', 'award_file', 'noa_award_file_input')"
                     />
-                </div>
+                @unless ($readOnlyDnd)
+                    </fieldset>
+                @endunless
             </div>
         </section>
 
-        <section class="dd-part" aria-labelledby="part-c-secretary-certificate">
+        <section class="dd-part dd-part-flat" aria-labelledby="part-c-secretary-certificate">
             <div class="dd-part-head">
                 <h3 id="part-c-secretary-certificate" class="dd-part-title">Part C. Secretary Certificate</h3>
             </div>
@@ -442,7 +440,7 @@
             </div>
         </section>
 
-        <section class="dd-part" aria-labelledby="part-e-dealer-agreement">
+        <section class="dd-part dd-part-flat" aria-labelledby="part-e-dealer-agreement">
             <div class="dd-part-head">
                 <h3 id="part-e-dealer-agreement" class="dd-part-title">Part E. Dealer Agreement</h3>
             </div>

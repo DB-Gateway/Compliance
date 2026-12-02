@@ -191,8 +191,7 @@ class SupportingDocumentsController extends Controller
         $projectPlanComplete = filled($plan['project_type'] ?? '')
             && filled($plan['turnover_date'] ?? '')
             && filled($plan['building_permit_file'] ?? '')
-            && ($plan['gateway_acceptance_status'] ?? '') === 'accepted'
-            && filled($plan['certificate_of_completion_file'] ?? '');
+            && DealerDevelopmentController::hasCompletedGatewayAcceptance($plan);
 
         $completedCount = ($dealerInfoComplete ? 1 : 0)
             + ($documentsComplete ? 1 : 0)
