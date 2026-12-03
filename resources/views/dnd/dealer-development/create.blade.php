@@ -1,7 +1,7 @@
 @php
     $dealerDevelopmentIndexRoute = route('dnd.dealer-development.index');
-    $requestedSection = request()->query('section');
-    $initialActiveId = in_array($requestedSection, array_column($steps, 'id'), true) ? $requestedSection : 'dealer-information';
+    $openDocuments = $dealerApplicationId !== null && request()->query('section') === 'documents';
+    $initialActiveId = $openDocuments ? 'documents' : 'dealer-information';
     $alpineConfig = [
         'isNewEntry' => $isNewEntry,
         'initialActiveId' => $initialActiveId,
