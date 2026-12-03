@@ -617,15 +617,13 @@ class DocumentRenewalService
         $threshold = $today->addMonthsNoOverflow($this->reminderMonths($documentType));
 
         if ($expiry !== null && $expiry->lt($today)) {
-            $daysAgo = (int) $expiry->diffInDays($today);
             $state = 'expired';
-            $badge = $daysAgo === 1 ? 'Expired 1 day ago' : "Expired {$daysAgo}d ago";
+            $badge = 'Expired';
             $badgeVariant = 'danger';
             $sortPriority = 0;
         } elseif ($expiry !== null && $expiry->lte($threshold)) {
-            $daysLeft = (int) $today->diffInDays($expiry);
             $state = 'expiring';
-            $badge = $daysLeft === 0 ? 'Expires today' : "Expires in {$daysLeft}d";
+            $badge = 'Expiring Soon';
             $badgeVariant = 'in-progress';
             $sortPriority = 1;
         } else {
@@ -634,6 +632,16 @@ class DocumentRenewalService
             $badgeVariant = 'resolved';
             $sortPriority = 2;
         }
+
+        $days = $expiry === null ? null : (int) $today->diffInDays($expiry, false);
+        $timing = match (true) {
+            $days === null => 'No expiry',
+            $days === 0 => 'Due today',
+            $days === 1 => '1 day left',
+            $days === -1 => '1 day overdue',
+            $days < 0 => abs($days).' days overdue',
+            default => $days.' days left',
+        };
 
         return [
             'site_id' => $site->id,
@@ -644,6 +652,7 @@ class DocumentRenewalService
             'document_label' => $this->documentLabel($documentType),
             'permit_number' => $permitNumber ?: 'Not recorded',
             'expiry_date' => $expiry?->format('M j, Y') ?? 'No expiry',
+            'renewal_timing' => $timing,
             'expiry_sort' => $expiry?->toDateString() ?? '9999-12-31',
             'file_name' => $fileName,
             'state' => $state,

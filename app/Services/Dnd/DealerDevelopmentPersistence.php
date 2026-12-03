@@ -68,6 +68,9 @@ final class DealerDevelopmentPersistence
                 'subtitle' => $doc->downloadName(),
                 'file_name' => $doc->downloadName(),
                 'mime_type' => $doc->mime_type,
+                'size' => $doc->file_size,
+                'version_number' => $doc->version_number,
+                'uploaded_at' => $doc->created_at?->toDateString(),
                 'owner' => $doc->document_type === CorporateDocument::TYPE_FINANCIAL_STATEMENT ? 'BIR' : 'Permits & Licenses',
                 'updated_at' => $doc->updated_at?->format('M d, Y'),
                 'available' => Storage::disk('local')->exists($doc->file_path),
@@ -79,10 +82,7 @@ final class DealerDevelopmentPersistence
 
     public function isDocumentsSectionComplete(array $documents, array $companyDocuments): bool
     {
-        $required = array_keys(CorporateDocument::SHARED_TYPES + CorporateDocument::BIR_TYPES);
-        $available = array_column(array_filter($companyDocuments, fn (array $doc) => $doc['available']), 'type');
-
-        return array_diff($required, $available) === []
+        return $this->missingCompanyDocuments($companyDocuments) === []
             && ($documents['business_plan']['status'] ?? '') === 'approved'
             && ($documents['notice_of_award']['status'] ?? '') === 'received'
             && filled($documents['notice_of_award']['award_file'] ?? '')
@@ -91,6 +91,14 @@ final class DealerDevelopmentPersistence
             && ($documents['other_documents']['dispatched'] ?? '') === 'yes'
             && ($documents['dealer_agreement']['status'] ?? '') === 'executed'
             && filled($documents['dealer_agreement']['executed_file'] ?? '');
+    }
+
+    /** @return array<string, string> */
+    public function missingCompanyDocuments(array $companyDocuments): array
+    {
+        $available = array_column(array_filter($companyDocuments, fn (array $doc) => $doc['available']), 'type');
+
+        return array_diff_key(CorporateDocument::BIR_TYPES + CorporateDocument::SHARED_TYPES, array_flip($available));
     }
 
     public function resolveCompany(?string $companyId, ?int $linkedCompanyId = null): ?Company

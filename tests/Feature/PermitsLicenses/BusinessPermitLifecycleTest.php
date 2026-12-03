@@ -18,6 +18,42 @@ class BusinessPermitLifecycleTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_partial_package_keeps_files_when_reopened_and_completed(): void
+    {
+        $user = User::factory()->permitsLicenses()->create();
+        $site = $this->createReadySite($user);
+        $record = route('permits-licenses.sites.business-permits.record', $site);
+        $data = ['save_progress' => 1, 'ctc_status' => 'pending'];
+        $pdf = fn ($name) => UploadedFile::fake()->createWithContent($name, "%PDF-1.4\nPermit\n%%EOF");
+        $this->actingAs($user)->post($record, $data + ['permit_file' => $pdf('early.pdf')])->assertSessionHasNoErrors();
+        $draft = $site->businessPermitApplications()->sole();
+        $this->assertSame(BusinessPermitApplication::STATUS_PREPARING, $draft->status);
+        $this->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
+            ->assertOk()->assertSee('early.pdf')->assertSee('name="draft_id"', false);
+        $this->post($record, $data + ['draft_id' => $draft->id, 'issued_permit_number' => 'BP-12',
+            'receipt_number' => 'OR-12', 'receipt_file' => $pdf('receipt.pdf')])->assertSessionHasNoErrors();
+        $this->assertTrue($draft->fresh()->isIssued());
+        $this->assertSame($draft->permit_file_path, $draft->fresh()->permit_file_path);
+        $this->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
+            ->assertOk()->assertSee('name="issued_id"', false)->assertSee('Save Changes')->assertSee('BP-12')
+            ->assertDontSee('Saved file ·')
+            ->assertSee('savedFiles.receipt?.url', false);
+        $site->currentPermits()->where('permit_type', SitePermit::TYPE_BFP_FSIC)->update(['expiry_date' => now()->subDay()]);
+        $this->post($record, $data + ['issued_id' => $draft->id, 'issued_permit_number' => 'BP-13',
+            'receipt_number' => 'OR-12'])->assertSessionHasNoErrors();
+        $updated = $site->businessPermitApplications()->sole();
+        $this->assertSame('BP-13', $updated->issued_permit_number);
+        $this->assertSame($draft->permit_file_path, $updated->permit_file_path);
+        $this->assertTrue($updated->isIssued());
+        $this->post($record, $data + ['issued_permit_number' => 'BP-14', 'receipt_number' => 'OR-12',
+            'printed_expiry_date' => ($updated->permit_year + 1).'-12-31'])->assertSessionHasNoErrors();
+        $current = $site->businessPermitApplications()->sole();
+        $this->assertSame($updated->permit_year, $current->permit_year);
+        $this->assertSame('BP-14', $current->issued_permit_number);
+        $this->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits', 'new_year' => 1]))
+            ->assertOk()->assertSee('BP-14')->assertDontSee('Record another year');
+    }
+
     public function test_checklist_unlocks_recording_and_rechecks_documents_when_saving(): void
     {
         $user = User::factory()->permitsLicenses()->create();
@@ -26,8 +62,11 @@ class BusinessPermitLifecycleTest extends TestCase
         $record = route('permits-licenses.sites.business-permits.record', $site);
         $this->actingAs($user)->get($show)->assertOk()
             ->assertSee('id="bp-package-number"', false)
+            ->assertSee('data-bp-locked="false"', false)
             ->assertDontSee('Confirm required')
-            ->assertSee('Certified true copy (CTC) secured?');
+            ->assertSee('Is CTC Business Permit Secured?')
+            ->assertSee('Upload Business Permit Receipt')
+            ->assertSee('Upload CTC Business Permit');
 
         $pdf = fn ($name) => UploadedFile::fake()->createWithContent($name, "%PDF-1.4\nPermit\n%%EOF");
         $data = [
@@ -99,7 +138,16 @@ class BusinessPermitLifecycleTest extends TestCase
         $this->actingAs($user)->get($show)->assertOk()
             ->assertSee('Set as optional — Sanitary Permit')
             ->assertDontSee('Confirm required')
-            ->assertDontSee('id="bp-package-number"', false);
+            ->assertSee('data-bp-locked="true"', false)
+            ->assertSee('<fieldset class="pl-permit-fieldset" disabled :disabled="!packageReady">', false)
+            ->assertSee('id="bp-package-number"', false)
+            ->assertSee('id="bp-package-validity"', false)
+            ->assertSee('id="bp-package-file"', false)
+            ->assertSee('id="bp-package-receipt-file"', false)
+            ->assertSee('Is CTC Business Permit Secured?')
+            ->assertSee('id="bp-package-ctc"', false)
+            ->assertSee('id="bp-package-ctc-file"', false)
+            ->assertSee('Complete the Business Permit checklist to unlock Business Permit fields.');
         $this->put(route('permits-licenses.sites.prerequisites.update', [$site, SitePermit::TYPE_BFP_FSIC]), $optional)
             ->assertSessionHasErrors('applicability');
         $this->put($update, $optional)->assertSessionHasNoErrors()->assertRedirect($show);
@@ -110,10 +158,74 @@ class BusinessPermitLifecycleTest extends TestCase
             'not_applicable_reason' => $optional['not_applicable_reason'],
             'decided_by' => $user->id,
         ]);
-        $this->get($show)->assertOk()->assertSee('Set as required')->assertSee('id="bp-package-number"', false);
+        $this->get($show)->assertOk()
+            ->assertSee('Set as required — Sanitary Permit')
+            ->assertSee('data-lifecycle-step="sanitary"', false)
+            ->assertSee('data-bp-locked="false"', false)
+            ->assertSee('<fieldset class="pl-permit-fieldset"  :disabled="!packageReady">', false)
+            ->assertSee('id="bp-package-number"', false)
+            ->assertSee('data-bp-ctc-upload', false)
+            ->assertSee('x-bind:disabled="!packageReady || ctc !== \'obtained\'"', false);
         $this->put($update, ['applicability' => 'applicable', 'return_section' => 'business-permit'])
             ->assertSessionHasNoErrors()->assertRedirect($show);
-        $this->get($show)->assertDontSee('id="bp-package-number"', false);
+        $this->get($show)->assertOk()
+            ->assertSee('data-bp-locked="true"', false)
+            ->assertSee('<fieldset class="pl-permit-fieldset" disabled :disabled="!packageReady">', false)
+            ->assertSee('id="bp-package-number"', false);
+    }
+
+    public function test_business_permit_fields_are_visible_and_locked_until_checklist_completes(): void
+    {
+        $user = User::factory()->permitsLicenses()->create();
+        $site = $this->createReadySite($user);
+        $site->permits()->where('permit_type', SitePermit::TYPE_SANITARY_PERMIT)->delete();
+        $show = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits', 'section' => 'business-permit']);
+
+        // Locked state: all three sections show a single-line locked notice while fields stay hidden until checklist completes.
+        $this->actingAs($user)->get($show)->assertOk()
+            ->assertSee('data-bp-locked="true"', false)
+            ->assertSee('<fieldset class="pl-permit-fieldset" disabled :disabled="!packageReady">', false)
+            ->assertSee('id="bp-section-permit"', false)
+            ->assertSee('id="bp-section-receipt"', false)
+            ->assertSee('id="bp-section-ctc"', false)
+            ->assertSee('Business Permit Receipt')
+            ->assertSee('CTC Business Permit')
+            ->assertSee('Complete the Business Permit checklist to unlock Business Permit fields.')
+            ->assertSee('Complete the Business Permit checklist to unlock Business Permit Receipt fields.')
+            ->assertSee('Complete the Business Permit checklist to unlock CTC Business Permit fields.')
+            ->assertSee('class="pl-permit-form" x-show="packageReady" x-transition.opacity.duration.200ms  x-cloak', false)
+            ->assertSee('Business Permit Number')
+            ->assertSee('id="bp-package-number"', false)
+            ->assertSee('Validity Date')
+            ->assertSee('id="bp-package-validity"', false)
+            ->assertSee('Upload Business Permit')
+            ->assertSee('id="bp-package-file"', false)
+            ->assertSee('Upload Business Permit Receipt')
+            ->assertSee('id="bp-package-receipt-file"', false)
+            ->assertSee('Is CTC Business Permit Secured?')
+            ->assertSee('id="bp-package-ctc"', false)
+            ->assertSee('Upload CTC Business Permit')
+            ->assertSee('id="bp-package-ctc-file"', false)
+            ->assertSee('data-bp-ctc-upload', false);
+
+        // Completing the checklist unlocks the Business Permit form while keeping CTC upload locked until Yes is selected.
+        $this->put(route('permits-licenses.sites.prerequisites.update', [$site, SitePermit::TYPE_SANITARY_PERMIT]), [
+            'applicability' => 'not_applicable',
+            'not_applicable_reason' => 'Marked optional in the Business Permit checklist.',
+            'return_section' => 'business-permit',
+        ])->assertSessionHasNoErrors();
+
+        $this->get($show)->assertOk()
+            ->assertSee('data-bp-locked="false"', false)
+            ->assertSee('<fieldset class="pl-permit-fieldset"  :disabled="!packageReady">', false)
+            ->assertSee('Ready to record')
+            ->assertSee('id="bp-section-permit"', false)
+            ->assertSee('id="bp-section-receipt"', false)
+            ->assertSee('id="bp-section-ctc"', false)
+            ->assertSee('id="bp-package-number"', false)
+            ->assertSee('Is CTC Business Permit Secured?')
+            ->assertSee('Select Yes to unlock the upload.')
+            ->assertSee('x-bind:disabled="!packageReady || ctc !== \'obtained\'"', false);
     }
 
     public function test_expiring_business_permit_appears_in_dashboard_and_filtered_sites(): void

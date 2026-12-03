@@ -194,7 +194,9 @@ final class CompletedDealerDossier
                 'label' => $label,
                 'name' => (string) ($corp['file_name'] ?? ''),
                 'mime' => (string) ($corp['mime_type'] ?? ''),
-                'size' => 0,
+                'size' => $corp['size'] ?? null,
+                'version_number' => $corp['version_number'] ?? null,
+                'uploaded_at' => $corp['uploaded_at'] ?? null,
                 'available' => $hasCorpFile,
                 'preview_url' => $hasCorpFile ? (string) ($corp['preview_url'] ?? '') : '',
                 'download_url' => $hasCorpFile ? (string) ($corp['download_url'] ?? '') : '',
@@ -356,6 +358,19 @@ final class CompletedDealerDossier
             ])),
         );
 
+        foreach ($plan?->soas ?? [] as $index => $statement) {
+            $attachments = [];
+            foreach (['statement' => 'Statement of Account', 'voucher' => 'Payment Voucher'] as $slot => $label) {
+                $file = $filesById->get($statement[$slot.'_id'] ?? null);
+                if ($file) {
+                    $attachments[] = $this->siteFileMeta($file, $label);
+                }
+            }
+            if ($attachments) {
+                $rows[] = $this->makeProjectFileRow('Statement of Account '.($index + 1), $attachments);
+            }
+        }
+
         return $rows;
     }
 
@@ -390,6 +405,8 @@ final class CompletedDealerDossier
 
             return [
                 'label' => $label,
+                'site_file_id' => $file->id,
+                'uploaded_at' => $file->created_at?->toDateString(),
                 'name' => $file->original_file_name,
                 'mime' => (string) ($file->mime_type ?? ''),
                 'size' => (int) ($file->file_size ?? 0),

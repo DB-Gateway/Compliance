@@ -298,9 +298,10 @@
                                         <p class="font-bold text-[var(--ui-ink-subtle)]">Preserved Checklist Snapshot:</p>
                                         <ul class="grid gap-1 sm:grid-cols-2">
                                             @foreach (($sub->checklist_snapshot['items'] ?? []) as $snapItem)
+                                                @continue($snapItem['status'] === 'not_applicable' && ($snapItem['is_auto_resolved'] ?? true))
                                                 <li class="rounded bg-white px-2 py-1 border border-[var(--ui-divider)]">
                                                     <span class="font-semibold">{{ $snapItem['label'] }}</span>:
-                                                    {{ ucwords(str_replace('_', ' ', $snapItem['status'])) }}
+                                                    {{ $snapItem['status'] === 'not_applicable' ? 'Optional' : ucwords(str_replace('_', ' ', $snapItem['status'])) }}
                                                     @if (! empty($snapItem['permit']['permit_number']))
                                                         ({{ $snapItem['permit']['permit_number'] }} · v{{ $snapItem['permit']['version_number'] }})
                                                     @elseif (! empty($snapItem['dnd_file']))

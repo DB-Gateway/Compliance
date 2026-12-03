@@ -18,7 +18,7 @@ class RecordBusinessPermitRequest extends IssueBusinessPermitRequest
     {
         $fileRules = ['file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'];
 
-        return [
+        $rules = [
             ...parent::rules(),
             'receipt_number' => ['nullable', 'required_with:receipt_file', 'string', 'max:120'],
             'receipt_file' => ['nullable', 'required_with:receipt_number', ...$fileRules],
@@ -26,5 +26,14 @@ class RecordBusinessPermitRequest extends IssueBusinessPermitRequest
             'ctc_file' => ['nullable', 'required_if:ctc_status,obtained', 'prohibited_if:ctc_status,pending', ...$fileRules],
             'printed_expiry_date' => ['nullable', 'date', Rule::when($this->filled('issued_date'), 'after_or_equal:issued_date')],
         ];
+        if ($this->boolean('save_progress')) {
+            $rules['issued_id'] = ['nullable', 'integer', 'prohibits:draft_id'];
+            $rules['draft_id'] = ['nullable', 'integer'];
+            $rules['issued_permit_number'] = ['nullable', 'string', 'max:120'];
+            $rules['permit_file'] = $rules['receipt_file'] = ['nullable', ...$fileRules];
+            $rules['receipt_number'] = ['nullable', 'string', 'max:120'];
+            $rules['ctc_file'] = ['nullable', 'prohibited_if:ctc_status,pending', ...$fileRules];
+        }
+        return $rules;
     }
 }

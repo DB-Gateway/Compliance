@@ -66,6 +66,7 @@ class CorporateDocumentRepository
             CorporateDocument::TYPE_SEC_REGISTRATION => 'SEC-Registration',
             CorporateDocument::TYPE_GIS => 'GIS',
             CorporateDocument::TYPE_FINANCIAL_STATEMENT => 'Financial-Statement',
+            default => Str::of($type)->replace('_', ' ')->title()->replace(' ', '-')->toString(),
         };
         $mime = $file->getMimeType();
         $extension = match ($mime) {

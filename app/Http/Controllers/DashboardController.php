@@ -9,7 +9,6 @@ use App\Models\Area;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\BusinessPermitApplication;
-use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\Site;
 use App\Models\User;
@@ -88,6 +87,7 @@ class DashboardController extends Controller
             ->with([
                 ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS),
                 'company:id,legal_name',
+                'company.currentCorporateDocuments:id,company_id,document_type',
                 'dealerApplication:id,site_id,updated_at',
                 'currentPermits.uploader:id,name',
                 'currentPermits.addressReviewer:id,name',
@@ -98,6 +98,7 @@ class DashboardController extends Controller
             ->get();
 
         $evaluations = [];
+        $completedPackages = 0;
         $readyCount = 0;
         $blockedCount = 0;
         $expiringCount = 0;
@@ -105,6 +106,10 @@ class DashboardController extends Controller
         $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
 
         foreach ($sites as $site) {
+            $present = $site->company?->currentCorporateDocuments->pluck('document_type')->all() ?? [];
+            if (array_diff(array_keys(CorporateDocument::SHARED_TYPES), $present) === []) {
+                $completedPackages++;
+            }
             $eval = $evaluations[$site->id] = $evaluator->evaluate($site, $today);
             if ($eval['ready_for_business_permit']) {
                 $readyCount++;
@@ -139,7 +144,8 @@ class DashboardController extends Controller
                 'sites_total' => $sites->count(),
                 'sites_ready' => $readyCount,
                 'sites_blocked' => $blockedCount,
-                'company_doc_gaps' => $this->companyDocumentGapCount(),
+                'completed_packages' => $completedPackages,
+                'incomplete_packages' => $sites->count() - $completedPackages,
                 'expiring_total' => $expiringCount,
                 'expired_total' => $expiredCount,
                 'active_applications' => $pendingAppsCount,
@@ -149,19 +155,4 @@ class DashboardController extends Controller
         ]);
     }
 
-    private function companyDocumentGapCount(): int
-    {
-        $required = array_keys(CorporateDocument::SHARED_TYPES);
-
-        return Company::query()
-            ->where('is_active', true)
-            ->with('currentCorporateDocuments:id,company_id,document_type')
-            ->get()
-            ->filter(function (Company $company) use ($required): bool {
-                $present = $company->currentCorporateDocuments->pluck('document_type');
-
-                return collect($required)->contains(fn (string $type): bool => ! $present->contains($type));
-            })
-            ->count();
-    }
 }

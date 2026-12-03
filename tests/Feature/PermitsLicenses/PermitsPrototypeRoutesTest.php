@@ -43,9 +43,11 @@ class PermitsPrototypeRoutesTest extends TestCase
             ->assertSee('class="dr-pdf-frame"', false)
             ->assertSeeInOrder(['Cancel', 'printUploadedFile()', 'downloadUploadedFile()'])
             ->assertSee($document->downloadName());
-        $file = collect($folders)->sole()['files'][0];
-        $this->assertSame($name, $file['file_name']);
-        $this->assertSame('corporate', $file['category_key']);
+        $this->assertSame([], collect($folders)->sole()['files']);
+        $file = [
+            'preview_url' => route('corporate-documents.download', [$document, 'preview' => 1]),
+            'download_url' => route('corporate-documents.download', $document),
+        ];
         $preview = $this->get($file['preview_url'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertStringStartsWith('inline;', $preview->headers->get('Content-Disposition'));
         $preview->assertStreamedContent($bytes);
@@ -107,8 +109,8 @@ class PermitsPrototypeRoutesTest extends TestCase
 
         $company = Company::create(['legal_name' => 'Registered Company', 'legal_address' => 'Cebu City']);
         $routes = [
-            route('dashboard') => 'Tracked Dealership Sites',
-            route('permits-licenses.dashboard') => 'Tracked Dealership Sites',
+            route('dashboard') => 'All Activity',
+            route('permits-licenses.dashboard') => 'All Activity',
             route('permits-licenses.company-documents.index') => 'Document file manager',
             route('permits-licenses.company-documents.show', $company) => 'Registered Company',
             route('permits-licenses.dealer-compliance.index') => 'In-Scope Dealerships',
@@ -138,7 +140,7 @@ class PermitsPrototypeRoutesTest extends TestCase
             ->assertSee('aria-label="View options"', false)
             ->assertSee('id="pl-fm-search"', false)
             ->assertSee('id="pl-fm-expiry"', false)
-            ->assertSee('id="pl-fm-category"', false)
+            ->assertDontSee('id="pl-fm-category"', false)
             ->assertSee('id="pl-fm-sort"', false)
             ->assertDontSee('Active Companies')
             ->assertDontSee('Preview empty registry state');
@@ -217,21 +219,8 @@ class PermitsPrototypeRoutesTest extends TestCase
             $this->actingAs($permitsUser)
                 ->get($dashboardUrl)
                 ->assertOk()
-                ->assertSee('class="branch-summary branch-summary-cols-4"', false)
-                ->assertSee('class="branch-summary-stack"', false)
-                ->assertDontSee('branch-cards-4', false)
-                ->assertSee('class="branch-summary branch-summary-cols-4"', false)
-                ->assertSee('Tracked Dealership Sites')
-                ->assertSeeInOrder(['Tracked Dealership Sites', 'Business Permit Readiness', 'Company Doc Gaps', 'Expiring Permits', 'Expired Permits'])
-                ->assertSee('Recent Activity')
-                ->assertDontSee('Upcoming & Expired Renewals')
-                ->assertDontSee('Pending Address Reviews')
-                ->assertSee('Company Doc Gaps')
-                ->assertSee('href="'.route('permits-licenses.dealer-compliance.index').'"', false)
-                ->assertSee('href="'.route('permits-licenses.dealer-compliance.index', ['readiness' => 'ready']).'"', false)
-                ->assertSee('href="'.route('permits-licenses.dealer-compliance.index', ['readiness' => 'blocked']).'"', false)
-                ->assertDontSee('href="'.route('permits-licenses.sites.index'), false)
-                ->assertSee(e(route('permits-licenses.company-documents.index', ['status' => 'gaps'])), false)
+                ->assertSee('branch-summary-cols-3', false)
+                ->assertSeeInOrder(['All Activity', 'Permits', 'DND documents needed', 'Incomplete', 'Completed', 'Renewal', 'Expiring permits', 'Due permits', 'Recent Activity'])
                 ->assertDontSee('Gateway MG Otis')
                 ->assertDontSee('Simulated reminders');
         }

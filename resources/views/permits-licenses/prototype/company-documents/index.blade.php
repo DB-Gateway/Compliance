@@ -13,6 +13,7 @@
 
     <div
         class="pl-proto-page"
+        @pageshow.window="if ($event.persisted) restoreView()"
         x-data="plCompanyDocsIndex(@js($protoConfig))"
     >
         <section class="pl-fm-panel" aria-label="Document file manager">
@@ -67,36 +68,13 @@
                         </template>
                     </nav>
 
-                    @if ($readOnly)
+                    @if ($readOnly || $showCompletedDealers)
                         <template x-if="activeCompany">
-                            <a class="ui-link" :href="activeCompany.details_url">View document history</a>
+                            <a class="ui-link" :href="activeCompany.details_url">{{ $readOnly ? 'View document history' : 'Manage company documents' }}</a>
                         </template>
                     @endif
 
-                    <div class="pl-fm-view-toggle" role="group" aria-label="View options">
-                        <button
-                            type="button"
-                            class="pl-fm-view-btn"
-                            :class="{ 'is-active': viewMode === 'grid' }"
-                            :aria-pressed="viewMode === 'grid'"
-                            aria-label="Grid view"
-                            title="Grid view"
-                            @click="viewMode = 'grid'"
-                        >
-                            <x-icons.layout-grid width="15" height="15" />
-                        </button>
-                        <button
-                            type="button"
-                            class="pl-fm-view-btn"
-                            :class="{ 'is-active': viewMode === 'list' }"
-                            :aria-pressed="viewMode === 'list'"
-                            aria-label="List view"
-                            title="List view"
-                            @click="viewMode = 'list'"
-                        >
-                            <x-icons.list width="15" height="15" />
-                        </button>
-                    </div>
+                    @include('permits-licenses.company-documents.view-toggle')
                 </div>
 
                 <form @submit.prevent class="pl-fm-toolbar" aria-label="Search, filter, and sort documents">
@@ -131,6 +109,7 @@
                             </x-ui.select>
                         </div>
 
+                        @unless ($showCompletedDealers)
                         <div class="pl-fm-select-wrap" x-show="!activeCategoryKey">
                             <label for="pl-fm-category" class="sr-only">Filter by document category</label>
                             <x-ui.select
@@ -145,6 +124,7 @@
                                 <option value="bir_denr">BIR &amp; DENR</option>
                             </x-ui.select>
                         </div>
+                        @endunless
 
 
                         <div class="pl-fm-select-wrap">
@@ -209,7 +189,7 @@
                         <div x-show="!activeCategoryKey && visibleCategoryFolders.length > 0">
                             <h2 class="pl-fm-section-label">Folders</h2>
                             <div
-                                :class="viewMode === 'grid' ? 'pl-fm-subfolder-grid' : 'pl-fm-subfolder-strip'"
+                                :class="viewMode === 'grid' ? 'pl-fm-subfolder-grid' : 'pl-fm-folder-list'"
                                 role="list"
                                 aria-label="Document category folders"
                             >
@@ -217,7 +197,7 @@
                                     <button
                                         type="button"
                                         role="listitem"
-                                        class="pl-fm-subfolder-tile"
+                                        :class="viewMode === 'grid' ? 'pl-fm-subfolder-tile' : 'pl-fm-folder-row'"
                                         @click="openCategory(cat.key)"
                                     >
                                         <span class="pl-fm-subfolder-icon" aria-hidden="true">
@@ -232,10 +212,10 @@
                         @if ($showCompletedDealers)
                             <section x-show="visibleDealerFolders.length > 0" aria-labelledby="completed-dealer-folders-label">
                                 <h2 id="completed-dealer-folders-label" class="pl-fm-section-label">Completed Dealers</h2>
-                                <ul class="pl-fm-subfolder-grid">
+                                <ul :class="viewMode === 'grid' ? 'pl-fm-subfolder-grid' : 'pl-fm-folder-list'">
                                     <template x-for="dealer in visibleDealerFolders" :key="dealer.key">
                                         <li class="min-w-0">
-                                            <a :href="dealer.url" class="pl-fm-subfolder-tile h-full">
+                                            <a :href="dealer.url" :class="viewMode === 'grid' ? 'pl-fm-subfolder-tile' : 'pl-fm-folder-row'" class="h-full">
                                                 <span class="pl-fm-subfolder-icon" aria-hidden="true">
                                                     <x-icons.folder width="20" height="20" />
                                                 </span>
@@ -291,18 +271,7 @@
                                                 </td>
 
                                                 <td data-label="Status" class="whitespace-nowrap">
-                                                    <span
-                                                        class="ui-badge ui-badge-sm pl-proto-num whitespace-nowrap"
-                                                        :class="{
-                                                            'ui-badge-denied': file.validity.code === 'expired',
-                                                            'ui-badge-in-progress': file.validity.code === 'expiring_soon',
-                                                            'ui-badge-resolved': file.validity.code === 'valid',
-                                                            'ui-badge-cancelled': file.validity.code === 'no_expiry' || file.validity.code === 'not_recorded',
-                                                        }"
-                                                    >
-                                                        <span class="ui-badge-dot" aria-hidden="true"></span>
-                                                        <span x-text="file.validity.badgeLabel"></span>
-                                                    </span>
+                                                    @include('permits-licenses.company-documents.file-validity')
                                                 </td>
 
                                                 <td data-label="Actions" class="text-right whitespace-nowrap">
@@ -347,18 +316,7 @@
                                             <span class="pl-fm-file-icon" aria-hidden="true">
                                                 <x-icons.file-text width="18" height="18" />
                                             </span>
-                                            <span
-                                                class="ui-badge ui-badge-sm pl-proto-num whitespace-nowrap"
-                                                :class="{
-                                                    'ui-badge-denied': file.validity.code === 'expired',
-                                                    'ui-badge-in-progress': file.validity.code === 'expiring_soon',
-                                                    'ui-badge-resolved': file.validity.code === 'valid',
-                                                    'ui-badge-cancelled': file.validity.code === 'no_expiry' || file.validity.code === 'not_recorded',
-                                                }"
-                                            >
-                                                <span class="ui-badge-dot" aria-hidden="true"></span>
-                                                <span x-text="file.validity.badgeLabel"></span>
-                                            </span>
+                                            @include('permits-licenses.company-documents.file-validity')
                                         </div>
 
                                         <div class="min-w-0">

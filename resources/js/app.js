@@ -6,6 +6,7 @@ import { registerDealerDevelopmentCompleted } from './ui/dealer-development-comp
 import { registerDealerDevelopmentEntry } from './ui/dealer-development-entry';
 import { registerPermitsLicensesPrototype } from './ui/permits-licenses-prototype';
 import { registerSitePermitsWorkspace } from './ui/site-permits-workspace';
+import { registerSalesSupportLtoApplication } from './ui/sales-support-lto-application';
 
 import Alpine from 'alpinejs';
 
@@ -14,6 +15,7 @@ registerDealerDevelopmentCompleted(Alpine);
 registerDealerDevelopmentEntry(Alpine);
 registerPermitsLicensesPrototype(Alpine);
 registerSitePermitsWorkspace(Alpine);
+registerSalesSupportLtoApplication(Alpine);
 
 Alpine.start();
 initUiDialogs();

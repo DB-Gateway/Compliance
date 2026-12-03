@@ -51,6 +51,7 @@
                     <th scope="col">Branch / Site</th>
                     <th scope="col">Document</th>
                     <th scope="col">Status</th>
+                    <th scope="col">Renewal Timing</th>
                     <th scope="col">Expiry Date</th>
                     <th scope="col">Action</th>
                 </tr>
@@ -74,6 +75,10 @@
                         <x-ui.badge :variant="$row['badge_variant']" size="sm">
                             {{ $row['badge'] }}
                         </x-ui.badge>
+                    </td>
+
+                    <td data-label="Renewal Timing">
+                        <span class="text-sm tabular-nums">{{ $row['renewal_timing'] }}</span>
                     </td>
 
                     <td data-label="Expiry Date">

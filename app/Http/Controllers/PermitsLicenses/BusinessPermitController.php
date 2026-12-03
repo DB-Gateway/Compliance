@@ -295,14 +295,28 @@ class BusinessPermitController extends Controller
                 $type = $site->businessPermitApplications()->where('permit_year', '<', $year)
                     ->where('status', BusinessPermitApplication::STATUS_ISSUED)->exists()
                     ? BusinessPermitApplication::TYPE_RENEWAL : BusinessPermitApplication::TYPE_NEW;
-                $check = $evaluator->evaluateForStart($site, $type);
-                if (! $check['allowed'] || $site->businessPermitApplications()->where('permit_year', $year)->exists()) {
-                    $message = $check['allowed'] ? "Use the existing Business Permit application for {$year}." : $check['message'];
-                    throw ValidationException::withMessages(['business_permit' => $message])
-                        ->errorBag('recordBusinessPermit')->redirectTo($destination);
+                $existing = $site->currentBusinessPermitPackage();
+                $issued = $existing?->isIssued() ?? false;
+                if (! $issued) {
+                    $check = $evaluator->evaluateForStart($site, $type);
+                    if (! $check['allowed']) {
+                        throw ValidationException::withMessages(['business_permit' => $check['message']])
+                            ->errorBag('recordBusinessPermit')->redirectTo($destination);
+                    }
                 }
 
-                $application = $site->businessPermitApplications()->create([
+                $submittedId = $data['issued_id'] ?? $data['draft_id'] ?? null;
+                if (($submittedId !== null && (int) $submittedId !== $existing?->id)
+                    || ($existing && ! $request->boolean('save_progress'))) {
+                    throw ValidationException::withMessages(['business_permit' => 'Save changes through the current Business Permit form.'])
+                        ->errorBag('recordBusinessPermit')->redirectTo($destination);
+                }
+                if ($existing) {
+                    $year = $existing->permit_year;
+                    $type = $existing->application_type;
+                }
+
+                $application = $existing ?? $site->businessPermitApplications()->create([
                     'application_reference' => BusinessPermitApplication::nextReference($year),
                     'application_type' => $type,
                     'permit_year' => $year,
@@ -310,9 +324,25 @@ class BusinessPermitController extends Controller
                     'started_by' => $request->user()->id,
                 ]);
                 $directory = "business-permits/site-{$site->id}/app-{$application->id}";
-                $permit = $storage->store($request->file('permit_file'), $directory);
-                $storedPaths[] = $permit['file_path'];
-                $attributes = $this->issuanceAttributes($request, $site, $application, $permit, $comparator);
+                $permit = [
+                    'file_path' => $application->permit_file_path,
+                    'original_file_name' => $application->permit_original_file_name,
+                    'file_sha256' => $application->permit_file_sha256,
+                ];
+                if ($request->hasFile('permit_file')) {
+                    $permit = $storage->store($request->file('permit_file'), $directory);
+                    $storedPaths[] = $permit['file_path'];
+                }
+                $attributes = [
+                    'permit_year' => $year,
+                    'application_type' => $type,
+                    'issued_permit_number' => $data['issued_permit_number'] ?? null,
+                    'printed_expiry_date' => $data['printed_expiry_date'] ?? null,
+                    'expiry_override_confirmed' => $data['expiry_override_confirmed'],
+                    'permit_file_path' => $permit['file_path'],
+                    'permit_original_file_name' => $permit['original_file_name'],
+                    'permit_file_sha256' => $permit['file_sha256'],
+                ];
                 $attributes['ctc_status'] = $data['ctc_status'];
                 $attributes['receipt_number'] = $data['receipt_number'] ?? null;
                 foreach (['receipt', 'ctc'] as $kind) {
@@ -324,6 +354,36 @@ class BusinessPermitController extends Controller
                         $attributes[$kind.'_recorded_at'] = now();
                     }
                 }
+                if ($data['ctc_status'] === BusinessPermitApplication::CTC_PENDING) {
+                    $attributes['ctc_file_path'] = $attributes['ctc_original_file_name'] = $attributes['ctc_recorded_at'] = null;
+                }
+                $previousPaths = $application->only(['permit_file_path', 'receipt_file_path', 'ctc_file_path']);
+                $application->fill($attributes);
+                foreach ($previousPaths as $key => $path) {
+                    if ($path && $path !== $application->{$key}) {
+                        DB::afterCommit(fn () => $storage->deleteStored($path));
+                    }
+                }
+                if ($request->boolean('save_progress') && (! $application->issued_permit_number || ! $application->permit_file_path
+                    || (filled($application->receipt_number) !== filled($application->receipt_file_path))
+                    || ($application->ctc_status === BusinessPermitApplication::CTC_OBTAINED && ! $application->ctc_file_path))) {
+                    if ($issued) {
+                        throw ValidationException::withMessages(['business_permit' => 'Complete the permit number and any receipt or CTC file details before saving changes.'])
+                            ->errorBag('recordBusinessPermit')->redirectTo($destination);
+                    }
+                    $application->save();
+                    $audit->log($request, $application, 'business_permit_draft_saved', 'Saved Business Permit progress.');
+                    return $application;
+                }
+                if ($issued) {
+                    $application->confirmed_expiry_date = $application->printed_expiry_date ?? sprintf('%04d-12-31', $year);
+                    $application->application_type = $application->getOriginal('application_type');
+                    $before = array_intersect_key($application->getOriginal(), $application->getDirty());
+                    $application->save();
+                    $audit->log($request, $application, 'business_permit_updated', 'Updated issued Business Permit.', $before, $application->getChanges());
+                    return $application;
+                }
+                $attributes = array_merge($attributes, $this->issuanceAttributes($request, $site, $application, $permit, $comparator));
                 $application->update($attributes);
                 $audit->log($request, $application, 'business_permit_issued',
                     "Recorded Business Permit {$application->issued_permit_number} for {$site->operating_name}.",
@@ -341,7 +401,7 @@ class BusinessPermitController extends Controller
             throw $error;
         }
 
-        return redirect($destination)->with('success', "Business Permit {$application->issued_permit_number} recorded.");
+        return redirect($destination)->with('success', $application->isIssued() ? "Business Permit {$application->issued_permit_number} recorded." : 'Business Permit progress saved.');
     }
 
     private function lockForTransition(BusinessPermitApplication $application, array $allowedStatuses, string $message): BusinessPermitApplication

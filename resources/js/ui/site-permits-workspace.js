@@ -2,6 +2,7 @@ export function registerSitePermitsWorkspace(Alpine) {
     Alpine.data('sitePermitsWorkspace', (config) => ({
         steps: config.steps || [],
         activeLifecycleStep: config.initialActiveStep || 'business-permit',
+        bpReady: Boolean(config.bpReady),
         objectUrls: new Map(),
 
         toast: {
@@ -59,13 +60,25 @@ export function registerSitePermitsWorkspace(Alpine) {
                     return;
                 }
 
-                for (const id of ['section-' + sectionId, 'section-business-permit', 'bp-tab-progress', 'permits-lifecycle-rail']) {
+                const isBusinessPermit = sectionId === 'business-permit';
+                const packageError = isBusinessPermit && nextSection.querySelector('[data-business-permit-error]');
+                if (packageError) {
+                    this.showToast('Action required', packageError.textContent.trim(), 'warning');
+                    return;
+                }
+
+                const regions = isBusinessPermit
+                    ? ['bp-record-controls', 'bp-checklist-status', 'permits-lifecycle-rail']
+                    : ['section-' + sectionId, 'bp-checklist', 'bp-checklist-status', 'bp-tab-progress', 'permits-lifecycle-rail'];
+                for (const id of regions) {
                     const currentEl = document.getElementById(id);
                     const nextEl = updated.getElementById(id);
                     if (currentEl && nextEl) {
                         currentEl.replaceWith(nextEl);
                     }
                 }
+
+                const justUnlocked = !isBusinessPermit && this.syncBusinessPermitLockState(updated);
 
                 const nextStepsEl = updated.querySelector('[data-permit-steps]');
                 if (nextStepsEl) {
@@ -81,6 +94,8 @@ export function registerSitePermitsWorkspace(Alpine) {
                     this.showToast('Action required', 'Please fix the highlighted fields in this section.', 'warning');
                 } else if (serverWarning) {
                     this.showToast('Saved with notice', serverWarning.textContent.trim(), 'warning');
+                } else if (justUnlocked) {
+                    this.showToast('Business Permit is now open', 'All checklist requirements are complete. You can now fill out and upload the Business Permit.', 'success');
                 } else {
                     this.showToast('Saved', serverSuccess ? serverSuccess.textContent.trim() : 'Permit changes saved.', 'success');
                 }
@@ -148,6 +163,22 @@ export function registerSitePermitsWorkspace(Alpine) {
             }
         },
 
+        syncBusinessPermitLockState(updated) {
+            const controls = document.getElementById('bp-record-controls');
+            const nextControls = controls ? updated.getElementById(controls.id) : null;
+            const ready = nextControls?.dataset.ready;
+            if (!controls || ready === undefined) {
+                return false;
+            }
+
+            const wasReady = this.bpReady;
+            const isNowReady = ready === '1';
+            this.bpReady = isNowReady;
+            controls.dataset.ready = ready;
+
+            return !wasReady && isNowReady;
+        },
+
         async saveChecklistDecision(event, row) {
             if (this.savingDecision) return;
 
@@ -167,15 +198,12 @@ export function registerSitePermitsWorkspace(Alpine) {
 
                 // The redirect contains the same server-evaluated state as a normal form submission.
                 const updated = new DOMParser().parseFromString(await response.text(), 'text/html');
-                const nextRow = updated.getElementById(row.id);
-                if (!nextRow) throw new Error('Unable to confirm the update. Check your session and try again.');
-
+                if (!updated.getElementById('bp-checklist')) throw new Error('Unable to confirm the update. Check your session and try again.');
                 const restoreFocus = row.contains(document.activeElement) || document.activeElement === document.body;
-                row.replaceChildren(...nextRow.childNodes);
-                const statusSelector = '[data-permit-item-status="' + CSS.escape(row.id.slice('prereq-'.length)) + '"]';
-                const nextStatus = updated.querySelector(statusSelector);
-                if (nextStatus) document.querySelector(statusSelector)?.replaceWith(nextStatus);
-                for (const id of ['bp-checklist-status', 'bp-tab-progress', 'permits-lifecycle-rail']) {
+                for (const element of document.querySelectorAll('.pl-permits-main [id^="section-"], .pl-permits-main [id^="permit-item-"]')) {
+                    if (!updated.getElementById(element.id)) element.remove();
+                }
+                for (const id of ['section-' + row.dataset.section, 'bp-checklist', 'bp-checklist-status', 'bp-tab-progress', 'permits-lifecycle-rail']) {
                     const currentEl = document.getElementById(id);
                     const nextEl = updated.getElementById(id);
                     if (currentEl && nextEl) {
@@ -187,34 +215,15 @@ export function registerSitePermitsWorkspace(Alpine) {
                     this.steps = JSON.parse(nextStepsEl.dataset.permitSteps);
                 }
 
-                const controls = document.getElementById('bp-record-controls');
-                const nextControls = controls ? updated.getElementById(controls.id) : null;
-                const ready = nextControls?.dataset.ready;
-                if (controls && ready !== undefined && controls.dataset.ready !== ready) {
-                    controls.dataset.ready = ready;
-                    for (const id of ['bp-record-controls', 'bp-start-controls']) {
-                        const current = document.getElementById(id);
-                        const nextNode = updated.getElementById(id);
-                        if (!current || !nextNode) continue;
-                        if (ready === '1' && !current.firstElementChild) {
-                            current.replaceChildren(...nextNode.childNodes);
-                        }
-                        current.hidden = ready !== '1';
-                    }
-                    for (const button of document.querySelectorAll('[data-submission-gate]')) {
-                        button.disabled = ready !== '1';
-                        const selector = '[data-submission-warning="' + button.dataset.submissionGate + '"]';
-                        const targetWarn = document.querySelector(selector);
-                        const nextWarn = updated.querySelector(selector);
-                        if (targetWarn && nextWarn) {
-                            targetWarn.replaceChildren(...nextWarn.childNodes);
-                        }
-                    }
-                }
+                const justUnlocked = this.syncBusinessPermitLockState(updated);
                 if (restoreFocus) {
-                    this.$nextTick(() => row.querySelector('button[type="submit"]')?.focus({ preventScroll: true }));
+                    this.$nextTick(() => document.getElementById(row.id)?.querySelector('button[type="submit"]')?.focus({ preventScroll: true }));
                 }
-                this.showToast('Checklist updated', 'Business Permit requirements synced.', 'success');
+                if (justUnlocked) {
+                    this.showToast('Business Permit is now open', 'All checklist requirements are complete. You can now fill out and upload the Business Permit.', 'success');
+                } else {
+                    this.showToast('Checklist updated', 'Business Permit requirements synced.', 'success');
+                }
             } catch (error) {
                 this.decisionError = error.message || 'Could not save the change. Please try again.';
                 this.decisionErrorRow = row.id;

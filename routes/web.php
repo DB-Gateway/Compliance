@@ -148,7 +148,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('company-documents.show');
 
             Route::get('/company-documents/{company}/dealers/{dealerApplication}/{section?}', [CorporateDocumentController::class, 'completedDealerFolder'])
-                ->middleware('role:system_admin')
+                ->middleware('role:permits_licenses,system_admin')
                 ->whereNumber(['company', 'dealerApplication'])
                 ->name('company-documents.dealer');
 

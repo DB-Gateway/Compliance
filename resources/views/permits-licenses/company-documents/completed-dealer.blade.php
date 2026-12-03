@@ -11,7 +11,7 @@
         <h1 class="ui-page-header-title">{{ $sectionName ?? $dealerName }}</h1>
     </x-slot:topbar-header>
 
-    <div class="pl-proto-page" x-data>
+    <div class="pl-proto-page" x-data="companyFolderView" @pageshow.window="if ($event.persisted) restoreView()">
         <section class="pl-fm-panel" aria-label="Completed dealer folder">
             <div class="pl-fm-header">
                 <div class="pl-fm-breadcrumb-bar">
@@ -31,15 +31,16 @@
                             <span class="pl-fm-crumb is-current" aria-current="location">{{ $dealerName }}</span>
                         @endif
                     </nav>
+                    @include('permits-licenses.company-documents.view-toggle')
                 </div>
             </div>
 
             <div class="pl-fm-body">
                 @if (!$sectionName)
-                    <ul class="pl-fm-subfolder-grid" aria-label="Dealer Development sections">
+                    <ul :class="viewMode === 'grid' ? 'pl-fm-subfolder-grid' : 'pl-fm-folder-list'" aria-label="Dealer Development sections">
                         @foreach ($sections as $key => $name)
                             <li class="min-w-0">
-                                <a class="pl-fm-subfolder-tile h-full" href="{{ route($dealerRoute, $dealerParams + ['section' => $key]) }}">
+                                <a :class="viewMode === 'grid' ? 'pl-fm-subfolder-tile' : 'pl-fm-folder-row'" class="h-full" href="{{ route($dealerRoute, $dealerParams + ['section' => $key]) }}">
                                     <span class="pl-fm-subfolder-icon" aria-hidden="true">
                                         <x-icons.folder width="20" height="20" />
                                     </span>
@@ -51,7 +52,7 @@
                 @elseif (!$files)
                     <p class="pl-fm-empty-title m-0">No files on record for this section.</p>
                 @else
-                    <ul class="pl-fm-file-grid" aria-label="{{ $sectionName }} files">
+                    <ul :class="viewMode === 'grid' ? 'pl-fm-file-grid' : 'grid grid-cols-1 gap-3'" aria-label="{{ $sectionName }} files">
                         @foreach ($files as $file)
                             @php
                                 $canPreview = preg_match('/\.(pdf|png|jpe?g)$/i', $file['name']);

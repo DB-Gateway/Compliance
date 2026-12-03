@@ -67,6 +67,7 @@ class PermitsDashboardActivity
         return [
             'rows' => $matching->when($filter !== 'all', fn ($rows) => $rows->where('type', $filter))
                 ->sortByDesc('updated')->values(),
+            'total' => $rows->count(),
             'counts' => ['all' => $matching->count(), 'permits' => $counts->get('permits', 0), 'renewals' => $counts->get('renewals', 0)],
             'search' => $search,
             'region' => $region,

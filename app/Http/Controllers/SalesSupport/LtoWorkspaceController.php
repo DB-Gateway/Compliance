@@ -31,15 +31,70 @@ class LtoWorkspaceController extends Controller
 
     public function applications(): View
     {
-        return view('sales-support.requirements', [
-            'pageTitle' => 'LTO Application',
-            'requirements' => [
-                'MAIRDOE account number',
-                'Signed and notarized new application form',
-                'Notarized Secretary’s Certificate and IDs of the corporate secretary and actual signatory',
-                'Valid Business Permit, Certified True Copy, and receipt',
-                'Blank invoice PDF',
-                'Required site photos, signage photos, and inspection certificate',
+        return view('sales-support.applications.index', [
+            'pageTitle' => 'New LTO Application',
+            'autoDate' => now('Asia/Manila')->toDateString(),
+            'dealership' => [
+                'operating_name' => 'Gateway Motors Cebu South',
+                'legal_name' => 'Gateway Fairviews Motor Corp.',
+                'reference_code' => 'LTO-2026-0042',
+                'facility_classification' => '3S Dealership',
+                'location' => 'Cebu City, Central Visayas',
+                'address' => 'Lot 4, South Road Properties, Brgy. Mambaling, Cebu City, 6000 Cebu',
+            ],
+            'supportingDocuments' => [
+                [
+                    'key' => 'secretary_certificate',
+                    'label' => "Secretary's Certificate (Notarized)",
+                    'hint' => 'PDF, JPG or PNG · max 10 MB',
+                ],
+                [
+                    'key' => 'corporate_secretary_ids',
+                    'label' => 'Corporate Secretary IDs',
+                    'hint' => 'Valid government IDs · PDF, JPG or PNG',
+                ],
+                [
+                    'key' => 'authorized_signatory_ids',
+                    'label' => 'Authorized Signatory IDs',
+                    'hint' => 'IDs of signatory on application form · PDF, JPG or PNG',
+                ],
+                [
+                    'key' => 'business_permit_ctc',
+                    'label' => 'Business Permit CTC',
+                    'hint' => 'Certified True Copy · PDF, JPG or PNG',
+                ],
+                [
+                    'key' => 'business_permit_receipt',
+                    'label' => 'Business Permit Receipt',
+                    'hint' => 'Official Receipt · PDF, JPG or PNG',
+                ],
+                [
+                    'key' => 'invoice',
+                    'label' => 'Invoice',
+                    'hint' => 'Blank invoice PDF · PDF, JPG or PNG',
+                ],
+                [
+                    'key' => 'inspection_certificate',
+                    'label' => 'Inspection Certificate',
+                    'hint' => 'PDF, JPG or PNG · max 10 MB',
+                ],
+            ],
+            'requiredPhotos' => [
+                [
+                    'key' => 'lto_tarpaulin',
+                    'label' => 'LTO Process Flow Tarpaulin',
+                    'hint' => 'LTO layout · JPG or PNG',
+                ],
+                [
+                    'key' => 'glass_door',
+                    'label' => 'Glass Door Signage',
+                    'hint' => 'Company name, complete address & operating hours · JPG or PNG',
+                ],
+                [
+                    'key' => 'facade',
+                    'label' => 'Front Showroom Facade',
+                    'hint' => 'Company name, brand logo & address · JPG or PNG',
+                ],
             ],
         ]);
     }

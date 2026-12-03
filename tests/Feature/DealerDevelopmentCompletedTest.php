@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
+use App\Models\SitePermit;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -148,6 +149,7 @@ class DealerDevelopmentCompletedTest extends TestCase
                             'inspection_report_file' => 'Apex_Inspection.pdf',
                         ],
                     ],
+                    'soas' => [['date' => '2026-11-10', 'amount' => '100', 'paid' => '100']],
                     'building_permit_number' => 'BP-2026-09112',
                     'building_permit_date' => '2026-11-12',
                     'building_permit_file' => 'Building_Permit.pdf',
@@ -161,6 +163,8 @@ class DealerDevelopmentCompletedTest extends TestCase
                 'pp_final_architectural_plan_input' => $pdf('Final_Architectural_Plans.pdf'),
                 'pp_contractor_proposal_0' => $pdf('Apex_Bid_Proposal.pdf'),
                 'pp_contractor_inspection_0' => $pdf('Apex_Inspection.pdf'),
+                'pp_soa_statement_0' => $pdf('Contractor_Statement.pdf'),
+                'pp_soa_voucher_0' => $pdf('Payment_Voucher.pdf'),
                 'pp_building_permit_file_input' => $pdf('Building_Permit.pdf'),
                 'pp_occupancy_permit_file_input' => $pdf('Occupancy_Permit.pdf'),
                 'pp_discipline_mechanical_file' => $pdf('Mechanical_Plan.pdf'),
@@ -176,7 +180,22 @@ class DealerDevelopmentCompletedTest extends TestCase
         $companyFolderUrl = route('permits-licenses.company-documents.index', ['company' => $company->id]);
         $folderParams = ['company' => $company, 'dealerApplication' => $application];
         $dealerFolderUrl = route('permits-licenses.company-documents.dealer', $folderParams);
-        $this->actingAs($admin)->get($companyFolderUrl)->assertOk()
+        Storage::disk('local')->put('permits/dealer-fire.pdf', '%PDF-1.4');
+        $application->site->permits()->create([
+            'permit_type' => SitePermit::TYPE_BFP_FSIC,
+            'file_path' => 'permits/dealer-fire.pdf',
+            'original_file_name' => 'dealer-fire.pdf',
+            'file_sha256' => hash('sha256', '%PDF-1.4'),
+        ]);
+        $permits = User::factory()->permitsLicenses()->create();
+        $this->actingAs($permits);
+        foreach (SitePermit::DND_HANDOFF_TYPES as $type) {
+            $this->post(route('permits-licenses.company-documents.store', $company), [
+                'document_type' => $type,
+                'document_file' => $pdf("company-{$type}.pdf"),
+            ])->assertSessionHasNoErrors();
+        }
+        $this->get($companyFolderUrl)->assertOk()
             ->assertViewHas('folders', fn (array $folders) => empty($folders[0]['dealer_folders']));
         $this->get($dealerFolderUrl)->assertNotFound();
 
@@ -248,7 +267,7 @@ class DealerDevelopmentCompletedTest extends TestCase
 
         // Section 4: Project Plan & Billing metadata and files
         $response
-            ->assertSee('Accepted · 12 Files')
+            ->assertSee('Accepted · 14 Files')
             ->assertSee('Ground-Up Construction')
             ->assertSee('Nov 10, 2026 – Nov 22, 2026')
             ->assertSee('Nov 26, 2026 (Punch list resolved)')
@@ -275,29 +294,50 @@ class DealerDevelopmentCompletedTest extends TestCase
             ->assertOk()
             ->assertHeader('Content-Disposition', 'attachment; filename=Final_Business_Plan_Fairview.pdf');
 
-        $this->actingAs($admin)->get($companyFolderUrl)->assertOk()
-            ->assertSee('Completed Dealers')
-            ->assertViewHas('folders', fn (array $folders) => $folders[0]['dealer_folders'][0]['url'] === $dealerFolderUrl);
-        $this->get($dealerFolderUrl)->assertOk()
-            ->assertSee('Gateway Fairview Motors (Quezon City)')
-            ->assertSeeInOrder(['Dealer Information', 'Documents', 'Lease Details', 'Project Plan &amp; Billing'], false);
+        foreach ([$admin, $permits] as $reader) {
+            $this->actingAs($reader)->get($companyFolderUrl)->assertOk()
+                ->assertSee('Completed Dealers')
+                ->assertSee('aria-label="Grid view"', false)->assertSee('aria-label="List view"', false)
+                ->assertViewHas('folders', function (array $folders) {
+                    $this->assertSame([], $folders[0]['categories']);
+                    $this->assertEqualsCanonicalizing(SitePermit::DND_HANDOFF_TYPES,
+                        array_column($folders[0]['files'], 'document_type'));
+                    $this->assertCount(5, $folders[0]['files']);
 
-        $documents = $this->get(route('permits-licenses.company-documents.dealer', $folderParams + ['section' => 'documents']))
-            ->assertOk()->assertSee('Final_Business_Plan_Fairview.pdf')->assertSee('financial_statement_2026.pdf')
-            ->assertSee('pl-fm-file-card', false)
-            ->assertSee('aria-label="Preview Final_Business_Plan_Fairview.pdf"', false)
-            ->assertDontSee('downloadUploadedFile()', false)
-            ->assertDontSee('Lease_Contract_Fairview.pdf')->assertDontSee('Upload document');
-        $plan = collect($documents->viewData('files'))->firstWhere('name', $bpFile->original_file_name);
-        $this->assertSame(Storage::disk('local')->get($bpFile->file_path),
-            $this->get($plan['preview_url'])->assertOk()->streamedContent());
+                    return true;
+                })
+                ->assertViewHas('folders', fn (array $folders) => $folders[0]['dealer_folders'][0]['url'] === $dealerFolderUrl);
+            $this->get($dealerFolderUrl)->assertOk()
+                ->assertSee('Gateway Fairview Motors (Quezon City)')
+                ->assertSee('aria-label="Grid view"', false)->assertSee('aria-label="List view"', false)
+                ->assertSeeInOrder(['Dealer Information', 'Documents', 'Lease Details', 'Project Plan &amp; Billing'], false);
+
+            $documents = $this->get(route('permits-licenses.company-documents.dealer', $folderParams + ['section' => 'documents']))
+                ->assertOk()->assertSee('Final_Business_Plan_Fairview.pdf')->assertSee('financial_statement_2026.pdf')
+                ->assertSee('dealer-fire.pdf')
+                ->assertSee('class="pl-fm-file-card h-full w-full text-left"', false)
+                ->assertSeeInOrder(['pl-fm-file-card-top', 'Final_Business_Plan_Fairview.pdf</span>', 'pl-fm-file-card-footer', 'Business Plan</span>'], false)
+                ->assertDontSee('pl-fm-dealer-file-list', false)
+                ->assertSee('id="viewCurrentFileDialog"', false)
+                ->assertSee('company-document-preview', false)
+                ->assertSee('aria-label="Grid view"', false)->assertSee('aria-label="List view"', false)
+                ->assertSee('aria-label="Preview Final_Business_Plan_Fairview.pdf"', false)
+                ->assertDontSee('downloadUploadedFile()', false)
+                ->assertDontSee('Lease_Contract_Fairview.pdf')->assertDontSee('Upload document');
+            $plan = collect($documents->viewData('files'))->firstWhere('name', $bpFile->original_file_name);
+            $this->get($plan['download_url'])->assertDownload($bpFile->original_file_name)
+                ->assertStreamedContent(Storage::disk('local')->get($bpFile->file_path));
+            $this->assertSame(Storage::disk('local')->get($bpFile->file_path),
+                $this->get($plan['preview_url'])->assertOk()->streamedContent());
+        }
         Storage::disk('local')->delete($bpFile->file_path);
         $this->get(route('permits-licenses.company-documents.dealer', $folderParams + ['section' => 'documents']))
             ->assertOk()->assertDontSee($bpFile->original_file_name)->assertSee('financial_statement_2026.pdf');
         $this->get(route('permits-licenses.company-documents.dealer', $folderParams + ['section' => 'lease-details']))
             ->assertOk()->assertSee('Lease_Contract_Fairview.pdf')->assertDontSee('Mechanical_Plan.pdf');
         $this->get(route('permits-licenses.company-documents.dealer', $folderParams + ['section' => 'project-plan-billing']))
-            ->assertOk()->assertSee('Mechanical_Plan.pdf')->assertSee('Certificate_of_Completion.pdf')
+            ->assertOk()->assertSee('Contractor_Statement.pdf')->assertSee('Payment_Voucher.pdf')
+            ->assertSee('Mechanical_Plan.pdf')->assertSee('Certificate_of_Completion.pdf')
             ->assertDontSee('Final_Business_Plan_Fairview.pdf');
 
         $otherCompany = Company::create(['legal_name' => 'Another Legal Company', 'legal_address' => 'Manila']);
@@ -307,7 +347,6 @@ class DealerDevelopmentCompletedTest extends TestCase
         $this->actingAs($dnd)->get($companyFolderUrl)->assertOk()
             ->assertViewHas('folders', fn (array $folders) => empty($folders[0]['dealer_folders']));
         $this->get($dealerFolderUrl)->assertForbidden();
-        $this->actingAs(User::factory()->permitsLicenses()->create())->get($dealerFolderUrl)->assertForbidden();
     }
 
     public function test_completed_page_returns_not_found_for_incomplete_application(): void

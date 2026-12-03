@@ -123,18 +123,20 @@ class DndDashboardTest extends TestCase
         $later = $this->saveDealer($company, 'Later Dealer', 'Visayas');
         $later->site->lease->update(['end_date' => '2027-11-29']);
         $later->site->projectPlan()->updateOrCreate([], ['target_completion_date' => '2027-02-10']);
+        $upcoming = $this->saveDealer($company, 'Upcoming Dealer', 'Visayas');
+        $upcoming->site->projectPlan()->updateOrCreate([], ['target_completion_date' => '2027-01-28']);
 
         $this->get(route('dashboard', ['activity' => 'attention']))->assertOk()
             ->assertSeeInOrder(['All Activity', 'Dealer Development', 'Needs Attention', 'Lease End Date', 'Project End Date', 'Documents Needed'])
             ->assertDontSee('Expiring Documents')->assertDontSee('Expired Documents')
             ->assertDontSee('Resolved Dealer')->assertDontSee('Later Dealer')
-            ->assertSee('Nov 27, 2026')->assertSee('Overdue')->assertSee('Dec 15, 2026')
+            ->assertSee('Nov 27, 2026')->assertSee('Overdue')->assertSee('Dec 15, 2026')->assertSee('Jan 28, 2027')
             ->assertViewHas('workflow', fn (array $data) => $data['counts']['lease_end'] === 1
-                && $data['counts']['project_end'] === 1 && $data['rows']->count() === 2);
+                && $data['counts']['project_end'] === 2 && $data['rows']->count() === 3);
 
         $this->get(route('dashboard', ['activity' => 'project_end']))->assertOk()
             ->assertSee(route('dnd.dealer-development.edit', [$due, 'section' => 'project-plan-billing']).'#section-project-plan-billing', false)
-            ->assertViewHas('workflow', fn (array $data) => $data['rows']->count() === 1);
+            ->assertViewHas('workflow', fn (array $data) => $data['rows']->count() === 2);
         $this->get(route('dashboard', ['activity' => 'lease_end']))->assertOk()
             ->assertSee(route('dnd.dealer-development.edit', [$due, 'section' => 'lease-details']).'#lease-renewal-decision', false)
             ->assertViewHas('workflow', fn (array $data) => $data['rows']->count() === 1);
@@ -151,7 +153,8 @@ class DndDashboardTest extends TestCase
 
         $company->corporateDocuments()->create([
             'document_type' => CorporateDocument::TYPE_VAT_2303, 'file_path' => 'vat.pdf',
-            'original_file_name' => 'vat.pdf', 'is_current' => true,
+            'document_label' => 'VAT Registration', 'original_file_name' => 'vat.pdf',
+            'file_sha256' => hash('sha256', 'Filed VAT document'), 'is_current' => true,
         ]);
         Storage::disk('local')->put('vat.pdf', 'Filed VAT document');
         $this->get(route('dashboard', ['activity' => 'missing']))->assertOk()
@@ -175,7 +178,8 @@ class DndDashboardTest extends TestCase
     private function saveDealer(Company $company, string $name, string $region): DealerApplication
     {
         $saved = $this->postJson(route('dnd.dealer-development.store'), [
-            'company_id' => (string) $company->id, 'dealer_name' => $name, 'section' => 'lease-details',
+            'company_id' => (string) $company->id, 'company_name' => $company->legal_name,
+            'dealer_name' => $name, 'section' => 'lease-details',
             'submit_action' => 'draft', 'lease' => ['region' => $region],
         ])->assertOk();
 

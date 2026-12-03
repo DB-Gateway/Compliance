@@ -104,6 +104,9 @@ class SitePermitWorkspaceController extends Controller
         ]);
 
         $evaluation = $evaluator->evaluate($site);
+        $hiddenCount = collect($evaluation['items'])->where('is_auto_resolved', true)->where('status', 'not_applicable')->count();
+        $evaluation['resolved_count'] -= $hiddenCount;
+        $evaluation['total_count'] -= $hiddenCount;
         $permitHistory = $site->permits->groupBy('permit_type');
         $canManageBaseline = $site->canUserManageBaselineDocs($request->user());
         $timezone = config('compliance.sla.timezone', 'Asia/Manila');
@@ -609,6 +612,9 @@ class SitePermitWorkspaceController extends Controller
         $businessPrerequisites = [];
 
         foreach ($evaluation['items'] as $key => $evalItem) {
+            if ($evalItem['status'] === 'not_applicable' && $evalItem['is_auto_resolved']) {
+                continue;
+            }
             /** @var SitePermit|null $permit */
             $permit = $evalItem['permit'] ?? null;
             /** @var SiteFile|null $dndFile */
@@ -823,13 +829,13 @@ class SitePermitWorkspaceController extends Controller
 
         $steps = [];
 
-        foreach ($sections as &$section) {
+        foreach ($sections as $sectionIndex => &$section) {
             $itemStatuses = [];
             $stepDocs = [];
             $summaryRows = [];
             $latestTimestamp = null;
 
-            foreach ($section['items'] as &$item) {
+            foreach ($section['items'] as $itemIndex => &$item) {
                 $key = $item['key'];
                 if ($item['is_green_gate']) {
                     $evalItem = $evaluation['items'][$key];
@@ -848,6 +854,11 @@ class SitePermitWorkspaceController extends Controller
                     $item['dti_sub'] = $sub;
                     $item['permit'] = $sub['permit'];
                     $item['status'] = $sub['status'];
+                }
+
+                if ($item['status'] === 'not_applicable' && ($item['eval']['is_auto_resolved'] ?? true)) {
+                    unset($section['items'][$itemIndex]);
+                    continue;
                 }
 
                 /** @var SitePermit|null $permit */
@@ -929,7 +940,12 @@ class SitePermitWorkspaceController extends Controller
                 $itemStatuses[] = $item['status'];
             }
             unset($item);
+            if ($section['items'] === []) {
+                unset($sections[$sectionIndex]);
+                continue;
+            }
 
+            $section['items'] = array_values($section['items']);
             $allDone = collect($itemStatuses)->every(fn (string $s): bool => in_array($s, ['valid', 'not_applicable'], true));
             $hasActivity = collect($itemStatuses)->contains(fn (string $s): bool => in_array($s, ['valid', 'not_applicable', 'expired', 'address_pending', 'incomplete', 'rating_needed'], true));
 
@@ -938,6 +954,7 @@ class SitePermitWorkspaceController extends Controller
             }
             $section['status'] = $allDone ? 'completed' : ($hasActivity ? 'incomplete' : 'pending');
             $isOptional = count(array_unique($itemStatuses)) === 1 && $itemStatuses[0] === 'not_applicable';
+            $section['optional'] = $isOptional;
             $doneItemCount = collect($itemStatuses)->filter(fn (string $s): bool => in_array($s, ['valid', 'not_applicable'], true))->count();
             $totalItemCount = count($itemStatuses);
 

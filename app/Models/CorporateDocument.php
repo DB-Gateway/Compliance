@@ -38,6 +38,11 @@ class CorporateDocument extends Model
         self::TYPE_GIS => 'General Information Sheet (GIS)',
         self::TYPE_FINANCIAL_STATEMENT => 'Financial Statement',
         self::TYPE_SECRETARY_CERTIFICATE => 'Secretary’s Certificate',
+        SitePermit::TYPE_LEASE_CONTRACT => SitePermit::TYPES[SitePermit::TYPE_LEASE_CONTRACT],
+        SitePermit::TYPE_TAX_DECLARATION => SitePermit::TYPES[SitePermit::TYPE_TAX_DECLARATION],
+        SitePermit::TYPE_RPT_DOCUMENT => SitePermit::TYPES[SitePermit::TYPE_RPT_DOCUMENT],
+        SitePermit::TYPE_BUILDING_PERMIT => SitePermit::TYPES[SitePermit::TYPE_BUILDING_PERMIT],
+        SitePermit::TYPE_OCCUPANCY_PERMIT => SitePermit::TYPES[SitePermit::TYPE_OCCUPANCY_PERMIT],
     ];
 
     protected $fillable = [

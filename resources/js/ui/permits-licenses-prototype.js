@@ -1,4 +1,5 @@
-import { printUploadedFile } from './print-uploaded-file';
+import { companyFolderView } from './company-folder-view.js';
+import { printUploadedFile } from './print-uploaded-file.js';
 
 /**
  * Permits & Licenses Frontend Prototype â€” Modular Alpine.js Layer
@@ -359,6 +360,35 @@ function renewalCandidates(state) {
     return rows.sort((a, b) => (a.validity.daysRemaining ?? 9999) - (b.validity.daysRemaining ?? 9999));
 }
 
+function evaluateDirectoryFile(file, referenceDate) {
+    const v = evaluateValidity(file.expiry_date, Boolean(file.has_expiry), referenceDate, file.req_key || '');
+    let badgeLabel = v.label;
+    if (v.code === 'expired') {
+        const days = Math.abs(v.daysRemaining ?? 0);
+        badgeLabel = `Expired · ${days} ${days === 1 ? 'day' : 'days'} ago`;
+    } else if (v.code === 'expiring_soon') {
+        const days = v.daysRemaining ?? 0;
+        badgeLabel = days === 0
+            ? 'Expires today'
+            : `Expiring · ${days} ${days === 1 ? 'day' : 'days'} left`;
+    } else if (v.code === 'no_expiry') {
+        badgeLabel = 'No Expiry';
+    }
+
+    const urgencyRank = v.code === 'expired'
+        ? 0
+        : (v.code === 'expiring_soon' ? 1 : (v.code === 'valid' ? 2 : 3));
+
+    return {
+        ...file,
+        validity: {
+            ...v,
+            badgeLabel,
+            urgencyRank,
+        },
+    };
+}
+
 export function registerPermitsLicensesPrototype(Alpine) {
     // Shared reactive store for toast messages, preview modal, notifications drawer, and live prototype state
     Alpine.store('plProto', {
@@ -463,6 +493,8 @@ export function registerPermitsLicensesPrototype(Alpine) {
         printUploadedFile,
     }));
 
+    Alpine.data('companyFolderView', companyFolderView);
+
     Alpine.data('plCompanyDocsIndex', (config) => {
         const rawStatus = (config.initialFilters?.status || '').toLowerCase();
         const mappedStatus = ['expired', 'expiring_soon', 'valid', 'no_expiry'].includes(rawStatus)
@@ -472,21 +504,23 @@ export function registerPermitsLicensesPrototype(Alpine) {
 
         const initialCompany = config.initialFilters?.company || '';
         const initialFolder = config.initialFilters?.folder || '';
-        const initialView = ['grid', 'list'].includes(config.initialFilters?.view)
-            ? config.initialFilters.view
-            : (initialCompany ? 'list' : 'grid');
-
         return {
             search: config.initialFilters?.search || '',
             expiryStatus: mappedStatus,
             gapOnly,
             category: config.initialFilters?.category || '',
             sortBy: config.initialFilters?.sort || (initialCompany ? 'urgency' : 'name_asc'),
-            viewMode: initialView,
+            ...companyFolderView(config.initialFilters?.view),
             activeCompanyKey: initialCompany || null,
             activeCategoryKey: initialCompany && initialFolder ? initialFolder : null,
 
             init() {
+                // Consume a layout deep link so reload and Back respect later selections.
+                const url = new URL(window.location.href);
+                if (url.searchParams.has('view')) {
+                    url.searchParams.delete('view');
+                    window.history.replaceState(window.history.state, '', url);
+                }
                 if (this.activeCompanyKey === 'gfmc') this.activeCompanyKey = this.companyFolders.find(c => c.code === 'GFMC')?.key;
                 if (this.activeCompanyKey && !this.companyFolders.some((c) => c.key === this.activeCompanyKey)) {
                     this.activeCompanyKey = null;
@@ -513,32 +547,7 @@ export function registerPermitsLicensesPrototype(Alpine) {
             },
 
             evaluateFile(file) {
-                const v = evaluateValidity(file.expiry_date, Boolean(file.has_expiry), this.referenceDate, file.req_key || '');
-                let badgeLabel = v.label;
-                if (v.code === 'expired') {
-                    const days = Math.abs(v.daysRemaining ?? 0);
-                    badgeLabel = `Expired · ${days} ${days === 1 ? 'day' : 'days'} ago`;
-                } else if (v.code === 'expiring_soon') {
-                    const days = v.daysRemaining ?? 0;
-                    badgeLabel = days === 0
-                        ? 'Expires today'
-                        : `Expiring · ${days} ${days === 1 ? 'day' : 'days'} left`;
-                } else if (v.code === 'no_expiry') {
-                    badgeLabel = 'No Expiry';
-                }
-
-                const urgencyRank = v.code === 'expired'
-                    ? 0
-                    : (v.code === 'expiring_soon' ? 1 : (v.code === 'valid' ? 2 : 3));
-
-                return {
-                    ...file,
-                    validity: {
-                        ...v,
-                        badgeLabel,
-                        urgencyRank,
-                    },
-                };
+                return evaluateDirectoryFile(file, this.referenceDate);
             },
 
             matchesFileFilters(enrichedFile, query) {
@@ -692,7 +701,6 @@ export function registerPermitsLicensesPrototype(Alpine) {
                 this.activeCompanyKey = companyKey;
                 this.activeCategoryKey = null;
                 this.sortBy = 'urgency';
-                this.viewMode = 'list';
             },
 
             openCategory(categoryKey) {
@@ -703,7 +711,6 @@ export function registerPermitsLicensesPrototype(Alpine) {
                 this.activeCompanyKey = null;
                 this.activeCategoryKey = null;
                 this.sortBy = 'name_asc';
-                this.viewMode = 'grid';
             },
 
             goBack() {

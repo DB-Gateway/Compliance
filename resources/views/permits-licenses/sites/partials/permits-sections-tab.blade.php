@@ -1,6 +1,6 @@
 @php
     $uploadErrors = $errors->getBag('uploadSitePermit');
-    $dndHandoffTypes = \App\Models\SitePermit::DND_HANDOFF_TYPES;
+    $dndHandoffTypes = array_intersect(\App\Models\SitePermit::DND_HANDOFF_TYPES, array_column($businessPrerequisites, 'key'));
     $bpStepStatus = collect($permitSteps)->firstWhere('id', 'business-permit')['status'] ?? 'pending';
     $initialActiveStep = $initialActivePermitStep ?? 'business-permit';
 
@@ -12,6 +12,7 @@
         ])->values()->all(),
         'initialActiveStep' => $initialActiveStep,
         'defaultPermitType' => old('permit_type', \App\Models\SitePermit::TYPE_LEASE_CONTRACT),
+        'bpReady' => (bool) $evaluation['ready_for_business_permit'],
     ];
 @endphp
 
@@ -67,7 +68,7 @@
 
                 @foreach (['startBusinessPermit', 'recordBusinessPermit'] as $bag)
                     @if ($errors->getBag($bag)->any())
-                        <x-ui.alert variant="error" title="Business Permit could not be saved" :messages="$errors->getBag($bag)->all()" class="mb-3" />
+                        <x-ui.alert data-business-permit-error variant="error" title="Business Permit could not be saved" :messages="$errors->getBag($bag)->all()" class="mb-3" />
                     @endif
                 @endforeach
 
@@ -77,7 +78,7 @@
                     );
                 @endphp
 
-                <div class="pl-checklist-box">
+                <div class="pl-checklist-box" id="bp-checklist" tabindex="-1">
                     <div class="mb-2 flex items-center justify-between gap-2">
                         <h3 class="text-xs font-bold uppercase tracking-wide text-[var(--ui-ink-strong)]">Business Permit checklist</h3>
                         <span class="text-xs font-semibold tabular-nums text-[var(--ui-ink-muted)]">{{ $evaluation['resolved_count'] }}/{{ $evaluation['total_count'] }} ready</span>
@@ -85,6 +86,7 @@
 
                     <div class="pl-checklist-grid">
                         @foreach (['Requirements from DND' => $dndRequirements, 'Adjustable requirements' => $adjustableRequirements] as $group => $documents)
+                            @continue($documents->isEmpty())
                             <section aria-label="{{ $group }}" class="min-w-0">
                                 <h4 class="mb-1 text-[11px] font-semibold text-[var(--ui-ink-muted)]">{{ $group }}</h4>
                                 <ul class="divide-y divide-[var(--ui-divider)]">
@@ -95,7 +97,7 @@
                                             $canUploadBaseline = $doc['section'] === 'business-permit' && $canManageBaseline && ! $evalItem['is_auto_resolved'];
                                             $optionalBadgeLabel = $evalItem['is_auto_resolved'] ? 'Not applicable' : ($optional ? 'Optional' : null);
                                         @endphp
-                                        <li id="prereq-{{ $doc['key'] }}" class="pl-checklist-row">
+                                        <li id="prereq-{{ $doc['key'] }}" data-section="{{ $doc['section'] }}" class="pl-checklist-row">
                                             <div class="pl-checklist-label">
                                                 <span class="sr-only">{{ $evalItem['passes_gate'] ? 'Resolved:' : 'Pending:' }}</span>
                                                 @if ($optional)
@@ -129,7 +131,7 @@
                                                         </button>
                                                     </form>
                                                 @endif
-                                                @if ($doc['preview_url'] || $doc['download_url'])
+                                                @if (in_array($doc['key'], $dndHandoffTypes, true) && ($doc['preview_url'] || $doc['download_url']))
                                                     <div class="inline-flex shrink-0 items-center gap-1">
                                                         @if ($doc['preview_url'])
                                                             <button
@@ -177,18 +179,8 @@
                 </div>
 
                 <div id="bp-record-controls" data-ready="{{ (int) $evaluation['ready_for_business_permit'] }}">
-                    @if ($evaluation['ready_for_business_permit'])
-                        @if ($site->businessPermitApplications->isEmpty())
-                            @include('permits-licenses.sites.partials.business-permit-package')
-                        @else
-                            <div class="mt-3">
-                                <h3 class="text-xs font-bold uppercase tracking-wide text-[var(--ui-ink-strong)]">Record an issued permit for another year</h3>
-                                @include('permits-licenses.sites.partials.business-permit-package')
-                            </div>
-                        @endif
-                    @endif
+                    @include('permits-licenses.sites.partials.business-permit-package', ['locked' => ! $evaluation['ready_for_business_permit']])
                 </div>
-                @include('permits-licenses.sites.partials.business-permits-tab')
             </x-ui.panel>
 
             {{-- Sections 2 to 8: BFP, Sanitary, Building Inspection, DTI, Insurance, BIR, DENR --}}
@@ -212,7 +204,9 @@
                     </x-slot:icon>
 
                     <x-slot:actions>
-                        @if ($section['status'] === 'completed')
+                        @if ($section['optional'])
+                            <x-ui.badge variant="neutral" size="sm"><x-icons.circle-minus width="13" height="13" /> Optional</x-ui.badge>
+                        @elseif ($section['status'] === 'completed')
                             <x-ui.badge variant="resolved" size="sm" :dot="true">Completed</x-ui.badge>
                         @elseif ($section['status'] === 'incomplete')
                             <x-ui.badge variant="in-progress" size="sm" :dot="true">Needs Attention</x-ui.badge>
@@ -252,7 +246,7 @@
 
                                 $itemBadge = match ($item['status']) {
                                     'valid' => ['variant' => 'resolved', 'label' => 'Valid'],
-                                    'not_applicable' => ['variant' => 'neutral', 'label' => 'Not Applicable'],
+                                    'not_applicable' => ['variant' => 'neutral', 'label' => 'Optional'],
                                     'expired' => ['variant' => 'danger', 'label' => 'Expired'],
                                     'address_pending' => ['variant' => 'danger', 'label' => 'Pending Address Review'],
                                     'locked' => ['variant' => 'neutral', 'label' => 'Locked until DTI is complete'],

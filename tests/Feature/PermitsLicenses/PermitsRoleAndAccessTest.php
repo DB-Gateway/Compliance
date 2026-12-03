@@ -38,7 +38,7 @@ class PermitsRoleAndAccessTest extends TestCase
         $this->actingAs($permitsUser)
             ->get('/dashboard')
             ->assertOk()
-            ->assertSee('Tracked Dealership Sites')
+            ->assertSee('All Activity')
             ->assertSee('<span>Permits</span>', false)
             ->assertSee('<span>Renewals</span>', false)
             ->assertDontSee('<span>Notifications</span>', false)

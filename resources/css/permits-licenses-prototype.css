@@ -2372,6 +2372,10 @@
         border-top: 1px solid var(--ui-divider);
     }
 
+    .pl-fm-folder-list > li + li {
+        border-top: 1px solid var(--ui-divider);
+    }
+
     /* Empty State */
     .pl-fm-empty {
         display: flex;

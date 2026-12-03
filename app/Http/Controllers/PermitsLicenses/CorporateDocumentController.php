@@ -8,6 +8,7 @@ use App\Http\Requests\PermitsLicenses\StoreCorporateDocumentRequest;
 use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
+use App\Models\User;
 use App\Services\Dnd\CompletedDealerDossier;
 use App\Services\PermitsLicenses\CompanyDocumentDirectory;
 use App\Services\PermitsLicenses\CorporateDocumentRepository;
@@ -29,7 +30,12 @@ class CorporateDocumentController extends Controller
             $filters[$key] = is_string($value) ? trim($value) : '';
         }
 
-        $showCompletedDealers = $request->user()->isSystemAdministrator();
+        $showCompletedDealers = $request->user()->hasRole(User::ROLE_SYSTEM_ADMIN, User::ROLE_PERMITS_LICENSES);
+
+        if ($showCompletedDealers) {
+            $filters['folder'] = '';
+            $filters['category'] = '';
+        }
 
         return view('permits-licenses.prototype.company-documents.index', [
             'pageTitle' => 'Documents',
@@ -52,9 +58,11 @@ class CorporateDocumentController extends Controller
     }
 
     public function completedDealerFolder(
+        Request $request,
         Company $company,
         DealerApplication $dealerApplication,
         CompletedDealerDossier $dossiers,
+        CompanyDocumentDirectory $directory,
         ?string $section = null,
     ): View {
         abort_unless($dealerApplication->status === 'completed'
@@ -76,7 +84,22 @@ class CorporateDocumentController extends Controller
                 'lease-details' => $dossier['lease']['files'],
                 'project-plan-billing' => $dossier['project']['files'],
             };
-            $files = collect($rows)->pluck('files')->collapse()->where('available', true)->values()->all();
+            foreach (collect($rows)->pluck('files')->collapse()->where('available', true) as $file) {
+                if ($request->user()->isPermitsLicenses() && isset($file['site_file_id'])) {
+                    $params = [$dealerApplication->site, $file['site_file_id']];
+                    $file['preview_url'] = route('permits-licenses.sites.files.download', [...$params, 'preview' => 1]);
+                    $file['download_url'] = route('permits-licenses.sites.files.download', $params);
+                }
+                $files[] = $file;
+            }
+        }
+
+        if ($section === 'documents') {
+            foreach ($directory->siteFiles($dealerApplication->site) as $file) {
+                if ($file['available']) {
+                    $files[] = $file + ['name' => $file['file_name'], 'label' => $file['title']];
+                }
+            }
         }
 
         return view('permits-licenses.company-documents.completed-dealer', [

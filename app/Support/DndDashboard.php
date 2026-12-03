@@ -2,12 +2,20 @@
 
 namespace App\Support;
 
+use App\Models\CorporateDocument;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 
 final class DndDashboard
 {
+    public const DOCUMENT_FILTERS = [
+        CorporateDocument::TYPE_FINANCIAL_STATEMENT => 'Financial Statement',
+        CorporateDocument::TYPE_VAT_2303 => 'VAT',
+        CorporateDocument::TYPE_SEC_REGISTRATION => 'SEC Registration',
+        CorporateDocument::TYPE_GIS => 'GIS',
+    ];
+
     private const FILE_GROUPS = [
         'business' => [
             'lease.lease_contract_file', 'lease.tax_declaration_file', 'lease.rpt_file',
@@ -62,11 +70,18 @@ final class DndDashboard
         return $progress;
     }
 
-    public static function build(array $entries, array $steps, string $filter, CarbonImmutable $today, string $search, string $region): array
-    {
+    public static function build(
+        array $entries,
+        array $steps,
+        string $filter,
+        CarbonImmutable $today,
+        string $search,
+        string $region,
+        bool $forDnd = false,
+    ): array {
         $rows = collect();
         $missingCounts = ['business' => 0, 'lease' => 0, 'project' => 0, 'missing' => 0];
-        $sections = collect($steps)->where('id', '!=', 'review')->pluck('label', 'id')->all();
+        $sections = collect($steps)->where('implemented', true)->pluck('label', 'id')->all();
 
         foreach ($entries as $entry) {
             $state = $entry['state'];
@@ -79,7 +94,7 @@ final class DndDashboard
             $visibleMissing = [];
             foreach ($groups as $key => $files) {
                 $outstanding = array_intersect($files, $missing);
-                if ($filter === 'missing' || $filter === $key) {
+                if ($filter === $key || (! $forDnd && $filter === 'missing')) {
                     $visibleMissing = array_merge($visibleMissing, $outstanding);
                 }
                 $count = count($outstanding);
@@ -88,9 +103,36 @@ final class DndDashboard
                     $tags[] = $key;
                 }
             }
-            if ($missing) {
+            if (! $forDnd && $missing) {
                 $tags[] = 'missing';
                 $missingCounts['missing'] += count($missing);
+            }
+
+            $entryUrl = $entry['edit_url'];
+            $companyNeeds = $forDnd ? ($entry['company_document_needs'] ?? []) : [];
+            if ($companyNeeds !== []) {
+                $tags = [...$tags, 'missing', ...array_keys($companyNeeds)];
+            }
+            $visibleCompanyNeeds = $filter === 'missing' ? $companyNeeds : Arr::only($companyNeeds, [$filter]);
+            if ($visibleCompanyNeeds !== []) {
+                $entryUrl = self::sectionUrl($entry, 'documents', 'part-d-other-documents');
+            }
+
+            $projectDeadline = $forDnd ? self::projectDeadline($state['project_plan'], $today) : null;
+            if ($projectDeadline !== null) {
+                $tags = [...$tags, 'attention', 'project_end'];
+                if (in_array($filter, ['attention', 'project_end'], true)) {
+                    $entryUrl = self::sectionUrl($entry, 'project-plan-billing', 'section-project-plan-billing');
+                }
+            }
+
+            if ($forDnd && $entry['status'] !== 'completed') {
+                $remaining = array_diff(array_keys($sections), $entry['completed_section_ids']);
+                $nextSection = reset($remaining);
+                $tags[] = $nextSection === false && ! $entry['is_session_draft'] ? 'ready_to_complete' : 'in_progress';
+                if ($filter === 'in_progress' && $nextSection !== false) {
+                    $entryUrl = self::sectionUrl($entry, $nextSection, 'section-'.$nextSection);
+                }
             }
 
             $dealer = [
@@ -100,53 +142,97 @@ final class DndDashboard
                 'url' => $entry['edit_url'],
             ];
             $stamp = filled($updated) ? CarbonImmutable::parse($updated, $today->timezone)->setTimezone($today->timezone) : null;
-            $rows->push($dealer + [
+            $rows->push(['url' => $entryUrl] + $dealer + [
                 'type' => 'Dealer Application', 'subject' => $entry['company_name'], 'updated' => $stamp,
                 'progress' => self::dealerProgress($entry, $sections), 'prerequisites' => [], 'validity' => null, 'tags' => $tags,
                 'missing_files' => array_map(self::fileLabel(...), array_unique($visibleMissing)),
+                'company_document_needs' => $visibleCompanyNeeds,
+                'project_deadline' => $projectDeadline,
             ]);
 
-            $renewal = null;
-            $leaseEnd = data_get($state, 'lease.end_date');
-            if (is_string($leaseEnd) && CarbonImmutable::canBeCreatedFromFormat($leaseEnd, 'Y-m-d')) {
-                $end = CarbonImmutable::createFromFormat('!Y-m-d', $leaseEnd, $today->timezone);
-                if ($end && $today->gte($end->subMonthsNoOverflow(12))) {
-                    $renewal = [
-                        'document' => 'Lease Contract', 'lease' => true, 'validity' => $end->toDateString(),
-                        'updated' => $stamp, 'progress' => match (data_get($state, 'lease.renewal_intent')) {
-                            'end' => 'completed', 'renew', 'extend' => 'preparing', default => 'review',
-                        },
-                        'prerequisites' => data_get($state, 'lease.renewal_intent') === 'end'
-                            ? ['End at expiry' => true]
-                            : ['Signed renewal agreement' => false, 'New lease end date' => false],
-                    ];
+            $end = self::savedDate(data_get($state, 'lease.end_date'), $today);
+            if ($end && $today->gte($end->subMonthsNoOverflow(12))) {
+                $decision = data_get($state, 'lease.renewal_intent');
+                $renewal = $dealer + self::renewalRow([
+                    'document' => 'Lease Contract', 'lease' => true, 'validity' => $end->toDateString(),
+                    'updated' => $stamp, 'progress' => match ($decision) {
+                        'end' => 'completed', 'renew', 'extend' => 'preparing', default => 'review',
+                    },
+                    'prerequisites' => $decision === 'end'
+                        ? ['End at expiry' => true]
+                        : ['Signed renewal agreement' => false, 'New lease end date' => false],
+                ], $today);
+                if ($forDnd && $decision !== 'end') {
+                    $renewal['tags'] = [...$renewal['tags'], 'attention', 'lease_end'];
+                    if (in_array($filter, ['attention', 'lease_end'], true)) {
+                        $renewal['url'] = self::sectionUrl($entry, 'lease-details', 'lease-renewal-decision');
+                    }
                 }
-            }
-            if ($renewal) {
-                $rows->push($dealer + self::renewalRow($renewal, $today));
+                $rows->push($renewal);
             }
         }
-
-        $counts = [];
-        foreach (['applications', 'incomplete', 'completed', 'renewals', 'expiring', 'expired'] as $key) {
-            $counts[$key] = self::matching($rows, $key)->count();
-        }
-        $counts += $missingCounts;
-        $counts['all'] = $rows->count();
-        $filter = $filter === 'pending' ? 'incomplete' : $filter;
-        $filter = array_key_exists($filter, $counts) ? $filter : 'all';
 
         $regions = $rows->pluck('region')->unique()->sort()->values();
         $matches = $rows->filter(fn ($row) => ($region === '' || $row['region'] === $region)
             && str_contains(mb_strtolower(implode(' ', [$row['reference'], $row['dealer'], $row['subject']])), mb_strtolower($search)));
+        $countedRows = $forDnd ? $matches : $rows;
+        $countKeys = ['applications', 'incomplete', 'completed', 'renewals', 'expiring', 'expired'];
+        if ($forDnd) {
+            $countKeys = [...$countKeys, 'in_progress', 'ready_to_complete', 'attention', 'lease_end', 'project_end', 'missing', ...array_keys(self::DOCUMENT_FILTERS)];
+        }
+        $counts = [];
+        foreach ($countKeys as $key) {
+            $counts[$key] = self::matching($countedRows, $key)->count();
+        }
+        $counts += $missingCounts;
+        $counts['all'] = $countedRows->count();
+        $filter = $filter === 'pending' ? 'incomplete' : $filter;
+        $filter = array_key_exists($filter, $counts) ? $filter : 'all';
+
         $typeCounts = ['all' => $matches->count(), 'applications' => self::matching($matches, 'applications')->count(),
             'renewals' => self::matching($matches, 'renewals')->count()];
+        $filteredRows = self::matching($matches, $filter);
+        $filteredRows = in_array($filter, ['attention', 'lease_end', 'project_end'], true)
+            ? $filteredRows->sortBy(fn ($row) => ($row['project_deadline']['date'] ?? $row['validity']['date'])->timestamp)
+            : $filteredRows->sortByDesc(fn ($row) => $row['updated']?->timestamp ?? 0);
 
         return [
             'regions' => $regions, 'region' => $region, 'search' => $search, 'typeCounts' => $typeCounts,
             'counts' => $counts, 'filter' => $filter,
-            'rows' => self::matching($matches, $filter)->sortByDesc(fn ($row) => $row['updated']?->timestamp ?? 0)->values(),
+            'rows' => $filteredRows->values(),
         ];
+    }
+
+    private static function sectionUrl(array $entry, string $section, string $anchor): string
+    {
+        if (isset($entry['dealer_application_id'])) {
+            return route('dnd.dealer-development.edit', [$entry['dealer_application_id'], 'section' => $section]).'#'.$anchor;
+        }
+
+        return route('dnd.dealer-development.create', ['section' => $section]).'#'.$anchor;
+    }
+
+    private static function savedDate(mixed $value, CarbonImmutable $today): ?CarbonImmutable
+    {
+        if (! is_string($value) || ! CarbonImmutable::canBeCreatedFromFormat($value, 'Y-m-d')) {
+            return null;
+        }
+
+        return CarbonImmutable::createFromFormat('!Y-m-d', $value, $today->timezone);
+    }
+
+    private static function projectDeadline(array $project, CarbonImmutable $today): ?array
+    {
+        $target = self::savedDate($project['revised_target_date'] ?: $project['target_completion_date'], $today);
+        if (filled($project['actual_end_date']) || $target === null || $today->lt($target->subMonthsNoOverflow(2))) {
+            return null;
+        }
+
+        return ['date' => $target, 'status' => match (true) {
+            $target->lt($today) => 'Overdue',
+            $target->eq($today) => 'Due today',
+            default => 'Due soon',
+        }];
     }
 
     private static function matching(Collection $rows, string $filter): Collection

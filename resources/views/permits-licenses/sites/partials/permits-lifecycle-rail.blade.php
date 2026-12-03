@@ -54,7 +54,9 @@
                     :class="activeLifecycleStep === '{{ $step['id'] }}' && '{{ $status }}' !== 'completed' ? 'is-active' : ''"
                     aria-hidden="true"
                 >
-                    @if ($isCompleted)
+                    @if ($isOptional)
+                        <x-icons.circle-minus width="15" height="15" />
+                    @elseif ($isCompleted)
                         <x-icons.check width="15" height="15" />
                     @else
                         <span class="pl-lifecycle-dot"></span>
@@ -84,6 +86,9 @@
                                 <div class="pl-lifecycle-kv-row">
                                     <span class="pl-lifecycle-kv-label">{{ $row['label'] }}</span>
                                     <span class="pl-lifecycle-kv-val {{ match ($row['tone'] ?? 'default') { 'done' => 'is-done', 'warn' => 'is-warn', 'danger' => 'is-danger', 'muted' => 'is-muted', default => '' } }}">
+                                        @if ($row['value'] === 'Optional')
+                                            <x-icons.circle-minus width="13" height="13" class="inline-block" />
+                                        @endif
                                         {{ $row['value'] }}
                                     </span>
                                 </div>

@@ -247,6 +247,12 @@ class Site extends Model
         return $due;
     }
 
+    public function currentBusinessPermitPackage(): ?BusinessPermitApplication
+    {
+        $applications = $this->businessPermitApplications;
+        return $applications->first(fn ($application) => ! $application->isIssued()) ?? $applications->first();
+    }
+
     public function latestIssuedBusinessPermit(): ?BusinessPermitApplication
     {
         if ($this->relationLoaded('businessPermitApplications')) {

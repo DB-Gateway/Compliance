@@ -462,12 +462,17 @@ class DealerDevelopmentController extends Controller
         return $dbApplications->map(function (DealerApplication $application) use ($timezone, $totalSteps, $urlResolver, $companyDocs): array {
             $state = $this->persistence->toFormState($application);
             $state['documents'] = $this->normalizeDocumentStatuses($state['documents']);
-            $completedList = $this->completedSectionIds($state, $companyDocs[$state['company_id']] ?? []);
+            $companyDocuments = $companyDocs[$state['company_id']] ?? [];
+            $completedList = $this->completedSectionIds($state, $companyDocuments);
             $dealerInfoComplete = in_array('dealer-information', $completedList, true);
             $documentsComplete = in_array('documents', $completedList, true);
             $leaseComplete = in_array('lease-details', $completedList, true);
             $completedSections = count($completedList);
             $isCompleted = $application->status === 'completed';
+            $needsCompanyDocuments = ! $isCompleted
+                && $application->site->company?->is_active
+                && $state['documents']['other_documents']['dispatched'] !== 'yes'
+                && config('compliance.features.permits_licenses', true);
             $completionPercent = DealerApplication::completionPercent($completedSections, $totalSteps, $isCompleted);
             $stageId = match (true) {
                 $dealerInfoComplete && $documentsComplete && $leaseComplete => 'project-plan-billing',
@@ -488,6 +493,7 @@ class DealerDevelopmentController extends Controller
                 'updated_iso' => $application->updated_at?->toIso8601String(),
                 'dealer_application_id' => $application->id,
                 'completed_section_ids' => $completedList,
+                'company_document_needs' => $needsCompanyDocuments ? $this->persistence->missingCompanyDocuments($companyDocuments) : [],
                 'reference' => $application->reference_code,
                 'dealer_name' => $state['dealer_name'] ?: 'Untitled Dealer Entry',
                 'company_name' => $state['company_name'] ?: 'Company not yet selected',
@@ -523,6 +529,7 @@ class DealerDevelopmentController extends Controller
                 CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila')),
                 is_string($request->query('search')) ? trim($request->query('search')) : '',
                 is_string($request->query('region')) ? trim($request->query('region')) : '',
+                forDnd: true,
             ),
         ]);
     }
