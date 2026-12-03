@@ -110,7 +110,7 @@ Lease-expiry and construction-deadline reminders use in-app notifications only f
 
 DND records each increase’s percentage and effective lease month. Count months from the lease start date and apply each percentage to the monthly rent immediately before that increase. Show the applicable rent over the lease term, including split-rate years. For a lease beginning 15 January 2026, month five of year two begins 15 May 2027. The example sheet’s 5% annual increase is illustrative.
 
-Send in-app reminders to the site owner 12, 9, 6 and 3 months before expiry. DND records Renew, Extend or End. An intention to renew or extend leaves reminders tied to the current term until the signed agreement and new end date are recorded. A signed renewal or extension creates a term on the same site and retains prior documents, dates, rates and increases. End keeps the term active through its end date and preserves the site and its history afterward.
+Send in-app reminders to the site owner 12, 9, 6 and 3 months before expiry. DND records Renew, Extend or End in Lease Details. Renew requires the proposed new lease duration in whole months and Extend requires the proposed extension duration in whole months. End clears the duration and stops further reminders for that term. The daily reminder uses the closest reached milestone, once per recipient and expiry, including for completed dealer entries. An intention to renew or extend leaves reminders tied to the current term until the signed agreement and new end date are recorded. A signed renewal or extension creates a term on the same site and retains prior documents, dates, rates and increases. End keeps the term active through its end date and preserves the site and its history afterward.
 
 ### Project Plan & Billing
 
@@ -140,11 +140,15 @@ The lease contract, tax declaration, RPT document, building permit and occupancy
 
 Confirm whether company-owned sites are in scope and whether the company package must go to the distributor that received the business plan. The initial defaults are network-wide DND coverage and one contractor award per project. Neither formal acceptance of the package before agreement issuance nor return delivery of the executed agreement has been confirmed. The milestone for designating the dealership itself distributor-approved also remains open.
 
-## DND dashboard prototype
+## DND dashboard
 
-The DND dashboard combines the Dealer Development sample portfolio with the signed-in officer’s session draft. Its cards show total activity, pending and completed applications, missing document counts for Business Permit, Lease Details and Project Plan, and counts of expiring and expired DND documents. A missing attachment contributes to every checklist that uses it and once to the combined total.
+The dashboard uses saved dealer entries, current lease terms and the officer’s session draft when present. Each card and substat filters Recent Activity within the current search and region. All Activity opens the full activity list for that scope.
 
-Recent Activity follows the IRMS dashboard layout. Selecting a card, checklist or activity type filters the table. Dealer Application rows show the four working sections independently. The Activity column shows the reference, title, and region with update time. Search and region filters combine with the selected activity type. Renewal progress uses Not Started, In Progress and Completed. Expand renewal details for prerequisites and validity, or missing documents for the selected checklist. A lease enters the expiring queue at the first 12-month reminder. Other dated DND documents use the existing two-month document window. A document remains valid through its end date in the compliance timezone. The prototype uses sample renewal evidence and any recorded end date on the officer’s saved lease.
+- **Dealer Development** shows In Progress, Ready to Complete, and Completed. An entry with all four sections saved but awaiting final confirmation is Ready to Complete.
+- **Needs Attention** shows Lease End Date and Project End Date. Lease follow-ups use the 12-month reminder window and include expired terms awaiting action. A recorded End decision closes the follow-up. Project follow-ups use the latest saved target, including overdue dates and targets within two calendar months, until the actual Project End Date is recorded. The queue shows the relevant deadline and links to the working section.
+- **Documents Needed** shows Financial Statement, VAT, SEC Registration and GIS. Each count is the number of saved dealerships awaiting dispatch whose active applicant company lacks an available current file of that type. The results list the needed files and responsible teams and open Other Documents on the dealer entry.
+
+Dealer Application rows show the four working sections independently. Renewal progress uses Not Started, In Progress and Completed. Expand renewal details for prerequisites and validity. Deadlines use the compliance timezone and an expiry remains valid through its end date.
 
 ## Verification scenarios
 

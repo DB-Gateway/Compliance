@@ -113,15 +113,14 @@ export function formatMonthYearUtc(dateObj) {
     }).format(new Date(dateObj.utc));
 }
 
-export function computeRenewalNotice(startDateStr, endDateStr, noticeMonths = 6) {
+export function computeRenewalNotice(startDateStr, endDateStr, noticeMonths = 12) {
     const start = parseIsoDate(startDateStr);
     const end = parseIsoDate(endDateStr);
-    if (!start || !end || end.utc <= start.utc) {
+    if (!end || (start && end.utc <= start.utc)) {
         return null;
     }
 
-    const endExclusive = dateObjFromUtc(end.utc + MS_PER_DAY);
-    const dueDate = addMonthsUtc(endExclusive, -noticeMonths);
+    const dueDate = addMonthsUtc(end, -noticeMonths);
 
     return {
         dueDateIso: toIsoString(dueDate),

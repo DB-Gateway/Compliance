@@ -41,10 +41,12 @@ class PermitsRoleAndAccessTest extends TestCase
             ->assertSee('Tracked Dealership Sites')
             ->assertSee('<span>Permits</span>', false)
             ->assertSee('<span>Renewals</span>', false)
-            ->assertSee('<span>Company Documents</span>', false)
+            ->assertDontSee('<span>Notifications</span>', false)
+            ->assertSee('id="gw-notification-trigger"', false)
+            ->assertSee('<span>Documents</span>', false)
             ->assertDontSee('Dealer Development');
 
-        $this->actingAs($permitsUser)->get(route('permits-licenses.sites.index'))->assertOk();
+        $this->actingAs($permitsUser)->get(route('permits-licenses.dealer-compliance.index'))->assertOk();
         $this->actingAs($permitsUser)->get(route('permits-licenses.corporate-documents.index'))->assertOk();
 
         // Denied /admin/* and /dnd/*
@@ -64,6 +66,7 @@ class PermitsRoleAndAccessTest extends TestCase
         $dnd = User::factory()->dnd()->create();
 
         $this->actingAs($dnd)->get(route('permits-licenses.sites.index'))->assertForbidden();
+        $this->actingAs($dnd)->get(route('permits-licenses.dealer-compliance.index'))->assertForbidden();
         $this->actingAs($dnd)->get(route('permits-licenses.corporate-documents.index'))->assertForbidden();
         $this->actingAs($dnd)->post(route('permits-licenses.sites.store'), [])->assertForbidden();
     }
@@ -91,7 +94,7 @@ class PermitsRoleAndAccessTest extends TestCase
             ->assertOk()
             ->assertSee('Permits &amp; Licenses', false);
 
-        $this->actingAs($admin)->get(route('permits-licenses.sites.index'))->assertOk();
+        $this->actingAs($admin)->get(route('permits-licenses.dealer-compliance.index'))->assertOk();
         $this->actingAs($admin)->get(route('permits-licenses.corporate-documents.index'))->assertOk();
     }
 
@@ -101,6 +104,7 @@ class PermitsRoleAndAccessTest extends TestCase
         $permitsUser = User::factory()->permitsLicenses()->create();
 
         $this->actingAs($permitsUser)->get(route('permits-licenses.sites.index'))->assertNotFound();
+        $this->actingAs($permitsUser)->get(route('permits-licenses.dealer-compliance.index'))->assertNotFound();
         $this->actingAs($permitsUser)->get(route('permits-licenses.corporate-documents.index'))->assertNotFound();
     }
 }

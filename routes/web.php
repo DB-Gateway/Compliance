@@ -172,7 +172,9 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
             Route::post('/company-documents/{company}', [CorporateDocumentController::class, 'store'])->whereNumber('company')
                 ->name('company-documents.store');
 
-            Route::get('/dealer-compliance', DealerComplianceDirectoryController::class)
+            Route::get('/dealer-compliance', fn () => redirect()->route('permits-licenses.dealer-compliance.index', request()->query()));
+
+            Route::get('/', DealerComplianceDirectoryController::class)
                 ->name('dealer-compliance.index');
 
             Route::get('/dealer-compliance/{site}', [SitePermitWorkspaceController::class, 'show'])
@@ -199,7 +201,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
             Route::post('/corporate-documents', [CorporateDocumentController::class, 'store'])
                 ->name('corporate-documents.store');
 
-            Route::get('/sites', [SitePermitWorkspaceController::class, 'index'])
+            Route::get('/sites', [DealerComplianceDirectoryController::class, 'redirectLegacyIndex'])
                 ->name('sites.index');
 
             Route::post('/sites', [SitePermitWorkspaceController::class, 'store'])

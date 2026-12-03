@@ -49,7 +49,6 @@ class StoreDocumentRenewalRequest extends FormRequest
         $service = app(DocumentRenewalService::class);
 
         $requiresExpiry = $service->requiresExpiryDate($documentType);
-        $requiresAddress = $service->requiresAddressCheck($documentType);
         $isPco = $documentType === SitePermit::TYPE_PCO_DENR_ACCREDITATION;
         $isDti = $documentType === SitePermit::TYPE_DTI_PERMIT;
 
@@ -58,7 +57,7 @@ class StoreDocumentRenewalRequest extends FormRequest
             'issued_date' => ['nullable', 'date'],
             'expiry_date' => [$requiresExpiry ? 'required' : 'nullable', 'date'],
             'expiry_override_confirmed' => ['boolean'],
-            'printed_address' => [$requiresAddress ? 'required' : 'nullable', 'string', 'max:1000'],
+            'printed_address' => ['nullable', 'string', 'max:1000'],
             'dti_star_rating' => $isDti ? ['nullable', 'integer', 'between:1,5'] : ['nullable'],
             'pco_name' => $isPco ? ['required', 'string', 'max:180'] : ['nullable', 'string', 'max:180'],
             'pco_covered_site_confirmed' => $isPco ? ['accepted'] : ['boolean'],
@@ -100,7 +99,6 @@ class StoreDocumentRenewalRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'printed_address.required' => 'Enter the address printed on the renewed document for lease-address verification.',
             'permit_number.required' => 'Please enter the new permit or certificate number.',
             'expiry_date.required' => 'Please enter the new expiry date shown on the renewed document.',
             'permit_file.required' => 'Please choose the new renewed document file to upload.',

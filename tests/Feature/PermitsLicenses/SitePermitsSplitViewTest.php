@@ -374,8 +374,13 @@ class SitePermitsSplitViewTest extends TestCase
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
             ->assertOk()
-            ->assertSee('Business Permit Requirements')
-            ->assertSeeInOrder(['id="section-business-permit"', 'Business Permit checklist', 'id="section-bfp"'], false)
+            ->assertSee('id="permits-lifecycle-rail"', false)
+            ->assertSee('PERMITS LIFECYCLE')
+            ->assertSee('Processing Lifecycle')
+            ->assertDontSee('class="ui-sticky-stepper-wrap"', false)
+            ->assertSeeInOrder(['id="section-business-permit"', 'Business Permit checklist', 'Requirements from DND', 'id="prereq-lease_contract"', 'Lease Contract', 'aria-label="View Lease Contract"', 'aria-label="Download Lease Contract"', 'Adjustable requirements', 'id="prereq-bfp_fsic"', 'id="section-bfp"'], false)
+            ->assertDontSee('>Required<', false)
+            ->assertDontSee('aria-label="View Tax Declaration"', false)
             ->assertDontSee('id="section-prerequisites"', false)
             ->assertDontSee('id="bp-package-number"', false)
             ->assertSee('BFP / FSIC (Fire Safety Inspection Certificate)')
@@ -387,6 +392,7 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertSee('DENR')
             ->assertSee('Business Permit')
             ->assertSee('lipa-lease.pdf')
+            ->assertSee('dd-replaceable-upload', false)
             ->assertSee('Upload BFP / FSIC')
             ->assertSee('Upload DTI Permit')
             ->assertDontSee('data-checklist-target=', false)
@@ -417,20 +423,56 @@ class SitePermitsSplitViewTest extends TestCase
                 'section' => 'bfp',
             ]));
 
-        // The upload return URL keeps the full page visible.
+        // The upload return URL keeps the full page visible, renders the mint uploaded strip, and syncs the right lifecycle rail.
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits', 'section' => 'bfp']))
             ->assertOk()
             ->assertSee('FSIC-LIPA-2026-01')
             ->assertSee('bfp-fsic.pdf')
+            ->assertSee('dd-attached-file', false)
+            ->assertDontSee('Uploaded Verification Documents')
             ->assertSee('id="permit-number-bfp_fsic"', false)
             ->assertSee('id="permit-number-sanitary_permit"', false)
             ->assertDontSee('aria-controls="bfp-content"', false);
+
+        // Metadata-only update with keep_existing_file=1 preserves the existing stored file and versions the record.
+        $this->actingAs($permits)
+            ->post(route('permits-licenses.sites.permits.store', $site), [
+                'permit_type' => SitePermit::TYPE_BFP_FSIC,
+                'permit_number' => 'FSIC-LIPA-2026-02',
+                'expiry_date' => now('Asia/Manila')->addMonths(10)->toDateString(),
+                'keep_existing_file' => '1',
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('permits-licenses.sites.show', [
+                'site' => $site,
+                'tab' => 'permits',
+                'section' => 'bfp',
+            ]));
+
+        $updatedBfp = $site->fresh()->currentPermit(SitePermit::TYPE_BFP_FSIC);
+        $this->assertNotNull($updatedBfp);
+        $this->assertSame('FSIC-LIPA-2026-02', $updatedBfp->permit_number);
+        $this->assertSame('bfp-fsic.pdf', $updatedBfp->original_file_name);
+        $this->assertSame(2, $updatedBfp->version_number);
+
+        // Missing file without keep_existing_file (or when no prior permit exists) is still rejected server-side.
+        $this->actingAs($permits)
+            ->post(route('permits-licenses.sites.permits.store', $site), [
+                'permit_type' => SitePermit::TYPE_SANITARY_PERMIT,
+                'permit_number' => 'SAN-NO-FILE',
+                'expiry_date' => now('Asia/Manila')->addMonths(8)->toDateString(),
+                'keep_existing_file' => '1',
+            ])
+            ->assertSessionHasErrors('permit_file', null, 'uploadSitePermit');
 
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
             ->assertOk()
             ->assertSee('id="business-permit-heading"', false)
-            ->assertSee('id="permit-number-sanitary_permit"', false);
+            ->assertSee('id="permit-number-sanitary_permit"', false)
+            ->assertSee('Save Changes')
+            ->assertDontSee('Previous versions')
+            ->assertDontSee('Download v2');
     }
 }

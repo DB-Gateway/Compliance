@@ -60,12 +60,6 @@ class DocumentRenewalService
             || in_array($documentType, SitePermit::EXPIRING_TYPES_REQUIRING_DATE, true);
     }
 
-    public function requiresAddressCheck(string $documentType): bool
-    {
-        return $documentType === self::TYPE_BUSINESS_PERMIT
-            || in_array($documentType, SitePermit::ADDRESS_CHECKED_TYPES, true);
-    }
-
     public function reminderMonths(string $documentType): int
     {
         return $documentType === SitePermit::TYPE_PCO_DENR_ACCREDITATION ? 6 : 2;
@@ -250,7 +244,6 @@ class DocumentRenewalService
             'short_title' => $shortTitle,
             'is_business_permit' => $isBusinessPermit,
             'requires_expiry_date' => $this->requiresExpiryDate($documentType),
-            'requires_address_check' => $this->requiresAddressCheck($documentType),
             'is_pco' => $documentType === SitePermit::TYPE_PCO_DENR_ACCREDITATION,
             'is_dti' => $documentType === SitePermit::TYPE_DTI_PERMIT,
             'dti_star_rating' => $documentType === SitePermit::TYPE_DTI_PERMIT ? $currentRecord?->dti_star_rating : null,

@@ -75,7 +75,7 @@ class PermitsDashboardActivity
         ];
     }
 
-    private function siteRow(
+    public function siteRow(
         Site $site,
         array $evaluation,
         ?BusinessPermitApplication $application,

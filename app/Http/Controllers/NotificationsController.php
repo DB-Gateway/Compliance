@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Services\Dnd\DndFileRequestInbox;
+use App\Services\Dnd\LeaseReminders;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,10 +13,11 @@ use Illuminate\View\View;
 
 class NotificationsController extends Controller
 {
-    public function index(Request $request, DndFileRequestInbox $fileRequests): View
+    public function index(Request $request, DndFileRequestInbox $fileRequests, LeaseReminders $leases): View
     {
         $user = $request->user();
         $fileRequests->refresh($user);
+        $leases->dispatch($user);
         $timezone = config('compliance.sla.timezone', 'Asia/Manila');
 
         $notifications = $user->notifications()
@@ -30,15 +32,16 @@ class NotificationsController extends Controller
             'unreadCount' => $user->unreadNotifications()->count(),
             'workflowNotificationsEnabled' => $user->hasRole(User::ROLE_DND, User::ROLE_PERMITS_LICENSES, User::ROLE_BIR)
                 ? (config('compliance.features.permits_licenses', true) && config('compliance.features.dnd_document_notifications', true))
-                    || (! $user->isDnd() && config('compliance.features.workflow_notifications', true))
+                    || ($user->isDnd() ? config('compliance.features.dnd_lease_reminders') : config('compliance.features.workflow_notifications', true))
                 : (bool) config('compliance.features.workflow_notifications', true),
         ]);
     }
 
-    public function count(Request $request, DndFileRequestInbox $fileRequests): JsonResponse
+    public function count(Request $request, DndFileRequestInbox $fileRequests, LeaseReminders $leases): JsonResponse
     {
         $user = $request->user();
         $fileRequests->refresh($user);
+        $leases->dispatch($user);
         $timezone = config('compliance.sla.timezone', 'Asia/Manila');
 
         $recent = $user->notifications()

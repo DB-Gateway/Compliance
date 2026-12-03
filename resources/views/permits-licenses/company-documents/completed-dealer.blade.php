@@ -6,7 +6,7 @@
     $sectionName = $sections[$section] ?? null;
 @endphp
 
-<x-app-layout :page-title="($sectionName ?? $dealerName).' — Company Documents'">
+<x-app-layout :page-title="($sectionName ?? $dealerName).' — Documents'">
     <x-slot:topbar-header>
         <h1 class="ui-page-header-title">{{ $sectionName ?? $dealerName }}</h1>
     </x-slot:topbar-header>
@@ -19,7 +19,7 @@
                         <a class="pl-fm-back-btn" href="{{ $sectionName ? $dealerUrl : $companyUrl }}" aria-label="Back to parent folder">
                             <x-icons.arrow-left width="15" height="15" />
                         </a>
-                        <a class="pl-fm-crumb" href="{{ route('permits-licenses.company-documents.index') }}">Company Documents</a>
+                        <a class="pl-fm-crumb" href="{{ route('permits-licenses.company-documents.index') }}">Documents</a>
                         <span class="pl-fm-crumb-sep" aria-hidden="true">/</span>
                         <a class="pl-fm-crumb" href="{{ $companyUrl }}">{{ $company->documentFolderName() }}</a>
                         <span class="pl-fm-crumb-sep" aria-hidden="true">/</span>

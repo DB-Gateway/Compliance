@@ -1,4 +1,4 @@
-<x-app-layout :page-title="$company->documentFolderName().' — Company Documents'">
+<x-app-layout :page-title="$company->documentFolderName().' — Documents'">
     <x-slot:topbar-header>
         <h1 class="ui-page-header-title">{{ $company->documentFolderName() }}</h1>
     </x-slot:topbar-header>

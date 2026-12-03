@@ -110,11 +110,15 @@ final class DndDashboard
             $leaseEnd = data_get($state, 'lease.end_date');
             if (is_string($leaseEnd) && CarbonImmutable::canBeCreatedFromFormat($leaseEnd, 'Y-m-d')) {
                 $end = CarbonImmutable::createFromFormat('!Y-m-d', $leaseEnd, $today->timezone);
-                if ($end && $end->lte($today->addMonthsNoOverflow(12))) {
+                if ($end && $today->gte($end->subMonthsNoOverflow(12))) {
                     $renewal = [
                         'document' => 'Lease Contract', 'lease' => true, 'validity' => $end->toDateString(),
-                        'updated' => $stamp, 'progress' => 'review',
-                        'prerequisites' => ['Signed renewal agreement' => false, 'New lease end date' => false],
+                        'updated' => $stamp, 'progress' => match (data_get($state, 'lease.renewal_intent')) {
+                            'end' => 'completed', 'renew', 'extend' => 'preparing', default => 'review',
+                        },
+                        'prerequisites' => data_get($state, 'lease.renewal_intent') === 'end'
+                            ? ['End at expiry' => true]
+                            : ['Signed renewal agreement' => false, 'New lease end date' => false],
                     ];
                 }
             }
@@ -187,7 +191,7 @@ final class DndDashboard
         $window = $today->addMonthsNoOverflow($renewal['lease'] ? 12 : 2);
         $status = match (true) {
             $end->lt($today) => 'Expired',
-            $end->lte($window) => 'Expiring',
+            ($renewal['lease'] ? $today->gte($end->subMonthsNoOverflow(12)) : $end->lte($window)) => 'Expiring',
             default => 'Valid',
         };
         $stage = match ($renewal['progress']) {

@@ -8,14 +8,14 @@
 
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header>
-        <h1 class="ui-page-header-title">Company Documents</h1>
+        <h1 class="ui-page-header-title">Documents</h1>
     </x-slot:topbar-header>
 
     <div
         class="pl-proto-page"
         x-data="plCompanyDocsIndex(@js($protoConfig))"
     >
-        <section class="pl-fm-panel" aria-label="Company documents file manager">
+        <section class="pl-fm-panel" aria-label="Document file manager">
             {{-- Breadcrumb & Controls Header --}}
             <div class="pl-fm-header">
                 <div class="pl-fm-breadcrumb-bar">
@@ -39,7 +39,7 @@
                             @click="goRoot()"
                         >
                             <x-icons.folder width="16" height="16" />
-                            <span>Company Documents</span>
+                            <span>Documents</span>
                         </button>
 
                         <template x-if="activeCompany">
@@ -99,7 +99,7 @@
                     </div>
                 </div>
 
-                <form @submit.prevent class="pl-fm-toolbar" aria-label="Search, filter, and sort company documents">
+                <form @submit.prevent class="pl-fm-toolbar" aria-label="Search, filter, and sort documents">
                     <div class="pl-fm-search-wrap">
                         <label for="pl-fm-search" class="sr-only">Search</label>
                         <span class="pl-fm-search-icon" aria-hidden="true">
@@ -339,7 +339,7 @@
                                 x-show="viewMode === 'grid' && visibleFiles.length > 0"
                                 class="pl-fm-file-grid"
                                 role="list"
-                                aria-label="Company documents grid"
+                                aria-label="Documents grid"
                             >
                                 <template x-for="file in visibleFiles" :key="`grid-${file.id}`">
                                     <article class="pl-fm-file-card" role="listitem" :class="{ 'cursor-pointer': file.available }" @click="previewFile(file)">

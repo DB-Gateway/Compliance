@@ -89,9 +89,9 @@ test('mid-year escalation start date produces accurate split-rate annual total',
     assert.equal(forecast.rows[1].annualTotal, 5535000);
 });
 
-test('renewal notice computes 6 months prior to lease expiration matching mockup September 2034', () => {
+test('first reminder is twelve calendar months before the inclusive end date', () => {
     const notice = computeRenewalNotice('2025-03-01', '2035-02-28');
     assert.ok(notice);
-    assert.equal(notice.dueDateIso, '2034-09-01');
-    assert.equal(notice.dueMonthYear, 'September 2034');
+    assert.equal(notice.dueDateIso, '2034-02-28');
+    assert.equal(notice.dueMonthYear, 'February 2034');
 });

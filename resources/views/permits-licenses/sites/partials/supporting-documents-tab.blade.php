@@ -37,10 +37,10 @@
                     </div>
 
                     @if ($document['available'])
-                        <div class="grid gap-1 rounded-md bg-[var(--ui-surface-subtle)] px-2.5 py-2 text-xs">
-                            <p class="break-words font-medium">{{ $document['file_name'] }}</p>
-                            <div class="flex flex-wrap items-center gap-3">
-                                <button type="button" class="dd-inline-action-link"
+                        <div class="flex flex-wrap items-center gap-2 rounded-md bg-[var(--ui-surface-subtle)] px-2.5 py-2 text-xs">
+                            <p class="min-w-0 [overflow-wrap:anywhere] font-medium">{{ $document['file_name'] }}</p>
+                            <div class="dd-repo-row-actions">
+                                <button type="button" class="dd-view-pdf-btn"
                                     aria-label="Preview {{ $document['label'] }}"
                                     @click="$dispatch('company-document-preview', @js([
                                         'title' => $document['label'].' — '.$site->company?->legal_name,
@@ -48,10 +48,12 @@
                                         'preview_url' => $document['preview_url'],
                                         'download_url' => $document['download_url'],
                                     ]))">
-                                    Preview
+                                    <x-icons.eye width="13" height="13" class="text-[var(--ui-crimson-600)]" />
+                                    <span>View</span>
                                 </button>
-                                <a class="dd-inline-action-link" href="{{ $document['download_url'] }}" aria-label="Download {{ $document['label'] }}">
-                                    Download
+                                <a class="dd-view-pdf-btn dd-repo-row-download" href="{{ $document['download_url'] }}" aria-label="Download {{ $document['label'] }}">
+                                    <x-icons.download width="13" height="13" class="text-[var(--ui-crimson-600)]" />
+                                    <span>{{ Str::endsWith(Str::lower($document['file_name']), '.pdf') ? 'PDF' : 'Download' }}</span>
                                 </a>
                             </div>
                         </div>

@@ -62,6 +62,8 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->assertSee('Lacking Documents')
             ->assertSee('View DND Documents')
             ->assertSee('<span>DND Documents</span>', false)
+            ->assertDontSee('<span>Notifications</span>', false)
+            ->assertSee('id="gw-notification-trigger"', false)
             ->assertDontSee('Create New Dealer')
             ->assertViewHas('workflow', fn ($data) => $data['counts']['all'] === 0);
 

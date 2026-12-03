@@ -1,0 +1,695 @@
+/* GW-CMS Compact Permits Workspace & Right Sticky Processing Lifecycle Rail */
+@layer components {
+    .pl-permit-page {
+        --pl-canvas-tint: #eef2f7;
+        --pl-card-border: #d8e2ee;
+        --pl-card-shadow: 0 1px 3px rgba(11, 36, 71, 0.05), 0 4px 12px rgba(11, 36, 71, 0.03);
+    }
+
+    /* Two-column workspace: compact dossier sections (left) + sticky lifecycle rail (right) */
+    .pl-permits-workspace {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 356px;
+        gap: 16px;
+        align-items: start;
+        width: 100%;
+        min-width: 0;
+    }
+
+    @media (max-width: 1179px) {
+        .pl-permits-workspace {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    .pl-permits-main {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+    }
+
+    /* Compact dossier panels with clear elevation & depth */
+    .pl-permits-main .ui-panel {
+        border-color: var(--pl-card-border);
+        box-shadow: var(--pl-card-shadow);
+    }
+
+    .pl-permits-main .dd-completed-section-summary.dossier-panel-header {
+        padding: 12px 18px;
+        gap: 12px;
+    }
+
+    .pl-permits-main .dd-completed-section-icon {
+        width: 34px;
+        height: 34px;
+        border-radius: var(--ui-radius-md);
+    }
+
+    .pl-permits-main .dd-completed-section-title {
+        font-size: 18px;
+        line-height: 24px;
+        letter-spacing: -0.1px;
+        font-weight: 600;
+        color: #1b1b1d;
+    }
+
+    .pl-permits-main .ui-panel-body {
+        padding: 14px 18px 16px;
+    }
+
+    .pl-permits-main .dd-parts-stack {
+        gap: 0;
+    }
+
+    .pl-permit-subpart {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-width: 0;
+    }
+
+    .pl-permit-subpart + .pl-permit-subpart {
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px solid var(--ui-divider);
+    }
+
+    .pl-permit-subpart-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .pl-permit-subpart-title {
+        margin: 0;
+        font-size: 0.875rem;
+        font-weight: 700;
+        color: var(--ui-ink-strong);
+        line-height: 1.35;
+    }
+
+    /* Compact 2-column & 3-column permit form grids */
+    .pl-permit-form {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-width: 0;
+    }
+
+    .pl-permit-grid-2 {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px 14px;
+    }
+
+    .pl-permit-grid-3 {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px 14px;
+    }
+
+    @media (max-width: 768px) {
+        .pl-permit-grid-2,
+        .pl-permit-grid-3 {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    .pl-permit-form .ui-field-label {
+        font-size: 0.75rem;
+        margin-bottom: 3px;
+    }
+
+    .pl-permit-form :is(.ui-input, .ui-select) {
+        min-height: 38px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        background-color: var(--ui-surface);
+        border-color: var(--ui-input-border);
+    }
+
+    .pl-permit-form :is(.ui-input, .ui-select):focus {
+        border-color: var(--ui-focus-outline);
+        box-shadow: 0 0 0 3px var(--ui-focus-ring);
+    }
+
+    .pl-permit-form.is-readonly :is(.ui-input, .ui-select):disabled {
+        background-color: var(--ui-surface-subtle);
+        color: var(--ui-ink);
+        opacity: 1;
+        cursor: default;
+        border-color: var(--ui-divider);
+    }
+
+    .pl-permit-form.is-readonly .dd-attached-file {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .pl-permit-form.is-readonly .dd-attached-file :is(.dd-inline-action-link, .dd-dropzone-remove) {
+        display: none;
+    }
+
+    .pl-permit-form.is-readonly .pl-pco-confirm {
+        cursor: default;
+    }
+
+    .pl-permit-actions-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+    }
+
+    .pl-permit-actions-end {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-left: auto;
+    }
+
+    /* Exact two-state replaceable upload strip (matches Dealer Development mint/blush design, identical height) */
+    .pl-permits-workspace .dd-replaceable-upload .dd-dropzone {
+        display: grid;
+        grid-template-areas: "icon title" "icon hint";
+        grid-template-columns: 34px minmax(0, 1fr);
+        align-items: center;
+        justify-items: start;
+        text-align: left;
+        min-height: 58px;
+        padding: 10px 16px;
+        gap: 2px 12px;
+        border-radius: 10px;
+        border: 1.5px dashed color-mix(in srgb, var(--ui-crimson-500) 32%, var(--ui-input-border));
+        background-color: color-mix(in srgb, var(--ui-crimson-soft) 48%, var(--ui-surface));
+    }
+
+    .pl-permits-workspace .dd-replaceable-upload .dd-dropzone:hover:not(:focus-within) {
+        border-color: color-mix(in srgb, var(--ui-crimson-500) 60%, var(--ui-input-border));
+        box-shadow: 0 0 8px color-mix(in srgb, var(--ui-crimson-500) 12%, transparent);
+    }
+
+    .pl-permits-workspace .dd-replaceable-upload .dd-dropzone:focus-within {
+        border-color: var(--ui-cobalt-600);
+        box-shadow: 0 0 0 3px var(--ui-focus-ring);
+    }
+
+    .pl-permits-workspace .dd-replaceable-upload .dd-attached-file {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        align-items: center;
+        min-height: 58px;
+        padding: 10px 16px;
+        gap: 4px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--ui-status-done-border);
+        background-color: color-mix(in srgb, var(--ui-status-done-bg) 42%, var(--ui-surface));
+    }
+
+    .pl-permits-workspace .dd-replaceable-upload .dd-attached-file:hover {
+        box-shadow: 0 0 8px color-mix(in srgb, var(--ui-status-done-accent) 16%, transparent);
+    }
+
+    .pl-permits-workspace .dd-replaceable-upload .dd-attached-file .dd-dropzone-file-trigger {
+        grid-template-columns: 34px minmax(0, 1fr);
+        gap: 2px 12px;
+        align-items: center;
+    }
+
+    .pl-permits-workspace .dd-replaceable-upload .dd-dropzone-icon {
+        width: 34px;
+        height: 34px;
+        background: transparent;
+    }
+
+    .pl-permits-workspace .dd-replaceable-upload .dd-dropzone .dd-dropzone-icon {
+        color: var(--ui-crimson-500);
+    }
+
+    .pl-permits-workspace .dd-replaceable-upload .dd-attached-file .dd-dropzone-icon {
+        color: var(--ui-status-done);
+    }
+
+    .pl-permits-workspace .dd-replaceable-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-title {
+        font-size: 0.875rem;
+        font-weight: 700;
+        line-height: 1.3;
+        color: var(--ui-ink-strong);
+    }
+
+    .pl-permits-workspace .dd-replaceable-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-sub {
+        font-size: 0.78125rem;
+        line-height: 1.35;
+        color: var(--ui-ink-muted);
+    }
+
+    .pl-permits-workspace .dd-replaceable-upload .dd-inline-action-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--ui-cobalt-700);
+        font-size: 0.8125rem;
+        font-weight: 600;
+        white-space: nowrap;
+        padding: 4px 6px;
+        border-radius: var(--ui-radius-sm);
+    }
+
+    .pl-permits-workspace .dd-replaceable-upload .dd-dropzone-remove {
+        display: inline-grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border-radius: var(--ui-radius-sm);
+        color: var(--ui-crimson-600);
+    }
+
+    .pl-permits-workspace .dd-replaceable-upload .dd-dropzone-remove:hover {
+        background: var(--ui-crimson-soft);
+    }
+
+    /* Compact Business Permit Checklist */
+    .pl-checklist-box {
+        border: 1px solid var(--ui-divider);
+        border-radius: 10px;
+        background: var(--ui-surface-subtle);
+        padding: 8px 12px;
+        min-width: 0;
+        overflow: hidden;
+    }
+
+    .pl-checklist-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+        gap: 8px 14px;
+        min-width: 0;
+    }
+
+    @media (max-width: 960px) {
+        .pl-checklist-grid {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    .pl-checklist-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 3px 6px;
+        padding: 4px 0;
+        min-width: 0;
+    }
+
+    .pl-checklist-label {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        flex: 1 1 115px;
+        font-size: 0.71875rem;
+        font-weight: 500;
+        line-height: 1.25;
+        color: var(--ui-ink);
+    }
+
+    .pl-checklist-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 3px;
+        margin-left: auto;
+        max-width: 100%;
+    }
+
+    .pl-checklist-box .dd-repo-check {
+        width: 16px;
+        height: 16px;
+        flex: 0 0 16px;
+    }
+
+    .pl-checklist-box .ui-badge {
+        font-size: 0.65625rem;
+        line-height: 1.2;
+        padding: 2px 6px;
+        min-height: 20px;
+        white-space: nowrap;
+    }
+
+    .pl-checklist-box .dd-view-pdf-btn {
+        font-size: 0.65625rem;
+        line-height: 1.2;
+        padding: 2px 5px;
+        min-height: 20px;
+        gap: 3px;
+        white-space: nowrap;
+    }
+
+    /* Address discrepancy inline strip (shown only when material mismatch needs review) */
+    .pl-address-alert {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 12px;
+        padding: 8px 12px;
+        border-radius: var(--ui-radius-md);
+        border: 1px solid var(--ui-crimson-border);
+        background: var(--ui-crimson-soft);
+        font-size: 0.75rem;
+        color: var(--ui-ink);
+    }
+
+    /* PCO confirmation inline bar */
+    .pl-pco-confirm {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        border-radius: var(--ui-radius-md);
+        border: 1px solid var(--ui-divider);
+        background: var(--ui-surface-subtle);
+        font-size: 0.78125rem;
+        color: var(--ui-ink);
+        cursor: pointer;
+    }
+
+    /* Right Sticky Processing Lifecycle Rail */
+    .pl-lifecycle-rail {
+        position: sticky;
+        top: 14px;
+        max-height: calc(100vh - 28px);
+        overflow-y: auto;
+        border: 1px solid var(--pl-card-border);
+        border-top: 3px solid var(--ui-crimson-500);
+        border-radius: 14px;
+        background: var(--ui-surface);
+        box-shadow: 0 2px 8px rgba(11, 36, 71, 0.06), 0 8px 20px rgba(11, 36, 71, 0.04);
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+    }
+
+    @media (max-width: 1179px) {
+        .pl-lifecycle-rail {
+            position: static;
+            max-height: none;
+            order: -1;
+        }
+    }
+
+    .pl-lifecycle-head {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--ui-divider);
+    }
+
+    .pl-lifecycle-pills {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .pl-lifecycle-tag {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 10px;
+        border-radius: var(--ui-radius-pill);
+        background: var(--ui-navy-900);
+        color: #ffffff;
+        font-size: 0.65625rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+    }
+
+    .pl-lifecycle-title {
+        margin: 2px 0 0;
+        font-size: 1.0625rem;
+        font-weight: 700;
+        color: var(--ui-ink-strong);
+        line-height: 1.3;
+    }
+
+    .pl-lifecycle-sub {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 0.78125rem;
+        color: var(--ui-ink-muted);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .pl-lifecycle-bar {
+        width: 100%;
+        height: 6px;
+        border-radius: var(--ui-radius-pill);
+        background: var(--ui-divider);
+        overflow: hidden;
+        margin-top: 2px;
+    }
+
+    .pl-lifecycle-bar-fill {
+        height: 100%;
+        border-radius: var(--ui-radius-pill);
+        background: var(--ui-cobalt-600);
+        transition: width 0.25s ease;
+    }
+
+    .pl-lifecycle-bar-fill.is-complete {
+        background: var(--ui-status-done-accent);
+    }
+
+    /* Vertical Connected Stepper Timeline */
+    .pl-lifecycle-list {
+        position: relative;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .pl-lifecycle-list::before {
+        content: "";
+        position: absolute;
+        left: 13px;
+        top: 16px;
+        bottom: 16px;
+        width: 2px;
+        background: var(--ui-divider);
+    }
+
+    .pl-lifecycle-item {
+        position: relative;
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+    }
+
+    .pl-lifecycle-node {
+        position: relative;
+        z-index: 1;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        display: inline-grid;
+        place-items: center;
+        flex: 0 0 28px;
+        margin-top: 4px;
+    }
+
+    .pl-lifecycle-node.is-completed {
+        background: #10b981;
+        color: #ffffff;
+        box-shadow: 0 0 0 4px #d1fae5;
+    }
+
+    .pl-lifecycle-node.is-active {
+        background: var(--ui-cobalt-600);
+        color: #ffffff;
+        box-shadow: 0 0 0 4px var(--ui-status-new-bg);
+    }
+
+    .pl-lifecycle-node.is-incomplete {
+        background: var(--ui-status-current-accent);
+        color: #ffffff;
+        box-shadow: 0 0 0 4px var(--ui-status-current-bg);
+    }
+
+    .pl-lifecycle-node.is-pending,
+    .pl-lifecycle-node.is-optional {
+        background: var(--ui-surface);
+        border: 2px solid #cbd5e1;
+        color: #94a3b8;
+    }
+
+    .pl-lifecycle-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: currentColor;
+    }
+
+    .pl-lifecycle-card {
+        flex: 1 1 auto;
+        min-width: 0;
+        border: 1px solid var(--ui-border);
+        border-radius: 12px;
+        background: var(--ui-surface);
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .pl-lifecycle-card.is-selected {
+        border: 1.5px solid #0284c7;
+        background: #f0f9ff;
+    }
+
+    .pl-lifecycle-card-trigger {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        text-align: left;
+        background: transparent;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+    }
+
+    .pl-lifecycle-card-trigger:focus-visible {
+        outline: 2px solid var(--ui-focus-outline);
+        outline-offset: 2px;
+        border-radius: 6px;
+    }
+
+    .pl-lifecycle-step-title {
+        font-size: 0.8125rem;
+        font-weight: 700;
+        color: var(--ui-ink-strong);
+        line-height: 1.35;
+    }
+
+    .pl-lifecycle-time {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        width: fit-content;
+        padding: 2px 8px;
+        border-radius: var(--ui-radius-pill);
+        background: var(--ui-status-done-bg);
+        color: var(--ui-status-done);
+        font-size: 0.71875rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .pl-lifecycle-kv {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 0.75rem;
+        margin-top: 2px;
+    }
+
+    .pl-lifecycle-kv-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .pl-lifecycle-kv-label {
+        color: var(--ui-ink-muted);
+    }
+
+    .pl-lifecycle-kv-val {
+        font-weight: 600;
+        color: var(--ui-ink-strong);
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .pl-lifecycle-kv-val.is-done {
+        color: var(--ui-status-done);
+    }
+
+    .pl-lifecycle-kv-val.is-warn {
+        color: var(--ui-status-current);
+    }
+
+    .pl-lifecycle-kv-val.is-danger {
+        color: var(--ui-status-danger);
+    }
+
+    .pl-lifecycle-kv-val.is-muted {
+        color: var(--ui-ink-subtle);
+        font-weight: 500;
+    }
+
+    .pl-lifecycle-docs {
+        border-top: 1px solid var(--ui-divider);
+        padding-top: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .pl-lifecycle-docs-title {
+        font-size: 0.75rem;
+        font-weight: 700;
+        color: var(--ui-ink-strong);
+    }
+
+    .pl-lifecycle-doc-card {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        width: 100%;
+        text-align: left;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--ui-border);
+        background: var(--ui-surface-subtle);
+        cursor: pointer;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .pl-lifecycle-doc-card:hover {
+        border-color: var(--ui-cobalt-600);
+        background: var(--ui-surface);
+    }
+
+    .pl-lifecycle-doc-name {
+        font-size: 0.75rem;
+        font-weight: 700;
+        color: var(--ui-ink-strong);
+    }
+
+    .pl-lifecycle-doc-file {
+        font-size: 0.71875rem;
+        color: var(--ui-cobalt-700);
+        word-break: break-word;
+    }
+
+    .pl-lifecycle-doc-by {
+        font-size: 0.6875rem;
+        color: var(--ui-ink-muted);
+    }
+}

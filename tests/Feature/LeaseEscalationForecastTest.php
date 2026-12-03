@@ -43,9 +43,9 @@ class LeaseEscalationForecastTest extends TestCase
                 'Monthly Rent (PHP)',
                 'Annual Total (PHP)',
                 'Status',
-                'Notice must be served in writing 6 months prior to lease expiration.',
-                'Set Alert',
                 'View Terms',
+                'Reminders start 12 months',
+                'Renew, extend, or end this lease?',
             ], false)
             ->assertSee('id="lease_escalation_start_date"', false)
             ->assertSee('name="lease[escalation_start_date]"', false)

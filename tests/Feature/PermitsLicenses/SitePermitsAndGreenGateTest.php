@@ -31,6 +31,16 @@ class SitePermitsAndGreenGateTest extends TestCase
         $permitsUser = User::factory()->permitsLicenses()->create();
         $admin = User::factory()->admin()->create();
         $company = $this->createCompany();
+        $directory = route('permits-licenses.dealer-compliance.index');
+
+        $this->actingAs($permitsUser)->get($directory)->assertOk()
+            ->assertDontSee('data-dialog-open="onboardSiteDialog"', false)
+            ->assertSee('action="'.route('permits-licenses.sites.store').'"', false);
+
+        $this->from($directory)->post(route('permits-licenses.sites.store'))
+            ->assertRedirect($directory)
+            ->assertSessionHasErrors('operating_name', null, 'createSite');
+        $this->get($directory)->assertSee('Please fix the following');
 
         // Permits user onboarding forces origin_type = existing_operating_site
         $this->actingAs($permitsUser)
@@ -48,6 +58,18 @@ class SitePermitsAndGreenGateTest extends TestCase
 
         $existingSite = Site::where('operating_name', 'Gateway Cebu Legacy')->firstOrFail();
         $this->assertSame(Site::ORIGIN_EXISTING_OPERATING, $existingSite->origin_type);
+        $this->get($directory)->assertOk()
+            ->assertSee($existingSite->reference_code)
+            ->assertSee('href="'.route('permits-licenses.sites.show', $existingSite).'"', false);
+        $this->get(route('permits-licenses.sites.index', [
+            'search' => 'A.S. Fortuna',
+            'origin' => Site::ORIGIN_EXISTING_OPERATING,
+            'company_id' => $company->id,
+        ]))->assertRedirect(route('permits-licenses.dealer-compliance.index', [
+            'search' => 'A.S. Fortuna',
+            'origin' => Site::ORIGIN_EXISTING_OPERATING,
+            'company' => $company->id,
+        ]));
 
         // Permits user CAN upload baseline lease contract on existing operating site
         $this->actingAs($permitsUser)
@@ -57,6 +79,11 @@ class SitePermitsAndGreenGateTest extends TestCase
                 'permit_file' => UploadedFile::fake()->create('lease.pdf', 100, 'application/pdf'),
             ])
             ->assertRedirect();
+
+        $this->get($directory.'?stage=dnd_documents&status=in_progress')->assertOk()
+            ->assertSee($existingSite->reference_code)
+            ->assertSeeInOrder(['DND Documents', 'Business Permits', 'BFP Permit', 'BIR Permit', 'Other Permits']);
+        $this->get($directory.'?status=completed')->assertOk()->assertDontSee($existingSite->reference_code);
 
         // Admin creates a DND proposal site
         $dndSite = Site::create([

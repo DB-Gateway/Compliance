@@ -70,6 +70,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
             monthly_rent: '',
             annual_escalation: '',
             escalation_start_date: '',
+            renewal_intent: '',
+            renewal_duration_months: '',
             ...(config.initial?.lease || {}),
         },
         leaseErrors: {
@@ -82,10 +84,12 @@ export function registerDealerDevelopmentEntry(Alpine) {
             monthly_rent: '',
             annual_escalation: '',
             escalation_start_date: '',
+            renewal_intent: '',
+            renewal_duration_months: '',
         },
         leaseValidationSummary: '',
         leaseEscalationTableOpen: true,
-        leaseRenewalAlertSet: false,
+        leaseDecisionChanged: false,
         lastEscalationToastSignature: '',
         escalationToastTimer: null,
 
@@ -607,7 +611,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         get leaseRenewalNoticeMeta() {
-            return computeRenewalNotice(this.lease?.start_date, this.lease?.end_date, 6);
+            return computeRenewalNotice(this.lease?.start_date, this.lease?.end_date, 12);
         },
 
         formatLeasePhp(amount) {
@@ -630,28 +634,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 this.lastEscalationToastSignature = forecast.signature;
                 const notice = this.leaseRenewalNoticeMeta;
                 const summary = notice
-                    ? `${forecast.rows.length}-year schedule calculated (${forecast.rateLabel} yearly). Renewal notice due ${notice.dueMonthYear}.`
+                    ? `${forecast.rows.length}-year schedule calculated (${forecast.rateLabel} yearly). First lease reminder ${notice.dueMonthYear}.`
                     : `${forecast.rows.length}-year schedule calculated (${forecast.rateLabel} yearly).`;
                 this.showToast('Rent Escalation Forecast Ready', summary, 'warning');
             }, delay);
-        },
-
-        toggleLeaseRenewalAlert() {
-            this.leaseRenewalAlertSet = !this.leaseRenewalAlertSet;
-            if (this.leaseRenewalAlertSet) {
-                const due = this.leaseRenewalNoticeMeta?.dueMonthYear || 'lease renewal';
-                this.showToast(
-                    'Renewal Alert Set',
-                    `Critical reminder scheduled for ${due} (6 months prior to lease expiration).`,
-                    'warning'
-                );
-            } else {
-                this.showToast(
-                    'Renewal Alert Cleared',
-                    'Contract renewal notice reminder alert has been turned off.',
-                    'info'
-                );
-            }
         },
 
         openLeaseTermsDialog() {
@@ -1729,7 +1715,14 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 }
             }
             if (fieldName === 'end_date') {
-                this.leaseRenewalAlertSet = false;
+                this.lease.renewal_intent = '';
+                this.lease.renewal_duration_months = '';
+            }
+            if (fieldName === 'renewal_intent' || fieldName === 'renewal_duration_months') {
+                this.leaseDecisionChanged = true;
+            }
+            if (fieldName === 'renewal_intent' && !['renew', 'extend'].includes(value)) {
+                this.lease.renewal_duration_months = '';
             }
             if (['start_date', 'end_date', 'monthly_rent', 'annual_escalation', 'escalation_start_date'].includes(fieldName)) {
                 this.scheduleEscalationForecastToast(fieldName);
@@ -2242,6 +2235,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
             ));
 
             try {
+                const lease = { ...this.lease };
+                if (!this.leaseDecisionChanged) {
+                    delete lease.renewal_intent;
+                    delete lease.renewal_duration_months;
+                }
                 const formData = new FormData();
                 formData.append('payload', JSON.stringify({
                     submit_action: action === 'continue' ? 'progress' : action,
@@ -2254,7 +2252,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     facility_type: this.facilityType.trim(),
                     remarks: this.remarks.trim(),
                     documents: this.documents,
-                    lease: this.lease,
+                    lease,
                     project_plan: this.projectPlan,
                     status_changed_at: this.statusChangedAt,
                 }));
@@ -2291,6 +2289,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         return;
                     }
                     const leaseFieldMap = {
+                        'lease.renewal_intent': ['renewal_intent', 'lease_renewal_intent'],
+                        'lease.renewal_duration_months': ['renewal_duration_months', 'lease_renewal_duration'],
                         'lease.site_address': ['site_address', 'lease_site_address'],
                         'lease.lot_area': ['lot_area', 'lease_lot_area'],
                         'lease.city': ['city', 'lease_city'],
@@ -2384,6 +2384,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 if (Array.isArray(payload.contractor_ids)) {
                     payload.contractor_ids.forEach((id, index) => { this.projectPlan.contractors[index].id = id; });
                 }
+                this.leaseDecisionChanged = false;
                 this.recordStatus = payload.status || 'incomplete';
                 this.completionUrl = payload.completion_url || this.completionUrl;
                 this.readyToComplete = payload.ready_to_complete === true;

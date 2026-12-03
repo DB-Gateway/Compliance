@@ -11,7 +11,6 @@
 
     $permitNumberError = $renewalErrors->first('permit_number');
     $expiryDateError = $renewalErrors->first('expiry_date');
-    $printedAddressError = $renewalErrors->first('printed_address');
     $expiryOverrideError = $renewalErrors->first('expiry_override_confirmed');
     $pcoNameError = $renewalErrors->first('pco_name');
     $pcoSiteError = $renewalErrors->first('pco_covered_site_confirmed');
@@ -310,27 +309,6 @@
                                 :disabled="! $renewal['can_renew']"
                                 required
                             />
-                        </x-ui.field>
-                    @endif
-
-                    @if ($renewal['requires_address_check'])
-                        <x-ui.field
-                            label="Address Printed on the Document"
-                            name="printed_address"
-                            for="dr-printed-address"
-                            :required="true"
-                            error-bag="renewalUpload"
-                        >
-                            <x-ui.textarea
-                                id="dr-printed-address"
-                                name="printed_address"
-                                rows="3"
-                                error-bag="renewalUpload"
-                                :aria-describedby="$printedAddressError ? 'dr-printed-address-error' : null"
-                                :disabled="! $renewal['can_renew']"
-                                required
-                                placeholder="Copy the address exactly as printed on the renewed document"
-                            >{{ old('printed_address') }}</x-ui.textarea>
                         </x-ui.field>
                     @endif
 

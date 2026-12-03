@@ -53,11 +53,6 @@
                 </x-slot:head>
                 <x-slot:empty>{{ $emptyMessage }}</x-slot:empty>
             </x-ui.table>
-
-            <div class="flex flex-wrap items-center gap-3">
-                <x-ui.button :href="route('sales-support.applications.index')">View LTO Applications</x-ui.button>
-                <x-ui.button :href="route('sales-support.renewals.index')" variant="secondary">View LTO Renewals</x-ui.button>
-            </div>
         </div>
     @else
         <x-ui.alert title="LTO workspace unavailable">Notifications and My Profile are available in the account menu.</x-ui.alert>

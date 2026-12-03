@@ -26,6 +26,7 @@ class SiteLease extends Model
         'annual_escalation',
         'escalation_start_date',
         'renewal_intent',
+        'renewal_duration_months',
     ];
 
     protected function casts(): array

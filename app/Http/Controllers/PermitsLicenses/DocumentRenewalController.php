@@ -159,7 +159,7 @@ class DocumentRenewalController extends Controller
             ? CarbonImmutable::parse((string) $data['issued_date'])
             : CarbonImmutable::now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
         $permitYear = $expiry->year;
-        $printedAddress = trim((string) ($data['printed_address'] ?? ''));
+        $printedAddress = $data['printed_address'] ?? null;
         $writtenPath = null;
 
         try {
@@ -189,7 +189,9 @@ class DocumentRenewalController extends Controller
                         ->errorBag('renewalUpload')->redirectTo($destination);
                 }
 
-                $addressComparison = $comparator->compare($site->lease_reference_address, $printedAddress);
+                $addressComparison = $printedAddress !== null
+                    ? $comparator->compare($site->lease_reference_address, $printedAddress)
+                    : null;
                 $defaultDec31 = sprintf('%04d-12-31', $permitYear);
 
                 $application = BusinessPermitApplication::create([
@@ -229,9 +231,9 @@ class DocumentRenewalController extends Controller
                     'permit_original_file_name' => $storedFile['original_file_name'],
                     'permit_file_sha256' => $storedFile['file_sha256'],
                     'printed_address' => $printedAddress,
-                    'compared_reference_address' => $site->lease_reference_address,
-                    'address_check_status' => $addressComparison['status'],
-                    'address_check_message' => $addressComparison['message'],
+                    'compared_reference_address' => $addressComparison ? $site->lease_reference_address : null,
+                    'address_check_status' => $addressComparison['status'] ?? SitePermit::ADDRESS_NOT_APPLICABLE,
+                    'address_check_message' => $addressComparison['message'] ?? null,
                     'issued_by' => $request->user()->id,
                     'issued_recorded_at' => now(),
                 ]);
@@ -287,7 +289,7 @@ class DocumentRenewalController extends Controller
         PermitsAuditLogger $audit
     ): RedirectResponse {
         $requiresAddress = in_array($permitType, SitePermit::ADDRESS_CHECKED_TYPES, true);
-        $printedAddress = $requiresAddress ? trim((string) ($data['printed_address'] ?? '')) : null;
+        $printedAddress = $requiresAddress ? ($data['printed_address'] ?? null) : null;
 
         $writtenPath = null;
 
@@ -355,8 +357,8 @@ class DocumentRenewalController extends Controller
                     'file_sha256' => $storedFile['file_sha256'],
                     'printed_address' => $printedAddress,
                     'compared_reference_address' => $addressComparison ? $site->lease_reference_address : null,
-                    'address_check_status' => $addressComparison ? $addressComparison['status'] : SitePermit::ADDRESS_NOT_APPLICABLE,
-                    'address_check_message' => $addressComparison ? $addressComparison['message'] : null,
+                    'address_check_status' => $addressComparison['status'] ?? SitePermit::ADDRESS_NOT_APPLICABLE,
+                    'address_check_message' => $addressComparison['message'] ?? null,
                     'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null,
                     'uploaded_by' => $request->user()->id,
                 ]);

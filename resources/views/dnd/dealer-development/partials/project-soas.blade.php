@@ -42,11 +42,21 @@
                     </tr>
                 </template>
             </tbody>
+            <tfoot class="dd-soa-totals tabular-nums">
+                <tr>
+                    <td colspan="3"></td>
+                    <td>
+                        <span>Total paid</span>
+                        <strong x-text="formatPhpCurrency(soaTotals.paid)"></strong>
+                    </td>
+                    <td class="dd-soa-total-outstanding">
+                        <span>Total outstanding</span>
+                        <strong x-text="formatPhpCurrency(soaTotals.outstanding)"></strong>
+                    </td>
+                    <td colspan="2"></td>
+                </tr>
+            </tfoot>
         </table>
-    </div>
-    <div class="flex flex-wrap justify-end gap-x-6 gap-y-1 border-t border-[var(--ui-divider)] px-4 py-3 text-sm tabular-nums">
-        <span>Total paid <strong x-text="formatPhpCurrency(soaTotals.paid)"></strong></span>
-        <span>Total outstanding <strong x-text="formatPhpCurrency(soaTotals.outstanding)"></strong></span>
     </div>
     <p class="ui-field-error" role="alert" x-show="projectPlanErrors.soas" x-text="projectPlanErrors.soas" x-cloak></p>
 </section>

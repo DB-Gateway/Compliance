@@ -87,7 +87,12 @@ class PermitsPrototypeRoutesTest extends TestCase
     public function test_empty_account_has_no_fixture_dealers_or_renewals(): void
     {
         $this->actingAs(User::factory()->permitsLicenses()->create());
+        $this->assertSame(url('/permits-licenses'), route('permits-licenses.dealer-compliance.index'));
+        $this->get('/permits-licenses/dealer-compliance?status=completed')
+            ->assertRedirect('/permits-licenses?status=completed');
         $this->get(route('permits-licenses.dealer-compliance.index'))->assertOk()
+            ->assertSee('Permits Progress')
+            ->assertSee('name="status"', false)
             ->assertViewHas('rows', fn ($rows) => $rows->isEmpty())
             ->assertDontSee('Gateway MG Otis Manila');
         $this->get(route('permits-licenses.renewals.index'))->assertOk()
@@ -104,7 +109,7 @@ class PermitsPrototypeRoutesTest extends TestCase
         $routes = [
             route('dashboard') => 'Tracked Dealership Sites',
             route('permits-licenses.dashboard') => 'Tracked Dealership Sites',
-            route('permits-licenses.company-documents.index') => 'Company documents file manager',
+            route('permits-licenses.company-documents.index') => 'Document file manager',
             route('permits-licenses.company-documents.show', $company) => 'Registered Company',
             route('permits-licenses.dealer-compliance.index') => 'In-Scope Dealerships',
             route('permits-licenses.renewals.index') => 'Document Renewals',
@@ -121,7 +126,7 @@ class PermitsPrototypeRoutesTest extends TestCase
                 ->assertSee('<span>Dashboard</span>', false)
                 ->assertSee('<span>Permits</span>', false)
                 ->assertSee('<span>Renewals</span>', false)
-                ->assertSee('<span>Company Documents</span>', false);
+                ->assertSee('<span>Documents</span>', false);
         }
 
         $this->actingAs($permitsUser)
@@ -146,11 +151,7 @@ class PermitsPrototypeRoutesTest extends TestCase
 
         $this->actingAs($permitsUser)
             ->get(route('permits-licenses.sites.index'))
-            ->assertOk()
-            ->assertSee('Permits')
-            ->assertSee('Network-wide dealership sites', false)
-            ->assertDontSee('In-Scope Dealerships')
-            ->assertDontSee('Gateway MG Otis Manila');
+            ->assertRedirect(route('permits-licenses.dealer-compliance.index'));
 
         $this->actingAs($permitsUser)
             ->get(route('permits-licenses.prototype.dealer-compliance.index'))
@@ -178,7 +179,7 @@ class PermitsPrototypeRoutesTest extends TestCase
 
         $index = route('permits-licenses.company-documents.index');
         $this->actingAs($dnd)->get(route('dashboard'))->assertOk()->assertSee('href="'.$index.'"', false);
-        $this->get($index)->assertOk()->assertSee('Company documents file manager');
+        $this->get($index)->assertOk()->assertSee('Document file manager');
         $this->get(route('permits-licenses.renewals.index'))->assertForbidden();
 
         config(['compliance.features.permits_licenses' => false]);
@@ -226,7 +227,10 @@ class PermitsPrototypeRoutesTest extends TestCase
                 ->assertDontSee('Upcoming & Expired Renewals')
                 ->assertDontSee('Pending Address Reviews')
                 ->assertSee('Company Doc Gaps')
-                ->assertSee(e(route('permits-licenses.sites.index')), false)
+                ->assertSee('href="'.route('permits-licenses.dealer-compliance.index').'"', false)
+                ->assertSee('href="'.route('permits-licenses.dealer-compliance.index', ['readiness' => 'ready']).'"', false)
+                ->assertSee('href="'.route('permits-licenses.dealer-compliance.index', ['readiness' => 'blocked']).'"', false)
+                ->assertDontSee('href="'.route('permits-licenses.sites.index'), false)
                 ->assertSee(e(route('permits-licenses.company-documents.index', ['status' => 'gaps'])), false)
                 ->assertDontSee('Gateway MG Otis')
                 ->assertDontSee('Simulated reminders');

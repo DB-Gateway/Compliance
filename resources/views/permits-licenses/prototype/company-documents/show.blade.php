@@ -27,7 +27,7 @@
         {{-- Back & Cross-Department Handoff Preview Row --}}
         <div class="pl-proto-nav-row">
             <x-ui.button :href="$backUrl" variant="secondary" size="sm">
-                &larr; Back to Company Documents
+                &larr; Back to Documents
             </x-ui.button>
 
             <div class="flex flex-wrap items-center gap-2">
@@ -216,7 +216,7 @@
         {{-- PL-P11 — Corporate Document Upload / Replacement Modal --}}
         <x-ui.dialog
             id="plCorpUploadDialog"
-            eyebrow="COMPANY DOCUMENTS"
+            eyebrow="DOCUMENTS"
             title="Upload / Replace Corporate Document"
             size="lg"
         >

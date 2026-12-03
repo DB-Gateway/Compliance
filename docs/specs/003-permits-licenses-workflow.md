@@ -123,6 +123,7 @@ The dashboard, site expiry filter, and reminders use the most recent issued Busi
 - Each site and business permit reserves a distinct numeric reference within its type and year. Existing references count toward the sequence, including values longer than the minimum display width.
 - Site permit uploads compare the printed address with the lease address under the same site lock used for address edits. Recheck current evidence whose stored comparison used an older address and retain reviews against the current reference.
 - The Permits frontend lists each saved DND dealer, including drafts, using its dealer application reference and linked site. Reopening the directory reflects DND edits. View permits opens the linked site workspace. The dashboard and renewals queue exclude verified renewal-seeder sample sites. An empty account shows empty directories and queues.
+- The Permits directory at `/permits-licenses` uses the Dealer Development directory layout, with filters for the first unfinished permit stage and overall permit status. Completion counts applicable stages, and progress uses the same stage states and presentation as dashboard Recent Activity. The directory also lists standalone Permits sites. The former site-directory URL redirects to Permits with its filters. Dashboard site and readiness links open Permits directly.
 - Each renewal cycle has a stable detail link. Starting or refreshing a pending renewal reopens that cycle. A subsequent cycle preserves access to earlier completed records, including existing browser drafts.
 
 ## Dashboard recent activity
@@ -131,5 +132,7 @@ The dashboard, site expiry filter, and reminders use the most recent issued Busi
 - Renewals activity shows Not Started for a permit due for renewal, In Progress for a saved business permit renewal awaiting issuance, and Completed for an issued renewal or a recorded site permit renewal. If the renewed document is due again, the next cycle takes precedence.
 
 A site can have one Business Permit application per permit year. Starting, recording, and renewing serialize on the site. Renewal issuance uses the readiness check made after acquiring the site lock for both authorization and the submission snapshot.
+
+The Renew Document form omits the printed address. A renewal submitted without one records the address check as `not_applicable`. If an existing client supplies a printed address for a site-location permit, the normal address comparison still applies.
 
 DTI renewal displays the current star rating and accepts an updated rating. A renewal submission that omits the rating retains the current value. Performance Bond renewal uses the same DTI eligibility check as site uploads. Site BIR registration is maintained through the dedicated OCN/TIN form; a current registration missing either identifier is incomplete.

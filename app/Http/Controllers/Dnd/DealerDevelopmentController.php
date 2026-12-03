@@ -191,6 +191,8 @@ class DealerDevelopmentController extends Controller
             'monthly_rent' => '',
             'annual_escalation' => '',
             'escalation_start_date' => '',
+            'renewal_intent' => '',
+            'renewal_duration_months' => '',
         ];
     }
 
@@ -1039,6 +1041,8 @@ class DealerDevelopmentController extends Controller
             'documents.secretary_certificate.notarization_status' => ['sometimes', 'required', Rule::in(['pending_notarization', 'notarized'])],
             'documents.secretary_certificate.notarized_file' => ['nullable', 'string', 'max:255'],
             'lease' => ['nullable', 'array'],
+            'lease.renewal_intent' => ['nullable', Rule::in(['renew', 'extend', 'end'])],
+            'lease.renewal_duration_months' => ['nullable', 'integer'],
             'project_plan' => ['nullable', 'array'],
             'status_changed_at' => ['sometimes', 'array:'.implode(',', array_keys(self::STATUS_DATES))],
             'status_changed_at.*' => ['required', 'date_format:Y-m-d\TH:i:s.v\Z'],
@@ -1061,6 +1065,9 @@ class DealerDevelopmentController extends Controller
             'proposed_location.required' => 'Location is required before continuing.',
             'facility_classification.required' => 'Please select a Facility Classification.',
             'facility_type.required' => 'Please select a Facility Type.',
+            'lease.renewal_duration_months.required' => 'Enter the proposed duration in months.',
+            'lease.renewal_duration_months.integer' => 'Enter a whole number of months.',
+            'lease.renewal_duration_months.between' => 'Enter a positive duration in months.',
             'lease.site_address.required' => 'Physical Site Address is required before saving Lease Details.',
             'lease.lot_area.required' => 'Total Lot Area (sqm) is required before saving Lease Details.',
             'lease.lot_area.numeric' => 'Total Lot Area must be a valid number.',
@@ -1160,11 +1167,18 @@ class DealerDevelopmentController extends Controller
             self::defaultLeaseState(),
             is_array($existingDraft['lease'] ?? null) ? $existingDraft['lease'] : []
         );
-        $incomingLease = is_array($validated['lease'] ?? null) ? $validated['lease'] : [];
+        $incomingLease = $request->input('lease') ?? [];
         $leaseState = [];
         foreach (self::defaultLeaseState() as $key => $default) {
             $rawValue = array_key_exists($key, $incomingLease) ? $incomingLease[$key] : ($previousLease[$key] ?? $default);
             $leaseState[$key] = trim((string) ($rawValue ?? ''));
+        }
+
+        if ($previousLease['end_date'] !== $leaseState['end_date'] && ! array_key_exists('renewal_intent', $incomingLease)) {
+            $leaseState['renewal_intent'] = '';
+        }
+        if (! in_array($leaseState['renewal_intent'], ['renew', 'extend'], true)) {
+            $leaseState['renewal_duration_months'] = '';
         }
 
         $uploadedFiles = $validated['files'] ?? [];
@@ -1198,6 +1212,8 @@ class DealerDevelopmentController extends Controller
             'lease.lot_area' => [$requireLeaseDetails ? 'required' : 'nullable', 'numeric', 'gt:0'],
             'lease.city' => [$requireLeaseDetails ? 'required' : 'nullable', 'string', 'max:120'],
             'lease.region' => [$requireLeaseDetails ? 'required' : 'nullable', 'string', $regionRule],
+            'lease.renewal_intent' => ['nullable', Rule::in(['renew', 'extend', 'end'])],
+            'lease.renewal_duration_months' => [Rule::requiredIf(array_key_exists('renewal_intent', $incomingLease) && in_array($leaseState['renewal_intent'], ['renew', 'extend'], true)), 'nullable', 'integer', 'between:1,2147483647'],
             'lease.start_date' => [$requireLeaseDetails ? 'required' : 'nullable', 'date_format:Y-m-d'],
             'lease.end_date' => array_values(array_filter([
                 $requireLeaseDetails ? 'required' : 'nullable',
@@ -1238,6 +1254,19 @@ class DealerDevelopmentController extends Controller
             'project_plan.contractors.*.id' => ['nullable', 'integer', 'min:1', 'distinct'],
             'project_plan.contractors.*.bid_comparison' => ['nullable', 'numeric', 'regex:/^\d{1,12}(?:\.\d{1,2})?$/'],
         ], $messages);
+
+        if (filled($incomingLease['renewal_intent'] ?? null)) {
+            $sectionValidator->after(function ($validator) use ($leaseState): void {
+                if ($validator->errors()->has('lease.end_date')) {
+                    return;
+                }
+                $expiry = $leaseState['end_date'];
+                $today = CarbonImmutable::today(config('compliance.sla.timezone'));
+                if ($expiry === '' || $today->lt(CarbonImmutable::parse($expiry, $today->timezone)->subMonthsNoOverflow(12))) {
+                    $validator->errors()->add('lease.renewal_intent', 'Record a decision from 12 months before the lease end date.');
+                }
+            });
+        }
 
         $sectionValidator->after(function ($v) use ($documentsState, $previousDocuments, $certificateUpload, $previousCertificateName, $requireProjectPlan, $projectPlanState, $uploadedFiles): void {
             $awardFile = $documentsState['notice_of_award']['award_file'];
@@ -1388,6 +1417,7 @@ class DealerDevelopmentController extends Controller
                 'current_stage' => $currentStage,
                 'documents' => $documentsState,
                 'lease' => $leaseState,
+                'lease_decision_submitted' => array_key_exists('renewal_intent', $incomingLease),
                 'project_plan' => $projectPlanState,
             ],
             $uploadedFiles,

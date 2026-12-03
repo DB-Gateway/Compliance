@@ -1002,12 +1002,18 @@ class DealerDevelopmentCreateTest extends TestCase
         $siteFileCount = $application->site->files()->count();
         $this->get(route('dnd.dealer-development.index', ['status' => 'incomplete']))
             ->assertOk()->assertSee('Gateway Motors Lipa')->assertSee('99%');
+        $this->get(route('dashboard', ['activity' => 'ready_to_complete']))->assertOk()
+            ->assertSee('Gateway Motors Lipa')
+            ->assertViewHas('workflow', fn (array $data) => $data['counts']['ready_to_complete'] === 1 && $data['counts']['in_progress'] === 0);
 
         $this->postJson($completeUrl)->assertOk()->assertJsonPath('redirect_url', $completedUrl);
         $this->postJson($completeUrl)->assertOk()->assertJsonPath('redirect_url', $completedUrl);
         $this->assertSame('completed', $application->refresh()->status);
         $this->assertSame('active', $application->site->status);
         $this->assertSame($siteFileCount, $application->site->files()->count());
+        $this->get(route('dashboard', ['activity' => 'completed']))->assertOk()
+            ->assertSee($completedUrl)
+            ->assertViewHas('workflow', fn (array $data) => $data['counts']['ready_to_complete'] === 0 && $data['counts']['completed'] === 1);
         $this->get($completedUrl)->assertOk()->assertSee('Completed')->assertDontSee('Save and Complete');
         $this->get(route('dnd.dealer-development.index', ['status' => 'completed']))
             ->assertOk()->assertSee($completedUrl)->assertSee('100%');
@@ -1404,7 +1410,8 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSee($site->operating_name)->assertSee($site->company->legal_name)
             ->assertSee(route('permits-licenses.sites.show', $site));
         $this->get(route('permits-licenses.sites.show', $site))->assertOk()
-            ->assertSee('Clark Freeport Zone, Pampanga');
+            ->assertViewHas('site', fn ($site) => $site->lease_reference_address === 'Clark Freeport Zone, Pampanga')
+            ->assertSee('Required documents for DND');
 
         $this->actingAs($dnd)->postJson($saved->json('update_url'), [
             'submit_action' => 'draft',

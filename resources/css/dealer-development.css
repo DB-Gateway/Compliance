@@ -2157,6 +2157,23 @@
         background: rgba(227, 245, 233, 0.25);
     }
 
+    .dd-soa-totals {
+        border-top: 1px solid var(--ui-divider);
+    }
+
+    .dd-soa-totals td {
+        padding: 10px 16px;
+    }
+
+    .dd-soa-totals strong {
+        display: block;
+        white-space: nowrap;
+    }
+
+    .dd-soa-total-outstanding {
+        white-space: nowrap;
+    }
+
     .dd-escalation-cell-period {
         font-weight: 600;
         color: var(--ui-ink-strong);
@@ -2367,6 +2384,26 @@
             font-weight: 700;
             text-align: left;
             flex-shrink: 0;
+        }
+
+        .dd-soa-totals {
+            display: block;
+            padding: 5px 14px;
+        }
+
+        .dd-soa-totals td {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 5px 0;
+        }
+
+        .dd-soa-totals td[colspan] {
+            display: none;
+        }
+
+        .dd-soa-totals .dd-soa-total-outstanding {
+            display: block;
         }
 
         .dd-lease-reminder-actions {

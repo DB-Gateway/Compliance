@@ -15,7 +15,7 @@
     <x-ui.dashboard-cards :columns="4" :aria-label="$isBirDashboard ? 'BIR workflow summary' : 'DND workflow summary'">
         <x-ui.dashboard-card title="All Activity" icon="inbox" tone="all" :value="$counts['all']" :href="$activityUrl('all')" />
         <x-ui.dashboard-card title="Dealer Development" icon="building-2" tone="review"
-            :value="$counts['applications']" :href="$activityUrl('applications')" :active="$filter === 'applications'"
+            :href="$activityUrl('applications')" :active="$filter === 'applications'"
             :pending="['label' => 'Incomplete', 'count' => $counts['incomplete'], 'href' => $activityUrl('incomplete'), 'active' => $filter === 'incomplete']"
             :completed="['count' => $counts['completed'], 'href' => $activityUrl('completed'), 'active' => $filter === 'completed']" />
         <x-ui.dashboard-card title="Lacking Documents" icon="clipboard-list" tone="neutral"
@@ -73,7 +73,7 @@
                     <p class="branch-subject">@if ($row['type'] === 'Renewal'){{ $row['subject'] }} · @endif{{ $row['dealer'] }}</p>
                     <p class="branch-meta">{{ $row['region'] }} · @if ($row['updated'])<time datetime="{{ $row['updated']->toAtomString() }}">{{ $row['updated']->format('M j, Y, g:i A') }}</time>@else Update time unavailable @endif</p>
                 </div></td>
-                <td data-label="Type" class="branch-type"><x-ui.badge :variant="$row['type'] === 'Renewal' ? 'in-progress' : 'info'">{{ $row['type'] }}</x-ui.badge></td>
+                <td data-label="Type" class="branch-type"><x-ui.badge :variant="$row['type'] === 'Renewal' ? 'in-progress' : 'info'">{{ $row['type'] === 'Dealer Application' ? 'Dealer Development' : $row['type'] }}</x-ui.badge></td>
                 <td data-label="Activity Progress" class="branch-progress-column">
                     <x-ui.branch-progress :progress="$row['progress']" label="Activity progress" />
                     @if ($row['validity'] || !empty($row['missing_files']))

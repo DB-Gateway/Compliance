@@ -6,6 +6,7 @@ use App\Models\Site;
 use App\Models\SitePermit;
 use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class StoreSitePermitRequest extends FormRequest
@@ -34,6 +35,7 @@ class StoreSitePermitRequest extends FormRequest
     {
         $this->merge([
             'pco_covered_site_confirmed' => $this->boolean('pco_covered_site_confirmed'),
+            'keep_existing_file' => $this->boolean('keep_existing_file'),
         ]);
     }
 
@@ -47,6 +49,14 @@ class StoreSitePermitRequest extends FormRequest
         $isPco = $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION;
         $isDti = $permitType === SitePermit::TYPE_DTI_PERMIT;
         $isBir = $permitType === SitePermit::TYPE_BIR_REGISTRATION_OCN;
+        /** @var Site|null $site */
+        $site = $this->route('site');
+        $existingPermit = $this->boolean('keep_existing_file') && $site && $permitType !== ''
+            ? $site->currentPermit($permitType)
+            : null;
+        $canReuseExistingFile = $existingPermit !== null
+            && filled($existingPermit->file_path)
+            && Storage::disk('local')->exists($existingPermit->file_path);
 
         return [
             'permit_type' => ['required', 'string', Rule::in(array_keys(SitePermit::TYPES))],
@@ -61,7 +71,8 @@ class StoreSitePermitRequest extends FormRequest
             'bir_ocn' => $isBir ? ['required', 'string', 'max:120'] : ['nullable', 'string', 'max:120'],
             'bir_tin' => $isBir ? ['required', 'string', 'max:50'] : ['nullable', 'string', 'max:50'],
             'printed_address' => ['nullable', 'string', 'max:1000'],
-            'permit_file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
+            'keep_existing_file' => ['boolean'],
+            'permit_file' => [$canReuseExistingFile ? 'nullable' : 'required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ];
     }

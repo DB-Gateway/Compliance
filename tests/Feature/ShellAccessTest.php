@@ -37,10 +37,12 @@ class ShellAccessTest extends TestCase
             ->assertOk()
             ->assertSee('<title>DND Compliance Dashboard</title>', false)
             ->assertSee('class="gateway-menu-link is-active" href="'.route('dashboard').'"', false)
-            ->assertSeeInOrder(['<span>Dashboard</span>', '<span>Dealer Development</span>', '<span>Notifications</span>', '<span>My Profile</span>', '<span>Log Out</span>'], false)
+            ->assertSeeInOrder(['<span>Dashboard</span>', '<span>Dealer Development</span>', '<span>My Profile</span>', '<span>Log Out</span>'], false)
+            ->assertDontSee('<span>Notifications</span>', false)
+            ->assertSee('id="gw-notification-trigger"', false)
             ->assertDontSee('class="ui-page-header"', false)
             ->assertSeeInOrder(['aria-label="DND workflow summary"', 'Recent Activity'], false)
-            ->assertDontSee('<span>Company Documents</span>', false)
+            ->assertDontSee('<span>Documents</span>', false)
             ->assertDontSee([route('dnd.dealer-development.create'), 'Create New Dealer', 'Resume Draft', 'View Dealer Entries'])
             ->assertDontSee(['Compliance Hub', 'Dealer Network', 'User Management']);
     }

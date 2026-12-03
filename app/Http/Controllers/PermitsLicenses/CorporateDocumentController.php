@@ -32,7 +32,7 @@ class CorporateDocumentController extends Controller
         $showCompletedDealers = $request->user()->isSystemAdministrator();
 
         return view('permits-licenses.prototype.company-documents.index', [
-            'pageTitle' => 'Company Documents',
+            'pageTitle' => 'Documents',
             'readOnly' => $request->user()->isDnd(),
             'folders' => $directory->folders($showCompletedDealers),
             'showCompletedDealers' => $showCompletedDealers,

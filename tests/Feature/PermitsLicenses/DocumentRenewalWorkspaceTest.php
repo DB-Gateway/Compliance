@@ -141,7 +141,6 @@ class DocumentRenewalWorkspaceTest extends TestCase
                 'Renew Document',
                 'New Permit / Document Number',
                 'New Expiry Date',
-                'Address Printed on the Document',
                 'Upload New Document File',
             ])
             ->assertSee('aria-labelledby="dr-prereq-heading"', false)
@@ -149,7 +148,8 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->assertSee('BP-2025-04821')
             ->assertSee('Open Sanitary Permit')
             ->assertSee('Renew or upload Sanitary Permit first before renewing the Business Permit.')
-            ->assertDontSee('Branch Address Printed on Document');
+            ->assertDontSee('Address Printed on the Document')
+            ->assertDontSee('name="printed_address"', false);
     }
 
     public function test_expiring_soon_document_page_renders_amber_banner_and_inline_renew_form(): void
@@ -190,7 +190,8 @@ class DocumentRenewalWorkspaceTest extends TestCase
                 'Prerequisites',
                 'Renew Document',
             ])
-            ->assertDontSee('Branch Address Printed on Document');
+            ->assertDontSee('Address Printed on the Document')
+            ->assertDontSee('name="printed_address"', false);
     }
 
     public function test_inline_view_and_attachment_download_stream_real_attached_pdf_file(): void
@@ -242,7 +243,6 @@ class DocumentRenewalWorkspaceTest extends TestCase
                 'permit_number' => 'BP-2027-09001',
                 'expiry_date' => now()->addYear()->toDateString(),
                 'expiry_override_confirmed' => '1',
-                'printed_address' => $fairviewSite->lease_reference_address,
                 'permit_file' => UploadedFile::fake()->createWithContent('bp-2027.pdf', $sampleBytes),
             ]);
 
@@ -252,17 +252,6 @@ class DocumentRenewalWorkspaceTest extends TestCase
         ]));
         $blockedResponse->assertSessionHasErrors('prerequisites', null, 'renewalUpload');
 
-        $this->actingAs($user)
-            ->post(route('permits-licenses.renewals.document.store', [
-                'site' => $fairviewSite,
-                'documentType' => SitePermit::TYPE_SANITARY_PERMIT,
-            ]), [
-                'permit_number' => 'SP-2027-05501',
-                'expiry_date' => now()->addYear()->toDateString(),
-                'permit_file' => UploadedFile::fake()->createWithContent('sanitary-2027.pdf', $sampleBytes),
-            ])
-            ->assertSessionHasErrors('printed_address', null, 'renewalUpload');
-
         $sanitaryResponse = $this->actingAs($user)
             ->post(route('permits-licenses.renewals.document.store', [
                 'site' => $fairviewSite,
@@ -270,7 +259,6 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ]), [
                 'permit_number' => 'SP-2027-05501',
                 'expiry_date' => now()->addYear()->toDateString(),
-                'printed_address' => $fairviewSite->lease_reference_address,
                 'permit_file' => UploadedFile::fake()->createWithContent('sanitary-2027.pdf', $sampleBytes),
             ]);
 
@@ -288,8 +276,9 @@ class DocumentRenewalWorkspaceTest extends TestCase
 
         $this->assertSame(2, $newSanitary->version_number);
         $this->assertSame('SP-2027-05501', $newSanitary->permit_number);
-        $this->assertSame($fairviewSite->lease_reference_address, $newSanitary->printed_address);
-        $this->assertSame(SitePermit::ADDRESS_MATCHED, $newSanitary->address_check_status);
+        $this->assertNull($newSanitary->printed_address);
+        $this->assertNull($newSanitary->compared_reference_address);
+        $this->assertSame(SitePermit::ADDRESS_NOT_APPLICABLE, $newSanitary->address_check_status);
         Storage::disk('local')->assertExists($newSanitary->file_path);
 
         $this->get(route('dashboard', ['activity' => 'renewals', 'search' => $newSanitary->permit_number]))
@@ -304,6 +293,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
 
         $this->assertFalse($oldSanitary->is_current);
         $this->assertSame($newSanitary->id, $oldSanitary->superseded_by_id);
+        $this->assertSame($fairviewSite->lease_reference_address, $oldSanitary->printed_address);
 
         $expiry = now()->addYear()->toDateString();
         $bpResponse = $this->actingAs($user)
@@ -314,7 +304,6 @@ class DocumentRenewalWorkspaceTest extends TestCase
                 'permit_number' => 'BP-2027-09001',
                 'expiry_date' => $expiry,
                 'expiry_override_confirmed' => '1',
-                'printed_address' => $fairviewSite->lease_reference_address,
                 'permit_file' => UploadedFile::fake()->createWithContent('bp-2027.pdf', $sampleBytes),
             ]);
 
@@ -330,7 +319,9 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->firstOrFail();
 
         $this->assertSame(BusinessPermitApplication::STATUS_ISSUED, $renewedBp->status);
-        $this->assertSame($fairviewSite->lease_reference_address, $renewedBp->printed_address);
+        $this->assertNull($renewedBp->printed_address);
+        $this->assertNull($renewedBp->compared_reference_address);
+        $this->assertSame(SitePermit::ADDRESS_NOT_APPLICABLE, $renewedBp->address_check_status);
         $this->assertTrue($renewedBp->expiry_override_confirmed);
         $this->assertFalse($renewedBp->hasReceipt());
         $this->assertFalse($renewedBp->hasCtc());
@@ -341,7 +332,6 @@ class DocumentRenewalWorkspaceTest extends TestCase
             'permit_number' => $renewedBp->issued_permit_number,
             'expiry_date' => $expiry,
             'expiry_override_confirmed' => '1',
-            'printed_address' => $fairviewSite->lease_reference_address,
             'permit_file' => UploadedFile::fake()->createWithContent('retry.pdf', $sampleBytes),
         ])->assertSessionHasErrors('permit_year', null, 'renewalUpload');
         $this->assertSame(1, $fairviewSite->businessPermitApplications()->where('permit_year', $renewedBp->permit_year)->count());
@@ -400,6 +390,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
         $dti = SitePermit::TYPE_DTI_PERMIT;
         $bond = SitePermit::TYPE_PERFORMANCE_BOND;
         $renew($dti, ['dti_star_rating' => 5])->assertSessionHas('success');
+        $this->assertSame(SitePermit::ADDRESS_MATCHED, $site->currentPermit($dti)->address_check_status);
         $this->get(route('permits-licenses.renewals.document.show', [$site, $dti]))
             ->assertSee('name="dti_star_rating"', false);
         $renew($dti)->assertSessionHas('success');
@@ -477,7 +468,8 @@ class DocumentRenewalWorkspaceTest extends TestCase
                 'expiry_date' => '',
                 'permit_file' => UploadedFile::fake()->create('script.exe', 10),
             ])
-            ->assertSessionHasErrors(['permit_number', 'expiry_date', 'permit_file', 'printed_address'], null, 'renewalUpload');
+            ->assertSessionHasErrors(['permit_number', 'expiry_date', 'permit_file'], null, 'renewalUpload')
+            ->assertSessionDoesntHaveErrors('printed_address', null, 'renewalUpload');
 
         // Feature gate disabled returns 404
         config(['compliance.features.permits_licenses' => false]);

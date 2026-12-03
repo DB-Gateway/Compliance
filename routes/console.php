@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\DatabaseResetService;
+use App\Services\Dnd\LeaseReminders;
 use App\Services\PermitsLicenses\PermitReminderDispatcher;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -35,5 +36,13 @@ Artisan::command('compliance:dispatch-permit-reminders', function (PermitReminde
 })->purpose('Dispatch deduplicated Permits & Licenses expiry reminder notifications');
 
 Schedule::command('compliance:dispatch-permit-reminders')
+    ->dailyAt('08:00')
+    ->timezone(config('compliance.sla.timezone', 'Asia/Manila'));
+
+Artisan::command('compliance:dispatch-lease-reminders', function (LeaseReminders $reminders) {
+    $this->info('Lease reminders sent: '.$reminders->dispatch());
+})->purpose('Notify the responsible DND officer of approaching lease expiry');
+
+Schedule::command('compliance:dispatch-lease-reminders')
     ->dailyAt('08:00')
     ->timezone(config('compliance.sla.timezone', 'Asia/Manila'));

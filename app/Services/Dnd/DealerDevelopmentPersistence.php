@@ -3,6 +3,7 @@
 namespace App\Services\Dnd;
 
 use App\Http\Controllers\Dnd\DealerDevelopmentController;
+use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
@@ -257,7 +258,12 @@ final class DealerDevelopmentPersistence
             }
 
             $existingLease = $site->lease;
-            SiteLease::updateOrCreate(
+            if (! $data['lease_decision_submitted']) {
+                $sameTerm = $existingLease?->end_date?->toDateString() === $leaseData['end_date'];
+                $leaseData['renewal_intent'] = $sameTerm ? $existingLease?->renewal_intent : null;
+                $leaseData['renewal_duration_months'] = $sameTerm ? $existingLease?->renewal_duration_months : null;
+            }
+            $lease = SiteLease::updateOrCreate(
                 ['site_id' => $site->id],
                 [
                     'lease_contract_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'lease_contract_file_input', $leaseData['lease_contract_file'] ?? '', $existingLease?->lease_contract_file_id),
@@ -274,8 +280,19 @@ final class DealerDevelopmentPersistence
                     'annual_escalation' => is_numeric($leaseData['annual_escalation'] ?? null) ? (float) $leaseData['annual_escalation'] : null,
                     'escalation_start_date' => $this->nullIfEmpty($leaseData['escalation_start_date'] ?? ''),
                     'renewal_intent' => $this->nullIfEmpty($leaseData['renewal_intent'] ?? ''),
+                    'renewal_duration_months' => $this->nullIfEmpty($leaseData['renewal_duration_months'] ?? ''),
                 ]
             );
+
+            $decisionFields = ['end_date', 'renewal_intent', 'renewal_duration_months'];
+            if (($lease->wasRecentlyCreated && $lease->renewal_intent) || $lease->wasChanged(['renewal_intent', 'renewal_duration_months'])) {
+                AuditLog::create([
+                    'user_id' => $user?->id, 'subject_type' => SiteLease::class, 'subject_id' => $lease->id,
+                    'action' => 'lease_renewal_decision', 'module' => 'Dealer Development',
+                    'description' => "Updated lease decision for {$site->operating_name}.",
+                    'old_values' => $existingLease?->only($decisionFields), 'new_values' => $lease->only($decisionFields),
+                ]);
+            }
 
             $existingPlan = $site->projectPlan;
             $soas = [];
@@ -439,6 +456,7 @@ final class DealerDevelopmentPersistence
             'annual_escalation' => $lease->annual_escalation !== null ? rtrim(rtrim((string) $lease->annual_escalation, '0'), '.') : '',
             'escalation_start_date' => $lease->escalation_start_date?->toDateString() ?? '',
             'renewal_intent' => (string) ($lease->renewal_intent ?? ''),
+            'renewal_duration_months' => (string) ($lease->renewal_duration_months ?? ''),
         ] : []);
 
         $contractors = $projectPlan?->contractors->map(fn (SiteProjectContractor $c) => [

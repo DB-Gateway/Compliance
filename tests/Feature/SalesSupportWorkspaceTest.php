@@ -24,6 +24,8 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertSee('Sales Support Dashboard')
             ->assertSeeInOrder(['All Activity', 'New LTO Application', 'LTO Renewal', 'Recent Activity'])
             ->assertSee('No LTO activity yet.')
+            ->assertDontSee('View LTO Applications')
+            ->assertDontSee('View LTO Renewals')
             ->assertSee(route('sales-support.applications.index'))
             ->assertSee(route('sales-support.renewals.index'))
             ->assertSee(route('notifications.index'))

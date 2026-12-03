@@ -10,6 +10,7 @@ use App\Http\Requests\PermitsLicenses\StoreSiteSupportingDocumentsRequest;
 use App\Http\Requests\PermitsLicenses\UpdatePrerequisiteDecisionRequest;
 use App\Http\Requests\PermitsLicenses\UpdateSiteRequest;
 use App\Models\Area;
+use App\Models\BusinessPermitApplication;
 use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\Site;
@@ -35,91 +36,6 @@ use Throwable;
 
 class SitePermitWorkspaceController extends Controller
 {
-    public function index(Request $request, GreenPrerequisiteEvaluator $evaluator): View
-    {
-        $search = trim((string) $request->query('search', ''));
-        $companyId = trim((string) $request->query('company_id', ''));
-        $origin = trim((string) $request->query('origin', ''));
-        $readiness = trim((string) $request->query('readiness', ''));
-
-        if ($origin !== '' && ! array_key_exists($origin, Site::ORIGINS)) {
-            $origin = '';
-        }
-
-        if (! in_array($readiness, ['', 'ready', 'blocked', 'expiring', 'address_pending'], true)) {
-            $readiness = '';
-        }
-
-        $sites = Site::query()
-            ->with([
-                ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS),
-                'company:id,legal_name',
-                'area:id,name,code',
-                'currentPermits.uploader:id,name',
-                'currentPermits.addressReviewer:id,name',
-                'prerequisiteDecisions.decider:id,name',
-                'businessPermitApplications',
-            ])
-            ->when($search !== '', fn ($q) => $q->where(function ($sub) use ($search) {
-                $sub->where('operating_name', 'like', "%{$search}%")
-                    ->orWhere('reference_code', 'like', "%{$search}%")
-                    ->orWhere('lease_reference_address', 'like', "%{$search}%")
-                    ->orWhere('city', 'like', "%{$search}%")
-                    ->orWhereHas('company', fn ($c) => $c->where('legal_name', 'like', "%{$search}%"));
-            }))
-            ->when($companyId !== '' && ctype_digit($companyId), fn ($q) => $q->where('company_id', (int) $companyId))
-            ->when($origin !== '', fn ($q) => $q->where('origin_type', $origin))
-            ->orderByDesc('id')
-            ->get();
-
-        $rows = $sites->map(function (Site $site) use ($evaluator): array {
-            $eval = $evaluator->evaluate($site);
-            $latestBp = $site->businessPermitApplications->first();
-
-            return [
-                'site' => $site,
-                'evaluation' => $eval,
-                'latest_bp' => $latestBp,
-            ];
-        });
-
-        $totalCount = $rows->count();
-
-        if ($readiness !== '') {
-            $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
-            $rows = $rows->filter(function (array $row) use ($readiness, $today): bool {
-                $eval = $row['evaluation'];
-
-                return match ($readiness) {
-                    'ready' => $eval['ready_for_business_permit'],
-                    'blocked' => ! $eval['ready_for_business_permit'],
-                    'expiring' => $row['site']->expiringPermits($today)->isNotEmpty(),
-                    'address_pending' => $eval['address_pending_count'] > 0,
-                    default => true,
-                };
-            })->values();
-        }
-
-        return view('permits-licenses.sites.index', [
-            'pageTitle' => 'Permits — Permits & Licenses',
-            'rows' => $rows,
-            'totalCount' => $totalCount,
-            'companies' => Company::orderBy('legal_name')->get(['id', 'legal_name']),
-            'areas' => Area::where('is_active', true)->orderBy('name')->get(['id', 'name']),
-            'classifications' => Site::CLASSIFICATIONS,
-            'facilityTypes' => Site::FACILITY_TYPES,
-            'projectTypes' => Site::PROJECT_TYPES,
-            'regions' => Site::REGIONS,
-            'origins' => Site::ORIGINS,
-            'filters' => [
-                'search' => $search,
-                'company_id' => $companyId,
-                'origin' => $origin,
-                'readiness' => $readiness,
-            ],
-        ]);
-    }
-
     public function store(StoreSiteRequest $request, PermitsAuditLogger $audit): RedirectResponse
     {
         $data = $request->validated();
@@ -209,7 +125,7 @@ class SitePermitWorkspaceController extends Controller
             $activeTab = $rawTab === 'supporting-documents' ? 'supporting-documents' : 'permits';
         }
 
-        $permitsLayout = $this->buildPermitsLayoutData($site, $evaluation, $timezone);
+        $permitsLayout = $this->buildPermitsLayoutData($site, $evaluation, $timezone, $request, $rawTab);
 
         return view('permits-licenses.sites.show', [
             'pageTitle' => "{$site->operating_name} — Permits",
@@ -233,6 +149,7 @@ class SitePermitWorkspaceController extends Controller
             'businessPrerequisites' => $permitsLayout['businessPrerequisites'],
             'permitsCompletedCount' => $permitsLayout['completedCount'],
             'permitsCompletionPercent' => $permitsLayout['completionPercent'],
+            'initialActivePermitStep' => $permitsLayout['initialActiveStep'],
         ]);
     }
 
@@ -356,107 +273,137 @@ class SitePermitWorkspaceController extends Controller
         $isBir = $permitType === SitePermit::TYPE_BIR_REGISTRATION_OCN;
 
         $printedAddress = $requiresAddress ? ($data['printed_address'] ?? null) : null;
-
-        $storedFile = $storage->store(
-            $request->file('permit_file'),
-            "site-permits/site-{$site->id}/{$permitType}"
-        );
+        $storedNewFile = $request->hasFile('permit_file')
+            ? $storage->store($request->file('permit_file'), "site-permits/site-{$site->id}/{$permitType}")
+            : null;
 
         try {
-        $permit = DB::transaction(function () use (
-            $request,
-            $site,
-            $data,
-            $permitType,
-            $isBir,
-            $printedAddress,
-            $comparator,
-            $storedFile,
-            $evaluator,
-            $audit
-        ): SitePermit {
-            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
-            if ($permitType === SitePermit::TYPE_PERFORMANCE_BOND && ! $evaluator->evaluate($site)['dti_renewal']['performance_bond']['required']) {
-                throw ValidationException::withMessages(['permit_type' => GreenPrerequisiteEvaluator::BOND_ELIGIBILITY_MESSAGE])
-                    ->errorBag('uploadSitePermit');
-            }
-            $addressComparison = $printedAddress !== null
-                ? $comparator->compare($site->lease_reference_address, $printedAddress)
-                : null;
-
-            $previousCurrent = SitePermit::query()
-                ->where('site_id', $site->id)
-                ->where('permit_type', $permitType)
-                ->where('is_current', true)
-                ->lockForUpdate()
-                ->get();
-
-            $maxVersion = (int) SitePermit::query()
-                ->where('site_id', $site->id)
-                ->where('permit_type', $permitType)
-                ->max('version_number');
-
-            $permit = SitePermit::create([
-                'site_id' => $site->id,
-                'permit_type' => $permitType,
-                'version_number' => $maxVersion + 1,
-                'is_current' => true,
-                'permit_number' => $isBir
-                    ? trim((string) $data['bir_ocn'])
-                    : (filled($data['permit_number'] ?? null) ? trim((string) $data['permit_number']) : null),
-                'issued_date' => $data['issued_date'] ?? null,
-                'expiry_date' => $isBir ? null : ($data['expiry_date'] ?? null),
-                'dti_star_rating' => $permitType === SitePermit::TYPE_DTI_PERMIT && filled($data['dti_star_rating'] ?? null)
-                    ? (int) $data['dti_star_rating']
-                    : null,
-                'pco_name' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION
-                    ? trim((string) $data['pco_name'])
-                    : null,
-                'pco_covered_site_confirmed' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION
-                    ? (bool) $data['pco_covered_site_confirmed']
-                    : false,
-                'bir_ocn' => $isBir ? trim((string) $data['bir_ocn']) : null,
-                'bir_tin' => $isBir ? trim((string) $data['bir_tin']) : null,
-                'file_path' => $storedFile['file_path'],
-                'original_file_name' => $storedFile['original_file_name'],
-                'mime_type' => $storedFile['mime_type'],
-                'file_size' => $storedFile['file_size'],
-                'file_sha256' => $storedFile['file_sha256'],
-                'printed_address' => $printedAddress,
-                'compared_reference_address' => $addressComparison ? $site->lease_reference_address : null,
-                'address_check_status' => $addressComparison ? $addressComparison['status'] : SitePermit::ADDRESS_NOT_APPLICABLE,
-                'address_check_message' => $addressComparison ? $addressComparison['message'] : null,
-                'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null,
-                'uploaded_by' => $request->user()->id,
-            ]);
-
-            foreach ($previousCurrent as $old) {
-                $old->update([
-                    'is_current' => false,
-                    'superseded_by_id' => $permit->id,
-                ]);
-            }
-
-            $audit->log(
+            $permit = DB::transaction(function () use (
                 $request,
-                $permit,
-                'site_permit_uploaded',
-                "Uploaded {$permit->typeLabel()} v{$permit->version_number} for {$site->operating_name}.",
-                $previousCurrent->first()?->only(['id', 'version_number', 'permit_number', 'expiry_date', 'address_check_status']),
-                $permit->only(['id', 'permit_type', 'version_number', 'permit_number', 'expiry_date', 'address_check_status', 'file_sha256'])
-            );
+                $site,
+                $data,
+                $permitType,
+                $isBir,
+                $requiresAddress,
+                $printedAddress,
+                $comparator,
+                $storedNewFile,
+                $evaluator,
+                $audit
+            ): SitePermit {
+                $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+                if ($permitType === SitePermit::TYPE_PERFORMANCE_BOND && ! $evaluator->evaluate($site)['dti_renewal']['performance_bond']['required']) {
+                    throw ValidationException::withMessages(['permit_type' => GreenPrerequisiteEvaluator::BOND_ELIGIBILITY_MESSAGE])
+                        ->errorBag('uploadSitePermit');
+                }
 
-            return $permit;
-        });
+                $previousCurrent = SitePermit::query()
+                    ->where('site_id', $site->id)
+                    ->where('permit_type', $permitType)
+                    ->where('is_current', true)
+                    ->lockForUpdate()
+                    ->get();
+
+                $prior = $previousCurrent->first();
+                $storedFile = $storedNewFile;
+                if ($storedFile === null) {
+                    if (
+                        ! ($data['keep_existing_file'] ?? false)
+                        || $prior === null
+                        || blank($prior->file_path)
+                        || ! Storage::disk('local')->exists($prior->file_path)
+                    ) {
+                        throw ValidationException::withMessages(['permit_file' => 'Upload a valid permit document file before saving.'])
+                            ->errorBag('uploadSitePermit');
+                    }
+
+                    $storedFile = [
+                        'file_path' => $prior->file_path,
+                        'original_file_name' => $prior->original_file_name,
+                        'mime_type' => $prior->mime_type,
+                        'file_size' => $prior->file_size,
+                        'file_sha256' => $prior->file_sha256,
+                    ];
+
+                    if ($requiresAddress && $printedAddress === null && filled($prior->printed_address)) {
+                        $printedAddress = $prior->printed_address;
+                    }
+                }
+
+                $addressComparison = $printedAddress !== null
+                    ? $comparator->compare($site->lease_reference_address, $printedAddress)
+                    : null;
+
+                $maxVersion = (int) SitePermit::query()
+                    ->where('site_id', $site->id)
+                    ->where('permit_type', $permitType)
+                    ->max('version_number');
+
+                $permit = SitePermit::create([
+                    'site_id' => $site->id,
+                    'permit_type' => $permitType,
+                    'version_number' => $maxVersion + 1,
+                    'is_current' => true,
+                    'permit_number' => $isBir
+                        ? trim((string) $data['bir_ocn'])
+                        : (filled($data['permit_number'] ?? null) ? trim((string) $data['permit_number']) : null),
+                    'issued_date' => $data['issued_date'] ?? $prior?->issued_date,
+                    'expiry_date' => $isBir ? null : ($data['expiry_date'] ?? null),
+                    'dti_star_rating' => $permitType === SitePermit::TYPE_DTI_PERMIT && filled($data['dti_star_rating'] ?? null)
+                        ? (int) $data['dti_star_rating']
+                        : null,
+                    'pco_name' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION
+                        ? trim((string) $data['pco_name'])
+                        : null,
+                    'pco_covered_site_confirmed' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION
+                        ? (bool) $data['pco_covered_site_confirmed']
+                        : false,
+                    'bir_ocn' => $isBir ? trim((string) $data['bir_ocn']) : null,
+                    'bir_tin' => $isBir ? trim((string) $data['bir_tin']) : null,
+                    'file_path' => $storedFile['file_path'],
+                    'original_file_name' => $storedFile['original_file_name'],
+                    'mime_type' => $storedFile['mime_type'],
+                    'file_size' => $storedFile['file_size'],
+                    'file_sha256' => $storedFile['file_sha256'],
+                    'printed_address' => $printedAddress,
+                    'compared_reference_address' => $addressComparison ? $site->lease_reference_address : null,
+                    'address_check_status' => $addressComparison ? $addressComparison['status'] : SitePermit::ADDRESS_NOT_APPLICABLE,
+                    'address_check_message' => $addressComparison ? $addressComparison['message'] : null,
+                    'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null,
+                    'uploaded_by' => $request->user()->id,
+                ]);
+
+                foreach ($previousCurrent as $old) {
+                    $old->update([
+                        'is_current' => false,
+                        'superseded_by_id' => $permit->id,
+                    ]);
+                }
+
+                $audit->log(
+                    $request,
+                    $permit,
+                    $storedNewFile ? 'site_permit_uploaded' : 'site_permit_updated',
+                    ($storedNewFile ? 'Uploaded' : 'Updated')." {$permit->typeLabel()} v{$permit->version_number} for {$site->operating_name}.",
+                    $prior?->only(['id', 'version_number', 'permit_number', 'expiry_date', 'address_check_status']),
+                    $permit->only(['id', 'permit_type', 'version_number', 'permit_number', 'expiry_date', 'address_check_status', 'file_sha256'])
+                );
+
+                return $permit;
+            });
         } catch (Throwable $exception) {
-            $storage->deleteStored($storedFile['file_path']);
+            if ($storedNewFile !== null) {
+                $storage->deleteStored($storedNewFile['file_path']);
+            }
             throw $exception;
         }
 
         $flashType = $permit->address_check_status === SitePermit::ADDRESS_MATERIAL_MISMATCH ? 'warning' : 'success';
         $flashMessage = $permit->address_check_status === SitePermit::ADDRESS_MATERIAL_MISMATCH
             ? "{$permit->typeLabel()} v{$permit->version_number} saved, but a material address discrepancy keeps it Pending until confirmed or replaced."
-            : "{$permit->typeLabel()} v{$permit->version_number} uploaded successfully.";
+            : ($storedNewFile
+                ? "{$permit->typeLabel()} v{$permit->version_number} uploaded successfully."
+                : "{$permit->typeLabel()} v{$permit->version_number} updated successfully.");
 
         return redirect()
             ->route('permits-licenses.sites.show', [
@@ -655,7 +602,9 @@ class SitePermitWorkspaceController extends Controller
     private function buildPermitsLayoutData(
         Site $site,
         array $evaluation,
-        string $timezone
+        string $timezone,
+        Request $request,
+        string $rawTab = ''
     ): array {
         $businessPrerequisites = [];
 
@@ -876,6 +825,10 @@ class SitePermitWorkspaceController extends Controller
 
         foreach ($sections as &$section) {
             $itemStatuses = [];
+            $stepDocs = [];
+            $summaryRows = [];
+            $latestTimestamp = null;
+
             foreach ($section['items'] as &$item) {
                 $key = $item['key'];
                 if ($item['is_green_gate']) {
@@ -897,6 +850,82 @@ class SitePermitWorkspaceController extends Controller
                     $item['status'] = $sub['status'];
                 }
 
+                /** @var SitePermit|null $permit */
+                $permit = $item['permit'];
+                $hasStoredFile = $permit !== null
+                    && filled($permit->file_path)
+                    && Storage::disk('local')->exists($permit->file_path);
+                $uploadedAt = $permit?->updated_at ?? $permit?->created_at;
+                $uploadedAtLabel = $uploadedAt?->timezone($timezone)->format('M d, Y · g:i A');
+                $fileSizeLabel = $this->formatFileSize($permit?->file_size);
+
+                $item['has_stored_file'] = $hasStoredFile;
+                $item['file_name'] = $permit?->original_file_name;
+                $item['file_size_label'] = $fileSizeLabel;
+                $item['uploaded_at'] = $uploadedAtLabel;
+                $item['uploader_name'] = $permit?->uploader?->name;
+                $item['preview_url'] = $permit ? route('permits-licenses.sites.permits.download', [$site, $permit, 'preview' => 1]) : null;
+                $item['download_url'] = $permit ? route('permits-licenses.sites.permits.download', [$site, $permit]) : null;
+
+                if ($uploadedAt !== null && ($latestTimestamp === null || $uploadedAt->gt($latestTimestamp))) {
+                    $latestTimestamp = $uploadedAt;
+                }
+
+                if ($permit !== null) {
+                    $stepDocs[] = [
+                        'title' => $item['document'],
+                        'file_name' => $permit->original_file_name ?: $item['document'],
+                        'file_size_label' => $fileSizeLabel,
+                        'uploaded_at' => $uploadedAtLabel,
+                        'uploader_name' => $permit->uploader?->name,
+                        'preview_url' => $item['preview_url'],
+                        'download_url' => $item['download_url'],
+                    ];
+                }
+
+                if (count($section['items']) === 1) {
+                    if (! empty($item['is_bir'])) {
+                        $summaryRows[] = ['label' => 'BIR OCN', 'value' => $permit?->bir_ocn ?: 'Pending', 'tone' => $permit?->bir_ocn ? 'default' : 'muted'];
+                        $summaryRows[] = ['label' => 'Branch TIN', 'value' => $permit?->bir_tin ?: 'Pending', 'tone' => $permit?->bir_tin ? 'default' : 'muted'];
+                    } else {
+                        $summaryRows[] = ['label' => 'Permit #', 'value' => $permit?->permit_number ?: 'Pending', 'tone' => $permit?->permit_number ? 'default' : 'muted'];
+                        $summaryRows[] = ['label' => 'Validity', 'value' => $permit?->expiry_date?->format('M d, Y') ?? ($item['has_expiry'] ? 'Not set' : 'No expiry'), 'tone' => $item['status'] === 'expired' ? 'danger' : 'default'];
+                    }
+                    if (! empty($item['has_star_rating'])) {
+                        $summaryRows[] = [
+                            'label' => 'Star Rating',
+                            'value' => $permit?->dti_star_rating ? $permit->dti_star_rating.'-Star' : 'Rating needed',
+                            'tone' => $permit?->dti_star_rating ? 'default' : 'warn',
+                        ];
+                    }
+                    if ($permit !== null && $permit->requiresAddressCheck() && filled($permit->printed_address)) {
+                        $summaryRows[] = [
+                            'label' => 'Address Check',
+                            'value' => $permit->isAddressCleared() ? 'Matched' : 'Pending Review',
+                            'tone' => $permit->isAddressCleared() ? 'done' : 'danger',
+                        ];
+                    }
+                } else {
+                    $summaryRows[] = [
+                        'label' => $item['document'],
+                        'value' => match ($item['status']) {
+                            'valid' => 'Uploaded',
+                            'not_applicable' => 'Optional',
+                            'expired' => 'Expired',
+                            'address_pending' => 'Address Review',
+                            'locked' => 'Locked',
+                            'incomplete' => 'Incomplete',
+                            default => 'Pending',
+                        },
+                        'tone' => match ($item['status']) {
+                            'valid' => 'done',
+                            'expired', 'address_pending' => 'danger',
+                            'incomplete' => 'warn',
+                            default => 'muted',
+                        },
+                    ];
+                }
+
                 $itemStatuses[] = $item['status'];
             }
             unset($item);
@@ -908,12 +937,31 @@ class SitePermitWorkspaceController extends Controller
                 $hasActivity = collect($itemStatuses)->contains(fn (string $status): bool => in_array($status, ['expired', 'incomplete', 'address_pending'], true));
             }
             $section['status'] = $allDone ? 'completed' : ($hasActivity ? 'incomplete' : 'pending');
+            $isOptional = count(array_unique($itemStatuses)) === 1 && $itemStatuses[0] === 'not_applicable';
+            $doneItemCount = collect($itemStatuses)->filter(fn (string $s): bool => in_array($s, ['valid', 'not_applicable'], true))->count();
+            $totalItemCount = count($itemStatuses);
+
+            $progressSummary = match (true) {
+                $isOptional => 'Marked optional for this site',
+                $section['status'] === 'completed' => null,
+                $totalItemCount > 1 => "{$doneItemCount} of {$totalItemCount} resolved",
+                $itemStatuses[0] === 'expired' => 'Renewal upload required',
+                $itemStatuses[0] === 'address_pending' => 'Address review required',
+                $itemStatuses[0] === 'rating_needed' => 'DTI star rating needed',
+                default => 'Awaiting upload',
+            };
+
             $steps[] = [
                 'id' => $section['id'],
                 'label' => $section['step_label'],
+                'title' => $section['step_label'] === 'BFP' ? 'BFP / FSIC' : $section['title'],
                 'anchor' => 'section-'.$section['id'],
                 'status' => $section['status'],
-                'optional' => count(array_unique($itemStatuses)) === 1 && $itemStatuses[0] === 'not_applicable',
+                'optional' => $isOptional,
+                'completed_at' => $latestTimestamp?->timezone($timezone)->format('M d, Y · g:i A'),
+                'progress_summary' => $progressSummary,
+                'summary_rows' => $summaryRows,
+                'documents' => $stepDocs,
             ];
         }
         unset($section);
@@ -921,18 +969,75 @@ class SitePermitWorkspaceController extends Controller
         $latestBp = $site->businessPermitApplications->first();
         $bpStatus = match (true) {
             $latestBp !== null && $latestBp->isIssued() && $latestBp->isAddressCleared() => 'completed',
-            $latestBp !== null => 'incomplete',
+            $latestBp !== null || $evaluation['resolved_count'] > 0 => 'incomplete',
             default => 'pending',
         };
+        $bpDocs = [];
+        if ($latestBp !== null) {
+            foreach (['permit' => 'Business Permit', 'receipt' => 'Official Receipt', 'ctc' => 'Certified True Copy'] as $fileKey => $docLabel) {
+                $path = $latestBp->getAttribute($fileKey.'_file_path');
+                $name = $latestBp->getAttribute($fileKey.'_original_file_name');
+                if (filled($path) && filled($name)) {
+                    $recordedAt = $fileKey === 'permit'
+                        ? ($latestBp->issued_recorded_at ?? $latestBp->updated_at)
+                        : ($latestBp->getAttribute($fileKey.'_recorded_at') ?? $latestBp->updated_at);
+                    $sizeBytes = Storage::disk('local')->exists((string) $path) ? Storage::disk('local')->size((string) $path) : null;
+                    $bpDocs[] = [
+                        'title' => $docLabel,
+                        'file_name' => (string) $name,
+                        'file_size_label' => $this->formatFileSize($sizeBytes),
+                        'uploaded_at' => $recordedAt?->timezone($timezone)->format('M d, Y · g:i A'),
+                        'uploader_name' => $latestBp->issuer?->name ?? $latestBp->starter?->name,
+                        'preview_url' => route('permits-licenses.sites.business-permits.download', [$site, $latestBp, $fileKey, 'preview' => 1]),
+                        'download_url' => route('permits-licenses.sites.business-permits.download', [$site, $latestBp, $fileKey]),
+                    ];
+                }
+            }
+        }
+        $bpSummaryRows = [
+            ['label' => 'Prerequisites', 'value' => "{$evaluation['resolved_count']}/{$evaluation['total_count']}", 'tone' => $evaluation['ready_for_business_permit'] ? 'done' : 'warn'],
+            ['label' => 'Permit Status', 'value' => $latestBp ? (BusinessPermitApplication::STATUSES[$latestBp->status] ?? ucfirst($latestBp->status)) : ($evaluation['ready_for_business_permit'] ? 'Ready to record' : 'Locked'), 'tone' => $bpStatus === 'completed' ? 'done' : 'default'],
+        ];
+        if ($latestBp?->isIssued()) {
+            $bpSummaryRows[] = ['label' => 'Official Receipt', 'value' => $latestBp->hasReceipt() ? 'Recorded' : 'Pending', 'tone' => $latestBp->hasReceipt() ? 'done' : 'muted'];
+            $bpSummaryRows[] = ['label' => 'CTC Copy', 'value' => $latestBp->hasCtc() ? 'Obtained' : 'Pending', 'tone' => $latestBp->hasCtc() ? 'done' : 'muted'];
+        }
         array_unshift($steps, [
             'id' => 'business-permit',
             'label' => 'Business Permit',
+            'title' => 'Business Permit & Checklist',
             'anchor' => 'section-business-permit',
             'status' => $bpStatus,
+            'optional' => false,
+            'completed_at' => ($latestBp?->issued_recorded_at ?? $latestBp?->updated_at)?->timezone($timezone)->format('M d, Y · g:i A'),
+            'progress_summary' => $bpStatus === 'completed'
+                ? null
+                : ($evaluation['ready_for_business_permit']
+                    ? 'All prerequisites met · ready to record'
+                    : "{$evaluation['resolved_count']} of {$evaluation['total_count']} prerequisites resolved"),
+            'summary_rows' => $bpSummaryRows,
+            'documents' => $bpDocs,
         ]);
+
+        foreach ($steps as $idx => &$step) {
+            $step['step_number'] = $idx + 1;
+        }
+        unset($step);
 
         $completedCount = collect($steps)->where('status', 'completed')->count();
         $completionPercent = count($steps) > 0 ? (int) round(($completedCount / count($steps)) * 100) : 0;
+
+        $validStepIds = array_column($steps, 'id');
+        $requestedSection = (string) $request->query('section', '');
+        $oldPermitType = (string) $request->old('permit_type', '');
+        $initialActiveStep = 'business-permit';
+        if ($oldPermitType !== '' && $request->session()->get('errors')?->getBag('uploadSitePermit')->any()) {
+            $initialActiveStep = $this->sectionForPermitType($oldPermitType);
+        } elseif ($requestedSection !== '' && in_array($requestedSection, $validStepIds, true)) {
+            $initialActiveStep = $requestedSection;
+        } elseif ($rawTab === 'dti-bir') {
+            $initialActiveStep = 'dti';
+        }
 
         return [
             'steps' => $steps,
@@ -940,6 +1045,20 @@ class SitePermitWorkspaceController extends Controller
             'businessPrerequisites' => $businessPrerequisites,
             'completedCount' => $completedCount,
             'completionPercent' => $completionPercent,
+            'initialActiveStep' => $initialActiveStep,
         ];
+    }
+
+    private function formatFileSize(?int $bytes): ?string
+    {
+        if ($bytes === null || $bytes <= 0) {
+            return null;
+        }
+
+        if ($bytes >= 1048576) {
+            return number_format($bytes / 1048576, 1).' MB';
+        }
+
+        return number_format(max($bytes / 1024, 0.1), 1).' KB';
     }
 }

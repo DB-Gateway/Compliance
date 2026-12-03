@@ -128,7 +128,9 @@ class BusinessPermitLifecycleTest extends TestCase
             'confirmed_expiry_date' => now()->addWeek()->toDateString(),
         ]);
         $this->actingAs($user)->get(route('dashboard'))->assertViewHas('metrics', fn ($metrics) => $metrics['expiring_total'] === 1);
-        $this->get(route('permits-licenses.sites.index', ['readiness' => 'expiring']))
+        $directory = route('permits-licenses.dealer-compliance.index', ['readiness' => 'expiring']);
+        $this->get(route('permits-licenses.sites.index', ['readiness' => 'expiring']))->assertRedirect($directory);
+        $this->get($directory)
             ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$site->id]);
     }
 

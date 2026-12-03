@@ -122,7 +122,7 @@
                 @if ($companyDocsActive) aria-current="page" @endif
             >
                 <span class="gateway-menu-icon"><x-icons.scroll-text /></span>
-                <span>Company Documents</span>
+                <span>Documents</span>
             </a>
         @endif
 
@@ -134,9 +134,11 @@
             </button>
         @endif
 
-        <a class="gateway-menu-link {{ request()->routeIs('notifications.*') ? 'is-active' : '' }}" href="{{ route('notifications.index') }}">
-            <span class="gateway-menu-icon"><x-icons.bell /></span><span>Notifications</span>
-        </a>
+        @unless ($user->hasRole(\App\Models\User::ROLE_DND, \App\Models\User::ROLE_PERMITS_LICENSES, \App\Models\User::ROLE_BIR))
+            <a class="gateway-menu-link {{ request()->routeIs('notifications.*') ? 'is-active' : '' }}" href="{{ route('notifications.index') }}">
+                <span class="gateway-menu-icon"><x-icons.bell /></span><span>Notifications</span>
+            </a>
+        @endunless
 
         <a class="gateway-menu-link {{ request()->routeIs('profile.*') ? 'is-active' : '' }}" href="{{ route('profile.edit') }}">
             <span class="gateway-menu-icon"><x-icons.user-round /></span><span>My Profile</span>

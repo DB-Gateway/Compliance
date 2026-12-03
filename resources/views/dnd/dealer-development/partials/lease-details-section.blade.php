@@ -508,60 +508,42 @@
                         </x-ui.disclosure-body>
                     </div>
 
-                    {{-- Critical Renewal Reminder Banner --}}
-                    <div
-                        class="dd-lease-reminder"
-                        role="status"
-                        aria-live="polite"
-                        x-show="leaseEscalationForecast.ready && leaseRenewalNoticeMeta"
-                        x-transition.opacity.duration.160ms
-                        x-cloak
-                    >
-                        <div class="dd-lease-reminder-main">
-                            <span class="dd-lease-reminder-icon" aria-hidden="true">
-                                <x-icons.bell width="19" height="19" />
-                            </span>
-                            <div class="dd-lease-reminder-copy">
-                                <strong
-                                    class="dd-lease-reminder-title"
-                                    x-text="`Critical Reminder: Contract Renewal Notice Due ${leaseRenewalNoticeMeta?.dueMonthYear || ''}`"
-                                ></strong>
-                                <p class="dd-lease-reminder-sub">
-                                    Notice must be served in writing 6 months prior to lease expiration.
-                                </p>
-                            </div>
-                        </div>
-
-                        <div class="dd-lease-reminder-actions">
-                            @if (! $readOnlyDnd)
-                                <button
-                                    type="button"
-                                    class="ui-btn ui-btn-sm dd-lease-reminder-btn-secondary"
-                                    :class="{ 'is-active': leaseRenewalAlertSet }"
-                                    :aria-pressed="leaseRenewalAlertSet ? 'true' : 'false'"
-                                    @click="toggleLeaseRenewalAlert()"
-                                >
-                                    <span x-show="leaseRenewalAlertSet" aria-hidden="true" x-cloak>
-                                        <x-icons.check width="14" height="14" />
-                                    </span>
-                                    <span x-text="leaseRenewalAlertSet ? 'Alert Set' : 'Set Alert'">Set Alert</span>
-                                </button>
-                            @endif
-
-                            <button
-                                type="button"
-                                class="ui-btn ui-btn-sm dd-lease-reminder-btn-primary"
-                                aria-haspopup="dialog"
-                                @click="openLeaseTermsDialog()"
-                            >
-                                View Terms
-                            </button>
-                        </div>
-                    </div>
+                    <x-ui.button type="button" variant="secondary" aria-haspopup="dialog" x-on:click="openLeaseTermsDialog()">
+                        View Terms
+                    </x-ui.button>
                 </div>
             </div>
         </section>
     </div>
+
+    @if (! $readOnlyDnd)
+        <section id="lease-renewal-decision" class="dd-part dd-section-anchor" aria-labelledby="lease-renewal-title">
+            <h3 id="lease-renewal-title" class="dd-part-title">Lease renewal</h3>
+            <p class="ui-field-hint">Reminders start 12 months before the lease ends and follow at 9, 6, and 3 months.</p>
+            <div class="dd-part-box dd-form-grid" x-show="leaseRenewalNoticeMeta && todayDate >= leaseRenewalNoticeMeta.dueDateIso" x-cloak>
+                <div class="ui-field">
+                    <label for="lease_renewal_intent" class="ui-field-label">Renew, extend, or end this lease?</label>
+                    <x-ui.select id="lease_renewal_intent" x-model="lease.renewal_intent"
+                        x-on:change="onLeaseFieldChange('renewal_intent', $event.target.value)">
+                        <option value="">Select a decision</option>
+                        <option value="renew">Renew contract</option>
+                        <option value="extend">Extend current contract</option>
+                        <option value="end">End at expiry</option>
+                    </x-ui.select>
+                    <p class="ui-field-error" role="alert" x-text="leaseErrors.renewal_intent"></p>
+                </div>
+                <div class="ui-field" x-show="['renew', 'extend'].includes(lease.renewal_intent)" x-cloak>
+                    <label for="lease_renewal_duration" class="ui-field-label"
+                        x-text="lease.renewal_intent === 'extend' ? 'Lease extension duration (months)' : 'New lease duration (months)'"></label>
+                    <x-ui.input id="lease_renewal_duration" type="number" min="1" step="1"
+                        x-model="lease.renewal_duration_months"
+                        x-on:input="onLeaseFieldChange('renewal_duration_months', $event.target.value)"
+                        aria-describedby="lease-duration-error" />
+                    <p id="lease-duration-error" class="ui-field-error" role="alert" x-text="leaseErrors.renewal_duration_months"></p>
+                </div>
+            </div>
+        </section>
+    @endif
 
     <x-ui.dialog
         id="leaseTermsSummaryDialog"
@@ -604,17 +586,12 @@
                 <dd class="dd-lease-num dd-lease-terms-total" x-text="leaseEscalationForecast.totalContractRentLabel || '—'"></dd>
             </div>
             <div class="dd-lease-terms-dl-row">
-                <dt>Contract Renewal Notice Due</dt>
-                <dd x-text="leaseRenewalNoticeMeta ? `${leaseRenewalNoticeMeta.dueDisplayDate} (6 months prior to expiration)` : '—'"></dd>
+                <dt>First lease reminder</dt>
+                <dd x-text="leaseRenewalNoticeMeta ? `${leaseRenewalNoticeMeta.dueDisplayDate} (12 months before expiry)` : '—'"></dd>
             </div>
         </dl>
 
         <x-slot:footer>
-            @if (! $readOnlyDnd)
-                <x-ui.button type="button" variant="secondary" x-on:click="toggleLeaseRenewalAlert()">
-                    <span x-text="leaseRenewalAlertSet ? 'Renewal Alert Active' : 'Set Renewal Alert'">Set Renewal Alert</span>
-                </x-ui.button>
-            @endif
             <x-ui.button type="button" variant="primary" data-dialog-close>
                 Close
             </x-ui.button>

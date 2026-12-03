@@ -1,10 +1,152 @@
 export function registerSitePermitsWorkspace(Alpine) {
     Alpine.data('sitePermitsWorkspace', (config) => ({
         steps: config.steps || [],
+        activeLifecycleStep: config.initialActiveStep || 'business-permit',
+        objectUrls: new Map(),
+
+        toast: {
+            visible: false,
+            title: '',
+            message: '',
+            tone: 'success',
+        },
+        toastTimer: null,
+        savingPermitKey: '',
 
         savingDecision: false,
         decisionError: '',
         decisionErrorRow: '',
+
+        showToast(title, message = '', tone = 'success') {
+            clearTimeout(this.toastTimer);
+            this.toast = { visible: true, title, message, tone };
+            this.toastTimer = setTimeout(() => {
+                this.toast.visible = false;
+            }, 4500);
+        },
+
+        dismissToast() {
+            clearTimeout(this.toastTimer);
+            this.toast.visible = false;
+        },
+
+        async submitPermitForm(event, sectionId, permitKey) {
+            const form = event.currentTarget;
+            if (!form || this.savingPermitKey) return;
+            if (!form.reportValidity()) return;
+
+            const submitBtn = form.querySelector('button[type="submit"]');
+            const originalLabel = submitBtn?.textContent?.trim() || '';
+            this.savingPermitKey = permitKey || sectionId;
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Saving…';
+            }
+
+            try {
+                const response = await fetch(form.action, {
+                    method: 'POST',
+                    headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' },
+                    body: new FormData(form),
+                });
+
+                const html = await response.text();
+                const updated = new DOMParser().parseFromString(html, 'text/html');
+                const nextSection = updated.getElementById('section-' + sectionId);
+
+                if (!response.ok || !nextSection) {
+                    this.showToast('Could not save permit', 'Please check your entries and try again.', 'warning');
+                    return;
+                }
+
+                for (const id of ['section-' + sectionId, 'section-business-permit', 'bp-tab-progress', 'permits-lifecycle-rail']) {
+                    const currentEl = document.getElementById(id);
+                    const nextEl = updated.getElementById(id);
+                    if (currentEl && nextEl) {
+                        currentEl.replaceWith(nextEl);
+                    }
+                }
+
+                const nextStepsEl = updated.querySelector('[data-permit-steps]');
+                if (nextStepsEl) {
+                    this.steps = JSON.parse(nextStepsEl.dataset.permitSteps);
+                }
+                this.activeLifecycleStep = sectionId;
+
+                const serverError = updated.querySelector('#section-' + sectionId + ' .ui-alert-error');
+                const serverWarning = updated.querySelector('.pl-permit-page > .ui-alert-warning');
+                const serverSuccess = updated.querySelector('.pl-permit-page > .ui-alert-success');
+
+                if (serverError) {
+                    this.showToast('Action required', 'Please fix the highlighted fields in this section.', 'warning');
+                } else if (serverWarning) {
+                    this.showToast('Saved with notice', serverWarning.textContent.trim(), 'warning');
+                } else {
+                    this.showToast('Saved', serverSuccess ? serverSuccess.textContent.trim() : 'Permit changes saved.', 'success');
+                }
+            } catch (error) {
+                this.showToast('Save failed', error?.message || 'Could not save changes. Please try again.', 'warning');
+            } finally {
+                this.savingPermitKey = '';
+                if (submitBtn && submitBtn.isConnected) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = originalLabel;
+                }
+            }
+        },
+
+        focusLifecycleStep(stepId, anchorId) {
+            this.activeLifecycleStep = stepId;
+            if (!anchorId) return;
+            const target = document.getElementById(anchorId);
+            if (!target) return;
+            const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+            target.scrollIntoView({
+                behavior: prefersReduced ? 'auto' : 'smooth',
+                block: 'start',
+            });
+        },
+
+        previewPermitFile(inputId, serverPreviewUrl, serverDownloadUrl, title, fallbackFileName) {
+            const input = inputId ? document.getElementById(inputId) : null;
+            const localFile = input?.files?.[0] || null;
+            if (localFile) {
+                const previousUrl = this.objectUrls.get(inputId);
+                if (previousUrl) {
+                    URL.revokeObjectURL(previousUrl);
+                }
+                const blobUrl = URL.createObjectURL(localFile);
+                this.objectUrls.set(inputId, blobUrl);
+                window.dispatchEvent(new CustomEvent('company-document-preview', {
+                    detail: {
+                        title,
+                        file_name: localFile.name,
+                        preview_url: blobUrl,
+                        download_url: blobUrl,
+                    },
+                }));
+                return;
+            }
+
+            if (serverPreviewUrl) {
+                window.dispatchEvent(new CustomEvent('company-document-preview', {
+                    detail: {
+                        title,
+                        file_name: fallbackFileName || title,
+                        preview_url: serverPreviewUrl,
+                        download_url: serverDownloadUrl || serverPreviewUrl,
+                    },
+                }));
+            }
+        },
+
+        clearLocalPreview(inputId) {
+            const previousUrl = this.objectUrls.get(inputId);
+            if (previousUrl) {
+                URL.revokeObjectURL(previousUrl);
+                this.objectUrls.delete(inputId);
+            }
+        },
 
         async saveChecklistDecision(event, row) {
             if (this.savingDecision) return;
@@ -33,31 +175,46 @@ export function registerSitePermitsWorkspace(Alpine) {
                 const statusSelector = '[data-permit-item-status="' + CSS.escape(row.id.slice('prereq-'.length)) + '"]';
                 const nextStatus = updated.querySelector(statusSelector);
                 if (nextStatus) document.querySelector(statusSelector)?.replaceWith(nextStatus);
-                for (const id of ['bp-checklist-status', 'bp-tab-progress']) {
-                    document.getElementById(id).replaceWith(updated.getElementById(id));
+                for (const id of ['bp-checklist-status', 'bp-tab-progress', 'permits-lifecycle-rail']) {
+                    const currentEl = document.getElementById(id);
+                    const nextEl = updated.getElementById(id);
+                    if (currentEl && nextEl) {
+                        currentEl.replaceWith(nextEl);
+                    }
                 }
-                this.steps = JSON.parse(updated.querySelector('[data-permit-steps]').dataset.permitSteps);
+                const nextStepsEl = updated.querySelector('[data-permit-steps]');
+                if (nextStepsEl) {
+                    this.steps = JSON.parse(nextStepsEl.dataset.permitSteps);
+                }
 
                 const controls = document.getElementById('bp-record-controls');
-                const ready = updated.getElementById(controls.id).dataset.ready;
-                if (controls.dataset.ready !== ready) {
+                const nextControls = controls ? updated.getElementById(controls.id) : null;
+                const ready = nextControls?.dataset.ready;
+                if (controls && ready !== undefined && controls.dataset.ready !== ready) {
                     controls.dataset.ready = ready;
                     for (const id of ['bp-record-controls', 'bp-start-controls']) {
                         const current = document.getElementById(id);
+                        const nextNode = updated.getElementById(id);
+                        if (!current || !nextNode) continue;
                         if (ready === '1' && !current.firstElementChild) {
-                            current.replaceChildren(...updated.getElementById(id).childNodes);
+                            current.replaceChildren(...nextNode.childNodes);
                         }
                         current.hidden = ready !== '1';
                     }
                     for (const button of document.querySelectorAll('[data-submission-gate]')) {
                         button.disabled = ready !== '1';
                         const selector = '[data-submission-warning="' + button.dataset.submissionGate + '"]';
-                        document.querySelector(selector).replaceChildren(...updated.querySelector(selector).childNodes);
+                        const targetWarn = document.querySelector(selector);
+                        const nextWarn = updated.querySelector(selector);
+                        if (targetWarn && nextWarn) {
+                            targetWarn.replaceChildren(...nextWarn.childNodes);
+                        }
                     }
                 }
                 if (restoreFocus) {
                     this.$nextTick(() => row.querySelector('button[type="submit"]')?.focus({ preventScroll: true }));
                 }
+                this.showToast('Checklist updated', 'Business Permit requirements synced.', 'success');
             } catch (error) {
                 this.decisionError = error.message || 'Could not save the change. Please try again.';
                 this.decisionErrorRow = row.id;
@@ -114,25 +271,6 @@ export function registerSitePermitsWorkspace(Alpine) {
             if (!step) return 'pending';
             if (step.optional) return 'optional';
             return step.status;
-        },
-
-        stepButtonClasses(stepId) {
-            const status = this.getStepStatus(stepId);
-
-            return {
-                'is-completed': status === 'completed',
-                'is-incomplete': status === 'incomplete',
-                'is-pending': status === 'pending',
-                'is-optional': status === 'optional',
-            };
-        },
-
-        stepConnectorClasses(stepId) {
-            const status = this.getStepStatus(stepId);
-            return {
-                'is-completed': status === 'completed',
-                'is-incomplete': status === 'incomplete',
-            };
         },
 
         sectionPanelClasses(stepId) {
