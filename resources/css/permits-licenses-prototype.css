@@ -58,6 +58,9 @@
         padding: 5px 10px;
         font-weight: 600;
     }
+    .permit-stepper span.ui-sticky-stepper-btn {
+        pointer-events: none;
+    }
     .permit-stepper .ui-sticky-stepper-btn.is-pending { border-color: var(--ui-border); }
     .permit-stepper .ui-sticky-stepper-btn.is-optional {
         background-color: #f0f1f3;

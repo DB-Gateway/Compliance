@@ -1,12 +1,6 @@
 export function registerSitePermitsWorkspace(Alpine) {
     Alpine.data('sitePermitsWorkspace', (config) => ({
         steps: config.steps || [],
-        activeStepId: config.initialActiveId || (config.steps?.[0]?.id ?? 'business-permit'),
-        openSections: config.initialOpenSection ? { [config.initialOpenSection]: true } : {},
-        autoScrollLacking: Boolean(config.autoScrollLacking),
-        isStepperStuck: false,
-        isProgrammaticScroll: false,
-        scrollTimer: null,
 
         savingDecision: false,
         decisionError: '',
@@ -62,7 +56,7 @@ export function registerSitePermitsWorkspace(Alpine) {
                     }
                 }
                 if (restoreFocus) {
-                    this.$nextTick(() => row.querySelector('button[type="submit"]').focus({ preventScroll: true }));
+                    this.$nextTick(() => row.querySelector('button[type="submit"]')?.focus({ preventScroll: true }));
                 }
             } catch (error) {
                 this.decisionError = error.message || 'Could not save the change. Please try again.';
@@ -79,23 +73,6 @@ export function registerSitePermitsWorkspace(Alpine) {
         confirmAction: '',
         confirmTitle: '',
         confirmPrintedAddress: '',
-
-        init() {
-            this.$nextTick(() => {
-                this.setupScrollTracking();
-                if (this.autoScrollLacking && config.initialOpenSection) {
-                    const sectionEl = document.getElementById(`section-${config.initialOpenSection}`);
-                    const targetEl = sectionEl?.querySelector('[data-lacking-upload]') || sectionEl;
-                    if (targetEl) {
-                        const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                        targetEl.scrollIntoView({
-                            behavior: prefersReduced ? 'auto' : 'smooth',
-                            block: 'center',
-                        });
-                    }
-                }
-            });
-        },
 
         showPermitValidation(form) {
             if (!form) return;
@@ -123,11 +100,6 @@ export function registerSitePermitsWorkspace(Alpine) {
             if (text.textContent !== message) text.textContent = message;
         },
 
-        get activeStepLabel() {
-            const match = this.steps.find((s) => s.id === this.activeStepId);
-            return match ? match.label : (this.steps[0]?.label || '');
-        },
-
         get completedCount() {
             return this.steps.filter((s) => s.status === 'completed').length;
         },
@@ -141,22 +113,17 @@ export function registerSitePermitsWorkspace(Alpine) {
             const step = this.steps.find((s) => s.id === stepId);
             if (!step) return 'pending';
             if (step.optional) return 'optional';
-            if (step.status === 'completed') return 'completed';
-            if (step.status === 'incomplete') return 'incomplete';
-            return this.activeStepId === stepId ? 'active' : 'pending';
+            return step.status;
         },
 
         stepButtonClasses(stepId) {
             const status = this.getStepStatus(stepId);
-            const isActive = this.activeStepId === stepId;
 
             return {
                 'is-completed': status === 'completed',
                 'is-incomplete': status === 'incomplete',
-                'is-active': status === 'active',
                 'is-pending': status === 'pending',
                 'is-optional': status === 'optional',
-                'is-current-ring': isActive && ['completed', 'incomplete', 'optional'].includes(status),
             };
         },
 
@@ -164,7 +131,6 @@ export function registerSitePermitsWorkspace(Alpine) {
             const status = this.getStepStatus(stepId);
             return {
                 'is-completed': status === 'completed',
-                'is-active': status === 'active',
                 'is-incomplete': status === 'incomplete',
             };
         },
@@ -172,79 +138,9 @@ export function registerSitePermitsWorkspace(Alpine) {
         sectionPanelClasses(stepId) {
             const status = this.getStepStatus(stepId);
             return {
-                'is-active-section': this.activeStepId === stepId,
                 'is-completed-section': status === 'completed',
                 'is-incomplete-section': status === 'incomplete',
             };
-        },
-
-        async navigateToStep(stepId, expand = true, documentId = null) {
-            const step = this.steps.find((item) => item.id === stepId);
-            if (!step) return;
-
-            this.activeStepId = stepId;
-            if (expand) {
-                this.openSections[stepId] = true;
-            }
-
-            await this.$nextTick();
-            const targetEl = document.getElementById(documentId || step.anchor);
-            if (!targetEl) return;
-
-            this.isProgrammaticScroll = true;
-            clearTimeout(this.scrollTimer);
-
-            const stepper = this.$refs.stickyStepperWrap;
-            if (stepper) {
-                const stepperHeight = stepper.getBoundingClientRect().height;
-                const stickyTop = parseFloat(getComputedStyle(stepper).top) || 0;
-                targetEl.style.scrollMarginTop = `${stepperHeight + stickyTop + 8}px`;
-            }
-
-            if (documentId) {
-                targetEl.focus({ preventScroll: true });
-            }
-
-            const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            targetEl.scrollIntoView({
-                behavior: prefersReducedMotion ? 'auto' : 'smooth',
-                block: 'start',
-            });
-
-            this.scrollTimer = setTimeout(() => {
-                this.isProgrammaticScroll = false;
-            }, 650);
-        },
-
-        setupScrollTracking() {
-            const updateStickyState = () => {
-                const wrap = this.$refs.stickyStepperWrap;
-                if (wrap) {
-                    this.isStepperStuck = wrap.getBoundingClientRect().top <= 14;
-                }
-
-                if (this.isProgrammaticScroll) return;
-
-                const sections = Array.from(this.$root.querySelectorAll('[data-dd-section]'));
-                if (!sections.length) return;
-
-                const stepperHeight = wrap ? wrap.getBoundingClientRect().height : 92;
-                const threshold = stepperHeight + 38;
-                let currentId = sections[0].getAttribute('data-dd-section');
-
-                for (const section of sections) {
-                    if (section.getBoundingClientRect().top <= threshold) {
-                        currentId = section.getAttribute('data-dd-section');
-                    }
-                }
-
-                if (currentId && currentId !== this.activeStepId) {
-                    this.activeStepId = currentId;
-                }
-            };
-
-            window.addEventListener('scroll', updateStickyState, { passive: true });
-            updateStickyState();
         },
 
         openUpload(type) {

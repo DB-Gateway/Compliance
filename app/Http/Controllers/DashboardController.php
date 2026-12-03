@@ -5,10 +5,15 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Bir\SupportingDocumentsController as BirSupportingDocumentsController;
 use App\Http\Controllers\Dnd\DealerDevelopmentController;
 use App\Http\Controllers\SalesSupport\LtoWorkspaceController;
+use App\Models\Area;
+use App\Models\AuditLog;
+use App\Models\Branch;
 use App\Models\BusinessPermitApplication;
 use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\Site;
+use App\Models\User;
+use App\Services\ListFilters;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use App\Services\PermitsLicenses\PermitsDashboardActivity;
 use Illuminate\Http\RedirectResponse;
@@ -52,7 +57,21 @@ class DashboardController extends Controller
 
     public function admin(): View
     {
-        return view('dashboard', ['pageTitle' => 'System Admin Dashboard']);
+        $timezone = ListFilters::timezone();
+        $today = now($timezone)->startOfDay();
+
+        return view('dashboard', [
+            'pageTitle' => 'System Admin Dashboard',
+            'accountCounts' => User::query()->selectRaw('account_status, count(*) as total')
+                ->groupBy('account_status')->pluck('total', 'account_status'),
+            'roleCount' => count(config('compliance.roles', [])),
+            'areaCount' => Area::count(),
+            'branchCount' => Branch::count(),
+            'todayEvents' => AuditLog::where('created_at', '>=', $today->copy()->utc())
+                ->where('created_at', '<', $today->copy()->addDay()->utc())->count(),
+            'recentEvents' => AuditLog::with('user:id,name')->latest()->orderByDesc('id')->limit(10)->get(),
+            'auditTimezone' => $timezone,
+        ]);
     }
 
     public function permits(Request $request, GreenPrerequisiteEvaluator $evaluator, PermitsDashboardActivity $activity): View

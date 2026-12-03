@@ -9,12 +9,15 @@ use App\Models\DealerApplication;
 use App\Models\Site;
 use App\Models\SiteFile;
 use App\Models\SiteLease;
+use App\Models\SitePermit;
 use App\Models\SiteProjectContractor;
 use App\Models\SiteProjectPlan;
 use App\Models\User;
+use App\Notifications\BusinessPermitFilesReceived;
 use App\Services\PermitsLicenses\PermitAddressComparator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
@@ -114,7 +117,7 @@ final class DealerDevelopmentPersistence
      */
     public function save(
         ?DealerApplication $existing,
-        Company $company,
+        ?Company $company,
         array $data,
         array $uploadedFiles,
         ?User $user,
@@ -129,7 +132,7 @@ final class DealerDevelopmentPersistence
             $classification = $this->mapFacilityClassification($data['facility_classification']);
 
             $sitePayload = [
-                'company_id' => $company->id,
+                'company_id' => $company?->id,
                 'operating_name' => $data['dealer_name'],
                 'origin_type' => Site::ORIGIN_DND_PROPOSAL,
                 'property_tenure' => Site::TENURE_LEASED,
@@ -343,6 +346,21 @@ final class DealerDevelopmentPersistence
                     'proposal_file_id' => $this->resolveFileId($site, $user, $storedFiles, "pp_contractor_proposal_{$idx}", $row['proposal_file'] ?? '', $bidder->proposal_file_id),
                     'inspection_report_file_id' => $this->resolveFileId($site, $user, $storedFiles, "pp_contractor_inspection_{$idx}", $row['inspection_report_file'] ?? '', $bidder->inspection_report_file_id),
                 ])->save();
+            }
+
+            if ($user?->isDnd() && config('compliance.features.permits_licenses') && config('compliance.features.dnd_document_notifications')) {
+                $handoffTypes = array_intersect_key([
+                    'lease_contract_file_input' => SitePermit::TYPE_LEASE_CONTRACT,
+                    'tax_declaration_file_input' => SitePermit::TYPE_TAX_DECLARATION,
+                    'rpt_file_input' => SitePermit::TYPE_RPT_DOCUMENT,
+                    'pp_building_permit_file_input' => SitePermit::TYPE_BUILDING_PERMIT,
+                    'pp_occupancy_permit_file_input' => SitePermit::TYPE_OCCUPANCY_PERMIT,
+                ], $storedFiles);
+                if ($handoffTypes !== []) {
+                    $recipients = User::where('system_role', User::ROLE_PERMITS_LICENSES)
+                        ->where('account_status', User::STATUS_ACTIVE)->get();
+                    Notification::send($recipients, new BusinessPermitFilesReceived($site, array_values($handoffTypes)));
+                }
             }
 
             return $application->fresh([
@@ -590,6 +608,7 @@ final class DealerDevelopmentPersistence
     private function mapFacilityType(string $label): string
     {
         return match ($label) {
+            '' => '',
             'Satellite Dealership' => Site::FACILITY_TYPE_SATELLITE,
             default => Site::FACILITY_TYPE_MAIN,
         };
@@ -612,7 +631,7 @@ final class DealerDevelopmentPersistence
             }
         }
 
-        return $label !== '' ? $label : '3S';
+        return $label;
     }
 
     private function unmapFacilityClassification(?string $code): string

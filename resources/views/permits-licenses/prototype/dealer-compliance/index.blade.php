@@ -50,7 +50,7 @@
                     <td data-label="Dealership &amp; Ref">
                         <div class="font-bold text-[var(--ui-ink-strong)]">{{ $site->operating_name }}</div>
                         <span class="ui-table-ref">{{ $site->dealerApplication->reference_code }}</span>
-                        <span class="text-xs text-[var(--ui-ink-muted)]">{{ $site->company->legal_name }}</span>
+                        <span class="text-xs text-[var(--ui-ink-muted)]">{{ $site->company?->legal_name ?? 'Company not yet selected' }}</span>
                     </td>
                     <td data-label="Prerequisites">
                         <x-ui.badge :variant="$evaluation['ready_for_business_permit'] ? 'success' : 'in-progress'" size="sm">{{ $evaluation['resolved_count'] }}/{{ $evaluation['total_count'] }} resolved</x-ui.badge>

@@ -102,6 +102,44 @@ class SitePermitsSplitViewTest extends TestCase
         $this->assertFalse($evaluator->evaluate($site->fresh())['items'][SitePermit::TYPE_LEASE_CONTRACT]['passes_gate']);
     }
 
+    public function test_permits_bell_receives_one_business_permit_handoff_per_dnd_upload_submission(): void
+    {
+        Storage::fake('local');
+        config(['compliance.features.dnd_document_notifications' => true]);
+        $dnd = User::factory()->dnd()->create();
+        $permits = User::factory()->permitsLicenses()->create();
+        $second = User::factory()->permitsLicenses()->create();
+        $inactive = User::factory()->permitsLicenses()->inactive()->create();
+        $company = Company::create(['legal_name' => 'Handoff Company', 'legal_address' => 'Lipa']);
+        [$entry, $site, $bytes] = $this->createDndSiteWithFiles($dnd, $company);
+        $url = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits', 'section' => 'business-permit']);
+        $notice = $permits->unreadNotifications()->sole();
+        $this->assertSame('Lease Contract received', $notice->data['title']);
+        $this->assertSame($url, $notice->data['action_url']);
+        $this->assertSame(1, $second->unreadNotifications()->count());
+        $this->assertFalse($inactive->notifications()->exists());
+        $this->assertFalse($dnd->notifications()->exists());
+
+        $update = route('dnd.dealer-development.update', $entry);
+        $this->postJson($update, ['submit_action' => 'draft'])->assertOk();
+        $this->assertSame(1, $permits->notifications()->count());
+        $this->post($update, [
+            'submit_action' => 'draft',
+            'files' => [
+                'pp_building_permit_file_input' => UploadedFile::fake()->createWithContent('building.pdf', $bytes),
+                'pp_occupancy_permit_file_input' => UploadedFile::fake()->createWithContent('occupancy.pdf', $bytes),
+            ],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame(2, $permits->notifications()->count());
+        $this->actingAs($permits)->getJson(route('notifications.count'))->assertOk()->assertJsonFragment([
+            'title' => '2 Business Permit files received',
+            'message' => 'DND uploaded Building Permit and Occupancy Permit for Gateway Lipa Flagship.',
+            'action_url' => $url,
+        ]);
+        $this->post(route('notifications.item-read', $notice->id))->assertRedirect($url);
+        $this->get($url)->assertOk()->assertSee('id="business-permit-heading"', false);
+    }
+
     public function test_dnd_address_edit_rechecks_both_current_and_issued_permits(): void
     {
         Storage::fake('local');
@@ -144,7 +182,7 @@ class SitePermitsSplitViewTest extends TestCase
         $this->assertSame(SitePermit::ADDRESS_CONFIRMED_SAME_SITE, $issued->fresh()->address_check_status);
     }
 
-    public function test_supporting_documents_tab_shows_readonly_dnd_form_with_auto_open_documents_and_three_corporate_uploads(): void
+    public function test_dnd_documents_tab_only_displays_the_three_required_corporate_uploads(): void
     {
         Storage::fake('local');
         $dnd = User::factory()->dnd()->create();
@@ -157,24 +195,25 @@ class SitePermitsSplitViewTest extends TestCase
 
         [$application, $site, $pdfBytes] = $this->createDndSiteWithFiles($dnd, $company);
 
-        // DND Documents tab renders readonly DND form with Documents auto-opened and 3 Part D upload inputs
-        $response = $this->actingAs($permits)
+        // The standalone DND Documents tab shows only the Permits-owned document uploads.
+        $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']))
             ->assertOk()
             ->assertSee('<span>DND Documents</span>', false)
             ->assertSee('Permits')
-            ->assertSee('Dealer Development Requirements')
-            ->assertSee('Part D. Other Documents')
+            ->assertSee('Required documents for DND')
+            ->assertSee('Upload only documents for Gateway South Luzon Motors Corp.')
+            ->assertDontSee('Dealer Development Requirements')
+            ->assertDontSee('Part D. Other Documents')
+            ->assertDontSee('dealerDevelopmentEntry(', false)
+            ->assertDontSee('lipa-lease.pdf')
+            ->assertDontSee('Financial Statement')
             ->assertSee('VAT Registration (Form 2303)')
             ->assertSee('SEC Registration')
             ->assertSee('General Information Sheet (GIS)')
             ->assertSee('name="files[vat_2303]"', false)
             ->assertSee('name="files[sec_registration]"', false)
             ->assertSee('name="files[gis]"', false)
-            ->assertSee('aria-controls="documents-content" aria-expanded="true"', false)
-            ->assertSee('aria-controls="dealer-information-content" aria-expanded="false"', false)
-            ->assertSee('aria-controls="lease-details-content" aria-expanded="false"', false)
-            ->assertSee('aria-controls="project-plan-billing-content" aria-expanded="false"', false)
             ->assertDontSee('Save and Continue')
             ->assertDontSee('Register New Company')
             ->assertDontSee('id="bp_final_file_input"', false)
@@ -202,17 +241,14 @@ class SitePermitsSplitViewTest extends TestCase
             ->get(route('permits-licenses.sites.files.download', [$otherSite, $leaseFile]))
             ->assertNotFound();
 
-        // Clicking dealer with no corporate docs auto-opens Supporting Documents with all 3 lacking upload markers
+        // Missing corporate documents make DND Documents the default tab.
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', $site))
             ->assertOk()
             ->assertViewHas('activeTab', 'supporting-documents')
             ->assertViewHas('lackingSupportingDocKeys', ['vat_2303', 'sec_registration', 'gis'])
-            ->assertSee('class="pl-part-toast"', false)
-            ->assertSee('Lacking documents:')
-            ->assertSee('data-lacking-upload="vat_2303"', false)
-            ->assertSee('data-lacking-upload="sec_registration"', false)
-            ->assertSee('data-lacking-upload="gis"', false);
+            ->assertSee('0/3')
+            ->assertDontSee('lackingToastOpen', false);
 
         // Uploading only VAT 2303 leaves only SEC Registration and GIS marked lacking
         $vatBytes = "%PDF-1.4\nVAT 2303\n%%EOF";
@@ -229,9 +265,10 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertOk()
             ->assertViewHas('activeTab', 'supporting-documents')
             ->assertViewHas('lackingSupportingDocKeys', ['sec_registration', 'gis'])
-            ->assertDontSee('data-lacking-upload="vat_2303"', false)
-            ->assertSee('data-lacking-upload="sec_registration"', false)
-            ->assertSee('data-lacking-upload="gis"', false);
+            ->assertSee('1/3')
+            ->assertSee('On File · v1')
+            ->assertSee('Preview VAT Registration (Form 2303)')
+            ->assertSee('Replace VAT Registration (Form 2303)');
 
         // Upload remaining 2 supporting docs -> all 3 complete
         $secBytes = "%PDF-1.4\nSEC Reg\n%%EOF";
@@ -263,13 +300,11 @@ class SitePermitsSplitViewTest extends TestCase
             ->get(route('permits-licenses.sites.show', $site))
             ->assertOk()
             ->assertViewHas('activeTab', 'permits')
-            ->assertViewHas('initialOpenPermitSection', 'business-permit')
-            ->assertViewHas('autoScrollLackingPermit', false)
-            ->assertSee('aria-controls="business-permit-content" aria-expanded="true"', false)
+            ->assertSee('id="business-permit-heading"', false)
             ->assertSee('class="pl-part-toast"', false)
             ->assertSee('<template x-ref="validationToast">', false)
             ->assertDontSee('lackingToastOpen', false)
-            ->assertSee('data-lacking-upload="bfp_fsic"', false);
+            ->assertSee('id="permit-number-bfp_fsic"', false);
 
         // DND edit page now sees the 3 uploaded corporate documents for that company
         $this->actingAs($dnd)
@@ -354,14 +389,18 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertSee('lipa-lease.pdf')
             ->assertSee('Upload BFP / FSIC')
             ->assertSee('Upload DTI Permit')
-            ->assertSee('data-checklist-target="permit-item-bfp_fsic"', false)
-            ->assertSee('data-checklist-target="permit-item-pco_denr_accreditation"', false)
-            ->assertDontSee('data-checklist-target="permit-item-lease_contract"', false)
-            ->assertSee('aria-controls="business-permit-content" aria-expanded="true"', false)
+            ->assertDontSee('data-checklist-target=', false)
+            ->assertDontSee('data-step-trigger=', false)
+            ->assertDontSee('class="ui-disclosure"', false)
+            ->assertDontSee('aria-controls="business-permit-content"', false)
+            ->assertDontSee('aria-controls="bfp-content"', false)
+            ->assertDontSee('aria-controls="denr-content"', false)
+            ->assertSee('id="permit-number-pco_denr_accreditation"', false)
+            ->assertSee('id="business-permit-heading"', false)
             ->assertSee('class="pl-part-toast"', false)
             ->assertSee('<template x-ref="validationToast">', false)
             ->assertDontSee('lackingToastOpen', false)
-            ->assertSee('data-lacking-upload="bfp_fsic"', false);
+            ->assertSee('id="permit-number-bfp_fsic"', false);
 
         // Inline upload of BFP FSIC persists and redirects back to the BFP section on the Permits tab
         $this->actingAs($permits)
@@ -378,20 +417,20 @@ class SitePermitsSplitViewTest extends TestCase
                 'section' => 'bfp',
             ]));
 
-        // Explicit upload links open BFP. Reopening Permits returns to the checklist.
+        // The upload return URL keeps the full page visible.
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits', 'section' => 'bfp']))
             ->assertOk()
             ->assertSee('FSIC-LIPA-2026-01')
             ->assertSee('bfp-fsic.pdf')
-            ->assertSee('aria-controls="bfp-content" aria-expanded="true"', false)
-            ->assertDontSee('data-lacking-upload="bfp_fsic"', false);
+            ->assertSee('id="permit-number-bfp_fsic"', false)
+            ->assertSee('id="permit-number-sanitary_permit"', false)
+            ->assertDontSee('aria-controls="bfp-content"', false);
 
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
             ->assertOk()
-            ->assertViewHas('initialOpenPermitSection', 'business-permit')
-            ->assertSee('aria-controls="business-permit-content" aria-expanded="true"', false)
-            ->assertSee('data-lacking-upload="sanitary_permit"', false);
+            ->assertSee('id="business-permit-heading"', false)
+            ->assertSee('id="permit-number-sanitary_permit"', false);
     }
 }

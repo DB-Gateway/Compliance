@@ -37,26 +37,23 @@ class ShellAccessTest extends TestCase
             ->assertOk()
             ->assertSee('<title>DND Compliance Dashboard</title>', false)
             ->assertSee('class="gateway-menu-link is-active" href="'.route('dashboard').'"', false)
-            ->assertSeeInOrder(['<span>Dashboard</span>', '<span>Notifications</span>', '<span>My Profile</span>', '<span>Log Out</span>'], false)
+            ->assertSeeInOrder(['<span>Dashboard</span>', '<span>Dealer Development</span>', '<span>Notifications</span>', '<span>My Profile</span>', '<span>Log Out</span>'], false)
             ->assertDontSee('class="ui-page-header"', false)
-            ->assertSeeInOrder(['aria-label="DND workflow summary"', 'Recent Activity', route('dnd.dealer-development.create'), 'Create New Dealer', route('dnd.dealer-development.index'), 'View Dealer Entries'], false)
-            ->assertDontSee('Resume Draft')
+            ->assertSeeInOrder(['aria-label="DND workflow summary"', 'Recent Activity'], false)
+            ->assertDontSee('<span>Company Documents</span>', false)
+            ->assertDontSee([route('dnd.dealer-development.create'), 'Create New Dealer', 'Resume Draft', 'View Dealer Entries'])
             ->assertDontSee(['Compliance Hub', 'Dealer Network', 'User Management']);
     }
 
-    public function test_dnd_dashboard_offers_to_resume_a_saved_dealer_entry(): void
-    {
-        $this->actingAs(User::factory()->dnd()->create())
-            ->withSession(['dnd_dealer_development_draft' => ['dealer_name' => 'Draft Dealer']])
-            ->get(route('dashboard'))
-            ->assertOk()
-            ->assertSeeInOrder([route('dnd.dealer-development.create'), 'Resume Draft', 'View Dealer Entries'], false)
-            ->assertDontSee('Create New Dealer');
-    }
-
-    public function test_admin_dashboard_has_an_empty_workspace_and_dashboard_link(): void
+    public function test_admin_dashboard_shows_live_account_status_and_recent_audit_activity(): void
     {
         $admin = User::factory()->admin()->create(['name' => 'System Administrator']);
+
+        User::factory()->dnd()->create(['account_status' => User::STATUS_SUSPENDED]);
+        \App\Models\AuditLog::create([
+            'user_id' => $admin->id, 'action' => 'account_suspended', 'module' => 'User Management',
+            'description' => 'Suspended the test account.',
+        ]);
 
         $this->actingAs($admin)
             ->get('/dashboard')
@@ -69,9 +66,11 @@ class ShellAccessTest extends TestCase
             ->assertSee('class="gateway-menu-link is-active" href="'.route('admin.dashboard').'"', false)
             ->assertSeeInOrder(['<span>Dashboard</span>', '<span>Notifications</span>', '<span>My Profile</span>', '<span>Log Out</span>'], false)
             ->assertDontSee(['href="'.route('permits-licenses.dashboard').'"', 'href="'.route('bir.supporting-documents.index').'"'], false)
-            ->assertDontSee(['Compliance Hub', 'User Management', 'Areas & Branches', 'Role Management', 'Audit Logs', 'System Settings', 'Reset Database']);
-
-        $this->assertMatchesRegularExpression('/<div class="gateway-page">\s*<\/div>/', $response->getContent());
+            ->assertSee('Recent Audit Activity')->assertSee('Suspended the test account.')
+            ->assertSee(route('admin.users.index'))->assertSee(route('admin.roles.index'))
+            ->assertSee(route('admin.areas-branches.index'))->assertSee(route('admin.audit-logs.index'))
+            ->assertSee(route('admin.settings.index'));
+        $this->assertEquals(1, $response->viewData('accountCounts')[User::STATUS_SUSPENDED]);
 
         $this->get(route('compliance.index'))->assertOk()
             ->assertSee(route('admin.areas-branches.index'))

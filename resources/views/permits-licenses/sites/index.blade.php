@@ -97,7 +97,7 @@
                     </td>
                     <td data-label="Site &amp; Legal Company">
                         <div class="font-semibold text-[var(--ui-ink-strong)]">{{ $site->operating_name }}</div>
-                        <div class="text-xs text-[var(--ui-ink-muted)]">{{ $site->company->legal_name }}</div>
+                        <div class="text-xs text-[var(--ui-ink-muted)]">{{ $site->company?->legal_name ?? 'Company not yet selected' }}</div>
                         @if ($site->lease_reference_address)
                             <div class="text-xs text-[var(--ui-ink-subtle)]">{{ $site->lease_reference_address }}</div>
                         @endif

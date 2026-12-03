@@ -26,6 +26,7 @@ class BusinessPermitLifecycleTest extends TestCase
         $record = route('permits-licenses.sites.business-permits.record', $site);
         $this->actingAs($user)->get($show)->assertOk()
             ->assertSee('id="bp-package-number"', false)
+            ->assertDontSee('Confirm required')
             ->assertSee('Certified true copy (CTC) secured?');
 
         $pdf = fn ($name) => UploadedFile::fake()->createWithContent($name, "%PDF-1.4\nPermit\n%%EOF");
@@ -94,11 +95,21 @@ class BusinessPermitLifecycleTest extends TestCase
         $site->permits()->where('permit_type', SitePermit::TYPE_SANITARY_PERMIT)->delete();
         $show = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits', 'section' => 'business-permit']);
         $update = route('permits-licenses.sites.prerequisites.update', [$site, SitePermit::TYPE_SANITARY_PERMIT]);
-        $optional = ['applicability' => 'not_applicable', 'not_applicable_reason' => 'The LGU waived this document.', 'return_section' => 'business-permit'];
-        $this->actingAs($user)->get($show)->assertDontSee('id="bp-package-number"', false);
+        $optional = ['applicability' => 'not_applicable', 'not_applicable_reason' => 'Marked optional in the Business Permit checklist.', 'return_section' => 'business-permit'];
+        $this->actingAs($user)->get($show)->assertOk()
+            ->assertSee('Set as optional — Sanitary Permit')
+            ->assertDontSee('Confirm required')
+            ->assertDontSee('id="bp-package-number"', false);
         $this->put(route('permits-licenses.sites.prerequisites.update', [$site, SitePermit::TYPE_BFP_FSIC]), $optional)
             ->assertSessionHasErrors('applicability');
         $this->put($update, $optional)->assertSessionHasNoErrors()->assertRedirect($show);
+        $this->assertDatabaseHas('site_prerequisite_decisions', [
+            'site_id' => $site->id,
+            'prerequisite_key' => SitePermit::TYPE_SANITARY_PERMIT,
+            'applicability' => SitePrerequisiteDecision::NOT_APPLICABLE,
+            'not_applicable_reason' => $optional['not_applicable_reason'],
+            'decided_by' => $user->id,
+        ]);
         $this->get($show)->assertOk()->assertSee('Set as required')->assertSee('id="bp-package-number"', false);
         $this->put($update, ['applicability' => 'applicable', 'return_section' => 'business-permit'])
             ->assertSessionHasNoErrors()->assertRedirect($show);
@@ -257,17 +268,6 @@ class BusinessPermitLifecycleTest extends TestCase
             ]);
         }
 
-        // Explicit local applicability decisions (Building Inspection is auto-N/A because ground_up)
-        foreach ([SitePermit::TYPE_SANITARY_PERMIT, SitePermit::TYPE_DTI_PERMIT] as $applicableKey) {
-            SitePrerequisiteDecision::create([
-                'site_id' => $site->id,
-                'prerequisite_key' => $applicableKey,
-                'applicability' => SitePrerequisiteDecision::APPLICABLE,
-                'decided_by' => $actor->id,
-                'decided_at' => now(),
-            ]);
-        }
-
         foreach ([
             SitePermit::TYPE_DEALER_DENR,
             SitePermit::TYPE_PCO_DENR_ACCREDITATION,
@@ -331,7 +331,7 @@ class BusinessPermitLifecycleTest extends TestCase
         $user = User::factory()->permitsLicenses()->create();
         $site = $this->createReadySite($user);
 
-        // Make DENR undecided -> blocks starting!
+        // Restore the default requirement for DENR while its document is missing.
         SitePrerequisiteDecision::where('site_id', $site->id)
             ->where('prerequisite_key', SitePermit::TYPE_DEALER_DENR)
             ->delete();

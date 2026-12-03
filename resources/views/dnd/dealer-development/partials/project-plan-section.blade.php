@@ -8,7 +8,7 @@
 <x-ui.panel :variant="$sectionPanelVariant ?? 'default'"
     id="section-project-plan-billing"
     data-dd-section="project-plan-billing"
-    disclosure="project-plan-billing"
+    :disclosure="$readOnlyDnd ? 'project-plan-billing' : null"
     class="dd-section-anchor dd-section-panel"
     x-bind:class="sectionPanelClasses('project-plan-billing')"
     title="Project Plan"

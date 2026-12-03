@@ -26,9 +26,13 @@ Introduces the **Permits & Licenses** team account role (`permits_licenses`), re
 
 ## Workflow & State Transitions
 
+### DND Documents tab
+
+The Permits account displays the three corporate documents it supplies to DND for the dealership's company. Officers can upload one or more of VAT Registration (Form 2303), SEC Registration, and General Information Sheet (GIS). Existing files can be previewed, downloaded, or replaced.
+
 ### Permits tab
 
-Selecting a document in the Business Permit checklist opens its permit section and scrolls to that document. DND handoff documents keep their actions in the checklist.
+The Permits tab displays all sections in one continuous view. The sticky stepper shows progress. Checklist file actions appear alongside their documents.
 
 Performance Bond uploads unlock for a current, address-cleared DTI permit with a valid expiry and a 5-star rating. While waiting for DTI, the bond shows a neutral locked status.
 
@@ -54,7 +58,7 @@ Both `lease_reference_address` and `printed_address` are preserved verbatim:
    - Staff uploads a corrected replacement permit for the right site.
 
 ### 3. Green Prerequisite Gate (`GreenPrerequisiteEvaluator`)
-Starting a Business Permit application (`new` or `renewal`) requires all 12 green items resolved (`valid` or explicitly `not_applicable` with a recorded reason where permitted). Blank/undecided items always block starting.
+Starting a Business Permit application (`new` or `renewal`) requires all 12 green items to be resolved. Adjustable items are required by default and a valid document satisfies the requirement. Select **Set as optional** to record an exception in one click. Automatic exceptions still follow the site rules below.
 
 | Key | Source | Mandatory vs Exception Rule | Validity & Reminder |
 |---|---|---|---|
@@ -66,10 +70,10 @@ Starting a Business Permit application (`new` or `renewal`) requires all 12 gree
 | `bfp_fsic` | Permits & Licenses | **Critical — Never waivable** | 1-year validity; 2-month reminder |
 | `sanitary_permit` | Permits & Licenses | Local requirement — allows explicit `Not applicable` + reason | 1-year validity; 2-month reminder |
 | `building_inspection_certificate` | Permits & Licenses | Auto-`Not applicable` for `ground_up` construction (reason displayed); team assesses for `renovation` / existing sites | Checked if expiry set |
-| `dti_permit` | Permits & Licenses | Auto-`Not applicable` unless `3S` or `has_workshop`; **LGU Business Permit applicability decided separately** (+ reason if N/A) | Dec 31 expiry; 2-month reminder; star rating 1–5 |
-| `dealer_denr_certificate` | Permits & Licenses | Local BP applicability decided explicitly (+ reason if N/A) | No expiry |
-| `pco_denr_accreditation` | Permits & Licenses | Local BP applicability decided explicitly (+ reason if N/A); tracks PCO name & covered site | 3-year validity; **6-month** initial reminder + **2-month** follow-up if pending |
-| `dealer_hwgr_certificate` | Permits & Licenses | Local BP applicability decided explicitly (+ reason if N/A) | No expiry |
+| `dti_permit` | Permits & Licenses | Auto-`Not applicable` unless `3S` or `has_workshop`. For those sites, the Business Permit checklist can record a separate exception. | Dec 31 expiry; 2-month reminder; star rating 1–5 |
+| `dealer_denr_certificate` | Permits & Licenses | Required by default with a recorded exception allowed | No expiry |
+| `pco_denr_accreditation` | Permits & Licenses | Required by default with a recorded exception allowed. Tracks PCO name and covered site. | 3-year validity with a **6-month** initial reminder and a **2-month** follow-up if pending |
+| `dealer_hwgr_certificate` | Permits & Licenses | Required by default with a recorded exception allowed | No expiry |
 
 #### Separate Non-Gate Trackers
 - **DTI Renewal Requirements:**
@@ -79,7 +83,7 @@ Starting a Business Permit application (`new` or `renewal`) requires all 12 gree
 
 ### 4. Business Permit Lifecycle
 `preparing` -> `submitted` <-> `lgu_correction_required` -> `issued`
-- **Start (`preparing`):** Blocked if any applicable green item is undecided, missing, pending address review, or expired. Renewals automatically reuse still-valid site permits; expired items must be replaced before starting.
+- **Start (`preparing`):** Blocked if a required green item is missing, incomplete, pending address review, or expired, or if a recorded exception lacks a reason. Renewals reuse still-valid site permits and require replacement of expired items before starting.
 - **Submit (`submitted`):** Re-validates all applicable green items on the live date (`Asia/Manila`). If a requirement expired during preparation, the application is retained and submission is blocked until resolved. On submission, creates an immutable `business_permit_submissions` snapshot recording exact document IDs, file paths, SHA-256 hashes, dates, and applicability decisions/reasons.
 - **LGU Correction & Resubmission:** Flagging `lgu_correction_required` records LGU notes on the latest submission; resubmitting creates `submission_number + 1` with a fresh immutable snapshot under the same application.
 - **Issuance (`issued`):** Records `issued_permit_number`, `permit_file`, `printed_address` (+ address check), and `confirmed_expiry_date` defaulting to `{$permit_year}-12-31`. If `printed_expiry_date` differs from December 31, requires explicit confirmation (`expiry_override_confirmed = true`) and uses the confirmed date for validity checks.
@@ -125,3 +129,7 @@ The dashboard, site expiry filter, and reminders use the most recent issued Busi
 
 - Permits activity shows the current DND Documents, Business Permits, BFP Permit, BIR Permit, and Other Permits progress for each tracked site. Business permit completion uses the Sales Support handoff rule.
 - Renewals activity shows Not Started for a permit due for renewal, In Progress for a saved business permit renewal awaiting issuance, and Completed for an issued renewal or a recorded site permit renewal. If the renewed document is due again, the next cycle takes precedence.
+
+A site can have one Business Permit application per permit year. Starting, recording, and renewing serialize on the site. Renewal issuance uses the readiness check made after acquiring the site lock for both authorization and the submission snapshot.
+
+DTI renewal displays the current star rating and accepts an updated rating. A renewal submission that omits the rating retains the current value. Performance Bond renewal uses the same DTI eligibility check as site uploads. Site BIR registration is maintained through the dedicated OCN/TIN form; a current registration missing either identifier is incomplete.

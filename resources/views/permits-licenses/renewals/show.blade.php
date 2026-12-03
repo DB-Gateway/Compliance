@@ -358,6 +358,19 @@
                         </div>
                     @endif
 
+                    @if ($renewal['is_dti'])
+                        <x-ui.field label="DTI Star Rating" name="dti_star_rating" for="dr-dti-rating" error-bag="renewalUpload">
+                            <x-ui.select id="dr-dti-rating" name="dti_star_rating" error-bag="renewalUpload">
+                                <option value="">Rating not recorded</option>
+                                @foreach (range(1, 5) as $stars)
+                                    <option value="{{ $stars }}" @selected((string) old('dti_star_rating', $renewal['dti_star_rating']) === (string) $stars)>
+                                        {{ $stars }}-Star
+                                    </option>
+                                @endforeach
+                            </x-ui.select>
+                        </x-ui.field>
+                    @endif
+
                     @if ($renewal['is_pco'])
                         <x-ui.field
                             label="Pollution Control Officer (PCO) Name"

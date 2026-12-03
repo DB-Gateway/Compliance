@@ -144,7 +144,7 @@ class SitePermitsAndGreenGateTest extends TestCase
             ])
             ->assertSessionHasErrors('not_applicable_reason');
 
-        // 2S with workshop + Renovation -> Building Inspection undecided, DTI required & Rating needed
+        // A renovation defaults to requiring a Building Inspection Certificate.
         $renovationWorkshop = Site::create([
             'reference_code' => 'SITE-2026-902',
             'company_id' => $company->id,
@@ -158,7 +158,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         ]);
 
         $eval2 = $evaluator->evaluate($renovationWorkshop);
-        $this->assertSame('undecided', $eval2['items'][SitePermit::TYPE_BUILDING_INSPECTION]['status']);
+        $this->assertSame('missing', $eval2['items'][SitePermit::TYPE_BUILDING_INSPECTION]['status']);
         $this->assertTrue($eval2['dti_renewal']['required']);
         $this->assertTrue($eval2['dti_renewal']['rating_needed']);
         $this->assertSame('locked', $eval2['dti_renewal']['performance_bond']['status']);

@@ -1,167 +1,95 @@
 @php
-    $readOnlyDnd = true;
-    $sectionPanelVariant = 'dossier';
-    $steps = $dndSupportingData['steps'];
-    $initialCompletedCount = $dndSupportingData['initialCompletedCount'];
-    $initialCompletion = $dndSupportingData['initialCompletion'];
-    $companies = $dndSupportingData['companies'];
-    $distributors = $dndSupportingData['distributors'];
-    $companyDocumentsByCompany = $dndSupportingData['companyDocumentsByCompany'];
-    $initialFiles = $dndSupportingData['initialFiles'];
-    $dealerApplicationId = $dndSupportingData['dealerApplicationId'];
-    $formState = $dndSupportingData['formState'];
-    $statusDates = $dndSupportingData['statusDates'];
-    $todayDate = $dndSupportingData['todayDate'];
-    $facilityClassificationOptions = $dndSupportingData['facilityClassificationOptions'];
-    $facilityTypeOptions = $dndSupportingData['facilityTypeOptions'];
-    $regionOptions = $dndSupportingData['regionOptions'];
-    $projectTypeOptions = $dndSupportingData['projectTypeOptions'];
-    $ocularInspectionCompleted = $dndSupportingData['ocularInspectionCompleted'];
-    $architecturalApprovalOptions = $dndSupportingData['architecturalApprovalOptions'];
-    $engineeringDisciplines = $dndSupportingData['engineeringDisciplines'];
-
-    $alpineConfig = [
-        'readOnlyDnd' => true,
-        'isNewEntry' => false,
-        'initialActiveId' => 'documents',
-        'initialOpenSections' => ['documents' => true],
-        'steps' => $steps,
-        'companies' => $companies,
-        'distributors' => $distributors,
-        'companyDocumentsByCompany' => $companyDocumentsByCompany,
-        'initialFiles' => $initialFiles,
-        'dealerApplicationId' => $dealerApplicationId,
-        'storeUrl' => '',
-        'companyStoreUrl' => '',
-        'cancelUrl' => route('permits-licenses.dealer-compliance.index'),
-        'initial' => $formState,
-        'statusDates' => $statusDates,
-        'todayDate' => $todayDate,
-        'timezone' => config('compliance.sla.timezone', 'Asia/Manila'),
-        'hasServerErrors' => false,
-        'serverErrors' => [
-            'company_name' => '',
-            'dealer_name' => '',
-            'proposed_location' => '',
-            'facility_classification' => '',
-            'facility_type' => '',
-        ],
-        'flashStatus' => null,
-    ];
+    $uploadErrors = $errors->getBag('uploadSupportingDocuments');
+    $canUpload = $site->company?->is_active;
 @endphp
 
-<div
-    class="dd-entry-page grid w-full min-w-0 !m-0 !max-w-none !p-0 gap-4"
-    x-data="dealerDevelopmentEntry(@js($alpineConfig))"
->
-    <x-ui.sticky-stepper
-        class="permit-stepper"
-        heading="Dealer Development Requirements"
-        :show-percentage="true"
-        :steps="$steps"
-        :initial-completion="$initialCompletion"
-        :initial-completed-count="$initialCompletedCount"
-        initial-active-id="documents"
-        aria-label="DND Documents sections"
-    />
+<x-ui.panel variant="dossier" title="Required documents for DND">
+    <x-slot:icon>
+        <x-icons.file-text width="18" height="18" />
+    </x-slot:icon>
 
-    <div class="dd-sections">
-        {{-- Section 1: Dealer Information (Read-only DND Record) --}}
-        <x-ui.panel variant="dossier"
-            id="section-dealer-information"
-            data-dd-section="dealer-information"
-            disclosure="dealer-information"
-            :initially-open="false"
-            class="dd-section-anchor dd-section-panel"
-            x-bind:class="sectionPanelClasses('dealer-information')"
-            title="Dealer Information"
-            title-id="dealer-information-heading"
-        >
-            <x-slot:icon>
-                <x-icons.building-2 width="18" height="18" />
-            </x-slot:icon>
+    @if ($uploadErrors->any())
+        <x-ui.alert variant="error" title="Upload could not be completed" :messages="$uploadErrors->all()" class="mb-3" />
+    @endif
 
-            <x-slot:actions>
-                @include('dnd.dealer-development.partials.section-status', ['complete' => 'isDealerInfoComplete', 'started' => 'hasDealerInfoActivity'])
-            </x-slot:actions>
+    @unless ($canUpload)
+        <p class="mb-3 text-sm text-[var(--ui-ink-muted)]">
+            {{ $site->company ? 'This company is archived.' : 'A company must be assigned before you can upload documents.' }}
+        </p>
+    @endunless
 
-            <div class="dd-form-grid">
-                <div class="ui-field ui-field-full">
-                    <label for="ro_company_name" class="ui-field-label">Company Name</label>
-                    <x-ui.input
-                        id="ro_company_name"
-                        type="text"
-                        :value="$formState['company_name']"
-                        disabled
-                    />
-                </div>
+    <form id="supporting-other-docs-upload" method="POST" action="{{ route('permits-licenses.sites.supporting-documents.store', $site) }}"
+        enctype="multipart/form-data" class="grid gap-4" x-data="{ picked: {} }">
+        @csrf
 
-                <div class="ui-field">
-                    <label for="ro_dealer_name" class="ui-field-label">Proposed Dealer Name</label>
-                    <x-ui.input
-                        id="ro_dealer_name"
-                        type="text"
-                        :value="$formState['dealer_name']"
-                        disabled
-                    />
-                </div>
+        <ul class="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            @foreach ($supportingCorporateDocs as $document)
+                @php
+                    $inputId = 'supporting_corp_'.$document['key'];
+                    $fileModel = 'picked.'.$document['key'];
+                @endphp
+                <li class="grid min-w-0 content-start gap-3 rounded-lg border border-[var(--ui-border)] p-3">
+                    <div class="flex flex-wrap items-start justify-between gap-2">
+                        <h3 class="text-sm font-semibold">{{ $document['label'] }}</h3>
+                        <x-ui.badge :variant="$document['available'] ? 'resolved' : 'pending'" size="sm">
+                            {{ $document['available'] ? 'On File · v'.$document['version'] : 'Pending' }}
+                        </x-ui.badge>
+                    </div>
 
-                <div class="ui-field">
-                    <label for="ro_proposed_location" class="ui-field-label">Proposed Location</label>
-                    <x-ui.input
-                        id="ro_proposed_location"
-                        type="text"
-                        :value="$formState['proposed_location']"
-                        disabled
-                    />
-                </div>
+                    @if ($document['available'])
+                        <div class="grid gap-1 rounded-md bg-[var(--ui-surface-subtle)] px-2.5 py-2 text-xs">
+                            <p class="break-words font-medium">{{ $document['file_name'] }}</p>
+                            <div class="flex flex-wrap items-center gap-3">
+                                <button type="button" class="dd-inline-action-link"
+                                    aria-label="Preview {{ $document['label'] }}"
+                                    @click="$dispatch('company-document-preview', @js([
+                                        'title' => $document['label'].' — '.$site->company?->legal_name,
+                                        'file_name' => $document['file_name'],
+                                        'preview_url' => $document['preview_url'],
+                                        'download_url' => $document['download_url'],
+                                    ]))">
+                                    Preview
+                                </button>
+                                <a class="dd-inline-action-link" href="{{ $document['download_url'] }}" aria-label="Download {{ $document['label'] }}">
+                                    Download
+                                </a>
+                            </div>
+                        </div>
+                    @endif
 
-                <div class="ui-field">
-                    <label for="ro_facility_classification" class="ui-field-label">Facility Classification</label>
-                    <x-ui.select id="ro_facility_classification" disabled>
-                        <option value="">Not recorded</option>
-                        @foreach ($facilityClassificationOptions as $value => $label)
-                            <option value="{{ $value }}" @selected($formState['facility_classification'] === $value)>
-                                {{ $label }}
-                            </option>
-                        @endforeach
-                    </x-ui.select>
-                </div>
+                    @if ($canUpload)
+                        <x-ui.file-dropzone
+                            :id="$inputId"
+                            :name="'files['.$document['key'].']'"
+                            :title="($document['available'] ? 'Replace ' : 'Upload ').$document['label']"
+                            :model="$fileModel"
+                            accept=".pdf,.jpg,.jpeg,.png"
+                            formats="PDF, JPG or PNG up to 10 MB"
+                            :full="false"
+                            :compact="true"
+                            :preview="false"
+                            :on-change="$fileModel.' = $event.target.files[0]?.name ?? \'\';'"
+                            :on-remove="$fileModel.' = \'\'; document.getElementById('.\Illuminate\Support\Js::from($inputId).').value = \'\';'"
+                        >
+                            <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
+                        </x-ui.file-dropzone>
+                    @endif
+                </li>
+            @endforeach
+        </ul>
 
-                <div class="ui-field">
-                    <label for="ro_facility_type" class="ui-field-label">Facility Type</label>
-                    <x-ui.select id="ro_facility_type" disabled>
-                        <option value="">Not recorded</option>
-                        @foreach ($facilityTypeOptions as $value => $label)
-                            <option value="{{ $value }}" @selected($formState['facility_type'] === $value)>
-                                {{ $label }}
-                            </option>
-                        @endforeach
-                    </x-ui.select>
-                </div>
+        @if ($canUpload)
+            <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ui-divider)] pt-3">
+                <p class="text-left text-xs text-[var(--ui-ink-muted)]">
+                    Note: <em>Upload only documents for {{ $site->company->legal_name }}.</em>
+                </p>
+                <x-ui.button type="submit" variant="primary" size="sm" x-bind:disabled="!Object.values(picked).some(Boolean)">
+                    <x-slot:icon><x-icons.upload width="14" height="14" /></x-slot:icon>
+                    Upload Selected Documents
+                </x-ui.button>
             </div>
-        </x-ui.panel>
-
-        {{-- Section 2: Documents (Auto-opened; Part D Other Documents has 3-file upload for Permits & Licenses) --}}
-        @include('dnd.dealer-development.partials.documents-section', [
-            'readOnlyDnd' => true,
-            'supportingCorporateDocs' => $supportingCorporateDocs,
-            'lackingSupportingDocKeys' => $lackingSupportingDocKeys,
-            'site' => $site,
-        ])
-
-        {{-- Section 3: Lease Details (Read-only DND Record) --}}
-        @include('dnd.dealer-development.partials.lease-details-section', [
-            'readOnlyDnd' => true,
-        ])
-
-        {{-- Section 4: Project Plan (Read-only DND Record) --}}
-        @include('dnd.dealer-development.partials.project-plan-section', [
-            'readOnlyDnd' => true,
-        ])
-    </div>
-
-    <x-ui.file-preview-dialog />
-</div>
+        @endif
+    </form>
+</x-ui.panel>
 
 @include('permits-licenses.corporate-documents.preview')

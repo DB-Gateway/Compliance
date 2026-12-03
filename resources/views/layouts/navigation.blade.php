@@ -35,7 +35,7 @@
             @php
                 $dealerDevActive = request()->routeIs('dnd.dealer-development.*');
             @endphp
-            <span class="gateway-menu-label">DND</span>
+           
 
             <a
                 class="gateway-menu-link {{ $dealerDevActive ? 'is-active' : '' }}"
@@ -51,7 +51,7 @@
             @php
                 $birSupportingActive = request()->routeIs('bir.supporting-documents.*');
             @endphp
-            <span class="gateway-menu-label">BIR</span>
+            
 
             <a
                 class="gateway-menu-link {{ $birSupportingActive ? 'is-active' : '' }}"
@@ -68,7 +68,7 @@
                 $ltoApplicationActive = request()->routeIs('sales-support.applications.*');
                 $ltoRenewalActive = request()->routeIs('sales-support.renewals.*');
             @endphp
-            <span class="gateway-menu-label">SALES SUPPORT</span>
+          
 
             <a class="gateway-menu-link {{ $ltoApplicationActive ? 'is-active' : '' }}"
                 href="{{ route('sales-support.applications.index') }}"
@@ -90,7 +90,7 @@
                 $dealerComplianceActive = request()->routeIs('permits-licenses.dealer-compliance.*', 'permits-licenses.sites.*');
                 $renewalsActive = request()->routeIs('permits-licenses.renewals.*');
             @endphp
-            <span class="gateway-menu-label">PERMITS &amp; LICENSES</span>
+         
 
             <a
                 class="gateway-menu-link {{ $dealerComplianceActive ? 'is-active' : '' }}"
@@ -112,7 +112,7 @@
 
         @endif
 
-        @if (config('compliance.features.permits_licenses', true) && $user->hasRole(\App\Models\User::ROLE_DND, \App\Models\User::ROLE_PERMITS_LICENSES, \App\Models\User::ROLE_SYSTEM_ADMIN))
+        @if (config('compliance.features.permits_licenses', true) && $user->hasRole(\App\Models\User::ROLE_PERMITS_LICENSES, \App\Models\User::ROLE_SYSTEM_ADMIN))
             @php
                 $companyDocsActive = request()->routeIs('permits-licenses.company-documents.*', 'permits-licenses.corporate-documents.*');
             @endphp
@@ -126,7 +126,13 @@
             </a>
         @endif
 
-        <span class="gateway-menu-label">ACCOUNT</span>
+       
+
+        @if ($user->isSystemAdministrator())
+            <button type="button" class="gateway-menu-link" data-dialog-open="verify-reset" aria-haspopup="dialog">
+                <span class="gateway-menu-icon"><x-icons.database-backup /></span><span>Reset Data</span>
+            </button>
+        @endif
 
         <a class="gateway-menu-link {{ request()->routeIs('notifications.*') ? 'is-active' : '' }}" href="{{ route('notifications.index') }}">
             <span class="gateway-menu-icon"><x-icons.bell /></span><span>Notifications</span>

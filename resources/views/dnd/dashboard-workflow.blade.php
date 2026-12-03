@@ -94,12 +94,9 @@
             <x-slot:empty>No activity matches these filters. <a class="ui-table-ref" href="{{ $activityUrl('all') }}">Show all activity</a></x-slot:empty>
         @endif
     </x-ui.table>
-    <div class="flex flex-wrap items-center gap-3">
-        @if ($isBirDashboard)
+    @if ($isBirDashboard)
+        <div class="flex flex-wrap items-center gap-3">
             <x-ui.button :href="route('bir.supporting-documents.index')">View DND Documents</x-ui.button>
-        @else
-            <x-ui.button :href="route('dnd.dealer-development.create')">{{ $hasDealerDraft ? 'Resume Draft' : 'Create New Dealer' }}</x-ui.button>
-            <x-ui.button :href="route('dnd.dealer-development.index')" variant="secondary">View Dealer Entries</x-ui.button>
-        @endif
-    </div>
+        </div>
+    @endif
 </div>

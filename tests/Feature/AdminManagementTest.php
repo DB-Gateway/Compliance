@@ -133,14 +133,39 @@ class AdminManagementTest extends TestCase
             'module' => 'User Management',
             'description' => 'Updated account status.',
         ]);
-        Storage::disk('local')->put('compliance-evidence/sample.txt', 'retained evidence');
+        $this->seed(\Database\Seeders\CompanyDocumentRosterSeeder::class);
+        $company = \App\Models\Company::firstOrFail();
+        $folder = "compliance-evidence/corporate-documents/company-{$company->id}/gis";
+        $path = $folder.'/example.pdf';
+        Storage::disk('local')->put($path, 'operational evidence');
+        $company->corporateDocuments()->create([
+            'document_type' => 'gis', 'document_label' => 'GIS', 'file_path' => $path,
+            'original_file_name' => 'example.pdf', 'file_sha256' => hash('sha256', 'operational evidence'),
+        ]);
+        $this->actingAs($dnd)->postJson(route('dnd.dealer-development.store'), [
+            'submit_action' => 'progress', 'dealer_name' => 'Test dealer', 'company_id' => (string) $company->id,
+        ])->assertOk();
+        Storage::disk('local')->put('dnd-sites/1/proposal.pdf', 'proposal');
+        $permitPath = 'compliance-evidence/site-permits/test/permit.pdf';
+        DB::table('site_permits')->insert([
+            'site_id' => DB::table('sites')->sole()->id, 'permit_type' => 'dti_permit',
+            'file_path' => $permitPath, 'original_file_name' => 'permit.pdf', 'file_sha256' => hash('sha256', 'permit'),
+        ]);
+        Storage::disk('local')->put($permitPath, 'permit');
         Storage::disk('public')->put('compliance-attachments/sample.txt', 'disposable attachment');
         Storage::disk('public')->put('profile-photos/sample.txt', 'retained profile photo');
         Cache::put('unrelated-cache-item', 'preserved', 60);
 
-        $this->actingAs($admin)->post(route('admin.database.reset'), [
-            'password' => 'password',
-        ])->assertRedirect(route('admin.dashboard'))
+        $this->actingAs($admin)->get(route('admin.dashboard'))->assertOk()
+            ->assertSee('data-dialog-open="verify-reset"', false)->assertSee('Reset Data')
+            ->assertSeeInOrder(['Permanent data loss', 'id="reset-password"'], false);
+        $this->post(route('admin.database.reset'), ['password' => 'password'])->assertSessionHasErrors('reset_password');
+        $this->post(route('admin.database.verify'), ['password' => 'incorrect'])->assertSessionHasErrors('reset_password');
+        $this->post(route('admin.database.verify'), ['password' => 'password'])->assertSessionHas('reset_confirmation');
+        Storage::disk('public')->assertExists('compliance-attachments/sample.txt');
+        $this->get(route('admin.dashboard'))->assertOk()->assertSee('Confirm Reset');
+        $token = session('verified_reset.token');
+        $this->post(route('admin.database.reset'), ['confirmation' => $token])->assertRedirect(route('admin.dashboard'))
             ->assertSessionHas('success');
 
         $this->assertDatabaseHas('users', ['id' => $admin->id]);
@@ -149,7 +174,17 @@ class AdminManagementTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['id' => $entry->id, 'action' => 'user_updated']);
         $this->assertDatabaseHas('audit_logs', ['action' => 'database_reset']);
         $this->assertSame('preserved', Cache::get('unrelated-cache-item'));
-        Storage::disk('local')->assertExists('compliance-evidence/sample.txt');
+        Storage::disk('local')->assertMissing([$path, $permitPath, 'dnd-sites/1/proposal.pdf']);
+        $this->assertTrue(Storage::disk('local')->directoryExists($folder));
+        foreach (['sites', 'dealer_applications', 'site_permits', 'corporate_documents', 'site_project_plans', 'site_leases'] as $table) {
+            $this->assertDatabaseCount($table, 0);
+        }
+        $folders = app(\App\Services\PermitsLicenses\CompanyDocumentDirectory::class)->folders();
+        $this->assertCount(5, $folders);
+        foreach ($folders as $companyFolder) {
+            $this->assertSame([], $companyFolder['files']);
+            $this->assertSame(array_keys(\App\Services\PermitsLicenses\CompanyDocumentDirectory::CATEGORIES), array_column($companyFolder['categories'], 'key'));
+        }
         Storage::disk('public')->assertMissing('compliance-attachments/sample.txt');
         Storage::disk('public')->assertExists('profile-photos/sample.txt');
     }
@@ -175,9 +210,7 @@ class AdminManagementTest extends TestCase
         Storage::disk('local')->put($evidence, 'issued permit');
         Storage::disk('local')->put($manifest, json_encode(['public' => [], 'local' => [$path, $evidence]], JSON_THROW_ON_ERROR));
 
-        $this->actingAs($admin)->post(route('admin.database.reset'), ['password' => 'password'])
-            ->assertRedirect(route('admin.dashboard'))
-            ->assertSessionHas('success');
+        $this->assertTrue(app(\App\Services\DatabaseResetService::class)->retryCleanup($resetId));
 
         $this->assertDatabaseCount('audit_logs', 1);
         Storage::disk('local')->assertMissing([$path, $manifest]);

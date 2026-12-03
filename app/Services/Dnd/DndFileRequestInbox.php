@@ -65,7 +65,7 @@ final class DndFileRequestInbox
                     'message' => $isBir ? "DND needs it for {$company->legal_name} ({$site->operating_name})." : $company->legal_name.' — '.implode(', ', $missing).'.',
                     'action_url' => $isBir
                         ? route('bir.supporting-documents.show', $entry).'#supporting-other-docs-upload'
-                        : route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']),
+                        : route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']).'#supporting-other-docs-upload',
                 ];
                 $item = $previous->pull($entry->id);
                 if (! $item) {

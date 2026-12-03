@@ -1,8 +1,8 @@
 <div class="mt-4 grid gap-4">
     <div id="bp-start-controls">
     @if ($evaluation['ready_for_business_permit'])
-        <details class="border-t border-[var(--ui-divider)] pt-4" @if ($startBpErrors->any()) open @endif>
-            <summary class="cursor-pointer font-semibold">Start an application before issuance</summary>
+        <div class="border-t border-[var(--ui-divider)] pt-4">
+            <h3 class="font-semibold">Start an application before issuance</h3>
             <form method="POST" action="{{ route('permits-licenses.sites.business-permits.store', $site) }}" class="mt-3 grid gap-4 sm:grid-cols-3 items-end">
                 @csrf
                 <x-ui.field label="Application Type" for="bp_application_type" required>
@@ -23,7 +23,7 @@
                     </x-ui.button>
                 </div>
             </form>
-        </details>
+        </div>
     @endif
 
     </div>
@@ -276,14 +276,14 @@
                         </h4>
                         <div class="space-y-2">
                             @foreach ($application->submissions as $sub)
-                                <details class="rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-3 text-xs">
-                                    <summary class="cursor-pointer font-semibold text-[var(--ui-ink-strong)]">
+                                <div class="rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-3 text-xs">
+                                    <h5 class="font-semibold text-[var(--ui-ink-strong)]">
                                         Submission #{{ $sub->submission_number }} · {{ $sub->submitted_at->timezone('Asia/Manila')->format('M d, Y g:i A') }}
                                         by {{ $sub->submitter?->name ?? 'System' }}
                                         @if ($sub->lgu_reference_number)
                                             · LGU Ref: {{ $sub->lgu_reference_number }}
                                         @endif
-                                    </summary>
+                                    </h5>
 
                                     <div class="mt-2 space-y-2 border-t border-[var(--ui-divider)] pt-2">
                                         @if ($sub->submission_notes)
@@ -312,7 +312,7 @@
                                             @endforeach
                                         </ul>
                                     </div>
-                                </details>
+                                </div>
                             @endforeach
                         </div>
                     </div>

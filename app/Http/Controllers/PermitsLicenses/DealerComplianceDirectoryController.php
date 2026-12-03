@@ -32,7 +32,7 @@ class DealerComplianceDirectoryController extends Controller
             $siteBrands = collect($site->branch?->brands)->pluck('name')->push($site->branch?->brand)->filter()->unique();
             $brands = $brands->merge($siteBrands);
             $searchText = implode(' ', [$site->operating_name, $site->reference_code, $site->dealerApplication->reference_code,
-                $site->company->legal_name, $site->city, $siteBrands->implode(' ')]);
+                $site->company?->legal_name ?? 'Company not yet selected', $site->city, $siteBrands->implode(' ')]);
             if (($filters['search'] !== '' && ! Str::contains($searchText, $filters['search'], ignoreCase: true))
                 || ($filters['company'] !== '' && (string) $site->company_id !== $filters['company'])
                 || ($filters['brand'] !== '' && ! $siteBrands->contains($filters['brand']))

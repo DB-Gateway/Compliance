@@ -7,6 +7,7 @@
     'heading' => null,
     'showPercentage' => false,
     'alpineControlled' => true,
+    'interactive' => true,
     'showIncompleteChecklist' => false,
     'showOptionalStatus' => false,
 ])
@@ -16,6 +17,8 @@
     $statusLabels = ['optional' => 'Not applicable', 'active' => 'In progress', 'pending' => 'Pending', 'completed' => 'Completed', 'incomplete' => 'Needs attention'];
     $resolvedActiveId = $initialActiveId ?? ($steps[0]['id'] ?? null);
     $activeLabel = $steps[0]['label'] ?? '';
+    $stepperTag = $interactive ? 'nav' : 'div';
+    $stepTag = $interactive ? 'a' : 'span';
 
     foreach ($steps as $s) {
         if (($s['id'] ?? null) === $resolvedActiveId) {
@@ -27,14 +30,17 @@
 
 <div
     {{ $attributes->merge(['class' => 'ui-sticky-stepper-wrap']) }}
-    @if ($alpineControlled)
+    @if ($alpineControlled && $interactive)
         x-ref="stickyStepperWrap"
     @endif
 >
-    <nav
+    <{{ $stepperTag }}
         class="ui-sticky-stepper"
         aria-label="{{ $ariaLabel }}"
-        @if ($alpineControlled)
+        @unless ($interactive)
+            role="group"
+        @endunless
+        @if ($alpineControlled && $interactive)
             x-ref="stickyStepperNav"
             :class="{ 'is-stuck': isStepperStuck }"
         @endif
@@ -45,8 +51,10 @@
                     <h2 class="ui-panel-title">{{ $heading }}</h2>
                 @endif
                 <div class="ui-sticky-stepper-meta">
-                <span @if ($alpineControlled) x-text="activeStepLabel" @endif>{{ $activeLabel }}</span>
-                <span class="ui-sticky-stepper-meta-sep" aria-hidden="true">·</span>
+                @if ($interactive)
+                    <span @if ($alpineControlled) x-text="activeStepLabel" @endif>{{ $activeLabel }}</span>
+                    <span class="ui-sticky-stepper-meta-sep" aria-hidden="true">·</span>
+                @endif
                 <span>
                     <span @if ($alpineControlled) x-text="completedCount" @endif>{{ $initialCompletedCount }}</span>
                     of {{ $totalSteps }} available sections completed
@@ -97,16 +105,20 @@
                     }
                 @endphp
                 <li class="ui-sticky-stepper-item">
-                    <a
-                        href="#{{ $stepAnchor }}"
+                    <{{ $stepTag }}
                         class="ui-sticky-stepper-btn is-{{ $initialStatus }}"
-                        data-step-trigger="{{ $stepId }}"
-                        @if ($stepId === $resolvedActiveId) aria-current="step" @endif
+                        @if ($interactive)
+                            href="#{{ $stepAnchor }}"
+                            data-step-trigger="{{ $stepId }}"
+                            @if ($stepId === $resolvedActiveId) aria-current="step" @endif
+                        @endif
                         @if ($alpineControlled)
-                            @click.prevent="navigateToStep('{{ $stepId }}')"
-                            :aria-current="activeStepId === '{{ $stepId }}' ? 'step' : null"
                             :class="stepButtonClasses('{{ $stepId }}')"
-                            @if ($showIncompleteChecklist)
+                            @if ($interactive)
+                                @click.prevent="navigateToStep('{{ $stepId }}')"
+                                :aria-current="activeStepId === '{{ $stepId }}' ? 'step' : null"
+                            @endif
+                            @if ($interactive && $showIncompleteChecklist)
                                 @mouseenter="showIncompleteChecklist('{{ $stepId }}', $el)"
                                 @mouseleave="scheduleHideIncompleteChecklist()"
                                 @focus="showIncompleteChecklist('{{ $stepId }}', $el)"
@@ -150,7 +162,7 @@
                         <span class="sr-only"
                             @if ($alpineControlled) x-text="(@js($statusLabels))[getStepStatus('{{ $stepId }}')]" @endif
                         >{{ $statusLabels[$initialStatus] ?? '' }}</span>
-                    </a>
+                    </{{ $stepTag }}>
 
                     @if (! $loop->last)
                         <span
@@ -165,7 +177,7 @@
             @endforeach
         </ol>
 
-        @if ($alpineControlled && $showIncompleteChecklist)
+        @if ($interactive && $alpineControlled && $showIncompleteChecklist)
             <div
                 class="ui-sticky-stepper-popover"
                 role="region"
@@ -203,5 +215,5 @@
                 </ul>
             </div>
         @endif
-    </nav>
+    </{{ $stepperTag }}>
 </div>

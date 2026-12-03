@@ -33,46 +33,10 @@ test('SOA rows total the paid and outstanding amounts including partial payments
     assert.deepEqual(entry.soaTotals, { paid: 501000.01, outstanding: 2998999.99 });
 });
 
-test('section navigation scrolls below the sticky stepper before opening the panel', async (context) => {
-    const entry = newEntry();
-    const previousWindow = globalThis.window;
-    const previousFrame = globalThis.requestAnimationFrame;
-    const frames = [];
-    globalThis.requestAnimationFrame = callback => frames.push(callback);
-    globalThis.window = {
-        matchMedia: () => ({ matches: false }), scrollY: 10, innerHeight: 800,
-        scrollTo: context.mock.fn(() => assert.equal(entry.openSections.documents, false)),
-    };
-    context.after(() => { globalThis.window = previousWindow; globalThis.requestAnimationFrame = previousFrame; });
-    const transition = Promise.withResolvers();
-    const panel = { getBoundingClientRect: () => ({ top: 400 }), querySelector: () => null };
-    entry.$nextTick = () => Promise.resolve();
-    entry.$root = {
-        style: {}, getBoundingClientRect: () => ({ top: 0 }),
-        querySelectorAll: () => [{ getAnimations: () => [{ finished: transition.promise }] }],
-    };
-    entry.$refs = { stickyStepperWrap: { getBoundingClientRect: () => ({ height: 184 }) } };
-    entry.openSections = { documents: false };
-
-    const alignment = entry.alignSectionBelowStepper(panel, 'documents');
-    await Promise.resolve();
-    assert.equal(frames.length, 0);
-    transition.resolve();
-    await new Promise(resolve => setImmediate(resolve));
-    frames.shift()(performance.now() + 100);
-    assert.equal(entry.openSections.documents, false);
-    frames.shift()(performance.now() + 301);
-    await alignment;
-    assert.deepEqual(window.scrollTo.mock.calls.at(-1).arguments, [{ behavior: 'instant', top: 218 }]);
-    assert.equal(entry.openSections.documents, true);
-    assert.equal(entry.$root.style.minHeight, '');
-});
-
 test('Save and Continue confirms saved progress without closing or navigating away from the current panel', async (context) => {
     const entry = newEntry();
     entry.activeStepId = 'documents';
     entry.openSections = { documents: true };
-    entry.documents.business_plan.status = 'submitted';
     entry.remarks = 'Follow up with the dealer.';
     entry.storeUrl = '/dealer/123';
     entry.isDirty = true;
@@ -81,8 +45,9 @@ test('Save and Continue confirms saved progress without closing or navigating aw
     context.mock.method(globalThis, 'fetch', async (url, options) => {
         assert.equal(url, '/dealer/123');
         const payload = JSON.parse(options.body.get('payload'));
+        assert.equal(payload.submit_action, 'progress');
         assert.equal(payload.section, 'documents');
-        assert.equal(payload.documents.business_plan.status, 'submitted');
+        assert.equal(payload.documents.business_plan.status, '');
         assert.equal(payload.remarks, 'Follow up with the dealer.');
         return Response.json({
             ok: true,
@@ -100,6 +65,41 @@ test('Save and Continue confirms saved progress without closing or navigating aw
     assert.equal(entry.savedAt, '10:00 AM');
     assert.equal(entry.isDirty, false);
     assert.deepEqual(entry.showToast.mock.calls[0].arguments, ['Section Saved', 'Documents saved.', 'success']);
+});
+
+test('Save and Continue navigates to the next section while keeping the completed section open', async (context) => {
+    const entry = newEntry();
+    entry.steps = [
+        { id: 'dealer-information', anchor: 'section-dealer-information' },
+        { id: 'documents', anchor: 'section-documents' },
+    ];
+    entry.activeStepId = 'dealer-information';
+    entry.openSections = { 'dealer-information': true };
+    entry.companyId = '1';
+    entry.companyName = 'Gateway Motors Corp.';
+    entry.dealerName = 'Gateway Quezon Ave';
+    entry.proposedLocation = 'Quezon Ave';
+    entry.facilityClassification = '4s';
+    entry.facilityType = 'Main Dealership';
+    entry.remarks = 'Ready for documents.';
+    entry.storeUrl = '/dealer/123';
+    entry.isDirty = true;
+
+    context.mock.method(entry, 'navigateToStep', () => {});
+    context.mock.method(entry, 'showToast', () => {});
+    context.mock.method(globalThis, 'fetch', async () => Response.json({
+        ok: true,
+        message: 'Dealer Information saved.',
+        saved_at: '10:05 AM',
+        dealer_information_completed: true,
+        next_section: 'documents',
+    }));
+
+    await entry.submitSection('continue', 'dealer-information');
+    assert.equal(entry.openSections['dealer-information'], true);
+    assert.deepEqual(entry.navigateToStep.mock.calls[0].arguments, ['documents']);
+    assert.equal(entry.isSubmitting, false);
+    assert.deepEqual(entry.showToast.mock.calls[0].arguments, ['Section Saved', 'Dealer Information saved.', 'success']);
 });
 
 test('progress saves before the confirmation and completion uses the saved entry', async (context) => {
@@ -315,4 +315,26 @@ test('attaching an executed Dealer Agreement selects Signed & notarized', () => 
     } finally {
         entry.revokeUploadedFile(input.id);
     }
+});
+
+test('filteredCompanies matches company names without matching addresses', () => {
+    const entry = newEntry();
+    entry.companies = [
+        {
+            id: '1',
+            name: 'Gateway Fairview Motors Corp.',
+            address: 'Neopolitan Business Center Blk 4 Lot 4, Regalado Avenue, Lagro, Novaliches, Quezon City',
+        },
+        {
+            id: '2',
+            name: 'Autowelt Inc.',
+            address: '',
+        },
+    ];
+
+    entry.companyQuery = 'Fairview';
+    assert.deepEqual(entry.filteredCompanies.map(company => company.id), ['1']);
+
+    entry.companyQuery = 'Neopolitan';
+    assert.deepEqual(entry.filteredCompanies, []);
 });

@@ -30,6 +30,22 @@ class DealerDevelopmentCreateTest extends TestCase
         $page->assertDontSee('AFS_2025_v1.0_BIR_Stamped.pdf');
     }
 
+    public function test_company_dropdown_displays_company_names_without_addresses(): void
+    {
+        Company::create([
+            'legal_name' => 'Gateway Fairview Motors Corp.',
+            'legal_address' => 'Neopolitan Business Center Blk 4 Lot 4, Regalado Avenue, Lagro, Novaliches, Quezon City',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs(User::factory()->dnd()->create())
+            ->get(route('dnd.dealer-development.create'))
+            ->assertOk()
+            ->assertSee('x-text="company.name"', false)
+            ->assertDontSee('x-text="company.address"', false)
+            ->assertDontSee('ui-combobox-option-sub', false);
+    }
+
     private function createCompany(string $name = 'Gateway North Luzon Automotive Corp.'): Company
     {
         return Company::create([
@@ -49,6 +65,28 @@ class DealerDevelopmentCreateTest extends TestCase
             'company_name' => $company->legal_name,
             'dealer_name' => $dealerName,
         ];
+    }
+
+    public function test_progress_can_begin_with_a_file_and_resume_in_another_section_before_identification(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(User::factory()->dnd()->create());
+        $saved = $this->post(route('dnd.dealer-development.store'), [
+            'payload' => json_encode(['submit_action' => 'progress', 'section' => 'project-plan-billing',
+                'project_plan' => ['building_permit_file' => 'permit.pdf']]),
+            'files' => ['pp_building_permit_file_input' => UploadedFile::fake()->createWithContent('permit.pdf', "%PDF-1.4\npermit\n%%EOF")],
+        ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('ready_to_complete', false);
+        $this->postJson($saved->json('update_url'), ['submit_action' => 'progress', 'section' => 'lease-details',
+            'lease' => ['city' => 'Lipa']])->assertOk()->assertJsonPath('lease_details_completed', false);
+        $state = $this->get($saved->json('edit_url'))->assertOk()->viewData('formState');
+        $this->assertSame('', $state['company_id']);
+        $this->assertSame('', $state['facility_type']);
+        $this->assertSame('', $state['facility_classification']);
+        $this->assertSame('permit.pdf', $state['project_plan']['building_permit_file']);
+        $this->assertSame('Lipa', $state['lease']['city']);
+        $this->postJson($saved->json('update_url'), $this->identityPayload($this->createCompany())
+            + ['submit_action' => 'progress'])->assertOk()->assertJsonPath('dealer_information_completed', false);
+        $this->assertSame(1, DealerApplication::count());
     }
 
     public function test_progress_billing_saves_payments_and_both_documents_with_each_statement(): void
@@ -151,15 +189,15 @@ class DealerDevelopmentCreateTest extends TestCase
         ], ['Accept' => 'application/json']);
     }
 
-    public function test_only_new_dealers_start_with_dealer_information_expanded(): void
+    public function test_create_dealer_starts_with_all_sections_expanded_for_new_and_existing_drafts(): void
     {
         $this->actingAs(User::factory()->dnd()->create());
         foreach ([[], ['dealer_name' => 'Existing draft']] as $draft) {
             $page = $this->withSession(['dnd_dealer_development_draft' => $draft])
                 ->get(route('dnd.dealer-development.create'))->assertOk();
             foreach (['dealer-information', 'documents', 'lease-details', 'project-plan-billing'] as $section) {
-                $expanded = $draft === [] && $section === 'dealer-information' ? 'true' : 'false';
-                $page->assertSee('aria-controls="'.$section.'-content" aria-expanded="'.$expanded.'"', false);
+                $page->assertSee('data-dd-section="'.$section.'"', false)
+                    ->assertDontSee('aria-controls="'.$section.'-content"', false);
             }
         }
     }
@@ -209,8 +247,8 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSeeInOrder([
                 'Company Name',
                 'Register New Company',
-                'Proposed Dealer Name',
-                'Proposed Location',
+                'Dealer Name',
+                'Location',
                 'Facility Classification',
                 'Facility Type',
                 '<label for="remarks" class="ui-field-label">',
@@ -1258,18 +1296,18 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertRedirect(route('login'));
     }
 
-    public function test_dnd_user_can_view_dealer_development_main_page_with_filters_table_and_create_button(): void
+    public function test_dnd_user_can_view_dealer_development_main_page_with_filters_and_table(): void
     {
         $dnd = User::factory()->dnd()->create();
 
-        $this->actingAs($dnd)
+        $response = $this->actingAs($dnd)
             ->get(route('dnd.dealer-development.index'))
             ->assertOk()
             ->assertSee('<h1 class="gateway-topbar-title">Dealer Development</h1>', false)
             ->assertDontSee('aria-label="Breadcrumb"', false)
             ->assertDontSee('Monitor existing dealer development records, track section progress, and initiate new dealership entries.')
-            ->assertSee('Create New Dealer')
-            ->assertSee(route('dnd.dealer-development.create'))
+            ->assertSeeInOrder(['Dealer Development Entries', 'Create New Dealer', 'No dealer development records'])
+            ->assertSee('href="'.route('dnd.dealer-development.create').'"', false)
             ->assertSee('Filters')
             ->assertSee('Search Dealers')
             ->assertSee('All companies')
@@ -1278,6 +1316,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSee('Dealer Development Entries')
             ->assertDontSee('Gateway MG Otis Manila')
             ->assertSee('No dealer development records');
+        $this->assertSame(1, substr_count($response->getContent(), '<span>Create New Dealer</span>'));
     }
 
     public function test_dealer_development_main_page_filters_by_search_company_stage_and_status(): void

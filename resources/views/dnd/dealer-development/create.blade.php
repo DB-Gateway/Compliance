@@ -5,7 +5,6 @@
     $alpineConfig = [
         'isNewEntry' => $isNewEntry,
         'initialActiveId' => $initialActiveId,
-        'initialOpenSections' => $openDocuments ? ['documents' => true] : null,
         'steps' => $steps,
         'companies' => $companies,
         'distributors' => $distributors,
@@ -39,7 +38,8 @@
     <div
         class="dd-entry-page dd-dealer-form"
         x-data="dealerDevelopmentEntry(@js($alpineConfig))"
-        @click.window.capture="handleDealerPanelClick($event)"
+        @focusin="activeStepId = $event.target.closest('[data-dd-section]')?.dataset.ddSection || activeStepId"
+        @click="activeStepId = $event.target.closest('[data-dd-section]')?.dataset.ddSection || activeStepId"
     >
         <x-ui.sticky-stepper
             class="permit-stepper"
@@ -88,8 +88,6 @@
                 <x-ui.panel
                     id="section-dealer-information"
                     data-dd-section="dealer-information"
-                    disclosure="dealer-information"
-                    :initially-open="$isNewEntry"
                     class="dd-section-anchor dd-section-panel {{ $isNewEntry ? 'dd-new-dealer-info' : '' }}"
                     x-bind:class="sectionPanelClasses('dealer-information')"
                     title="Dealer Information"
@@ -219,11 +217,6 @@
                                                 >
                                                     <span style="min-width: 0; flex: 1 1 auto;">
                                                         <span class="ui-combobox-option-name" x-text="company.name"></span>
-                                                        <span
-                                                            class="ui-combobox-option-sub"
-                                                            x-show="company.address"
-                                                            x-text="company.address"
-                                                        ></span>
                                                     </span>
                                                     <span
                                                         class="ui-combobox-option-check"
@@ -269,7 +262,7 @@
 
                         <div class="ui-field">
                             <label for="dealer_name" class="ui-field-label">
-                                <span>Proposed Dealer Name</span>
+                                <span>Dealer Name</span>
                                 <span class="ui-field-required" aria-hidden="true">*</span>
                                 <span class="sr-only">(Required)</span>
                             </label>
@@ -300,7 +293,7 @@
 
                         <div class="ui-field">
                             <label for="proposed_location" class="ui-field-label">
-                                <span>Proposed Location</span>
+                                <span>Location</span>
                                 <span class="ui-field-required" aria-hidden="true">*</span>
                                 <span class="sr-only">(Required)</span>
                             </label>

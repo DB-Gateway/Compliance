@@ -15,4 +15,8 @@
     @elseif (session('database_reset_warning'))
         <x-ui.alert variant="warning">{{ session('database_reset_warning') }}</x-ui.alert>
     @endif
+
+    @isset($accountCounts)
+        @include('admin.dashboard-overview')
+    @endisset
 </x-app-layout>

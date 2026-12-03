@@ -357,8 +357,10 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         Route::get('/admin/settings', [AdministrationController::class, 'settings'])
             ->name('admin.settings.index');
 
+        Route::post('/admin/database/reset/verify', [AdministrationController::class, 'verifyResetPassword'])
+            ->middleware('throttle:5,1')->name('admin.database.verify');
         Route::post('/admin/database/reset', [AdministrationController::class, 'resetDatabase'])
-            ->name('admin.database.reset');
+            ->block()->name('admin.database.reset');
 
         // User Management CRUD
         Route::get('/admin/users', [UserManagementController::class, 'index'])

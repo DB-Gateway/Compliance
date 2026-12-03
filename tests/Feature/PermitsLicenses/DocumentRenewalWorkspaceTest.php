@@ -6,6 +6,7 @@ use App\Models\BusinessPermitApplication;
 use App\Models\Site;
 use App\Models\SitePermit;
 use App\Models\User;
+use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use Database\Seeders\SampleDocumentRenewalSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -336,6 +337,15 @@ class DocumentRenewalWorkspaceTest extends TestCase
         $this->assertSame(1, $renewedBp->submissions()->count());
         Storage::disk('local')->assertExists($renewedBp->permit_file_path);
 
+        $this->post(route('permits-licenses.renewals.document.store', [$fairviewSite, 'business_permit']), [
+            'permit_number' => $renewedBp->issued_permit_number,
+            'expiry_date' => $expiry,
+            'expiry_override_confirmed' => '1',
+            'printed_address' => $fairviewSite->lease_reference_address,
+            'permit_file' => UploadedFile::fake()->createWithContent('retry.pdf', $sampleBytes),
+        ])->assertSessionHasErrors('permit_year', null, 'renewalUpload');
+        $this->assertSame(1, $fairviewSite->businessPermitApplications()->where('permit_year', $renewedBp->permit_year)->count());
+
         // Viewing the Business Permit page now shows Up to Date and the new file
         $this->actingAs($user)
             ->get(route('permits-licenses.renewals.document.show', [
@@ -346,6 +356,92 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->assertSee('Up to Date')
             ->assertSee('BP-2027-09001')
             ->assertSee('bp-2027.pdf');
+    }
+
+    public function test_renewal_rechecks_prerequisites_after_acquiring_the_site_lock(): void
+    {
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        $this->seed(SampleDocumentRenewalSeeder::class);
+        $site = Site::where('reference_code', 'TEST-2026-002')->firstOrFail();
+
+        // First retrieval binds the route. A competing edit lands before the locked read.
+        $reads = 0;
+        Site::retrieved(function (Site $bound) use ($site, &$reads): void {
+            if ($site->is($bound) && ++$reads === 2) {
+                $bound->currentPermits()->where('permit_type', SitePermit::TYPE_SANITARY_PERMIT)
+                    ->update(['expiry_date' => now()->subDay()->toDateString()]);
+            }
+        });
+        $year = now()->year + 1;
+        $this->post(route('permits-licenses.renewals.document.store', [$site, 'business_permit']), [
+            'permit_number' => 'BP-LOCK-CHECK',
+            'expiry_date' => "{$year}-12-31",
+            'printed_address' => $site->lease_reference_address,
+            'permit_file' => UploadedFile::fake()->create('permit.pdf', 10, 'application/pdf'),
+        ])->assertSessionHasErrors('prerequisites', null, 'renewalUpload');
+        $this->assertDatabaseMissing('business_permit_applications', ['issued_permit_number' => 'BP-LOCK-CHECK']);
+    }
+
+    public function test_dti_renewals_preserve_or_update_rating_and_control_bond_renewals(): void
+    {
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        $this->seed(SampleDocumentRenewalSeeder::class);
+        $site = Site::where('reference_code', 'TEST-2026-002')->firstOrFail();
+        $site->update(['has_workshop' => true]);
+        $renew = fn (string $type, array $fields = []) => $this->post(
+            route('permits-licenses.renewals.document.store', [$site, $type]),
+            $fields + [
+                'permit_number' => 'RENEW-123',
+                'expiry_date' => now()->addYear()->toDateString(),
+                'printed_address' => $site->lease_reference_address,
+                'permit_file' => UploadedFile::fake()->create('permit.pdf', 10, 'application/pdf'),
+            ]
+        );
+        $dti = SitePermit::TYPE_DTI_PERMIT;
+        $bond = SitePermit::TYPE_PERFORMANCE_BOND;
+        $renew($dti, ['dti_star_rating' => 5])->assertSessionHas('success');
+        $this->get(route('permits-licenses.renewals.document.show', [$site, $dti]))
+            ->assertSee('name="dti_star_rating"', false);
+        $renew($dti)->assertSessionHas('success');
+        $this->assertSame(5, $site->currentPermit($dti)->dti_star_rating);
+        $renew($bond)->assertSessionHas('success');
+        $originalBond = $site->currentPermit($bond);
+        $renew($dti, ['dti_star_rating' => 4])->assertSessionHas('success');
+        $this->get(route('permits-licenses.renewals.document.show', [$site, $bond]))
+            ->assertOk()->assertViewHas('renewal', fn ($page) => ! $page['can_renew']);
+        $renew($bond)->assertSessionHasErrors('permit_type', null, 'renewalUpload');
+        $this->assertTrue($originalBond->is($site->currentPermit($bond)));
+    }
+
+    public function test_nonexpiring_bir_registration_uses_the_dedicated_site_workflow(): void
+    {
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        $this->seed(SampleDocumentRenewalSeeder::class);
+        $site = Site::where('reference_code', 'TEST-2026-002')->firstOrFail();
+        $this->post(route('permits-licenses.sites.permits.store', $site), [
+            'permit_type' => SitePermit::TYPE_BIR_REGISTRATION_OCN,
+            'bir_ocn' => 'OCN-001',
+            'bir_tin' => 'TIN-123',
+            'printed_address' => $site->lease_reference_address,
+            'permit_file' => UploadedFile::fake()->create('registration.pdf', 10, 'application/pdf'),
+        ])->assertSessionHasNoErrors();
+        $original = $site->currentPermit(SitePermit::TYPE_BIR_REGISTRATION_OCN);
+        $this->assertSame('OCN-001', $original->bir_ocn);
+        $params = [$site, SitePermit::TYPE_BIR_REGISTRATION_OCN];
+        $this->get(route('permits-licenses.renewals.document.show', $params))->assertNotFound();
+        $this->post(route('permits-licenses.renewals.document.store', $params), [
+            'permit_number' => 'BIR-123',
+            'printed_address' => $site->lease_reference_address,
+            'permit_file' => UploadedFile::fake()->create('bir.pdf', 10, 'application/pdf'),
+        ])->assertNotFound();
+        $this->assertDatabaseMissing('site_permits', ['site_id' => $site->id, 'permit_number' => 'BIR-123']);
+        $this->assertTrue($original->fresh()->is_current);
+        $this->assertSame('TIN-123', $original->fresh()->bir_tin);
+
+        // Records saved by the old renewal form may lack one or both identifiers.
+        $original->update(['bir_tin' => null]);
+        $evaluation = app(GreenPrerequisiteEvaluator::class)->evaluate($site->fresh());
+        $this->assertSame('incomplete', $evaluation['site_bir']['status']);
     }
 
     public function test_role_and_feature_gate_and_validation_are_enforced_server_side(): void

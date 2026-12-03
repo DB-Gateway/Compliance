@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\PermitsLicenses;
 
 use App\Http\Controllers\Controller;
-use App\Http\Controllers\Dnd\DealerDevelopmentController;
 use App\Http\Requests\PermitsLicenses\ConfirmPermitAddressRequest;
 use App\Http\Requests\PermitsLicenses\StoreSitePermitRequest;
 use App\Http\Requests\PermitsLicenses\StoreSiteRequest;
@@ -13,12 +12,10 @@ use App\Http\Requests\PermitsLicenses\UpdateSiteRequest;
 use App\Models\Area;
 use App\Models\Company;
 use App\Models\CorporateDocument;
-use App\Models\DealerApplication;
 use App\Models\Site;
 use App\Models\SiteFile;
 use App\Models\SitePermit;
 use App\Models\SitePrerequisiteDecision;
-use App\Services\Dnd\DealerDevelopmentPersistence;
 use App\Services\PermitsLicenses\CompanyDocumentDirectory;
 use App\Services\PermitsLicenses\CorporateDocumentRepository;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
@@ -172,16 +169,12 @@ class SitePermitWorkspaceController extends Controller
     public function show(
         Request $request,
         Site $site,
-        GreenPrerequisiteEvaluator $evaluator,
-        DealerDevelopmentPersistence $dndPersistence
+        GreenPrerequisiteEvaluator $evaluator
     ): View {
         $site->load([
-            'company.currentCorporateDocuments.uploader:id,name',
+            'company.currentCorporateDocuments',
             'area:id,name,code',
             'dealerApplication',
-            'lease',
-            'projectPlan.contractors',
-            'files',
             'currentPermits.uploader:id,name',
             'currentPermits.addressReviewer:id,name',
             'permits.uploader:id,name',
@@ -199,7 +192,7 @@ class SitePermitWorkspaceController extends Controller
         $canManageBaseline = $site->canUserManageBaselineDocs($request->user());
         $timezone = config('compliance.sla.timezone', 'Asia/Manila');
 
-        $supportingCorporateDocs = $this->buildSupportingCorporateDocs($site, $timezone);
+        $supportingCorporateDocs = $this->buildSupportingCorporateDocs($site);
         $lackingSupportingDocKeys = $site->company?->is_active
             ? collect($supportingCorporateDocs)
                 ->where('available', false)
@@ -216,8 +209,7 @@ class SitePermitWorkspaceController extends Controller
             $activeTab = $rawTab === 'supporting-documents' ? 'supporting-documents' : 'permits';
         }
 
-        $dndSupportingData = $this->buildReadOnlyDndFormData($site, $dndPersistence, $timezone);
-        $permitsLayout = $this->buildPermitsLayoutData($site, $evaluation, $request, $rawTab, $timezone);
+        $permitsLayout = $this->buildPermitsLayoutData($site, $evaluation, $timezone);
 
         return view('permits-licenses.sites.show', [
             'pageTitle' => "{$site->operating_name} — Permits",
@@ -236,15 +228,9 @@ class SitePermitWorkspaceController extends Controller
             'currentYear' => (int) now($timezone)->year,
             'supportingCorporateDocs' => $supportingCorporateDocs,
             'lackingSupportingDocKeys' => $lackingSupportingDocKeys,
-            'dndSupportingData' => $dndSupportingData,
             'permitSteps' => $permitsLayout['steps'],
             'permitSections' => $permitsLayout['sections'],
             'businessPrerequisites' => $permitsLayout['businessPrerequisites'],
-            'initialOpenPermitSection' => $permitsLayout['initialOpenSection'],
-            'lackingPermitSectionIds' => $permitsLayout['lackingSectionIds'],
-            'lackingPermitItemKeys' => $permitsLayout['lackingItemKeys'],
-            'lackingPermitItemsBySection' => $permitsLayout['lackingItemsBySection'],
-            'autoScrollLackingPermit' => $permitsLayout['autoScrollLacking'],
             'permitsCompletedCount' => $permitsLayout['completedCount'],
             'permitsCompletionPercent' => $permitsLayout['completionPercent'],
         ]);
@@ -391,7 +377,7 @@ class SitePermitWorkspaceController extends Controller
         ): SitePermit {
             $site = Site::query()->lockForUpdate()->findOrFail($site->id);
             if ($permitType === SitePermit::TYPE_PERFORMANCE_BOND && ! $evaluator->evaluate($site)['dti_renewal']['performance_bond']['required']) {
-                throw ValidationException::withMessages(['permit_type' => 'A completed, valid 5-star DTI permit is required to upload a Performance Bond.'])
+                throw ValidationException::withMessages(['permit_type' => GreenPrerequisiteEvaluator::BOND_ELIGIBILITY_MESSAGE])
                     ->errorBag('uploadSitePermit');
             }
             $addressComparison = $printedAddress !== null
@@ -629,12 +615,11 @@ class SitePermitWorkspaceController extends Controller
     }
 
     /**
-     * Build the 3 company-level supporting documents owned by Permits & Licenses
-     * (shown inside Documents -> Part D. Other Documents).
+     * Build the company-level documents Permits & Licenses supplies to DND.
      *
      * @return array<int, array<string, mixed>>
      */
-    private function buildSupportingCorporateDocs(Site $site, string $timezone): array
+    private function buildSupportingCorporateDocs(Site $site): array
     {
         $currentByType = $site->company
             ? $site->company->currentCorporateDocuments->keyBy('document_type')
@@ -649,168 +634,15 @@ class SitePermitWorkspaceController extends Controller
             $rows[] = [
                 'key' => $key,
                 'label' => $label,
-                'document' => $doc,
                 'available' => $available,
                 'file_name' => $doc?->downloadName(),
                 'version' => $doc?->version_number,
-                'updated_at' => $doc?->updated_at?->timezone($timezone)->format('M d, Y'),
-                'uploader' => $doc?->uploader?->name,
                 'preview_url' => $available ? route('corporate-documents.download', [$doc, 'preview' => 1]) : null,
                 'download_url' => $available ? route('corporate-documents.download', $doc) : null,
             ];
         }
 
         return $rows;
-    }
-
-    /**
-     * Build read-only DND Dealer Development form data for the Supporting Documents tab.
-     *
-     * @return array<string, mixed>
-     */
-    private function buildReadOnlyDndFormData(
-        Site $site,
-        DealerDevelopmentPersistence $dndPersistence,
-        string $timezone
-    ): array {
-        $application = $site->dealerApplication;
-        $state = $application
-            ? $dndPersistence->toFormState($application)
-            : $this->fallbackDndFormState($site);
-
-        $initialFiles = $application
-            ? $dndPersistence->initialFilesMap(
-                $application,
-                fn (SiteFile $file): string => route('permits-licenses.sites.files.download', [$site, $file, 'preview' => 1])
-            )
-            : [];
-
-        $steps = array_values(array_filter(
-            DealerDevelopmentController::workflowSteps(),
-            fn (array $step) => (bool) ($step['implemented'] ?? false)
-        ));
-
-        $dealerInfoComplete = trim((string) ($state['company_name'] ?? '')) !== ''
-            && trim((string) ($state['dealer_name'] ?? '')) !== ''
-            && trim((string) ($state['proposed_location'] ?? '')) !== ''
-            && trim((string) ($state['facility_classification'] ?? '')) !== ''
-            && trim((string) ($state['facility_type'] ?? '')) !== ''
-            && trim((string) ($state['remarks'] ?? '')) !== '';
-
-        $docs = $state['documents'] ?? DealerDevelopmentController::defaultDocumentsState();
-        $companyDocs = $dndPersistence->corporateDocumentsByCompany();
-        $documentsComplete = $dndPersistence->isDocumentsSectionComplete($docs, $companyDocs[$state['company_id']] ?? []);
-
-        $lease = $state['lease'] ?? DealerDevelopmentController::defaultLeaseState();
-        $leaseComplete = filled($lease['lease_contract_file'] ?? '')
-            && filled($lease['tax_declaration_file'] ?? '')
-            && filled($lease['rpt_file'] ?? '')
-            && filled($lease['site_address'] ?? '')
-            && filled($lease['city'] ?? '')
-            && filled($lease['region'] ?? '')
-            && is_numeric($lease['lot_area'] ?? null) && (float) $lease['lot_area'] > 0
-            && filled($lease['site_plan_file'] ?? '')
-            && filled($lease['start_date'] ?? '')
-            && filled($lease['end_date'] ?? '')
-            && is_numeric($lease['monthly_rent'] ?? null) && (float) $lease['monthly_rent'] > 0;
-
-        $plan = $state['project_plan'] ?? DealerDevelopmentController::defaultProjectPlanState();
-        $projectPlanComplete = filled($plan['project_type'] ?? '')
-            && filled($plan['turnover_date'] ?? '')
-            && filled($plan['building_permit_file'] ?? '')
-            && DealerDevelopmentController::hasCompletedGatewayAcceptance($plan);
-
-        $completedCount = ($dealerInfoComplete ? 1 : 0)
-            + ($documentsComplete ? 1 : 0)
-            + ($leaseComplete ? 1 : 0)
-            + ($projectPlanComplete ? 1 : 0);
-        $completionPercent = DealerApplication::completionPercent($completedCount, count($steps), $application?->status === 'completed');
-
-        $steps = array_map(function (array $step) use ($dealerInfoComplete, $documentsComplete, $leaseComplete, $projectPlanComplete): array {
-            $step['status'] = match ($step['id']) {
-                'dealer-information' => $dealerInfoComplete ? 'completed' : 'pending',
-                'documents' => $documentsComplete ? 'completed' : 'active',
-                'lease-details' => $leaseComplete ? 'completed' : 'pending',
-                'project-plan-billing' => $projectPlanComplete ? 'completed' : 'pending',
-                default => 'pending',
-            };
-
-            return $step;
-        }, $steps);
-
-        return [
-            'steps' => $steps,
-            'initialCompletedCount' => $completedCount,
-            'initialCompletion' => $completionPercent,
-            'companies' => $dndPersistence->activeCompanies(),
-            'distributors' => DealerDevelopmentController::distributorOptions(),
-            'companyDocumentsByCompany' => $companyDocs,
-            'initialFiles' => $initialFiles,
-            'dealerApplicationId' => $application?->id,
-            'formState' => $state,
-            'statusDates' => [
-                'business_plan' => ['status' => 'status', 'date' => 'date', 'empty' => ''],
-                'notice_of_award' => ['status' => 'status', 'date' => 'date', 'empty' => 'pending'],
-                'secretary_certificate' => ['status' => 'notarization_status', 'date' => 'date', 'empty' => ''],
-                'other_documents' => ['status' => 'dispatched', 'date' => 'dispatched_date', 'empty' => 'not_yet'],
-                'dealer_agreement' => ['status' => 'status', 'date' => 'date', 'empty' => 'pending'],
-            ],
-            'todayDate' => now($timezone)->toDateString(),
-            'facilityClassificationOptions' => DealerDevelopmentController::facilityClassificationOptions(),
-            'facilityTypeOptions' => DealerDevelopmentController::facilityTypeOptions(),
-            'regionOptions' => DealerDevelopmentController::regionOptions(),
-            'projectTypeOptions' => DealerDevelopmentController::projectTypeOptions(),
-            'ocularInspectionCompleted' => DealerDevelopmentController::isOcularInspectionCompleted($plan['ocular_inspection_status'] ?? null),
-            'architecturalApprovalOptions' => DealerDevelopmentController::architecturalApprovalOptions(),
-            'engineeringDisciplines' => DealerDevelopmentController::engineeringDisciplines(),
-        ];
-    }
-
-    /**
-     * Synthesize DND form state for existing operating sites that were onboarded without a DealerApplication.
-     *
-     * @return array<string, mixed>
-     */
-    private function fallbackDndFormState(Site $site): array
-    {
-        $classification = match ($site->facility_classification) {
-            '3S' => '3S (Sales, Service, Spare Parts)',
-            '4S' => '4S (Sales, Service, Spare Parts, Body & Paint)',
-            '2S' => '2S (Service & Spare Parts)',
-            '1S' => '1S (Sales Showroom Only)',
-            default => (string) ($site->facility_classification ?? ''),
-        };
-
-        $facilityType = match ($site->facility_type) {
-            Site::FACILITY_TYPE_SATELLITE => 'Satellite Dealership',
-            Site::FACILITY_TYPE_MAIN => 'Main Dealership',
-            default => (string) ($site->facility_type ?? ''),
-        };
-
-        $lease = DealerDevelopmentController::defaultLeaseState();
-        $lease['site_address'] = (string) ($site->lease_reference_address ?? '');
-        $lease['city'] = (string) ($site->city ?? '');
-        $lease['region'] = (string) ($site->region ?? '');
-
-        $projectPlan = DealerDevelopmentController::defaultProjectPlanState();
-        $projectPlan['project_type'] = (string) ($site->project_type ?? '');
-
-        return [
-            'id' => null,
-            'reference_code' => $site->reference_code,
-            'dealer_name' => $site->operating_name,
-            'company_id' => (string) $site->company_id,
-            'company_name' => (string) ($site->company?->legal_name ?? ''),
-            'proposed_location' => (string) ($site->lease_reference_address ?? ''),
-            'facility_classification' => $classification,
-            'facility_type' => $facilityType,
-            'remarks' => '',
-            'documents' => DealerDevelopmentController::defaultDocumentsState(),
-            'lease' => $lease,
-            'project_plan' => $projectPlan,
-            'status' => 'incomplete',
-            'saved_at' => null,
-        ];
     }
 
     /**
@@ -823,8 +655,6 @@ class SitePermitWorkspaceController extends Controller
     private function buildPermitsLayoutData(
         Site $site,
         array $evaluation,
-        Request $request,
-        string $rawTab,
         string $timezone
     ): array {
         $businessPrerequisites = [];
@@ -1043,13 +873,9 @@ class SitePermitWorkspaceController extends Controller
         ];
 
         $steps = [];
-        $lackingItemKeys = [];
-        $lackingSectionIds = [];
-        $lackingItemsBySection = [];
 
         foreach ($sections as &$section) {
             $itemStatuses = [];
-            $sectionLacking = [];
             foreach ($section['items'] as &$item) {
                 $key = $item['key'];
                 if ($item['is_green_gate']) {
@@ -1071,27 +897,9 @@ class SitePermitWorkspaceController extends Controller
                     $item['status'] = $sub['status'];
                 }
 
-                $isAutoNa = (bool) ($item['eval']['is_auto_resolved'] ?? false);
-                $isNonRequiredDtiSub = ! empty($item['dti_sub_key'])
-                    && ! ($item['dti_sub']['required'] ?? false);
-                $item['is_lacking'] = ! $isAutoNa
-                    && ! $isNonRequiredDtiSub
-                    && $item['status'] !== 'not_applicable'
-                    && in_array($item['status'], ['missing', 'undecided', 'expired', 'incomplete', 'rating_needed'], true);
-
-                if ($item['is_lacking']) {
-                    $lackingItemKeys[] = $key;
-                    $sectionLacking[] = $key;
-                }
-
                 $itemStatuses[] = $item['status'];
             }
             unset($item);
-
-            if ($sectionLacking !== []) {
-                $lackingSectionIds[] = $section['id'];
-                $lackingItemsBySection[$section['id']] = $sectionLacking;
-            }
 
             $allDone = collect($itemStatuses)->every(fn (string $s): bool => in_array($s, ['valid', 'not_applicable'], true));
             $hasActivity = collect($itemStatuses)->contains(fn (string $s): bool => in_array($s, ['valid', 'not_applicable', 'expired', 'address_pending', 'incomplete', 'rating_needed'], true));
@@ -1126,32 +934,10 @@ class SitePermitWorkspaceController extends Controller
         $completedCount = collect($steps)->where('status', 'completed')->count();
         $completionPercent = count($steps) > 0 ? (int) round(($completedCount / count($steps)) * 100) : 0;
 
-        $validStepIds = array_column($steps, 'id');
-        $requestedSection = (string) $request->query('section', '');
-        $oldPermitType = (string) $request->old('permit_type', '');
-        $initialOpenSection = 'business-permit';
-        $autoScrollLacking = false;
-
-        if ($oldPermitType !== '' && $request->session()->get('errors')?->getBag('uploadSitePermit')->any()) {
-            $initialOpenSection = $this->sectionForPermitType($oldPermitType);
-        } elseif ($request->session()->get('errors')?->getBag('startBusinessPermit')->any() || $rawTab === 'business-permits') {
-            $initialOpenSection = 'business-permit';
-        } elseif ($requestedSection !== '' && in_array($requestedSection, $validStepIds, true)) {
-            $initialOpenSection = $requestedSection;
-        } elseif ($rawTab === 'dti-bir') {
-            $initialOpenSection = 'dti';
-        }
-
         return [
             'steps' => $steps,
             'sections' => $sections,
             'businessPrerequisites' => $businessPrerequisites,
-            'bpStatus' => $bpStatus,
-            'initialOpenSection' => $initialOpenSection,
-            'lackingSectionIds' => $lackingSectionIds,
-            'lackingItemKeys' => $lackingItemKeys,
-            'lackingItemsBySection' => $lackingItemsBySection,
-            'autoScrollLacking' => $autoScrollLacking,
             'completedCount' => $completedCount,
             'completionPercent' => $completionPercent,
         ];

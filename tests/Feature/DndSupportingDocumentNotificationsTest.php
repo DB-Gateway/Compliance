@@ -76,7 +76,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
 
         $this->actingAs($owner)->get($this->documentsUrl($newest))
             ->assertOk()
-            ->assertSee('aria-controls="documents-content" aria-expanded="true"', false)
+            ->assertSee('data-dd-section="documents"', false)
             ->assertSee('id="part-d-other-documents"', false);
         $this->post($items[0]['read_url'])->assertRedirect($this->documentsUrl($newest));
         $this->getJson(route('notifications.count'))->assertJsonPath('unread', 0);
@@ -232,7 +232,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $company = Company::create(['legal_name' => 'Dealer Company', 'legal_address' => 'Manila']);
         $entry = $this->createEntry($officer, $company, 'DND Dealer');
         $permits = User::factory()->permitsLicenses()->create();
-        $url = route('permits-licenses.sites.show', ['site' => $entry->site_id, 'tab' => 'supporting-documents']);
+        $url = route('permits-licenses.sites.show', ['site' => $entry->site_id, 'tab' => 'supporting-documents']).'#supporting-other-docs-upload';
         $feed = route('notifications.count');
         $item = $this->actingAs($permits)->getJson($feed)->assertOk()->assertJsonPath('unread', 1)
             ->assertJsonCount(1, 'notifications')->assertJsonPath('notifications.0.action_url', $url)
@@ -242,6 +242,12 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         }
         $this->assertStringNotContainsString('Financial Statement', $item['message']);
         $this->post($item['read_url'])->assertRedirect($url);
+        $this->get($url)->assertOk()
+            ->assertSee('id="supporting-other-docs-upload"', false)
+            ->assertSee('name="files[vat_2303]"', false)
+            ->assertSee('name="files[sec_registration]"', false)
+            ->assertSee('name="files[gis]"', false)
+            ->assertDontSee('Dealer Development Requirements');
         $this->actingAs($officer)->postJson(route('dnd.dealer-development.update', $entry), [
             'company_id' => (string) $company->id,
             'dealer_name' => 'DND Dealer',
@@ -257,7 +263,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->getJson($feed)->assertJsonPath('notifications.0.id', $item['id'])->assertJsonPath('unread', 0);
         $second = User::factory()->permitsLicenses()->create();
         $single = $this->actingAs($second)->getJson($feed)->assertJsonCount(1, 'notifications')
-            ->assertJsonPath('unread', 1)->json('notifications.0');
+            ->assertJsonPath('unread', 1)->assertJsonPath('notifications.0.action_url', $url)->json('notifications.0');
         $this->assertStringContainsString('SEC Registration', $single['message']);
         $this->assertStringNotContainsString('GIS', $single['message']);
 

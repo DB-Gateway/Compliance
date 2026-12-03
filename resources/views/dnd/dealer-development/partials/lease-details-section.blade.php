@@ -5,7 +5,7 @@
 <x-ui.panel :variant="$sectionPanelVariant ?? 'default'"
     id="section-lease-details"
     data-dd-section="lease-details"
-    disclosure="lease-details"
+    :disclosure="$readOnlyDnd ? 'lease-details' : null"
     class="dd-section-anchor dd-section-panel"
     x-bind:class="sectionPanelClasses('lease-details')"
     title="Lease Details"

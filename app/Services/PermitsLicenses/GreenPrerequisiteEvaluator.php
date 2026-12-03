@@ -18,6 +18,8 @@ use Illuminate\Validation\ValidationException;
  */
 class GreenPrerequisiteEvaluator
 {
+    public const BOND_ELIGIBILITY_MESSAGE = 'A completed, valid 5-star DTI permit is required to upload a Performance Bond.';
+
     public const DND_FILE_RELATIONS = [
         SitePermit::TYPE_LEASE_CONTRACT => 'lease.leaseContractFile',
         SitePermit::TYPE_TAX_DECLARATION => 'lease.taxDeclarationFile',
@@ -345,56 +347,16 @@ class GreenPrerequisiteEvaluator
             ]);
         }
 
-        // 2. Always-mandatory items (never waivable in v1)
-        $isAlwaysMandatory = in_array($key, SitePermit::ALWAYS_MANDATORY_TYPES, true);
-        $isConstructionBaseline = in_array($key, SitePermit::CONSTRUCTION_BASELINE_TYPES, true);
+        // 2. Items are required by default. Only waivable items can use a recorded exception.
         $canMarkNa = $this->canMarkNotApplicable($site, $key);
-
-        if ($isAlwaysMandatory || ($isConstructionBaseline && ! $canMarkNa)) {
-            $applicability = SitePrerequisiteDecision::APPLICABLE;
-            $canDecide = false;
-            $naReason = null;
-        } elseif ($isConstructionBaseline && $canMarkNa) {
-            // Existing operating site or renovation: defaults to applicable unless explicitly waived with reason
-            $applicability = $decision?->applicability === SitePrerequisiteDecision::NOT_APPLICABLE
-                ? SitePrerequisiteDecision::NOT_APPLICABLE
-                : SitePrerequisiteDecision::APPLICABLE;
-            $canDecide = true;
+        if ($canMarkNa && $decision?->applicability === SitePrerequisiteDecision::NOT_APPLICABLE) {
             $naReason = $decision?->not_applicable_reason;
-        } else {
-            // Local / optional green prerequisites: MUST be explicitly decided (blank blocks start!)
-            $applicability = $decision?->applicability ?? SitePrerequisiteDecision::UNDECIDED;
-            $canDecide = true;
-            $naReason = $decision?->not_applicable_reason;
-        }
-
-        // 3. Undecided blocks start
-        if ($applicability === SitePrerequisiteDecision::UNDECIDED) {
-            return $this->makeItemResult($key, $label, $source, [
-                'applicability' => SitePrerequisiteDecision::UNDECIDED,
-                'is_auto_resolved' => false,
-                'can_decide' => $canDecide,
-                'can_mark_na' => $canMarkNa,
-                'not_applicable_reason' => null,
-                'status' => 'undecided',
-                'passes_gate' => false,
-                'blocking_reason' => 'Applicability not yet decided (mark Applicable or Not Applicable with a reason).',
-                'permit' => $permit,
-                'decision' => $decision,
-                'requires_address_check' => $requiresAddressCheck,
-                'expiring_soon' => false,
-                'reminder_months' => $reminderMonths,
-            ]);
-        }
-
-        // 4. Explicit Not Applicable
-        if ($applicability === SitePrerequisiteDecision::NOT_APPLICABLE) {
             $hasReason = filled($naReason);
 
             return $this->makeItemResult($key, $label, $source, [
                 'applicability' => SitePrerequisiteDecision::NOT_APPLICABLE,
                 'is_auto_resolved' => false,
-                'can_decide' => $canDecide,
+                'can_decide' => true,
                 'can_mark_na' => $canMarkNa,
                 'not_applicable_reason' => $naReason,
                 'status' => $hasReason ? 'not_applicable' : 'undecided',
@@ -408,7 +370,7 @@ class GreenPrerequisiteEvaluator
             ]);
         }
 
-        // 5. Applicable — evaluate permit file, validity, PCO fields, and address verification
+        // 3. Evaluate required documents for validity, PCO fields, and address verification.
         if ($permit === null) {
             $expiry = $dndFile && $key === SitePermit::TYPE_LEASE_CONTRACT ? $site->lease->end_date?->toDateString() : null;
             $expired = $expiry !== null && $expiry < $today->toDateString();
@@ -416,7 +378,7 @@ class GreenPrerequisiteEvaluator
             return $this->makeItemResult($key, $label, $source, [
                 'applicability' => SitePrerequisiteDecision::APPLICABLE,
                 'is_auto_resolved' => false,
-                'can_decide' => $canDecide,
+                'can_decide' => $canMarkNa,
                 'can_mark_na' => $canMarkNa,
                 'not_applicable_reason' => null,
                 'status' => $status,
@@ -439,7 +401,7 @@ class GreenPrerequisiteEvaluator
             return $this->makeItemResult($key, $label, $source, [
                 'applicability' => SitePrerequisiteDecision::APPLICABLE,
                 'is_auto_resolved' => false,
-                'can_decide' => $canDecide,
+                'can_decide' => $canMarkNa,
                 'can_mark_na' => $canMarkNa,
                 'not_applicable_reason' => null,
                 'status' => 'expired',
@@ -457,7 +419,7 @@ class GreenPrerequisiteEvaluator
             return $this->makeItemResult($key, $label, $source, [
                 'applicability' => SitePrerequisiteDecision::APPLICABLE,
                 'is_auto_resolved' => false,
-                'can_decide' => $canDecide,
+                'can_decide' => $canMarkNa,
                 'can_mark_na' => $canMarkNa,
                 'not_applicable_reason' => null,
                 'status' => 'address_pending',
@@ -475,7 +437,7 @@ class GreenPrerequisiteEvaluator
             return $this->makeItemResult($key, $label, $source, [
                 'applicability' => SitePrerequisiteDecision::APPLICABLE,
                 'is_auto_resolved' => false,
-                'can_decide' => $canDecide,
+                'can_decide' => $canMarkNa,
                 'can_mark_na' => $canMarkNa,
                 'not_applicable_reason' => null,
                 'status' => 'incomplete',
@@ -494,7 +456,7 @@ class GreenPrerequisiteEvaluator
         return $this->makeItemResult($key, $label, $source, [
             'applicability' => SitePrerequisiteDecision::APPLICABLE,
             'is_auto_resolved' => false,
-            'can_decide' => $canDecide,
+            'can_decide' => $canMarkNa,
             'can_mark_na' => $canMarkNa,
             'not_applicable_reason' => null,
             'status' => 'valid',
@@ -563,6 +525,7 @@ class GreenPrerequisiteEvaluator
             'permit' => $birPermit,
             'status' => match (true) {
                 $birPermit === null => 'missing',
+                blank($birPermit->bir_ocn) || blank($birPermit->bir_tin) => 'incomplete',
                 $addressPending => 'address_pending',
                 default => 'recorded',
             },

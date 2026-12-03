@@ -1,14 +1,10 @@
 @php
     $uploadErrors = $errors->getBag('uploadSitePermit');
-    $startBpErrors = $errors->getBag('startBusinessPermit');
     $dndHandoffTypes = \App\Models\SitePermit::DND_HANDOFF_TYPES;
     $bpStepStatus = collect($permitSteps)->firstWhere('id', 'business-permit')['status'] ?? 'pending';
 
     $workspaceConfig = [
         'steps' => $permitSteps,
-        'initialActiveId' => $initialOpenPermitSection ?: 'business-permit',
-        'initialOpenSection' => $initialOpenPermitSection,
-        'autoScrollLacking' => (bool) ($autoScrollLackingPermit ?? false),
         'defaultPermitType' => old('permit_type', \App\Models\SitePermit::TYPE_LEASE_CONTRACT),
     ];
 @endphp
@@ -36,24 +32,19 @@
     <x-ui.sticky-stepper
         class="permit-stepper"
         :show-optional-status="true"
+        :interactive="false"
         heading="Business Permit Requirements"
         :show-percentage="true"
         :steps="$permitSteps"
         :initial-completion="$permitsCompletionPercent"
         :initial-completed-count="$permitsCompletedCount"
-        :initial-active-id="$initialOpenPermitSection ?: 'business-permit'"
         aria-label="Business Permit compliance sections"
     />
 
     <div class="dd-sections">
         <x-ui.panel variant="dossier"
             id="section-business-permit"
-            data-dd-section="business-permit"
-            @focusin="activeStepId = 'business-permit'"
-            @click="activeStepId = 'business-permit'"
-            disclosure="business-permit"
-            :initially-open="$initialOpenPermitSection === 'business-permit'"
-            class="dd-section-anchor dd-section-panel"
+            class="dd-section-panel"
             x-bind:class="sectionPanelClasses('business-permit')"
             title="Business Permit"
             title-id="business-permit-heading"
@@ -96,8 +87,8 @@
                                 @php
                                     $evalItem = $doc['eval'];
                                     $optional = $doc['is_not_applicable'];
-                                    $canJump = $doc['section'] !== 'business-permit' && ! in_array($doc['key'], $dndHandoffTypes, true);
-                                    $hasFileActions = $doc['preview_url'] || $doc['download_url'] || ($evalItem['can_decide'] && $evalItem['applicability'] === 'undecided');
+                                    $canUploadBaseline = $doc['section'] === 'business-permit' && $canManageBaseline && ! $evalItem['is_auto_resolved'];
+                                    $hasFileActions = $doc['preview_url'] || $doc['download_url'] || $canUploadBaseline;
                                     $status = $evalItem['is_auto_resolved'] ? 'Not applicable' : ($optional ? 'Optional' : 'Required');
                                     $badgeVariant = match (true) {
                                         $optional, $evalItem['is_auto_resolved'] => 'neutral',
@@ -105,16 +96,10 @@
                                         default => 'in-progress',
                                     };
                                 @endphp
-                                <li id="prereq-{{ $doc['key'] }}" x-data="{ expanded: false }"
+                                <li id="prereq-{{ $doc['key'] }}"
                                     class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-1">
-                                    <button type="button" class="flex min-h-7 min-w-0 items-center gap-2 rounded text-left text-[13px] font-medium leading-snug hover:underline"
-                                        @if ($canJump)
-                                            data-checklist-target="permit-item-{{ $doc['key'] }}"
-                                            @click.stop="navigateToStep(@js($doc['section']), true, $el.dataset.checklistTarget)"
-                                        @else
-                                            @click="expanded = !expanded" :aria-expanded="expanded" aria-controls="bp-actions-{{ $doc['key'] }}"
-                                        @endif
-                                        aria-label="{{ $doc['label'] }} — {{ $status }}, {{ $evalItem['passes_gate'] ? 'resolved' : 'pending' }}">
+                                    <span class="flex min-h-7 min-w-0 items-center gap-2 text-[13px] font-medium leading-snug">
+                                        <span class="sr-only">{{ $evalItem['passes_gate'] ? 'Resolved:' : 'Pending:' }}</span>
                                         @if ($optional)
                                             <x-icons.circle-minus width="15" height="15" class="shrink-0 text-[var(--ui-ink-muted)]" aria-hidden="true" />
                                         @elseif ($evalItem['passes_gate'])
@@ -123,15 +108,8 @@
                                             <x-icons.clock width="15" height="15" class="shrink-0 text-[var(--ui-ink-muted)]" aria-hidden="true" />
                                         @endif
                                         {{ $doc['label'] }}
-                                    </button>
+                                    </span>
                                     <div class="flex items-center justify-end gap-1.5">
-                                        @if ($canJump && $hasFileActions)
-                                            <button type="button" class="grid size-7 place-items-center rounded text-[var(--ui-ink-muted)] hover:bg-[var(--ui-surface-subtle)]"
-                                                @click="expanded = !expanded" :aria-expanded="expanded" aria-controls="bp-actions-{{ $doc['key'] }}"
-                                                aria-label="Actions for {{ $doc['label'] }}">
-                                                <x-icons.chevron-down width="14" height="14" />
-                                            </button>
-                                        @endif
                                         @if ($evalItem['can_decide'] && $evalItem['can_mark_na'])
                                             <form @submit.prevent="saveChecklistDecision($event, $el.closest('li'))" method="POST" action="{{ route('permits-licenses.sites.prerequisites.update', [$site, $doc['key']]) }}">
                                                 @csrf
@@ -150,42 +128,34 @@
                                         <x-ui.badge :variant="$badgeVariant" size="sm" class="!font-normal">{{ $status }}</x-ui.badge>
                                     </div>
                                     <p x-cloak x-show="decisionErrorRow === $el.closest('li').id" x-text="decisionError" role="alert" class="col-span-full text-xs text-red-700"></p>
-                                    <div id="bp-actions-{{ $doc['key'] }}" x-show="expanded" x-cloak class="col-span-full flex flex-wrap items-center gap-2 pl-6">
-                                        @if ($doc['preview_url'])
-                                            <button
-                                                type="button"
-                                                class="dd-view-pdf-btn"
-                                                @click="$dispatch('company-document-preview', @js([
-                                                    'title' => $doc['label'].' — '.$site->operating_name,
-                                                    'file_name' => $doc['file_name'] ?: $doc['label'],
-                                                    'preview_url' => $doc['preview_url'],
-                                                    'download_url' => $doc['download_url'],
-                                                ]))"
-                                            >
-                                                <x-icons.eye width="13" height="13" />
-                                                <span>Preview file</span>
-                                            </button>
-                                        @endif
-                                        @if ($doc['download_url'])
-                                            <a class="dd-inline-action-link" href="{{ $doc['download_url'] }}">Download</a>
-                                        @endif
-                                        @if ($doc['section'] === 'business-permit' && $canManageBaseline && ! $evalItem['is_auto_resolved'])
-                                            <x-ui.button type="button" variant="secondary" size="sm" @click="openUpload('{{ $doc['key'] }}')">
-                                                <x-slot:icon><x-icons.upload width="13" height="13" /></x-slot:icon>
-                                                {{ $doc['permit'] ? 'Replace' : 'Upload' }}
-                                            </x-ui.button>
-                                        @endif
-
-                                        @if ($evalItem['can_decide'] && $evalItem['applicability'] === 'undecided')
-                                            <form @submit.prevent="saveChecklistDecision($event, $el.closest('li'))" method="POST" action="{{ route('permits-licenses.sites.prerequisites.update', [$site, $doc['key']]) }}">
-                                                @csrf
-                                                @method('PUT')
-                                                <input type="hidden" name="return_section" value="business-permit">
-                                                <input type="hidden" name="applicability" value="applicable">
-                                                <x-ui.button type="submit" variant="secondary" size="sm">Confirm required</x-ui.button>
-                                            </form>
-                                        @endif
-                                    </div>
+                                    @if ($hasFileActions)
+                                        <div id="bp-actions-{{ $doc['key'] }}" class="col-span-full flex flex-wrap items-center gap-2 pl-6">
+                                            @if ($doc['preview_url'])
+                                                <button
+                                                    type="button"
+                                                    class="dd-view-pdf-btn"
+                                                    @click="$dispatch('company-document-preview', @js([
+                                                        'title' => $doc['label'].' — '.$site->operating_name,
+                                                        'file_name' => $doc['file_name'] ?: $doc['label'],
+                                                        'preview_url' => $doc['preview_url'],
+                                                        'download_url' => $doc['download_url'],
+                                                    ]))"
+                                                >
+                                                    <x-icons.eye width="13" height="13" />
+                                                    <span>Preview file</span>
+                                                </button>
+                                            @endif
+                                            @if ($doc['download_url'])
+                                                <a class="dd-inline-action-link" href="{{ $doc['download_url'] }}">Download</a>
+                                            @endif
+                                            @if ($canUploadBaseline)
+                                                <x-ui.button type="button" variant="secondary" size="sm" @click="openUpload('{{ $doc['key'] }}')">
+                                                    <x-slot:icon><x-icons.upload width="13" height="13" /></x-slot:icon>
+                                                    {{ $doc['permit'] ? 'Replace' : 'Upload' }}
+                                                </x-ui.button>
+                                            @endif
+                                        </div>
+                                    @endif
                                 </li>
                             @endforeach
                         </ul>
@@ -193,16 +163,16 @@
                 @endforeach
             </div>
             <div id="bp-record-controls" data-ready="{{ (int) $evaluation['ready_for_business_permit'] }}">
-            @if ($evaluation['ready_for_business_permit'])
-                @if ($site->businessPermitApplications->isEmpty())
-                    @include('permits-licenses.sites.partials.business-permit-package')
-                @else
-                    <details class="mt-4" @if ($errors->getBag('recordBusinessPermit')->any()) open @endif>
-                        <summary class="cursor-pointer font-semibold">Record an issued permit for another year</summary>
+                @if ($evaluation['ready_for_business_permit'])
+                    @if ($site->businessPermitApplications->isEmpty())
                         @include('permits-licenses.sites.partials.business-permit-package')
-                    </details>
+                    @else
+                        <div class="mt-4">
+                            <h3 class="font-semibold">Record an issued permit for another year</h3>
+                            @include('permits-licenses.sites.partials.business-permit-package')
+                        </div>
+                    @endif
                 @endif
-            @endif
             </div>
             @include('permits-licenses.sites.partials.business-permits-tab')
         </x-ui.panel>
@@ -214,12 +184,7 @@
             @endphp
             <x-ui.panel variant="dossier"
                 id="section-{{ $section['id'] }}"
-                data-dd-section="{{ $section['id'] }}"
-                @focusin="activeStepId = '{{ $section['id'] }}'"
-                @click="activeStepId = '{{ $section['id'] }}'"
-                :disclosure="$section['id']"
-                :initially-open="$initialOpenPermitSection === $section['id']"
-                class="dd-section-anchor dd-section-panel"
+                class="dd-section-panel"
                 x-bind:class="sectionPanelClasses('{{ $section['id'] }}')"
                 :title="$section['title']"
                 title-id="{{ $section['id'] }}-heading"
@@ -271,7 +236,6 @@
                         <section
                             class="dd-part"
                             id="permit-item-{{ $reqKey }}"
-                            tabindex="-1"
                             @if ($multipleItems) aria-label="{{ $item['title'] }}" @else aria-labelledby="{{ $section['id'] }}-heading" @endif
                         >
                             @if ($multipleItems)
@@ -513,7 +477,6 @@
 
                                         <div
                                             class="ui-field-full"
-                                            @if (! empty($item['is_lacking'])) data-lacking-upload="{{ $reqKey }}" @endif
                                         >
                                             <x-ui.file-dropzone
                                                 class="permit-document-upload"
@@ -546,8 +509,8 @@
                             @endif
 
                             @if ($versions->count() > 1)
-                                <details class="text-xs text-[var(--ui-ink-muted)]">
-                                    <summary class="cursor-pointer font-semibold text-[var(--ui-cobalt-600)]">Previous Versions ({{ $versions->count() - 1 }})</summary>
+                                <div class="text-xs text-[var(--ui-ink-muted)]">
+                                    <h4 class="font-semibold text-[var(--ui-ink-strong)]">Previous Versions ({{ $versions->count() - 1 }})</h4>
                                     <ul class="mt-1.5 space-y-1">
                                         @foreach ($versions->where('is_current', false) as $oldVer)
                                             <li class="flex items-center justify-between gap-2 rounded bg-[var(--ui-surface-subtle)] px-2.5 py-1">
@@ -556,7 +519,7 @@
                                             </li>
                                         @endforeach
                                     </ul>
-                                </details>
+                                </div>
                             @endif
                         </section>
                     @endforeach

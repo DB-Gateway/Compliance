@@ -754,6 +754,7 @@ class DealerDevelopmentController extends Controller
     private function isProjectPlanComplete(array $projectPlan): bool
     {
         $hasScope = array_key_exists((string) ($projectPlan['project_type'] ?? ''), self::projectTypeOptions())
+            && (blank($projectPlan['revised_target_date'] ?? '') || filled($projectPlan['target_revision_reason'] ?? ''))
             && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($projectPlan['turnover_date'] ?? '')) === 1
             && filled($projectPlan['actual_end_date'] ?? '')
             && $projectPlan['turnover_date'] >= $projectPlan['actual_end_date']
@@ -1004,7 +1005,7 @@ class DealerDevelopmentController extends Controller
         $action = $request->input('submit_action', 'continue');
         $section = (string) $request->input('section', 'dealer-information');
 
-        if (! in_array($action, ['draft', 'continue'], true)) {
+        if (! in_array($action, ['draft', 'continue', 'progress'], true)) {
             $action = 'continue';
         }
 
@@ -1020,7 +1021,7 @@ class DealerDevelopmentController extends Controller
         $ocularInspectionRule = Rule::in(['pending', ...self::COMPLETED_OCULAR_INSPECTION_STATUSES]);
         $architecturalApprovalRule = Rule::in(array_keys(self::architecturalApprovalOptions()));
 
-        $requireIdentity = $dealerApplication === null || ($action === 'continue' && $section === 'dealer-information');
+        $requireIdentity = ($dealerApplication === null && $action !== 'progress') || ($action === 'continue' && $section === 'dealer-information');
         $requireDealerInfo = $action === 'continue' && $section === 'dealer-information';
         $requireLeaseDetails = $action === 'continue' && $section === 'lease-details';
         $requireProjectPlan = $action === 'continue' && $section === 'project-plan-billing';
@@ -1057,7 +1058,7 @@ class DealerDevelopmentController extends Controller
             'documents.business_plan.status.required' => 'Choose a Business Plan status before saving Documents.',
             'company_name.required' => 'Please select a registered company or register a new one.',
             'dealer_name.required' => 'Proposed Dealer Name is required before continuing.',
-            'proposed_location.required' => 'Proposed Location is required before continuing.',
+            'proposed_location.required' => 'Location is required before continuing.',
             'facility_classification.required' => 'Please select a Facility Classification.',
             'facility_type.required' => 'Please select a Facility Type.',
             'lease.site_address.required' => 'Physical Site Address is required before saving Lease Details.',
@@ -1111,7 +1112,7 @@ class DealerDevelopmentController extends Controller
 
         $companyId = trim((string) ($validated['company_id'] ?? $existingDraft['company_id'] ?? ''));
         $company = $this->persistence->resolveCompany($companyId, $dealerApplication?->site?->company_id);
-        if (! $company) {
+        if (! $company && ($companyId !== '' || $action !== 'progress')) {
             return response()->json([
                 'message' => 'Please select a registered company or register a new one.',
                 'errors' => [
@@ -1119,7 +1120,7 @@ class DealerDevelopmentController extends Controller
                 ],
             ], 422);
         }
-        $companyName = $company->legal_name;
+        $companyName = $company?->legal_name ?? '';
         $dealerName = trim((string) ($validated['dealer_name'] ?? $existingDraft['dealer_name'] ?? ''));
         $proposedLocation = trim((string) ($validated['proposed_location'] ?? $existingDraft['proposed_location'] ?? ''));
         $facilityClassification = trim((string) ($validated['facility_classification'] ?? $existingDraft['facility_classification'] ?? ''));
@@ -1147,7 +1148,7 @@ class DealerDevelopmentController extends Controller
 
         // The package belongs to the selected legal company. File selections already
         // recorded for a different applicant cannot carry over to this application.
-        if ($dealerApplication && (int) $dealerApplication->site->company_id !== $company->id) {
+        if ($dealerApplication && (string) $dealerApplication->site->company_id !== (string) $company?->id) {
             $documentsState['other_documents'] = self::defaultDocumentsState()['other_documents'];
         } else {
             foreach (['selected_fs_id', 'selected_vat_id', 'selected_sec_id', 'selected_gis_id'] as $key) {
@@ -1343,7 +1344,7 @@ class DealerDevelopmentController extends Controller
             && $facilityClassification !== ''
             && $facilityType !== ''
             && trim($remarks) !== '';
-        $companyDocs = $this->persistence->corporateDocumentsByCompany($company->id)[$company->id] ?? [];
+        $companyDocs = $company ? ($this->persistence->corporateDocumentsByCompany($company->id)[$company->id] ?? []) : [];
         $documentsComplete = $this->persistence->isDocumentsSectionComplete($documentsState, $companyDocs);
         $leaseComplete = $this->isLeaseDetailsComplete($leaseState);
         $projectPlanComplete = $this->isProjectPlanComplete($projectPlanState);
@@ -1423,7 +1424,7 @@ class DealerDevelopmentController extends Controller
                 'ready_to_complete' => $requirementsComplete && $savedApplication->status !== 'completed',
                 'files' => $this->persistence->initialFilesMap($savedApplication),
                 'contractor_ids' => $savedApplication->site->projectPlan->contractors->modelKeys(),
-                'company_id' => $company->id,
+                'company_id' => $company?->id,
                 'company_documents' => $companyDocs,
                 'action' => $action,
                 'section' => $section,

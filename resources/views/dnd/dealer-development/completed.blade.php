@@ -166,7 +166,7 @@
                             <dd>{{ $dealerInfo['dealer_name'] }}</dd>
                         </div>
                         <div class="dd-completed-dl-item">
-                            <dt>Proposed Location</dt>
+                            <dt>Location</dt>
                             <dd>{{ $dealerInfo['proposed_location'] }}</dd>
                         </div>
                         <div class="dd-completed-dl-item">

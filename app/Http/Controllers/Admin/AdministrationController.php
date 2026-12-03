@@ -121,22 +121,34 @@ class AdministrationController extends Controller
         ]);
     }
 
+    public function verifyResetPassword(Request $request): RedirectResponse
+    {
+        $this->authorizeAdmin($request);
+        $request->session()->forget('verified_reset');
+        $password = $request->input('password');
+        if (! is_string($password) || ! Hash::check($password, $request->user()->password)) {
+            return to_route('admin.dashboard')->withErrors(['reset_password' => 'Enter your current administrator password.']);
+        }
+
+        $token = bin2hex(random_bytes(32));
+        $request->session()->put('verified_reset', [
+            'user' => $request->user()->id,
+            'token' => $token,
+            'expires' => now()->addMinutes(5)->timestamp,
+        ]);
+
+        return to_route('admin.dashboard')->with('reset_confirmation', $token);
+    }
+
     public function resetDatabase(Request $request, DatabaseResetService $reset): RedirectResponse
     {
         $this->authorizeAdmin($request);
-
-        $request->validate([
-            'password' => ['required', 'string'],
-        ], [
-            'password.required' => 'Please enter your administrator password to confirm database reset.',
-        ]);
-
         $currentUser = $request->user();
-
-        if (! Hash::check($request->password, $currentUser->password)) {
-            return back()
-                ->withErrors(['reset_password' => 'The provided password does not match your administrator password.'])
-                ->with('open_reset_db_modal', true);
+        $verified = $request->session()->pull('verified_reset');
+        $confirmation = $request->input('confirmation');
+        if (! $verified || $verified['user'] !== $currentUser->id || $verified['expires'] <= now()->timestamp
+            || ! is_string($confirmation) || ! hash_equals($verified['token'], $confirmation)) {
+            return to_route('admin.dashboard')->withErrors(['reset_password' => 'Verify your password before confirming the reset.']);
         }
 
         try {
@@ -150,9 +162,9 @@ class AdministrationController extends Controller
         $request->session()->regenerate();
 
         if ($pendingCleanup !== null) {
-            return redirect()->route('admin.dashboard')->with('database_reset_warning', 'File cleanup is pending for reset '.$pendingCleanup.'. Use Reset Database again to retry the cleanup.');
+            return redirect()->route('admin.dashboard')->with('database_reset_warning', 'File cleanup is pending for reset '.$pendingCleanup.'. Use Reset Data again to retry the cleanup.');
         }
 
-        return redirect()->route('admin.dashboard')->with('success', 'Compliance file cleanup completed. Audit history, user accounts, and master data were preserved.');
+        return redirect()->route('admin.dashboard')->with('success', 'Operational records and uploads were cleared. Company folders, document-type folders, accounts, and audit history were preserved.');
     }
 }

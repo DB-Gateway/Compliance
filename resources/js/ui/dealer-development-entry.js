@@ -183,7 +183,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
         jumpHighlightEl: null,
         jumpHighlightTimer: null,
         isProgrammaticScroll: false,
-        sectionScrollRequest: 0,
         scrollTimer: null,
         isSubmitting: false,
         isDirty: false,
@@ -755,6 +754,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             const pp = this.projectPlan || {};
             const remaining = [];
             if (!pp.project_type) remaining.push('Select Project Type.');
+            if (pp.revised_target_date && !pp.target_revision_reason?.trim()) remaining.push('Enter the target revision reason.');
             if (!this.parseIsoDate(pp.turnover_date) || !this.parseIsoDate(pp.actual_end_date)
                 || pp.turnover_date < pp.actual_end_date || !pp.punch_list_resolved) {
                 remaining.push('Record Project End Date, resolve the punch list, and enter Project Turnover Date.');
@@ -825,10 +825,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 return this.companies;
             }
             return this.companies.filter((company) => {
-                return (
-                    company.name.toLowerCase().includes(term) ||
-                    (company.address || '').toLowerCase().includes(term)
-                );
+                return company.name.toLowerCase().includes(term);
             });
         },
 
@@ -949,7 +946,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 return [
                     { label: 'Company Name', completed: this.companyName.trim() !== '', focusSelector: '#company_name_search', focusField: true },
                     { label: 'Dealer Name', completed: this.dealerName.trim() !== '', focusSelector: '#dealer_name', focusField: true },
-                    { label: 'Proposed Location', completed: this.proposedLocation.trim() !== '', focusSelector: '#proposed_location', focusField: true },
+                    { label: 'Location', completed: this.proposedLocation.trim() !== '', focusSelector: '#proposed_location', focusField: true },
                     { label: 'Facility Classification', completed: this.facilityClassification.trim() !== '', focusSelector: '#facility_classification', focusField: true },
                     { label: 'Facility Type', completed: this.facilityType.trim() !== '', focusSelector: '#facility_type', focusField: true },
                     { label: 'Remarks', completed: this.remarks.trim() !== '', focusSelector: '#remarks', focusField: true },
@@ -1268,7 +1265,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             });
         },
 
-        navigateToStep(stepId, expand = true) {
+        async navigateToStep(stepId, expand = true) {
             this.hideIncompleteChecklist();
             const step = this.steps.find((item) => item.id === stepId);
             if (!step) {
@@ -1289,75 +1286,17 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }
 
             this.activeStepId = stepId;
-            const panel = document.getElementById(step.anchor);
-            if (panel) return this.alignSectionBelowStepper(panel, stepId, expand);
-        },
-
-        async alignSectionBelowStepper(panel, stepId, expand = true) {
-            const request = ++this.sectionScrollRequest;
+            const panel = typeof document !== 'undefined' ? document.getElementById(step.anchor) : null;
+            if (this.readOnlyDnd && expand) this.openSections[stepId] = true;
+            if (!panel) return;
+            await this.$nextTick();
+            const clearance = Math.ceil(this.$refs.stickyStepperWrap.getBoundingClientRect().height) + 8;
+            panel.style.scrollMarginTop = `${clearance}px`;
             this.isProgrammaticScroll = true;
             clearTimeout(this.scrollTimer);
-
-            await this.$nextTick();
-            // A collapsing panel above this one changes its final scroll position.
-            const disclosures = this.$root.querySelectorAll('[data-dd-section] > .ui-disclosure');
-            const transitions = Array.from(disclosures).flatMap(el => el.getAnimations());
-            await Promise.allSettled(transitions.map(animation => animation.finished));
-            if (request !== this.sectionScrollRequest) return;
-
-            const stepper = this.$refs.stickyStepperWrap;
-            const clearance = Math.ceil(stepper.getBoundingClientRect().height) + 8;
-            const panelTop = panel.getBoundingClientRect().top;
-            // Reserve room to reach even the last heading while its fields are collapsed.
-            this.$root.style.minHeight = `${panelTop - this.$root.getBoundingClientRect().top + window.innerHeight - clearance}px`;
-            const start = window.scrollY;
-            const destination = Math.max(0, start + panelTop - clearance);
             const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            if (!reduceMotion && Math.abs(destination - start) > 1) {
-                const startedAt = performance.now();
-                await new Promise(resolve => {
-                    const frame = now => {
-                        if (request !== this.sectionScrollRequest) return resolve();
-                        const progress = Math.min(1, Math.max(0, (now - startedAt) / 300));
-                        const eased = 1 - (1 - progress) ** 3;
-                        window.scrollTo({ top: start + (destination - start) * eased, behavior: 'instant' });
-                        if (progress < 1) requestAnimationFrame(frame);
-                        else resolve();
-                    };
-                    requestAnimationFrame(frame);
-                });
-            } else {
-                window.scrollTo({ top: destination, behavior: 'instant' });
-            }
-            if (request !== this.sectionScrollRequest) return;
-            if (expand) this.openSections[stepId] = true;
-            await this.$nextTick();
-            const opening = panel.querySelector(':scope > .ui-disclosure')?.getAnimations() ?? [];
-            await Promise.allSettled(opening.map(animation => animation.finished));
-            if (request !== this.sectionScrollRequest) return;
-            this.$root.style.minHeight = '';
-            this.isProgrammaticScroll = false;
-        },
-
-        handleDealerPanelClick(event) {
-            const target = event.target;
-            if (!(target instanceof Element) || target.closest('dialog, [data-dd-save-progress]')) return;
-
-            const panel = target.closest('[data-dd-section]');
-            const section = panel && this.$root.contains(panel) ? panel.dataset.ddSection : null;
-            this.sectionScrollRequest++;
-            this.isProgrammaticScroll = false;
-            this.$root.style.minHeight = '';
-            for (const key of Object.keys(this.openSections)) {
-                if (key !== section && this.openSections[key]) this.openSections[key] = false;
-            }
-            if (section && target.closest('.ui-panel-header, .dossier-panel-header')) {
-                this.activeStepId = section;
-                if (!this.openSections[section] && target.closest('button[aria-expanded]')) {
-                    event.stopPropagation();
-                    this.navigateToStep(section);
-                }
-            }
+            panel.scrollIntoView({ block: 'start', behavior: reduceMotion ? 'instant' : 'smooth' });
+            this.scrollTimer = setTimeout(() => { this.isProgrammaticScroll = false; }, 650);
         },
 
         setupScrollTracking() {
@@ -2225,7 +2164,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }
 
             if (this.proposedLocation.trim() === '') {
-                this.errors.proposed_location = 'Proposed Location is required before continuing.';
+                this.errors.proposed_location = 'Location is required before continuing.';
                 firstInvalidId = firstInvalidId || 'proposed_location';
             }
 
@@ -2292,28 +2231,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 return;
             }
 
-            if (action === 'continue' && section === 'dealer-information') {
-                if (!this.validateDealerInformation()) {
-                    return;
-                }
-            } else if (action === 'continue' && section === 'documents' && !this.documents.business_plan.status) {
-                this.businessPlanStatusError = 'Choose a Business Plan status before saving Documents.';
-                this.$root.querySelector('#bp_status')?.focus();
-                return;
-            } else if (action === 'continue' && section === 'lease-details') {
-                if (!this.validateLeaseDetails()) {
-                    return;
-                }
-            } else if (action === 'continue' && section === 'project-plan-billing') {
-                if (!this.validateProjectPlan()) {
-                    return;
-                }
-            } else if (action === 'draft') {
-                this.businessPlanStatusError = '';
-                this.clearAllErrors();
-                this.clearLeaseErrors();
-                this.clearProjectPlanErrors();
-            }
+            this.businessPlanStatusError = '';
+            this.clearAllErrors();
+            this.clearLeaseErrors();
+            this.clearProjectPlanErrors();
 
             this.isSubmitting = true;
             const submittedStatuses = Object.fromEntries(Object.entries(config.statusDates).map(
@@ -2323,7 +2244,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             try {
                 const formData = new FormData();
                 formData.append('payload', JSON.stringify({
-                    submit_action: action,
+                    submit_action: action === 'continue' ? 'progress' : action,
                     section,
                     company_id: this.companyId,
                     company_name: this.companyName.trim(),
@@ -2522,6 +2443,12 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         this.openCompletionDialog();
                     } else {
                         this.showToast('Section Saved', payload.message || 'Progress saved.', 'success');
+                        const nextIndex = this.steps.findIndex((step) => step.id === section) + 1;
+                        const nextSection = payload.next_section ?? (nextIndex > 0 ? this.steps[nextIndex]?.id : null);
+                        if (this.getStepStatus(section) === 'completed' && nextSection) {
+                            this.isSubmitting = false;
+                            await this.navigateToStep(nextSection);
+                        }
                     }
                 }
             } catch (error) {

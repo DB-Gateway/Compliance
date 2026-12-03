@@ -125,7 +125,7 @@
                     </div>
 
                     <div class="ui-field">
-                        <label for="bir_ro_proposed_location" class="ui-field-label">Proposed Location</label>
+                        <label for="bir_ro_proposed_location" class="ui-field-label">Location</label>
                         <x-ui.input
                             id="bir_ro_proposed_location"
                             type="text"

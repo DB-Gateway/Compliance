@@ -28,7 +28,7 @@ class DocumentRenewalService
     public function isValidDocumentType(string $documentType): bool
     {
         return $documentType === self::TYPE_BUSINESS_PERMIT
-            || array_key_exists($documentType, SitePermit::TYPES);
+            || ($documentType !== SitePermit::TYPE_BIR_REGISTRATION_OCN && array_key_exists($documentType, SitePermit::TYPES));
     }
 
     public function documentLabel(string $documentType): string
@@ -226,6 +226,9 @@ class DocumentRenewalService
             $renewBlockedReason = "Renew or upload {$firstBlocker} first before renewing the Business Permit.";
             $renewBlockerActionUrl = $firstBlockerItem['action_url'] ?? null;
             $renewBlockerActionLabel = $firstBlockerItem['action_label'] ?? null;
+        } elseif ($documentType === SitePermit::TYPE_PERFORMANCE_BOND && ! $evaluation['dti_renewal']['performance_bond']['required']) {
+            $canRenew = false;
+            $renewBlockedReason = GreenPrerequisiteEvaluator::BOND_ELIGIBILITY_MESSAGE;
         } elseif (! $isBusinessPermit && in_array($documentType, SitePermit::DND_HANDOFF_TYPES, true) && ! $site->canUserManageBaselineDocs($user)) {
             $canRenew = false;
             $renewBlockedReason = 'This baseline document is managed by DND for this proposal site.';
@@ -250,6 +253,7 @@ class DocumentRenewalService
             'requires_address_check' => $this->requiresAddressCheck($documentType),
             'is_pco' => $documentType === SitePermit::TYPE_PCO_DENR_ACCREDITATION,
             'is_dti' => $documentType === SitePermit::TYPE_DTI_PERMIT,
+            'dti_star_rating' => $documentType === SitePermit::TYPE_DTI_PERMIT ? $currentRecord?->dti_star_rating : null,
             'branch_label' => $site->branch?->name ?: $site->operating_name,
             'status' => $status,
             'current_file' => [

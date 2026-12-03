@@ -181,17 +181,13 @@
                         <div class="dd-empty-state">
                             <p class="dd-empty-title">No dealer development records match your current filters.</p>
                             <p class="dd-empty-copy">Try adjusting your search or filter criteria, or start a new dealer development entry.</p>
-                            <div class="dd-empty-actions">
-                                @if ($filterQuery)
+                            @if ($filterQuery)
+                                <div class="dd-empty-actions">
                                     <x-ui.button :href="route('dnd.dealer-development.index')" variant="secondary" size="sm">
                                         Reset Filters
                                     </x-ui.button>
-                                @endif
-                                <x-ui.button :href="route('dnd.dealer-development.create')" variant="primary" size="sm">
-                                    <x-slot:icon><x-icons.plus width="14" height="14" /></x-slot:icon>
-                                    <span>Create New Dealer</span>
-                                </x-ui.button>
-                            </div>
+                                </div>
+                            @endif
                         </div>
                     </x-slot:empty>
                 @endif

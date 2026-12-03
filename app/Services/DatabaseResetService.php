@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AuditLog;
 use App\Models\User;
 use Closure;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -15,13 +16,9 @@ class DatabaseResetService
 {
     private const MANIFEST_DIRECTORY = 'database-reset';
 
-    /**
-     * Storage directories for future transactional compliance files.
-     * User profile photos and master assets are intentionally excluded.
-     */
     private const STORAGE_DIRECTORIES = [
         'public' => ['compliance-attachments'],
-        'local' => ['compliance-records', 'compliance-exports'],
+        'local' => ['compliance-records', 'compliance-exports', 'compliance-evidence', 'dnd-sites'],
     ];
 
     /** Return the ID of a committed reset whose files still need cleanup. */
@@ -32,34 +29,51 @@ class DatabaseResetService
             $previousReset = AuditLog::where('action', 'database_reset')->latest('id')->first();
             $previousId = $previousReset?->new_values['reset_id'] ?? null;
             if (is_string($previousId) && Str::isUuid($previousId) && $local->exists($this->manifest($previousId))) {
-                return $this->cleanupFromManifest($previousId) ? null : $previousId;
+                $operational = ($previousReset->new_values['scope'] ?? null) === 'operational';
+                if (! $this->cleanupFromManifest($previousId, $operational)) {
+                    return $previousId;
+                }
+                if ($operational) {
+                    return null;
+                }
             }
 
             $resetId = (string) Str::uuid();
-            $files = [];
-            foreach (self::STORAGE_DIRECTORIES as $disk => $directories) {
-                $files[$disk] = [];
-                foreach ($directories as $directory) {
-                    array_push($files[$disk], ...Storage::disk($disk)->allFiles($directory));
+            $files = DB::transaction(function () use ($local, $resetId, $actor, $ip, $userAgent) {
+                $files = [];
+                foreach (self::STORAGE_DIRECTORIES as $disk => $directories) {
+                    $files[$disk] = [];
+                    foreach ($directories as $directory) {
+                        array_push($files[$disk], ...Storage::disk($disk)->allFiles($directory));
+                    }
                 }
-            }
-            if (! $local->put($this->manifest($resetId), json_encode($files, JSON_THROW_ON_ERROR))) {
-                throw new RuntimeException('Could not save the database reset cleanup manifest.');
-            }
+                if (! $local->put($this->manifest($resetId), json_encode($files, JSON_THROW_ON_ERROR))) {
+                    throw new RuntimeException('Could not save the database reset cleanup manifest.');
+                }
 
-            AuditLog::create([
-                'user_id' => $actor->id,
-                'action' => 'database_reset',
-                'module' => 'System',
-                'description' => 'Compliance file cleanup requested by System Administrator.',
-                'new_values' => [
-                    'reset_id' => $resetId,
-                    'reset_at' => now()->toIso8601String(),
-                    'initiated_by' => $actor->username,
-                ],
-                'ip_address' => $ip,
-                'user_agent' => $userAgent,
-            ]);
+                // Deleting sites cascades to their dealer, project, lease, permit and submission records.
+                DB::table('sites')->delete();
+                DB::table('corporate_documents')->delete();
+                DB::table('permit_reminder_dispatches')->delete();
+                DB::table('notifications')->delete();
+
+                AuditLog::create([
+                    'user_id' => $actor->id,
+                    'action' => 'database_reset',
+                    'module' => 'System',
+                    'description' => 'Operational records and uploads reset by System Administrator.',
+                    'new_values' => [
+                        'reset_id' => $resetId,
+                        'scope' => 'operational',
+                        'reset_at' => now()->toIso8601String(),
+                        'initiated_by' => $actor->username,
+                    ],
+                    'ip_address' => $ip,
+                    'user_agent' => $userAgent,
+                ]);
+
+                return $files;
+            });
 
             return $this->cleanup($resetId, $files) ? null : $resetId;
         });
@@ -71,12 +85,14 @@ class DatabaseResetService
             return false;
         }
 
-        return $this->withLock(fn (): bool => AuditLog::where('action', 'database_reset')
-            ->where('new_values->reset_id', $resetId)
-            ->exists() && $this->cleanupFromManifest($resetId));
+        return $this->withLock(function () use ($resetId): bool {
+            $reset = AuditLog::where('action', 'database_reset')->where('new_values->reset_id', $resetId)->first();
+
+            return $reset !== null && $this->cleanupFromManifest($resetId, ($reset->new_values['scope'] ?? null) === 'operational');
+        });
     }
 
-    private function cleanupFromManifest(string $resetId): bool
+    private function cleanupFromManifest(string $resetId, bool $operational): bool
     {
         $local = Storage::disk('local');
         if (! $local->exists($this->manifest($resetId))) {
@@ -95,7 +111,7 @@ class DatabaseResetService
             }
             foreach ($files[$disk] as $index => $path) {
                 // Older pending manifests can include evidence that now belongs to retained records.
-                if ($disk === 'local' && is_string($path) && Str::startsWith($path, 'compliance-evidence/')) {
+                if (! $operational && $disk === 'local' && is_string($path) && Str::startsWith($path, ['compliance-evidence/', 'dnd-sites/'])) {
                     unset($files[$disk][$index]);
 
                     continue;

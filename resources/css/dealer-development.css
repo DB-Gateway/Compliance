@@ -639,6 +639,7 @@
     }
 
     .dd-dealer-form .dd-section-panel > .ui-disclosure {
+        transition: none;
         /* Keep positioned fields inside the disclosure's clipping boundary. */
         position: relative;
     }
@@ -672,6 +673,10 @@
 
     .dd-dealer-form .dd-section-panel > .ui-panel-header {
         position: relative;
+    }
+
+    .dd-dealer-form .dd-section-panel > .ui-panel-header .ui-disclosure-chevron {
+        transition: none;
     }
 
     .dd-dealer-form .ui-panel-header button[aria-expanded]::after {

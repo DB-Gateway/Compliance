@@ -43,6 +43,12 @@ class BusinessPermitController extends Controller
                     ->redirectTo(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits']));
             }
 
+            if ($site->businessPermitApplications()->where('permit_year', $data['permit_year'])->exists()) {
+                throw ValidationException::withMessages(['permit_year' => "Use the existing Business Permit application for {$data['permit_year']}."])
+                    ->errorBag('startBusinessPermit')
+                    ->redirectTo(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits']));
+            }
+
             $application = BusinessPermitApplication::create([
                 'site_id' => $site->id,
                 'application_reference' => BusinessPermitApplication::nextReference((int) $data['permit_year']),

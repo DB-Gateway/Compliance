@@ -17,6 +17,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
@@ -106,6 +107,7 @@ class DocumentRenewalController extends Controller
             $site,
             $documentType,
             $data,
+            $evaluator,
             $comparator,
             $storage,
             $audit
@@ -152,17 +154,6 @@ class DocumentRenewalController extends Controller
         PermitComplianceStorage $storage,
         PermitsAuditLogger $audit
     ): RedirectResponse {
-        $check = $evaluator->evaluateForStart($site, BusinessPermitApplication::TYPE_RENEWAL);
-        if (! $check['allowed']) {
-            return redirect()
-                ->route('permits-licenses.renewals.document.show', [
-                    'site' => $site,
-                    'documentType' => DocumentRenewalService::TYPE_BUSINESS_PERMIT,
-                ])
-                ->withErrors(['prerequisites' => $check['message']], 'renewalUpload')
-                ->withInput();
-        }
-
         $expiry = CarbonImmutable::parse((string) $data['expiry_date']);
         $issued = filled($data['issued_date'] ?? null)
             ? CarbonImmutable::parse((string) $data['issued_date'])
@@ -187,7 +178,17 @@ class DocumentRenewalController extends Controller
                 &$writtenPath
             ): BusinessPermitApplication {
                 $site = Site::query()->lockForUpdate()->findOrFail($site->id);
-                $freshEval = $evaluator->evaluate($site);
+                $check = $evaluator->evaluateForStart($site, BusinessPermitApplication::TYPE_RENEWAL);
+                $destination = route('permits-licenses.renewals.document.show', [$site, DocumentRenewalService::TYPE_BUSINESS_PERMIT]);
+                if (! $check['allowed']) {
+                    throw ValidationException::withMessages(['prerequisites' => $check['message']])
+                        ->errorBag('renewalUpload')->redirectTo($destination);
+                }
+                if ($site->businessPermitApplications()->where('permit_year', $permitYear)->exists()) {
+                    throw ValidationException::withMessages(['permit_year' => "Use the existing Business Permit application for {$permitYear}."])
+                        ->errorBag('renewalUpload')->redirectTo($destination);
+                }
+
                 $addressComparison = $comparator->compare($site->lease_reference_address, $printedAddress);
                 $defaultDec31 = sprintf('%04d-12-31', $permitYear);
 
@@ -208,7 +209,7 @@ class DocumentRenewalController extends Controller
                     'submission_number' => 1,
                     'submitted_at' => now(),
                     'submitted_by' => $request->user()->id,
-                    'checklist_snapshot' => $evaluator->buildSubmissionSnapshot($site, $freshEval),
+                    'checklist_snapshot' => $evaluator->buildSubmissionSnapshot($site, $check['evaluation']),
                 ]);
 
                 $storedFile = $storage->store(
@@ -280,6 +281,7 @@ class DocumentRenewalController extends Controller
         Site $site,
         string $permitType,
         array $data,
+        GreenPrerequisiteEvaluator $evaluator,
         PermitAddressComparator $comparator,
         PermitComplianceStorage $storage,
         PermitsAuditLogger $audit
@@ -287,10 +289,7 @@ class DocumentRenewalController extends Controller
         $requiresAddress = in_array($permitType, SitePermit::ADDRESS_CHECKED_TYPES, true);
         $printedAddress = $requiresAddress ? trim((string) ($data['printed_address'] ?? '')) : null;
 
-        $storedFile = $storage->store(
-            $request->file('permit_file'),
-            "site-permits/site-{$site->id}/{$permitType}"
-        );
+        $writtenPath = null;
 
         try {
             $permit = DB::transaction(function () use (
@@ -300,10 +299,19 @@ class DocumentRenewalController extends Controller
                 $data,
                 $printedAddress,
                 $comparator,
-                $storedFile,
+                $evaluator,
+                $storage,
+                &$writtenPath,
                 $audit
             ): SitePermit {
                 $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+                if ($permitType === SitePermit::TYPE_PERFORMANCE_BOND && ! $evaluator->evaluate($site)['dti_renewal']['performance_bond']['required']) {
+                    throw ValidationException::withMessages(['permit_type' => GreenPrerequisiteEvaluator::BOND_ELIGIBILITY_MESSAGE])
+                        ->errorBag('renewalUpload')->redirectTo(route('permits-licenses.renewals.document.show', [$site, $permitType]));
+                }
+                $storedFile = $storage->store($request->file('permit_file'), "site-permits/site-{$site->id}/{$permitType}");
+                $writtenPath = $storedFile['file_path'];
+
                 $addressComparison = $printedAddress !== null
                     ? $comparator->compare($site->lease_reference_address, $printedAddress)
                     : null;
@@ -320,6 +328,11 @@ class DocumentRenewalController extends Controller
                     ->where('permit_type', $permitType)
                     ->max('version_number');
 
+                $rating = $previousCurrent->first()?->dti_star_rating;
+                if (array_key_exists('dti_star_rating', $data)) {
+                    $rating = $data['dti_star_rating'];
+                }
+
                 $permit = SitePermit::create([
                     'site_id' => $site->id,
                     'permit_type' => $permitType,
@@ -328,9 +341,7 @@ class DocumentRenewalController extends Controller
                     'permit_number' => trim((string) $data['permit_number']),
                     'issued_date' => $data['issued_date'] ?? now(config('compliance.sla.timezone', 'Asia/Manila'))->toDateString(),
                     'expiry_date' => $data['expiry_date'] ?? null,
-                    'dti_star_rating' => $permitType === SitePermit::TYPE_DTI_PERMIT && filled($data['dti_star_rating'] ?? null)
-                        ? (int) $data['dti_star_rating']
-                        : null,
+                    'dti_star_rating' => $permitType === SitePermit::TYPE_DTI_PERMIT ? $rating : null,
                     'pco_name' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION
                         ? trim((string) $data['pco_name'])
                         : null,
@@ -369,7 +380,7 @@ class DocumentRenewalController extends Controller
                 return $permit;
             });
         } catch (Throwable $exception) {
-            $storage->deleteStored($storedFile['file_path']);
+            $storage->deleteStored($writtenPath);
             throw $exception;
         }
 
