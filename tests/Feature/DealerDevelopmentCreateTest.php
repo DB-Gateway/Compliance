@@ -78,7 +78,8 @@ class DealerDevelopmentCreateTest extends TestCase
         ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('ready_to_complete', false);
         $this->postJson($saved->json('update_url'), ['submit_action' => 'progress', 'section' => 'lease-details',
             'lease' => ['city' => 'Lipa']])->assertOk()->assertJsonPath('lease_details_completed', false);
-        $state = $this->get($saved->json('edit_url'))->assertOk()->viewData('formState');
+        $saved->assertJsonPath('saved_complete_sections', []);
+        $state = $this->get($saved->json('edit_url'))->assertOk()->assertViewHas('savedCompleteSections', [])->viewData('formState');
         $this->assertSame('', $state['company_id']);
         $this->assertSame('', $state['facility_type']);
         $this->assertSame('', $state['facility_classification']);
@@ -114,6 +115,12 @@ class DealerDevelopmentCreateTest extends TestCase
         $rows[0]['paid'] = '500000.01';
         $this->postJson($response->json('update_url'), ['submit_action' => 'draft', 'project_plan' => ['soas' => $rows]])
             ->assertJsonValidationErrors('project_plan.soas.0.paid');
+        $this->postJson($response->json('update_url'), ['submit_action' => 'progress', 'project_plan' => [
+            'soas' => [$state[1] + ['source_index' => 1]],
+        ]])->assertOk();
+        $remaining = $this->get($response->json('edit_url'))->assertOk()->viewData('formState')['project_plan']['soas'];
+        $this->assertSame([$state[1]], $remaining);
+
     }
 
     public function test_removing_a_bidder_keeps_the_other_bidders_own_evidence(): void
@@ -227,19 +234,20 @@ class DealerDevelopmentCreateTest extends TestCase
 
         // Topbar header (no subtitle or breadcrumbs)
         $response
-            ->assertDontSee('<h1 class="gateway-topbar-title dd-entry-title">Dealer Development</h1>', false)
+            ->assertSee('<h1 class="gateway-topbar-title dd-entry-title">Dealer Development</h1>', false)
             ->assertDontSee('aria-label="Breadcrumb"', false)
             ->assertDontSee('Create an initial dealer development record and complete the required sections progressively.');
 
-        // Sticky horizontal stepper with 4 available sections
+        // Five lifecycle cards in workflow order
         $response
             ->assertSeeInOrder([
                 'Dealer Information',
-                'Documents',
+                'Dealership Application Documents',
+                'Documents from Other Dept.',
                 'Lease Details',
-                'Project Plan &amp; Billing',
+                'Project Plan',
             ], false)
-            ->assertSee('of 4 available sections completed')
+            ->assertSee('of 5 sections complete')
             ->assertSee('0%');
 
         // Existing Dealer Information fields remain intact (without hint texts)
@@ -284,13 +292,12 @@ class DealerDevelopmentCreateTest extends TestCase
                 '<option value="notarized">Signed and Notarized</option>',
                 '<label for="sc_date" class="ui-field-label">Date &amp; Time</label>',
                 'Upload Secretary Certificate',
-                'Part D. Other Documents',
-                'Have all corporate documents been dispatched to the Distributor?',
-                'Part E. Dealer Agreement',
+                'Part D. Dealer Agreement',
                 '<option value="pending">Pending</option>',
                 '<option value="executed">Signed &amp; notarized</option>',
                 'Upload Executed Dealer Agreement',
                 '<span class="dd-dropzone-title">Executed Dealer Agreement</span>',
+                'Have all corporate documents been dispatched to the Distributor?',
             ], false)
             ->assertDontSee('Final Draft Received')
             ->assertDontSee('Business Plan Copy Sent')
@@ -349,7 +356,9 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Remaining Period',
             ], false)
             ->assertDontSee('class="ui-panel-footer', false)
-            ->assertSee('Save and Continue')
+            ->assertDontSee('Save and Continue')
+            ->assertSee('Save Changes')
+            ->assertSee('data-dd-section-actions="corporate-documents"', false)
             ->assertSeeInOrder(['Complete this dealer entry?', 'Cancel', 'Save and Complete'])
             ->assertSee('South Luzon')
             ->assertSee('NCR District 1');
@@ -391,7 +400,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Building Permit Number',
                 'for="pp_building_permit_date" class="ui-field-label">Validity Date</label>',
                 '<h4 class="dd-part-title">Occupancy Permit</h4>',
-                'Occupancy Permit Number',
+                'Occupancy Permit No.',
                 'for="pp_occupancy_permit_date" class="ui-field-label">Validity Date</label>',
                 'Mechanical',
                 'Electrical',
@@ -1348,7 +1357,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertOk()
             ->assertSee('Gateway Nissan Mandaue Flagship')
             ->assertDontSee('Gateway Geely San Fernando')
-            ->assertSeeInOrder(['data-label="Dealer Development Progress"', 'Dealer Information', 'Completed', 'Documents', 'Pending', 'Lease Details', 'Pending', 'Project Plan &amp; Billing', 'Pending'], false)
+            ->assertSeeInOrder(['data-label="Dealer Development Progress"', 'Dealer Information', 'Completed', 'Documents', 'Not Started', 'Lease Details', 'Not Started', 'Project Plan &amp; Billing', 'Not Started'], false)
             ->assertDontSee('<th scope="col">Current Stage</th>', false)
             ->assertDontSee('<th scope="col">Status</th>', false)
             ->assertDontSee('data-label="Status"', false)
@@ -1468,20 +1477,19 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertOk();
     }
 
-    public function test_sticky_stepper_renders_hover_checklist_popover_for_incomplete_steps(): void
+    public function test_lifecycle_links_every_section_and_lists_company_files_individually(): void
     {
-        $dnd = User::factory()->dnd()->create();
-
-        $this->actingAs($dnd)
-            ->get(route('dnd.dealer-development.create'))
-            ->assertOk()
-            ->assertSee('@mouseenter="showIncompleteChecklist(\'documents\', $el)"', false)
-            ->assertSee('@mouseleave="scheduleHideIncompleteChecklist()"', false)
-            ->assertSee('class="ui-sticky-stepper-popover"', false)
-            ->assertDontSee('ui-sticky-stepper-popover-header', false)
-            ->assertSee('class="ui-sticky-stepper-popover-btn"', false)
-            ->assertSee('@click="focusChecklistTarget(hoveredIncompleteStepId, item)"', false)
-            ->assertSee('x-show="hoveredIncompleteChecklist.length > 0"', false)
-            ->assertSee(':class="item.completed ? \'is-completed\' : \'is-incomplete\'"', false);
+        $page = $this->actingAs(User::factory()->dnd()->create())
+            ->get(route('dnd.dealer-development.create'))->assertOk();
+        foreach (['dealer-information', 'documents', 'corporate-documents', 'lease-details', 'project-plan-billing'] as $section) {
+            $page->assertSee('data-lifecycle-step="'.$section.'"', false)
+                ->assertSee('id="section-'.$section.'"', false);
+        }
+        $page->assertSee('<h1 class="gateway-topbar-title dd-entry-title">Dealer Development</h1>', false)
+            ->assertSee('Create Dealer')
+            ->assertSee('Track this dealer from proposal to turnover.')
+            ->assertSee('class="pl-rail-dnd-documents"', false)
+            ->assertSee('doc in corporateDocumentsList', false)
+            ->assertSee('openCorporateDocPreview(doc)', false);
     }
 }

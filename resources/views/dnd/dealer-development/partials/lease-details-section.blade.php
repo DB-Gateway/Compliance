@@ -5,6 +5,8 @@
 <x-ui.panel :variant="$sectionPanelVariant ?? 'default'"
     id="section-lease-details"
     data-dd-section="lease-details"
+    @focusin.capture="activateUnfinishedSection('lease-details')" @pointerdown.capture="activateUnfinishedSection('lease-details')"
+                    x-data="{ get sectionLocked() { return this.isSectionLocked('lease-details') } }"
     :disclosure="$readOnlyDnd ? 'lease-details' : null"
     class="dd-section-anchor dd-section-panel"
     x-bind:class="sectionPanelClasses('lease-details')"
@@ -16,7 +18,9 @@
     </x-slot:icon>
 
     <x-slot:actions>
-        @include('dnd.dealer-development.partials.section-status', ['complete' => 'isLeaseDetailsComplete', 'started' => 'hasLeaseActivity'])
+        <div @class(['pl-permit-panel-badges' => ! $readOnlyDnd])>
+            @include('dnd.dealer-development.partials.section-status', ['complete' => 'isLeaseDetailsComplete', 'started' => 'hasLeaseActivity'])
+        </div>
     </x-slot:actions>
 
     <div
@@ -62,7 +66,7 @@
                         'icon' => 'banknote',
                     ],
                 ] as $docCard)
-                    <x-ui.file-dropzone
+                    <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                         replaceable
                         :id="$docCard['id']"
                         :title="$docCard['title']"
@@ -106,7 +110,7 @@
                         type="text"
                         placeholder="e.g., Km. 72 Pres. Jose P. Laurel Hwy, Brgy. Marawoy"
                         :value="$formState['lease']['site_address']"
-                        :disabled="$readOnlyDnd"
+                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                         x-model="lease.site_address"
                         x-on:input="onLeaseFieldChange('site_address', lease.site_address)"
                         x-bind:aria-invalid="leaseErrors.site_address ? 'true' : null"
@@ -138,7 +142,7 @@
                         inputmode="decimal"
                         placeholder="e.g., 4500"
                         :value="$formState['lease']['lot_area']"
-                        :disabled="$readOnlyDnd"
+                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                         x-model="lease.lot_area"
                         x-on:input="onLeaseFieldChange('lot_area', lease.lot_area)"
                         x-bind:aria-invalid="leaseErrors.lot_area ? 'true' : null"
@@ -167,7 +171,7 @@
                         type="text"
                         placeholder="e.g., Lipa City"
                         :value="$formState['lease']['city']"
-                        :disabled="$readOnlyDnd"
+                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                         x-model="lease.city"
                         x-on:input="onLeaseFieldChange('city', lease.city)"
                         x-bind:aria-invalid="leaseErrors.city ? 'true' : null"
@@ -193,7 +197,7 @@
                     <x-ui.select
                         id="lease_region"
                         name="lease[region]"
-                        :disabled="$readOnlyDnd"
+                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                         x-model="lease.region"
                         x-on:change="onLeaseFieldChange('region', lease.region)"
                         x-bind:aria-invalid="leaseErrors.region ? 'true' : null"
@@ -222,7 +226,7 @@
             <div class="ui-field">
                 <span id="lease_site_plan_label" class="ui-field-label">Official Site Plan Blueprint</span>
 
-                <x-ui.file-dropzone
+                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                     replaceable
                     id="lease_site_plan_input"
                     title="{{ $readOnlyDnd ? 'Official Site Plan Blueprint' : 'Upload Official Site Plan Blueprint' }}"
@@ -258,7 +262,7 @@
                                 <div x-text="leaseDecisionSummary"></div>
                             </div>
                             <x-ui.button type="button" size="sm" variant="secondary" aria-haspopup="dialog"
-                                aria-controls="leaseDecisionDialog" x-on:click="openLeaseDecision()">Review decision</x-ui.button>
+                                aria-controls="leaseDecisionDialog" x-bind:disabled="sectionLocked" x-on:click="openLeaseDecision()">Review decision</x-ui.button>
                         </div>
                     </x-ui.alert>
                 @endif
@@ -274,7 +278,7 @@
                             name="lease[start_date]"
                             type="date"
                             :value="$formState['lease']['start_date']"
-                            :disabled="$readOnlyDnd"
+                            :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                             x-model="lease.start_date"
                             x-on:input="onLeaseFieldChange('start_date', lease.start_date)"
                             x-bind:aria-invalid="leaseErrors.start_date ? 'true' : null"
@@ -302,7 +306,7 @@
                             name="lease[end_date]"
                             type="date"
                             :value="$formState['lease']['end_date']"
-                            :disabled="$readOnlyDnd"
+                            :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                             x-model="lease.end_date"
                             x-on:input="onLeaseFieldChange('end_date', lease.end_date)"
                             x-bind:aria-invalid="leaseErrors.end_date ? 'true' : null"
@@ -334,7 +338,7 @@
                             inputmode="decimal"
                             placeholder="e.g., 450000.00"
                             :value="$formState['lease']['monthly_rent']"
-                            :disabled="$readOnlyDnd"
+                            :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                             x-model="lease.monthly_rent"
                             x-on:input="onLeaseFieldChange('monthly_rent', lease.monthly_rent)"
                             x-bind:aria-invalid="leaseErrors.monthly_rent ? 'true' : null"
@@ -365,7 +369,7 @@
                             inputmode="decimal"
                             placeholder="e.g., 5.0"
                             :value="$formState['lease']['annual_escalation']"
-                            :disabled="$readOnlyDnd"
+                            :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                             x-model="lease.annual_escalation"
                             x-on:input="onLeaseFieldChange('annual_escalation', lease.annual_escalation)"
                             x-bind:aria-invalid="leaseErrors.annual_escalation ? 'true' : null"
@@ -390,7 +394,7 @@
                             name="lease[escalation_start_date]"
                             type="date"
                             :value="$formState['lease']['escalation_start_date'] ?? ''"
-                            :disabled="$readOnlyDnd"
+                            :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                             x-model="lease.escalation_start_date"
                             x-bind:min="lease.start_date || null"
                             x-bind:max="lease.end_date || null"
@@ -615,4 +619,7 @@
         </x-slot:footer>
     </x-ui.dialog>
 
+    @unless ($readOnlyDnd)
+        @include('dnd.dealer-development.partials.section-actions', ['section' => 'lease-details'])
+    @endunless
 </x-ui.panel>

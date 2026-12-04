@@ -15,6 +15,7 @@ use App\Models\SiteProjectContractor;
 use App\Models\SiteProjectPlan;
 use App\Models\User;
 use App\Notifications\BusinessPermitFilesReceived;
+use App\Services\AuditLogger;
 use App\Services\PermitsLicenses\PermitAddressComparator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -82,12 +83,22 @@ final class DealerDevelopmentPersistence
 
     public function isDocumentsSectionComplete(array $documents, array $companyDocuments): bool
     {
+        return $this->isApplicationDocumentsComplete($documents)
+            && $this->isCorporateDocumentsComplete($documents, $companyDocuments);
+    }
+
+    public function isCorporateDocumentsComplete(array $documents, array $companyDocuments): bool
+    {
         return $this->missingCompanyDocuments($companyDocuments) === []
-            && ($documents['business_plan']['status'] ?? '') === 'approved'
+            && ($documents['other_documents']['dispatched'] ?? '') === 'yes';
+    }
+
+    public function isApplicationDocumentsComplete(array $documents): bool
+    {
+        return ($documents['business_plan']['status'] ?? '') === 'approved'
             && filled($documents['notice_of_award']['award_file'] ?? '')
             && in_array($documents['secretary_certificate']['notarization_status'] ?? '', ['notarized', 'reused'], true)
             && filled($documents['secretary_certificate']['notarized_file'] ?? '')
-            && ($documents['other_documents']['dispatched'] ?? '') === 'yes'
             && ($documents['dealer_agreement']['status'] ?? '') === 'executed'
             && filled($documents['dealer_agreement']['executed_file'] ?? '');
     }
@@ -293,17 +304,21 @@ final class DealerDevelopmentPersistence
 
             $decisionFields = ['end_date', 'renewal_intent', 'renewal_duration_months'];
             if (($lease->wasRecentlyCreated && $lease->renewal_intent) || $lease->wasChanged(['renewal_intent', 'renewal_duration_months'])) {
-                AuditLog::create([
-                    'user_id' => $user?->id, 'subject_type' => SiteLease::class, 'subject_id' => $lease->id,
-                    'action' => 'lease_renewal_decision', 'module' => 'Dealer Development',
-                    'description' => "Updated lease decision for {$site->operating_name}.",
-                    'old_values' => $existingLease?->only($decisionFields), 'new_values' => $lease->only($decisionFields),
-                ]);
+                app(AuditLogger::class)->record(
+                    action: 'lease_renewal_decision',
+                    module: AuditLog::MODULE_DEALER_DEVELOPMENT,
+                    description: "Updated lease decision for {$site->operating_name}.",
+                    subject: $lease,
+                    oldValues: $existingLease?->only($decisionFields),
+                    newValues: $lease->only($decisionFields),
+                    actor: $user,
+                );
             }
 
             $existingPlan = $site->projectPlan;
             $soas = [];
             foreach ($projectPlanData['soas'] ?? [] as $index => $row) {
+                $sourceIndex = array_key_exists('source_index', $row) ? $row['source_index'] : $index;
                 $statement = [
                     'date' => $row['date'] ?? '',
                     'amount' => (string) ($row['amount'] ?? ''),
@@ -311,7 +326,7 @@ final class DealerDevelopmentPersistence
                 ];
                 foreach (['statement', 'voucher'] as $slot) {
                     $statement[$slot.'_id'] = $storedFiles["pp_soa_{$slot}_{$index}"]->id
-                        ?? (filled($row[$slot] ?? null) ? ($existingPlan?->soas[$index][$slot.'_id'] ?? null) : null);
+                        ?? ($sourceIndex !== null && filled($row[$slot] ?? null) ? ($existingPlan?->soas[$sourceIndex][$slot.'_id'] ?? null) : null);
                 }
                 $soas[] = $statement;
             }

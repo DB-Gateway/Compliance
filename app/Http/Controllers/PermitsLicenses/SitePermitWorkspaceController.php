@@ -213,7 +213,10 @@ class SitePermitWorkspaceController extends Controller
         string $prerequisiteKey,
         PermitsAuditLogger $audit
     ): RedirectResponse {
-        abort_unless(in_array($prerequisiteKey, SitePermit::GREEN_PREREQUISITE_TYPES, true), 404);
+        abort_unless(
+            in_array($prerequisiteKey, SitePermit::GREEN_PREREQUISITE_TYPES, true) || $prerequisiteKey === SitePermit::TYPE_CGLI_INSURANCE,
+            404,
+        );
 
         $data = $request->validated();
 
@@ -356,7 +359,7 @@ class SitePermitWorkspaceController extends Controller
                         ? (int) $data['dti_star_rating']
                         : null,
                     'pco_name' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION
-                        ? trim((string) $data['pco_name'])
+                        ? ($data['pco_name'] ?? ($storedNewFile === null ? $prior?->pco_name : null))
                         : null,
                     'pco_covered_site_confirmed' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION
                         ? (bool) $data['pco_covered_site_confirmed']
@@ -657,12 +660,12 @@ class SitePermitWorkspaceController extends Controller
             [
                 'id' => 'bfp',
                 'step_label' => 'BFP',
-                'title' => 'BFP / FSIC (Fire Safety Inspection Certificate)',
+                'title' => 'BFP Permit',
                 'icon' => 'shield',
                 'items' => [
                     [
                         'key' => SitePermit::TYPE_BFP_FSIC,
-                        'title' => 'BFP / FSIC (Fire Safety Inspection Certificate)',
+                        'title' => 'BFP Permit',
                         'document' => 'BFP / FSIC',
                         'number_label' => 'BFP / FSIC Number',
                         'has_expiry' => true,
@@ -714,12 +717,12 @@ class SitePermitWorkspaceController extends Controller
             [
                 'id' => 'dti',
                 'step_label' => 'DTI',
-                'title' => 'DTI Permit & Accreditation Rating',
+                'title' => 'DTI Permit',
                 'icon' => 'clipboard-check',
                 'items' => [
                     [
                         'key' => SitePermit::TYPE_DTI_PERMIT,
-                        'title' => 'DTI Permit & Accreditation Rating',
+                        'title' => 'DTI Permit',
                         'document' => 'DTI Permit',
                         'number_label' => 'DTI Permit Number',
                         'has_expiry' => true,
@@ -733,8 +736,8 @@ class SitePermitWorkspaceController extends Controller
             ],
             [
                 'id' => 'insurance',
-                'step_label' => 'Insurance',
-                'title' => 'Insurance',
+                'step_label' => 'Insurance - CGLI',
+                'title' => 'Insurance - CGLI',
                 'icon' => 'shield',
                 'items' => [
                     [
@@ -766,7 +769,7 @@ class SitePermitWorkspaceController extends Controller
             [
                 'id' => 'bir',
                 'step_label' => 'BIR',
-                'title' => 'Site BIR Registration (OCN & TIN)',
+                'title' => 'BIR Registration',
                 'icon' => 'landmark',
                 'items' => [
                     [
@@ -856,7 +859,10 @@ class SitePermitWorkspaceController extends Controller
                     $item['status'] = $sub['status'];
                 }
 
-                if ($item['status'] === 'not_applicable' && ($item['eval']['is_auto_resolved'] ?? true)) {
+                if ($item['status'] === 'not_applicable'
+                    && ($item['eval']['is_auto_resolved'] ?? true)
+                    && ! ($item['dti_sub']['optional'] ?? false)
+                ) {
                     unset($section['items'][$itemIndex]);
                     continue;
                 }
@@ -971,7 +977,7 @@ class SitePermitWorkspaceController extends Controller
             $steps[] = [
                 'id' => $section['id'],
                 'label' => $section['step_label'],
-                'title' => $section['step_label'] === 'BFP' ? 'BFP / FSIC' : $section['title'],
+                'title' => $section['title'],
                 'anchor' => 'section-'.$section['id'],
                 'status' => $section['status'],
                 'optional' => $isOptional,
@@ -994,14 +1000,14 @@ class SitePermitWorkspaceController extends Controller
             foreach (['permit' => 'Business Permit', 'receipt' => 'Official Receipt', 'ctc' => 'Certified True Copy'] as $fileKey => $docLabel) {
                 $path = $latestBp->getAttribute($fileKey.'_file_path');
                 $name = $latestBp->getAttribute($fileKey.'_original_file_name');
-                if (filled($path) && filled($name)) {
+                if (filled($path) && Storage::disk('local')->exists((string) $path)) {
                     $recordedAt = $fileKey === 'permit'
                         ? ($latestBp->issued_recorded_at ?? $latestBp->updated_at)
                         : ($latestBp->getAttribute($fileKey.'_recorded_at') ?? $latestBp->updated_at);
-                    $sizeBytes = Storage::disk('local')->exists((string) $path) ? Storage::disk('local')->size((string) $path) : null;
-                    $bpDocs[] = [
+                    $sizeBytes = Storage::disk('local')->size((string) $path);
+                    $bpDocs[$fileKey] = [
                         'title' => $docLabel,
-                        'file_name' => (string) $name,
+                        'file_name' => filled($name) ? (string) $name : $docLabel,
                         'file_size_label' => $this->formatFileSize($sizeBytes),
                         'uploaded_at' => $recordedAt?->timezone($timezone)->format('M d, Y · g:i A'),
                         'uploader_name' => $latestBp->issuer?->name ?? $latestBp->starter?->name,
@@ -1011,9 +1017,12 @@ class SitePermitWorkspaceController extends Controller
                 }
             }
         }
+        $permitStatusLabel = $latestBp
+            ? (BusinessPermitApplication::STATUSES[$latestBp->status] ?? ucfirst($latestBp->status))
+            : ($evaluation['ready_for_business_permit'] ? 'Ready to record' : 'Locked');
         $bpSummaryRows = [
             ['label' => 'Prerequisites', 'value' => "{$evaluation['resolved_count']}/{$evaluation['total_count']}", 'tone' => $evaluation['ready_for_business_permit'] ? 'done' : 'warn'],
-            ['label' => 'Permit Status', 'value' => $latestBp ? (BusinessPermitApplication::STATUSES[$latestBp->status] ?? ucfirst($latestBp->status)) : ($evaluation['ready_for_business_permit'] ? 'Ready to record' : 'Locked'), 'tone' => $bpStatus === 'completed' ? 'done' : 'default'],
+            ['label' => 'Permit Status', 'value' => $permitStatusLabel, 'tone' => $bpStatus === 'completed' ? 'done' : 'default'],
         ];
         if ($latestBp?->isIssued()) {
             $bpSummaryRows[] = ['label' => 'Official Receipt', 'value' => $latestBp->hasReceipt() ? 'Recorded' : 'Pending', 'tone' => $latestBp->hasReceipt() ? 'done' : 'muted'];
@@ -1024,6 +1033,7 @@ class SitePermitWorkspaceController extends Controller
             'label' => 'Business Permit',
             'title' => 'Business Permit & Checklist',
             'anchor' => 'section-business-permit',
+            'status_label' => $permitStatusLabel,
             'status' => $bpStatus,
             'optional' => false,
             'completed_at' => ($latestBp?->issued_recorded_at ?? $latestBp?->updated_at)?->timezone($timezone)->format('M d, Y · g:i A'),
@@ -1035,11 +1045,6 @@ class SitePermitWorkspaceController extends Controller
             'summary_rows' => $bpSummaryRows,
             'documents' => $bpDocs,
         ]);
-
-        foreach ($steps as $idx => &$step) {
-            $step['step_number'] = $idx + 1;
-        }
-        unset($step);
 
         $completedCount = collect($steps)->where('status', 'completed')->count();
         $completionPercent = count($steps) > 0 ? (int) round(($completedCount / count($steps)) * 100) : 0;

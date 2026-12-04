@@ -47,7 +47,7 @@
     .pl-permits-main {
         display: flex;
         flex-direction: column;
-        gap: 16px;
+        gap: 20px;
         min-width: 0;
     }
 
@@ -60,6 +60,20 @@
     .pl-permits-main .dd-completed-section-summary.dossier-panel-header {
         padding: 12px 18px;
         gap: 12px;
+    }
+
+    .pl-permits-main .dd-completed-section-heading:has(> .pl-permit-panel-badges) {
+        width: 100%;
+    }
+
+    .pl-permit-panel-badges {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+        margin-inline-start: auto;
+        max-width: 100%;
     }
 
     .pl-permits-main .dd-completed-section-icon {
@@ -82,6 +96,28 @@
 
     .pl-permits-main .dd-parts-stack {
         gap: 0;
+    }
+
+    .dd-dealer-form .dd-project-layout {
+        gap: clamp(1.25rem, 2vw, 2rem);
+    }
+
+    .dd-dealer-form .dd-project-layout .dd-part-grid-2 {
+        gap: 1rem 1.25rem;
+    }
+
+    .pl-business-permit-sections {
+        display: grid;
+        gap: 36px;
+        padding: 4px clamp(4px, 1vw, 12px);
+    }
+
+    .pl-business-permit-sections :is(.pl-permit-subpart, .pl-permit-form) {
+        gap: 14px;
+    }
+
+    .pl-business-permit-sections .pl-permit-grid-2 {
+        gap: 14px 18px;
     }
 
     .pl-permit-subpart {
@@ -157,17 +193,32 @@
         }
     }
 
-    .pl-permit-form .ui-field-label {
+    :is(.pl-permit-form, .dd-dealer-form .pl-permits-main) .ui-field-label {
         font-size: 0.75rem;
         margin-bottom: 3px;
     }
 
-    .pl-permit-form :is(.ui-input, .ui-select, .ui-textarea) {
+    :is(.pl-permit-form, .dd-dealer-form .pl-permits-main) :is(.ui-input, .ui-select, .ui-textarea) {
         min-height: 38px;
         padding-top: 6px;
         padding-bottom: 6px;
         background-color: var(--ui-surface);
         border-color: var(--ui-input-border);
+    }
+
+    .dd-dealer-form .dd-parts-stack:not(.dd-project-layout) > .dd-part + .dd-part {
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px solid var(--ui-divider);
+    }
+
+    .dd-dealer-form .dd-part-flat > .dd-part-box {
+        padding: 0;
+        border: 0;
+    }
+
+    .dd-dealer-form .dd-part-grid-2 {
+        gap: 10px 14px;
     }
 
     .pl-permit-form .ui-textarea {
@@ -397,6 +448,12 @@
         background: var(--ui-crimson-soft);
     }
 
+    .pl-permit-page:not(.lto-app-page) .pl-permits-workspace
+        :is(.dd-replaceable-upload, .pl-dropzone-lock-overlay)
+        :is(.dd-dropzone-title, .dd-dropzone-sub, .dd-dropzone-filename, .dd-inline-action-link) {
+        font-weight: 400;
+    }
+
     /* Compact Business Permit Checklist */
     .pl-checklist-box {
         border: 1px solid var(--ui-divider);
@@ -418,6 +475,14 @@
         .pl-checklist-grid {
             grid-template-columns: minmax(0, 1fr);
         }
+    }
+
+    :is([data-lifecycle-step="sanitary"], [data-lifecycle-step="dti"], [data-lifecycle-step="bfp"],
+        [data-lifecycle-step="insurance"], [data-lifecycle-step="bir"], [data-lifecycle-step="denr"])
+        .pl-checklist-row:is(:hover, :focus-within) {
+        background-color: var(--ui-cobalt-soft);
+        border-radius: var(--ui-radius-sm);
+        box-shadow: 0 0 0 2px var(--ui-cobalt-soft);
     }
 
     .pl-checklist-row {
@@ -451,7 +516,7 @@
         max-width: 100%;
     }
 
-    .pl-checklist-box .dd-repo-check {
+    :is(.pl-checklist-box, .pl-lifecycle-rail) .pl-checklist-row .dd-repo-check {
         width: 16px;
         height: 16px;
         flex: 0 0 16px;
@@ -465,7 +530,7 @@
         white-space: nowrap;
     }
 
-    .pl-checklist-box .dd-view-pdf-btn {
+    :is(.pl-checklist-box, .pl-lifecycle-rail) .pl-checklist-row .dd-view-pdf-btn {
         font-size: 0.65625rem;
         line-height: 1.2;
         padding: 2px 5px;
@@ -639,6 +704,10 @@
         box-shadow: 0 0 0 4px #d1fae5;
     }
 
+    #permits-lifecycle-rail .pl-lifecycle-node svg {
+        display: block;
+    }
+
     .pl-lifecycle-node.is-active {
         background: var(--ui-cobalt-600);
         color: #ffffff;
@@ -652,10 +721,23 @@
     }
 
     .pl-lifecycle-node.is-pending,
-    .pl-lifecycle-node.is-optional {
+    .pl-lifecycle-node.is-optional,
+    .pl-lifecycle-rail .pl-lifecycle-node.is-not-started {
         background: var(--ui-surface);
         border: 2px solid #cbd5e1;
         color: #94a3b8;
+    }
+
+    #permits-lifecycle-rail .pl-lifecycle-node.is-pending {
+        background: var(--ui-status-current-accent);
+        border-color: transparent;
+        color: #ffffff;
+        box-shadow: 0 0 0 4px var(--ui-status-current-bg);
+    }
+
+    #permits-lifecycle-rail .pl-lifecycle-node.is-locked {
+        background: #374151;
+        color: #ffffff;
     }
 
     .pl-lifecycle-dot {
@@ -678,9 +760,18 @@
         transition: border-color 0.15s ease, background-color 0.15s ease;
     }
 
+    .pl-permits-main .ui-panel.is-selected,
     .pl-lifecycle-card.is-selected {
-        border: 1.5px solid #0284c7;
-        background: #f0f9ff;
+        border-color: #e9caca;
+    }
+
+    .pl-permits-main .ui-panel.is-selected {
+        translate: 0 -2px;
+        box-shadow: 0 6px 18px rgb(52 30 30 / 10%), 0 2px 4px rgb(52 30 30 / 5%);
+    }
+
+    .pl-lifecycle-card.is-selected {
+        background: #fff8f8;
     }
 
     .pl-lifecycle-card-trigger {
@@ -826,7 +917,7 @@
     }
 
     .lto-app-page .pl-permits-main {
-        gap: 22px;
+        gap: 26px;
     }
 
     .lto-app-page .pl-permits-main .dd-completed-section-summary.dossier-panel-header {

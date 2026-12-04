@@ -170,7 +170,7 @@
                         <td data-label="Dealer Development Progress" class="branch-progress-column">
                             <x-ui.branch-progress
                                 :progress="\App\Support\DndDashboard::dealerProgress($entry, $progressSections)"
-                                label="Dealer Development Progress"
+                                label="Dealer Development Progress" :pending-is-current="true"
                             />
                         </td>
                     </tr>

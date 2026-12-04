@@ -2,13 +2,19 @@
     <div class="dd-escalation-header">
         <h3 id="pp-soas-heading" class="dd-part-title">SOA</h3>
         @unless ($readOnlyDnd)
-            <button type="button" class="dd-inline-action-link" @click="addSoa()">
-                <x-icons.plus width="14" height="14" /> Add SOA
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" class="dd-inline-action-link" x-bind:disabled="sectionLocked" @click="addSoa()">
+                    <x-icons.plus width="14" height="14" /> Add SOA
+                </button>
+                <button type="button" class="dd-inline-action-link" x-cloak x-show="!sectionLocked && projectPlan.soas.length > 1"
+                    :aria-label="'Remove SOA ' + projectPlan.soas.length" title="Remove last SOA" @click="removeLastSoa()">
+                    <x-icons.x width="14" height="14" /> Remove
+                </button>
+            </div>
         @endunless
     </div>
     <div class="dd-escalation-table-wrap">
-        <table class="dd-escalation-table dd-bidding-table" aria-labelledby="pp-soas-heading">
+        <table class="dd-escalation-table dd-bidding-table dd-soa-table" aria-labelledby="pp-soas-heading">
             <thead>
                 <tr>
                     @foreach (['SOA', 'Date', 'Amount', 'Paid', 'Outstanding', 'Statement', 'Check Voucher / Payment'] as $label)
@@ -17,15 +23,17 @@
                 </tr>
             </thead>
             <tbody>
-                <template x-for="(row, index) in projectPlan.soas" :key="index">
+                <template x-for="(row, index) in projectPlan.soas" :key="row.rowKey">
                     <tr>
-                        <td class="whitespace-nowrap"><span x-text="'SOA ' + (index + 1)"></span></td>
+                        <td>
+                            <span class="whitespace-nowrap" x-text="'SOA ' + (index + 1)"></span>
+                        </td>
                         @foreach (['date' => 'Date', 'amount' => 'Amount', 'paid' => 'Paid'] as $field => $label)
                             <td data-label="{{ $label }}">
                                 <input class="ui-input" :id="'pp_soa_{{ $field }}_' + index"
                                     :aria-label="'{{ $label }} for SOA ' + (index + 1)" x-model="row.{{ $field }}"
                                     @if ($field === 'date') type="date" @else type="number" step="0.01" min="0" placeholder="0.00" @endif
-                                    @disabled($readOnlyDnd)>
+                                    @disabled($readOnlyDnd) x-bind:disabled="sectionLocked">
                             </td>
                         @endforeach
                         <td data-label="Outstanding" class="whitespace-nowrap tabular-nums">
@@ -33,8 +41,8 @@
                         </td>
                         @foreach (['statement' => 'Statement', 'voucher' => 'Check Voucher / Payment'] as $slot => $label)
                             <td data-label="{{ $label }}">
-                                <x-ui.file-dropzone indexed replaceable inline-icon-actions class="dd-bid-upload"
-                                    id="pp_soa_{{ $slot }}_" :title="$label" subtitle="Upload" model="row.{{ $slot }}"
+                                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'" indexed replaceable inline-icon-actions class="dd-bid-upload"
+                                    id="pp_soa_{{ $slot }}_" :title="$label" model="row.{{ $slot }}"
                                     accept=".pdf,.png,.jpg,.jpeg" formats="PDF, PNG or JPEG"
                                     :compact="true" :full="false" :readonly="$readOnlyDnd" />
                             </td>

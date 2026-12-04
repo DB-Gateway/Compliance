@@ -2,14 +2,31 @@
     $dealerDevelopmentIndexRoute = route('dnd.dealer-development.index');
     $openDocuments = $dealerApplicationId !== null && request()->query('section') === 'documents';
     $initialActiveId = $openDocuments ? 'documents' : 'dealer-information';
+    $readOnlyDnd = false;
+    $sectionPanelVariant = 'dossier';
+    $lifecycleSteps = collect($steps)->map(function ($step) {
+        $step['label'] = match ($step['id']) {
+            'documents' => 'Dealership Application Documents',
+            'project-plan-billing' => 'Project Plan',
+            default => $step['label'],
+        };
+        return $step;
+    })->all();
+    array_splice($lifecycleSteps, 2, 0, [[
+        'id' => 'corporate-documents',
+        'label' => 'Documents from Other Dept.',
+        'anchor' => 'section-corporate-documents',
+    ]]);
     $alpineConfig = [
         'isNewEntry' => $isNewEntry,
         'initialActiveId' => $initialActiveId,
-        'steps' => $steps,
+        'steps' => $lifecycleSteps,
+        'savedCompleteSections' => $savedCompleteSections,
         'companies' => $companies,
         'distributors' => $distributors,
         'companyDocumentsByCompany' => $companyDocumentsByCompany ?? [],
         'initialFiles' => $initialFiles ?? [],
+        'dealerReference' => $dealerReference,
         'dealerApplicationId' => $dealerApplicationId ?? null,
         'storeUrl' => $storeUrl ?? route('dnd.dealer-development.store'),
         'completionUrl' => $dealerApplicationId ? route('dnd.dealer-development.complete', $dealerApplicationId) : null,
@@ -34,39 +51,32 @@
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
+    <x-slot:topbar-header>
+        <h1 class="gateway-topbar-title dd-entry-title">Dealer Development</h1>
+    </x-slot:topbar-header>
 
     <div
-        class="dd-entry-page dd-dealer-form"
+        class="dd-entry-page dd-dealer-form pl-permit-page grid w-full gap-4"
         x-data="dealerDevelopmentEntry(@js($alpineConfig))"
         @focusin="activeStepId = $event.target.closest('[data-dd-section]')?.dataset.ddSection || activeStepId"
         @click="activeStepId = $event.target.closest('[data-dd-section]')?.dataset.ddSection || activeStepId"
     >
-        <x-ui.sticky-stepper
-            class="permit-stepper"
-            heading="Dealer Development Requirements"
-            :show-percentage="true"
-            :show-incomplete-checklist="true"
-            :steps="$steps"
-            :initial-completion="$initialCompletion"
-            :initial-completed-count="$initialCompletedCount"
-            :initial-active-id="$initialActiveId"
-            aria-label="Dealer Development entry sections"
-        >
-            <x-slot:action>
-                <x-ui.button
-                    type="button"
-                    size="sm"
-                    data-dd-save-progress
-                    @click="submitSection('continue', activeStepId)"
-                    x-bind:disabled="isSubmitting || (!isDirty && !canCompleteSavedEntry)"
-                    x-bind:aria-haspopup="canCompleteSavedEntry ? 'dialog' : null"
-                    disabled
-                >
-                    <x-slot:icon><x-icons.save width="16" height="16" /></x-slot:icon>
-                    <span x-text="completedCount === steps.length || activeStepIndex === steps.length - 1 ? 'Save Changes' : 'Save and Continue'">Save and Continue</span>
-                </x-ui.button>
-            </x-slot:action>
-        </x-ui.sticky-stepper>
+        <header class="dr-overview pl-dealer-overview" x-ref="stickyStepperWrap">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex min-w-0 flex-wrap items-center gap-2">
+                    <h2 class="pl-overview-title" x-text="dealerName.trim() || 'Create Dealer'">{{ trim($formState['dealer_name']) ?: 'Create Dealer' }}</h2>
+                    <span class="dr-site-chip pl-dealer-reference" x-show="dealerReference" x-text="dealerReference"
+                        @if (!$dealerReference) x-cloak @endif>{{ $dealerReference }}</span>
+                </div>
+                <x-ui.button type="button" size="sm" class="ml-auto" x-cloak
+                    x-show="canCompleteSavedEntry && !editingSection" x-bind:disabled="isSubmitting"
+                    aria-haspopup="dialog" @click="openCompletionDialog()">Complete Dealer</x-ui.button>
+            </div>
+            <p class="flex min-w-0 items-start gap-1.5">
+                <x-icons.briefcase width="14" height="14" class="mt-0.5 shrink-0" aria-hidden="true" />
+                <span>Track this dealer from proposal to turnover.</span>
+            </p>
+        </header>
 
         @if (session('dealer_development_status'))
             <x-ui.alert variant="success" :dismissible="true" class="mb-4">
@@ -74,21 +84,25 @@
             </x-ui.alert>
         @endif
 
-        <div class="dd-sections">
+        <div class="pl-permits-workspace">
+        <div class="pl-permits-main">
             <form
                 method="POST"
                 action="{{ $storeUrl ?? route('dnd.dealer-development.store') }}"
                 novalidate
-                @submit.prevent="submitSection('continue', activeStepId)"
+                @submit.prevent="saveEditingSection('dealer-information')"
             >
                 @csrf
                 <input type="hidden" name="company_id" :value="companyId" value="{{ $formState['company_id'] }}">
                 <input type="hidden" name="company_name" :value="companyName" value="{{ $formState['company_name'] }}">
 
                 <x-ui.panel
+                    variant="dossier"
                     id="section-dealer-information"
                     data-dd-section="dealer-information"
-                    class="dd-section-anchor dd-section-panel {{ $isNewEntry ? 'dd-new-dealer-info' : '' }}"
+                    @focusin.capture="activateUnfinishedSection('dealer-information')" @pointerdown.capture="activateUnfinishedSection('dealer-information')"
+                    x-data="{ get sectionLocked() { return this.isSectionLocked('dealer-information') } }"
+                    class="dd-section-anchor dd-section-panel"
                     x-bind:class="sectionPanelClasses('dealer-information')"
                     title="Dealer Information"
                     title-id="dealer-information-heading"
@@ -98,7 +112,9 @@
                     </x-slot:icon>
 
                     <x-slot:actions>
-                        @include('dnd.dealer-development.partials.section-status', ['complete' => 'isDealerInfoComplete', 'started' => 'hasDealerInfoActivity'])
+                        <div class="pl-permit-panel-badges">
+                            @include('dnd.dealer-development.partials.section-status', ['complete' => 'isDealerInfoComplete', 'started' => 'hasDealerInfoActivity'])
+                        </div>
                     </x-slot:actions>
 
                     <div
@@ -116,7 +132,7 @@
                         </span>
                     </div>
 
-                    <div class="dd-form-grid">
+                    <fieldset class="dd-form-grid pl-permit-grid-2 min-w-0" x-bind:disabled="sectionLocked" @disabled(in_array('dealer-information', $savedCompleteSections, true))>
                         <div class="ui-field ui-field-full">
                             <div class="dd-field-label-row">
                                 <label for="company_name_search" class="ui-field-label">
@@ -418,16 +434,38 @@
                             >{{ $errors->first('remarks') }}</p>
                         </div>
 
-                    </div>
+                    </fieldset>
+                    @include('dnd.dealer-development.partials.section-actions', ['section' => 'dealer-information'])
 
                 </x-ui.panel>
             </form>
 
             @include('dnd.dealer-development.partials.documents-section')
 
+            <x-ui.panel variant="dossier" title="Documents from Other Dept." id="section-corporate-documents"
+                data-dd-section="corporate-documents"
+                    @focusin.capture="activateUnfinishedSection('corporate-documents')" @pointerdown.capture="activateUnfinishedSection('corporate-documents')"
+                    x-data="{ get sectionLocked() { return this.isSectionLocked('corporate-documents') } }" class="dd-section-anchor dd-section-panel"
+                x-bind:class="sectionPanelClasses('corporate-documents')">
+                <x-slot:icon><x-icons.file-text width="18" height="18" /></x-slot:icon>
+                <x-slot:actions>
+                    <div class="pl-permit-panel-badges">
+                        @include('dnd.dealer-development.partials.section-status', ['complete' => 'isCorporateDocumentsComplete', 'started' => 'hasCorporateDocumentsActivity'])
+                    </div>
+                </x-slot:actions>
+                <div id="part-d-other-documents" class="grid gap-4">
+                    @include('dnd.dealer-development.partials.corporate-file-rows')
+                    @include('dnd.dealer-development.partials.corporate-dispatch')
+                </div>
+                @include('dnd.dealer-development.partials.section-actions', ['section' => 'corporate-documents'])
+            </x-ui.panel>
+
             @include('dnd.dealer-development.partials.lease-details-section')
 
             @include('dnd.dealer-development.partials.project-plan-section')
+        </div>
+
+            @include('dnd.dealer-development.partials.lifecycle-rail')
         </div>
 
         <x-ui.file-preview-dialog />

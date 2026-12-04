@@ -25,6 +25,35 @@ class SitePermitsAndGreenGateTest extends TestCase
         ]);
     }
 
+    public function test_pco_accreditation_can_satisfy_the_checklist_without_a_separate_pco_name(): void
+    {
+        Storage::fake('local');
+        $user = User::factory()->permitsLicenses()->create();
+        $site = Site::create([
+            'reference_code' => 'SITE-PCO-001',
+            'company_id' => $this->createCompany()->id,
+            'operating_name' => 'Gateway PCO Site',
+            'origin_type' => Site::ORIGIN_EXISTING_OPERATING,
+            'facility_type' => Site::FACILITY_TYPE_MAIN,
+            'facility_classification' => '3S',
+            'project_type' => Site::PROJECT_RENOVATION,
+        ]);
+        $permitType = SitePermit::TYPE_PCO_DENR_ACCREDITATION;
+        $this->actingAs($user)->post(route('permits-licenses.sites.permits.store', $site), [
+            'permit_type' => $permitType,
+            'permit_number' => 'PCO-001',
+            'expiry_date' => now('Asia/Manila')->addYear()->toDateString(),
+            'pco_covered_site_confirmed' => '1',
+            'permit_file' => UploadedFile::fake()->create('accreditation.pdf', 100, 'application/pdf'),
+        ])->assertSessionHasNoErrors();
+
+        $this->assertNull($site->currentPermit($permitType)->pco_name);
+        $this->assertTrue(app(GreenPrerequisiteEvaluator::class)->evaluate($site)['items'][$permitType]['passes_gate']);
+        $this->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))->assertOk()
+            ->assertDontSee('name="pco_name"', false)
+            ->assertSee('name="pco_covered_site_confirmed"', false);
+    }
+
     public function test_permits_team_can_onboard_existing_site_but_cannot_mutate_dnd_proposal_baseline_docs(): void
     {
         Storage::fake('local');
@@ -125,6 +154,38 @@ class SitePermitsAndGreenGateTest extends TestCase
                 'permit_file' => UploadedFile::fake()->create('lease.pdf', 100, 'application/pdf'),
             ])
             ->assertRedirect();
+    }
+
+    public function test_cgli_card_can_record_and_reverse_a_site_exception(): void
+    {
+        $user = User::factory()->permitsLicenses()->create();
+        $site = Site::create([
+            'reference_code' => 'SITE-CGLI-001',
+            'company_id' => $this->createCompany()->id,
+            'operating_name' => 'Gateway Insurance Site',
+            'origin_type' => Site::ORIGIN_EXISTING_OPERATING,
+            'facility_type' => Site::FACILITY_TYPE_MAIN,
+            'facility_classification' => '3S',
+            'project_type' => Site::PROJECT_RENOVATION,
+        ]);
+        $key = SitePermit::TYPE_CGLI_INSURANCE;
+        $show = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits', 'section' => 'insurance']);
+        $decision = route('permits-licenses.sites.prerequisites.update', [$site, $key]);
+        $evaluator = app(GreenPrerequisiteEvaluator::class);
+        $this->actingAs($user)->get($show)->assertOk()
+            ->assertSeeInOrder(['data-lifecycle-step="insurance"', 'Insurance - CGLI', 'Set as optional — CGLI Insurance Policy'], false)
+            ->assertDontSee('id="rail-doc-cgli_insurance"', false)
+            ->assertDontSee('id="rail-doc-performance_bond"', false);
+
+        $this->put($decision, ['applicability' => 'not_applicable', 'not_applicable_reason' => 'Marked optional in the Business Permit checklist.'])
+            ->assertSessionHasNoErrors()->assertRedirect($show);
+        $this->assertDatabaseHas('site_prerequisite_decisions', ['site_id' => $site->id, 'prerequisite_key' => $key, 'decided_by' => $user->id]);
+        $this->assertSame('not_applicable', $evaluator->evaluate($site->fresh())['dti_renewal']['cgli']['status']);
+        $this->assertSame('locked', $evaluator->evaluate($site->fresh())['dti_renewal']['performance_bond']['status']);
+        $this->get($show)->assertOk()->assertSee('Set as required — CGLI Insurance Policy');
+
+        $this->put($decision, ['applicability' => 'applicable'])->assertSessionHasNoErrors()->assertRedirect($show);
+        $this->assertSame('missing', $evaluator->evaluate($site->fresh())['dti_renewal']['cgli']['status']);
     }
 
     public function test_auto_na_rules_mandatory_waiver_blocks_and_dti_rating_bond_and_bir(): void

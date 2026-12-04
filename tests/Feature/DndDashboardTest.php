@@ -64,6 +64,7 @@ class DndDashboardTest extends TestCase
         $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new \DOMXPath($document);
         $this->assertSame(1, $xpath->query('//td[@data-label="Type" and normalize-space(.)="Dealer Development"]')->length);
+        $this->assertSame(0, $xpath->query('//*[@id="recent-activity"]//tbody/tr[.//a[@class="ui-table-ref"] and not(@data-row-href = .//a[@class="ui-table-ref"]/@href)]')->length);
         $dealerCard = $xpath->query('//article[a[@aria-label="Dealer Development"]]')->item(0);
         $this->assertNotNull($dealerCard);
         $this->assertSame(0, $xpath->query('.//strong[@class="branch-total"]', $dealerCard)->length);
@@ -92,9 +93,9 @@ class DndDashboardTest extends TestCase
         $this->assertSame(1, $data['counts']['expiring']);
         $this->assertSame(0, $data['counts']['expired']);
         $application = $data['rows']->firstWhere('dealer', 'Session Dealer');
-        $this->assertSame('In Progress', $application['progress']['Lease Details']);
-        $this->assertSame('Pending', $application['progress']['Documents']);
-        $this->assertSame('In Progress', $application['progress']['Project Plan & Billing']);
+        $this->assertSame('Pending', $application['progress']['Lease Details']);
+        $this->assertSame('Not Started', $application['progress']['Documents']);
+        $this->assertSame('Pending', $application['progress']['Project Plan & Billing']);
 
         $renewals = $this->get(route('dashboard', ['activity' => 'renewals']))->assertOk()->viewData('workflow')['rows'];
         $lease = $renewals->firstWhere('dealer', 'Session Dealer');

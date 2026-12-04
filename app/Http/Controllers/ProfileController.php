@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\AccountAdministration;
+use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -46,15 +48,39 @@ class ProfileController extends Controller
         }
 
         try {
-            $previousPath = DB::transaction(function () use ($user, $validated, $newPath) {
+            $previousPath = DB::transaction(function () use ($request, $user, $validated, $newPath) {
                 $lockedUser = User::query()->lockForUpdate()->findOrFail($user->id);
                 $previousPath = $lockedUser->profile_photo_path;
+                $oldValues = [
+                    'name' => $lockedUser->name,
+                    'username' => $lockedUser->username,
+                    'profile_photo_changed' => false,
+                ];
                 $lockedUser->name = $validated['name'];
                 $lockedUser->username = $validated['username'];
                 if ($newPath !== null) {
                     $lockedUser->profile_photo_path = $newPath;
                 }
                 $lockedUser->save();
+
+                $newValues = [
+                    'name' => $lockedUser->name,
+                    'username' => $lockedUser->username,
+                    'profile_photo_changed' => $newPath !== null,
+                ];
+
+                if ($oldValues !== $newValues) {
+                    app(AuditLogger::class)->record(
+                        action: 'profile_updated',
+                        module: AuditLog::MODULE_AUTHENTICATION,
+                        description: "{$lockedUser->name} ({$lockedUser->username}) updated their profile details.",
+                        subject: $lockedUser,
+                        oldValues: $oldValues,
+                        newValues: $newValues,
+                        request: $request,
+                        actor: $lockedUser,
+                    );
+                }
 
                 return $previousPath;
             });

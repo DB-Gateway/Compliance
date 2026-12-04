@@ -265,6 +265,10 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->group(function () {
             Route::get('/lto-application', [LtoWorkspaceController::class, 'applications'])
                 ->name('applications.index');
+            Route::post('/lto-application/items/{item}', [LtoWorkspaceController::class, 'save'])
+                ->name('applications.save');
+            Route::get('/lto-application/items/{item}/files/{index}', [LtoWorkspaceController::class, 'file'])
+                ->whereNumber('index')->name('applications.file');
             Route::get('/lto-renewal', [LtoWorkspaceController::class, 'renewals'])
                 ->name('renewals.index');
         });
@@ -355,6 +359,9 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
 
         Route::get('/admin/audit-logs', [AdministrationController::class, 'auditLogs'])
             ->name('admin.audit-logs.index');
+
+        Route::get('/admin/audit-logs/export', [AdministrationController::class, 'exportAuditLogs'])
+            ->name('admin.audit-logs.export');
 
         Route::get('/admin/settings', [AdministrationController::class, 'settings'])
             ->name('admin.settings.index');

@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Models\AuditLog;
+use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -25,6 +27,20 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->put('password_hash_web', Auth::guard('web')->hashPasswordForCookie($user->getAuthPassword()));
 
+        app(AuditLogger::class)->record(
+            action: 'user_logged_in',
+            module: AuditLog::MODULE_AUTHENTICATION,
+            description: "{$user->name} ({$user->username}) signed in to the system.",
+            subject: $user,
+            newValues: [
+                'username' => $user->username,
+                'system_role' => $user->system_role,
+                'must_change_password' => (bool) $user->must_change_password,
+            ],
+            request: $request,
+            actor: $user,
+        );
+
         if ($user->must_change_password) {
             return redirect()
                 ->route('password.change.show')
@@ -40,6 +56,23 @@ class AuthenticatedSessionController extends Controller
 
     public function destroy(Request $request): RedirectResponse
     {
+        $user = $request->user();
+
+        if ($user) {
+            app(AuditLogger::class)->record(
+                action: 'user_logged_out',
+                module: AuditLog::MODULE_AUTHENTICATION,
+                description: "{$user->name} ({$user->username}) signed out of the system.",
+                subject: $user,
+                newValues: [
+                    'username' => $user->username,
+                    'system_role' => $user->system_role,
+                ],
+                request: $request,
+                actor: $user,
+            );
+        }
+
         Auth::guard('web')->logout();
 
         $request->session()->invalidate();

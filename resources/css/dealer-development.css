@@ -623,6 +623,24 @@
         font-weight: 600;
     }
 
+    .dd-dealer-form .dd-save-toolbar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: var(--background);
+    }
+
+    .dd-dealer-form:has(.dd-save-toolbar) .pl-lifecycle-rail {
+        top: 76px;
+        max-height: calc(100dvh - 90px);
+    }
+
+    @media (max-width: 1179px) {
+        .dd-dealer-form:has(.dd-save-toolbar) .pl-lifecycle-rail {
+            max-height: none;
+        }
+    }
+
     .dd-sections {
         display: flex;
         flex-direction: column;
@@ -2345,28 +2363,28 @@
     }
 
     @media (max-width: 640px) {
-        .dd-escalation-table thead {
+        .dd-escalation-table:not(.dd-bidding-table) thead {
             display: none;
         }
 
-        .dd-escalation-table,
-        .dd-escalation-table tbody,
-        .dd-escalation-table tr,
-        .dd-escalation-table td {
+        .dd-escalation-table:not(.dd-bidding-table),
+        .dd-escalation-table:not(.dd-bidding-table) tbody,
+        .dd-escalation-table:not(.dd-bidding-table) tr,
+        .dd-escalation-table:not(.dd-bidding-table) td {
             display: block;
             width: 100%;
         }
 
-        .dd-escalation-table tbody tr {
+        .dd-escalation-table:not(.dd-bidding-table) tbody tr {
             padding: 10px 14px;
             border-bottom: 1px solid var(--ui-divider);
         }
 
-        .dd-escalation-table tbody tr:last-child {
+        .dd-escalation-table:not(.dd-bidding-table) tbody tr:last-child {
             border-bottom: 0;
         }
 
-        .dd-escalation-table tbody td {
+        .dd-escalation-table:not(.dd-bidding-table) tbody td {
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -2377,33 +2395,13 @@
             text-align: right;
         }
 
-        .dd-escalation-table tbody td::before {
+        .dd-escalation-table:not(.dd-bidding-table) tbody td::before {
             content: attr(data-label);
             color: var(--ui-ink-muted);
             font-size: var(--ui-type-caption);
             font-weight: 700;
             text-align: left;
             flex-shrink: 0;
-        }
-
-        .dd-soa-totals {
-            display: block;
-            padding: 5px 14px;
-        }
-
-        .dd-soa-totals td {
-            display: flex;
-            justify-content: space-between;
-            gap: 10px;
-            padding: 5px 0;
-        }
-
-        .dd-soa-totals td[colspan] {
-            display: none;
-        }
-
-        .dd-soa-totals .dd-soa-total-outstanding {
-            display: block;
         }
 
         .dd-lease-reminder-actions {
@@ -2478,16 +2476,89 @@
         color: var(--ui-cobalt-600);
     }
 
-    .dd-bidding-table .dd-bid-upload {
-        min-width: 8.5rem;
+    .dd-bidding-table {
+        table-layout: fixed;
     }
 
-    .dd-bid-upload.dd-replaceable-upload .dd-dropzone {
-        min-height: 40px;
-        grid-template: "icon hint" auto / auto auto;
-        justify-content: center;
-        gap: 6px;
-        padding: 6px 8px;
+    .dd-bidding-table thead th,
+    .dd-bidding-table tbody td,
+    .dd-bidding-table tfoot td {
+        padding: 8px 6px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .dd-bidding-table .ui-input,
+    .dd-bidding-table .dd-bid-upload {
+        min-width: 0;
+        width: 100%;
+    }
+
+    .dd-contractors-table th:first-child { width: 26%; }
+    .dd-contractors-table th:last-child { width: 11%; }
+    .dd-soa-table th:first-child { width: 8%; }
+    .dd-soa-table th:nth-child(2) { width: 20%; }
+    .dd-soa-table th:nth-child(3),
+    .dd-soa-table th:nth-child(4) { width: 5.25rem; }
+
+    .dd-soa-table input[type="number"] {
+        max-width: 4.5rem;
+        padding-inline: 0.375rem;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .dd-soa-table .dd-soa-totals strong { white-space: normal; }
+
+    /* Wrap fields within their own record when the panel gets narrow. */
+    @container project-form (max-width: 42rem) {
+        .dd-bidding-table,
+        .dd-bidding-table tbody,
+        .dd-bidding-table tfoot {
+            display: block;
+        }
+
+        .dd-bidding-table thead { @apply sr-only; }
+
+        .dd-bidding-table tr {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+            gap: 10px 14px;
+            padding: 12px;
+            border-bottom: 1px solid var(--ui-divider);
+        }
+
+        .dd-bidding-table tbody td,
+        .dd-bidding-table tfoot td {
+            min-width: 0;
+            padding: 0;
+            border: 0;
+        }
+
+        .dd-bidding-table td[data-label]::before {
+            content: attr(data-label);
+            display: block;
+            margin-bottom: 4px;
+            color: var(--ui-ink-muted);
+            font-size: var(--ui-type-caption);
+            font-weight: 600;
+        }
+
+        .dd-bidding-table tbody td:first-child { grid-column: 1 / -1; }
+        .dd-bidding-table tfoot td[colspan] { display: none; }
+    }
+
+    .dd-bidding-table .dd-bid-upload.dd-replaceable-upload .dd-dropzone {
+        width: 2.5rem;
+        height: 2.5rem;
+        min-height: 0;
+        padding: 0;
+        grid-template: "icon" 1fr / 1fr;
+        place-items: center;
+        gap: 0;
+    }
+
+    .dd-bidding-table .dd-dropzone :is(.dd-dropzone-title, .dd-dropzone-sub) {
+        @apply sr-only;
     }
 
     .dd-bidding-table .dd-bid-upload .dd-dropzone-icon {
@@ -2496,7 +2567,7 @@
         font-size: 16px;
     }
 
-    .dd-bidding-table .dd-bid-upload .dd-dropzone-title,
+    .dd-bidding-table .dd-attached-file .dd-dropzone-title,
     .dd-bidding-table .dd-attached-file .dd-dropzone-icon {
         display: none;
     }
@@ -2524,15 +2595,6 @@
     .dd-bidding-table .dd-bid-upload .dd-dropzone-remove {
         grid-area: remove;
     }
-
-    .dd-bidding-table .ui-input {
-        min-width: 6rem;
-    }
-
-    .dd-bidding-table td:first-child .ui-input {
-        min-width: 8rem;
-    }
-
 
     .dd-attached-file .dd-dropzone-file-trigger::after {
         content: "";

@@ -50,7 +50,7 @@
     color: var(--ui-cobalt-700);
 }
 
-.dr-overview h1 {
+.dr-overview :is(h1, .pl-overview-title) {
     margin: 0;
     color: var(--ui-ink-strong);
     font-size: 1.0625rem;
@@ -78,6 +78,30 @@
 .pl-permit-page .dr-site-chip-reference {
     background: transparent;
     color: var(--ui-ink-strong);
+}
+
+.dr-overview.pl-dealer-overview {
+    gap: .5rem;
+    padding: .25rem 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.pl-dealer-overview :is(h1, .pl-overview-title) {
+    font-size: clamp(1.25rem, 2vw, 1.5rem);
+}
+
+.pl-dealer-overview .dr-site-chip {
+    padding: .25rem .625rem;
+    background: var(--ui-surface);
+    font-weight: 700;
+}
+
+.pl-dealer-overview .pl-dealer-reference {
+    border-color: transparent;
+    background: var(--ui-crimson-600);
+    color: white;
 }
 
 .pl-header-options {

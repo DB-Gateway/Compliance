@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Dnd;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\DealerApplication;
 use App\Models\Site;
 use App\Models\SiteFile;
+use App\Services\AuditLogger;
 use App\Services\Dnd\CompletedDealerDossier;
 use App\Services\Dnd\DealerDevelopmentPersistence;
 use App\Support\DndDashboard;
@@ -796,6 +798,17 @@ class DealerDevelopmentController extends Controller
             && self::hasCompletedGatewayAcceptance($projectPlan);
     }
 
+    private function completedLifecycleSections(bool $identity, bool $applicationDocs, bool $corporateDocs, bool $lease, bool $project): array
+    {
+        return array_keys(array_filter([
+            'dealer-information' => $identity,
+            'documents' => $applicationDocs,
+            'corporate-documents' => $corporateDocs,
+            'lease-details' => $lease,
+            'project-plan-billing' => $project,
+        ]));
+    }
+
     private function completedSectionIds(array $state, array $companyDocuments): array
     {
         $hasDealerInformation = filled($state['company_name'] ?? '')
@@ -830,8 +843,23 @@ class DealerDevelopmentController extends Controller
                 throw ValidationException::withMessages(['completion' => 'Finish saving all four sections before completing this dealer entry.']);
             }
 
+            $previousStatus = $dealerApplication->status;
             $dealerApplication->update(['status' => 'completed', 'updated_by' => $request->user()->id]);
             $site->update(['status' => 'active']);
+
+            app(AuditLogger::class)->record(
+                action: 'dealer_application_completed',
+                module: AuditLog::MODULE_DEALER_DEVELOPMENT,
+                description: "Completed dealer application {$dealerApplication->reference_code} for {$site->operating_name}.",
+                subject: $dealerApplication,
+                oldValues: ['status' => $previousStatus],
+                newValues: [
+                    'status' => 'completed',
+                    'reference_code' => $dealerApplication->reference_code,
+                    'dealer_name' => $site->operating_name,
+                ],
+                request: $request,
+            );
         });
 
         $redirectUrl = route('dnd.dealer-development.completed', $dealerApplication);
@@ -912,7 +940,9 @@ class DealerDevelopmentController extends Controller
             && trim($facilityType) !== ''
             && trim($remarks) !== '';
         $companyDocs = $this->persistence->corporateDocumentsByCompany();
-        $documentsComplete = $this->persistence->isDocumentsSectionComplete($documentsState, $companyDocs[$companyId] ?? []);
+        $applicationDocsComplete = $this->persistence->isApplicationDocumentsComplete($documentsState);
+        $corporateDocsComplete = $this->persistence->isCorporateDocumentsComplete($documentsState, $companyDocs[$companyId] ?? []);
+        $documentsComplete = $applicationDocsComplete && $corporateDocsComplete;
         $leaseComplete = $this->isLeaseDetailsComplete($leaseState);
         $projectPlanComplete = $this->isProjectPlanComplete($projectPlanState);
 
@@ -920,6 +950,8 @@ class DealerDevelopmentController extends Controller
             + ($documentsComplete ? 1 : 0)
             + ($leaseComplete ? 1 : 0)
             + ($projectPlanComplete ? 1 : 0);
+        $completedLifecycleSections = $this->completedLifecycleSections($dealerInfoComplete, $applicationDocsComplete, $corporateDocsComplete, $leaseComplete, $projectPlanComplete);
+        $lifecycleCompletedCount = count($completedLifecycleSections);
         $completionPercent = DealerApplication::completionPercent($completedCount, count($steps), $dealerApplication?->status === 'completed');
 
         $steps = array_map(function (array $step) use ($dealerInfoComplete, $documentsComplete, $leaseComplete, $projectPlanComplete) {
@@ -950,6 +982,7 @@ class DealerDevelopmentController extends Controller
                 ? route('dnd.dealer-development.update', $dealerApplication)
                 : route('dnd.dealer-development.store'),
             'isNewEntry' => $dealerApplication === null && $draft === [],
+            'dealerReference' => $dealerApplication?->reference_code,
             'dealerApplicationId' => $dealerApplication?->id,
             'initialFiles' => $dealerApplication
                 ? $this->persistence->initialFilesMap($dealerApplication)
@@ -980,6 +1013,9 @@ class DealerDevelopmentController extends Controller
                 'status' => $dealerApplication?->status ?? 'incomplete',
                 'saved_at' => $draft['saved_at'] ?? null,
             ],
+            'lifecycleCompletedCount' => $lifecycleCompletedCount,
+            'savedCompleteSections' => $dealerApplication ? $completedLifecycleSections : [],
+            'lifecyclePercent' => DealerApplication::completionPercent($lifecycleCompletedCount, count($steps) + 1, $dealerApplication?->status === 'completed'),
             'initialCompletedCount' => $completedCount,
             'initialCompletion' => $completionPercent,
         ]);
@@ -1112,7 +1148,8 @@ class DealerDevelopmentController extends Controller
         $validated = $request->validate($rules, $messages);
         validator($validated, [
             'project_plan.soas' => ['sometimes', 'array', 'list'],
-            'project_plan.soas.*' => ['array:date,amount,paid,statement,voucher'],
+            'project_plan.soas.*' => ['array:date,amount,paid,statement,voucher,source_index'],
+            'project_plan.soas.*.source_index' => ['nullable', 'integer', 'min:0'],
             'project_plan.soas.*.date' => ['nullable', 'date_format:Y-m-d'],
             'project_plan.soas.*.amount' => ['nullable', 'numeric', 'regex:/^\d{1,12}(?:\.\d{1,2})?$/'],
             'project_plan.soas.*.paid' => ['nullable', 'numeric', 'regex:/^\d{1,12}(?:\.\d{1,2})?$/', 'lte:project_plan.soas.*.amount'],
@@ -1439,6 +1476,25 @@ class DealerDevelopmentController extends Controller
             $request->session()->forget(self::SESSION_DRAFT_KEY);
         }
 
+        $isNewApplication = $dealerApplication === null;
+        $subjectName = $savedApplication->site?->operating_name ?: ($dealerName !== '' ? $dealerName : $savedApplication->reference_code);
+        app(AuditLogger::class)->record(
+            action: $isNewApplication ? 'dealer_application_created' : 'dealer_application_updated',
+            module: AuditLog::MODULE_DEALER_DEVELOPMENT,
+            description: $isNewApplication
+                ? "Created dealer application {$savedApplication->reference_code} for {$subjectName}."
+                : "Updated dealer application {$savedApplication->reference_code} ({$section}) for {$subjectName}.",
+            subject: $savedApplication,
+            newValues: [
+                'reference_code' => $savedApplication->reference_code,
+                'dealer_name' => $subjectName,
+                'section' => $section,
+                'submit_action' => $action,
+                'status' => $savedApplication->status,
+            ],
+            request: $request,
+        );
+
         $nextSection = match (true) {
             $action === 'continue' && $section === 'dealer-information' => 'documents',
             $action === 'continue' && $section === 'documents' => 'lease-details',
@@ -1473,6 +1529,13 @@ class DealerDevelopmentController extends Controller
                 'saved_at' => $savedAt,
                 'document_dates' => $documentDates,
                 'status' => $savedApplication->status,
+                'saved_complete_sections' => $this->completedLifecycleSections(
+                    $dealerInfoComplete,
+                    $this->persistence->isApplicationDocumentsComplete($documentsState),
+                    $this->persistence->isCorporateDocumentsComplete($documentsState, $companyDocs),
+                    $leaseComplete,
+                    $projectPlanComplete
+                ),
                 'dealer_information_completed' => $dealerInfoComplete,
                 'documents_completed' => $documentsComplete,
                 'lease_details_completed' => $leaseComplete,
@@ -1532,6 +1595,15 @@ class DealerDevelopmentController extends Controller
             'is_active' => true,
             'created_by' => $request->user()?->id,
         ]);
+
+        app(AuditLogger::class)->record(
+            action: 'company_created',
+            module: AuditLog::MODULE_DEALER_DEVELOPMENT,
+            description: "Registered legal company {$created->legal_name}.",
+            subject: $created,
+            newValues: $created->only(['legal_name', 'legal_address', 'is_active']),
+            request: $request,
+        );
 
         return response()->json([
             'ok' => true,

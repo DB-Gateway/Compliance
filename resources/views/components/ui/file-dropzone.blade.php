@@ -1,6 +1,7 @@
 @props([
     'id',
     'indexed' => false,
+    'multiple' => false,
     'replaceable' => false,
     'inlineIconActions' => false,
     'title',
@@ -16,6 +17,7 @@
     'onPreview' => null,
     'fileError' => null,
     'readonly' => false,
+    'lockedWhen' => null,
     'required' => false,
     'name' => null,
 ])
@@ -33,7 +35,7 @@
         <label @class(['dd-dropzone', 'is-compact' => $compact]) @if ($indexed) :for="{{ $inputId }}" @else for="{{ $id }}" @endif
                @if ($replaceable) x-show="!({{ $model }})" @endif :class="{ 'has-file': Boolean({{ $model }}) }"
                @if ($fileError) :style="({{ $fileError }}) ? { borderColor: 'var(--ui-crimson-500)' } : {}" @endif>
-            <input @if ($indexed) :id="{{ $inputId }}" @else id="{{ $id }}" @endif @if ($name) name="{{ $name }}" @endif type="file" @required($required) class="dd-dropzone-input" accept="{{ $accept }}"
+            <input @if ($indexed) :id="{{ $inputId }}" @else id="{{ $id }}" @endif @if ($name) name="{{ $name }}" @endif type="file" @if ($lockedWhen) x-bind:disabled="{{ $lockedWhen }}" @endif @if ($multiple) multiple @endif @required($required) class="dd-dropzone-input" accept="{{ $accept }}"
                    @if ($indexed)
                        :aria-labelledby="{{ $inputId }} + '-title'" :aria-describedby="{{ $inputId }} + '-hint'"
                    @else
@@ -98,13 +100,13 @@
         @endif
         @unless ($readonly)
             @if ($replaceable)
-                <button type="button" class="dd-inline-action-link" aria-label="Replace {{ $attachedTitle }}"
+                <button type="button" class="dd-inline-action-link" aria-label="Replace {{ $attachedTitle }}" @if ($lockedWhen) x-show="!({{ $lockedWhen }})" x-cloak @endif
                         @click="document.getElementById({{ $inputId }}).click()">
                     <x-icons.upload width="16" height="16" />
                     @unless ($inlineIconActions) Replace @endunless
                 </button>
             @endif
-            <button type="button" class="dd-dropzone-remove" aria-label="Remove file for {{ $attachedTitle }}"
+            <button type="button" class="dd-dropzone-remove" aria-label="Remove file for {{ $attachedTitle }}" @if ($lockedWhen) x-show="!({{ $lockedWhen }})" x-cloak @endif
                     @click="if (typeof revokeUploadedFile === 'function') { revokeUploadedFile({{ $inputId }}); } {{ $removeHandler }}; @if ($replaceable) $nextTick(() => document.getElementById({{ $inputId }})?.focus()) @endif">
                 @if ($replaceable)<x-icons.x width="16" height="16" />@else Remove @endif
             </button>

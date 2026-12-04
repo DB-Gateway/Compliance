@@ -1,7 +1,12 @@
 @php
     $uploadErrors = $errors->getBag('uploadSitePermit');
     $dndHandoffTypes = array_intersect(\App\Models\SitePermit::DND_HANDOFF_TYPES, array_column($businessPrerequisites, 'key'));
-    $bpStepStatus = collect($permitSteps)->firstWhere('id', 'business-permit')['status'] ?? 'pending';
+    $businessPermitPackage = $site->currentBusinessPermitPackage();
+    $recordedBusinessPermitStatus = match (true) {
+        $businessPermitPackage?->isIssued() => 'issued',
+        $businessPermitPackage !== null => 'pending',
+        default => 'not-started',
+    };
     $initialActiveStep = $initialActivePermitStep ?? 'business-permit';
 
     $workspaceConfig = [
@@ -11,6 +16,7 @@
             'optional' => (bool) ($s['optional'] ?? false),
         ])->values()->all(),
         'initialActiveStep' => $initialActiveStep,
+        'checklistStorageKey' => 'gw-cms:permit-checklist:'.auth()->id().':'.$site->getKey(),
         'defaultPermitType' => old('permit_type', \App\Models\SitePermit::TYPE_LEASE_CONTRACT),
         'bpReady' => (bool) $evaluation['ready_for_business_permit'],
     ];
@@ -23,6 +29,7 @@
     @change="updatePermitValidation($event.target.form)"
     data-permit-steps="{{ json_encode($workspaceConfig['steps']) }}"
     x-data="sitePermitsWorkspace(@js($workspaceConfig))"
+    @click.window="if (!$event.target.closest('.pl-permits-main .ui-panel, [data-lifecycle-step]')) activeLifecycleStep = null"
 >
     <template x-ref="validationToast">
         <div class="pl-part-toast" data-permit-validation role="alert">
@@ -44,6 +51,7 @@
                 id="section-business-permit"
                 class="dd-section-panel"
                 x-bind:class="sectionPanelClasses('business-permit')"
+                @click="activeLifecycleStep = 'business-permit'"
                 @focusin="activeLifecycleStep = 'business-permit'"
                 title="Business Permit"
                 title-id="business-permit-heading"
@@ -53,17 +61,7 @@
                 </x-slot:icon>
 
                 <x-slot:actions>
-                    <span id="bp-checklist-status">
-                        @if ($bpStepStatus === 'completed')
-                            <x-ui.badge variant="resolved" size="sm" :dot="true">Issued</x-ui.badge>
-                        @elseif ($bpStepStatus === 'incomplete')
-                            <x-ui.badge variant="in-progress" size="sm" :dot="true">In Progress</x-ui.badge>
-                        @else
-                            <x-ui.badge :variant="$evaluation['ready_for_business_permit'] ? 'resolved' : 'pending'" size="sm" :dot="true">
-                                {{ $evaluation['ready_for_business_permit'] ? 'Ready to record' : 'Checklist incomplete' }}
-                            </x-ui.badge>
-                        @endif
-                    </span>
+                    @include('permits-licenses.sites.partials.business-permit-status-badge', ['badgeId' => 'bp-checklist-status'])
                 </x-slot:actions>
 
                 @foreach (['startBusinessPermit', 'recordBusinessPermit'] as $bag)
@@ -71,112 +69,6 @@
                         <x-ui.alert data-business-permit-error variant="error" title="Business Permit could not be saved" :messages="$errors->getBag($bag)->all()" class="mb-3" />
                     @endif
                 @endforeach
-
-                @php
-                    [$dndRequirements, $adjustableRequirements] = collect($businessPrerequisites)->partition(
-                        fn ($doc) => in_array($doc['key'], $dndHandoffTypes, true)
-                    );
-                @endphp
-
-                <div class="pl-checklist-box" id="bp-checklist" tabindex="-1">
-                    <div class="mb-2 flex items-center justify-between gap-2">
-                        <h3 class="text-xs font-bold uppercase tracking-wide text-[var(--ui-ink-strong)]">Business Permit checklist</h3>
-                        <span class="text-xs font-semibold tabular-nums text-[var(--ui-ink-muted)]">{{ $evaluation['resolved_count'] }}/{{ $evaluation['total_count'] }} ready</span>
-                    </div>
-
-                    <div class="pl-checklist-grid">
-                        @foreach (['Requirements from DND' => $dndRequirements, 'Adjustable requirements' => $adjustableRequirements] as $group => $documents)
-                            @continue($documents->isEmpty())
-                            <section aria-label="{{ $group }}" class="min-w-0">
-                                <h4 class="mb-1 text-[11px] font-semibold text-[var(--ui-ink-muted)]">{{ $group }}</h4>
-                                <ul class="divide-y divide-[var(--ui-divider)]">
-                                    @foreach ($documents as $doc)
-                                        @php
-                                            $evalItem = $doc['eval'];
-                                            $optional = $doc['is_not_applicable'];
-                                            $canUploadBaseline = $doc['section'] === 'business-permit' && $canManageBaseline && ! $evalItem['is_auto_resolved'];
-                                            $optionalBadgeLabel = $evalItem['is_auto_resolved'] ? 'Not applicable' : ($optional ? 'Optional' : null);
-                                        @endphp
-                                        <li id="prereq-{{ $doc['key'] }}" data-section="{{ $doc['section'] }}" class="pl-checklist-row">
-                                            <div class="pl-checklist-label">
-                                                <span class="sr-only">{{ $evalItem['passes_gate'] ? 'Resolved:' : 'Pending:' }}</span>
-                                                @if ($optional)
-                                                    <span class="inline-grid w-4 shrink-0 place-items-center text-[var(--ui-ink-muted)]" aria-hidden="true">
-                                                        <x-icons.circle-minus width="13" height="13" />
-                                                    </span>
-                                                @elseif ($evalItem['passes_gate'])
-                                                    <span class="dd-repo-check" aria-hidden="true">
-                                                        <x-icons.circle-check width="13" height="13" />
-                                                    </span>
-                                                @else
-                                                    <span class="inline-grid w-4 shrink-0 place-items-center text-[var(--ui-status-current-accent)]" aria-hidden="true">
-                                                        <x-icons.clock width="13" height="13" />
-                                                    </span>
-                                                @endif
-                                                <span class="min-w-0 break-words">{{ $doc['label'] }}</span>
-                                            </div>
-                                            <div class="pl-checklist-actions">
-                                                @if ($evalItem['can_decide'] && $evalItem['can_mark_na'])
-                                                    <form @submit.prevent="saveChecklistDecision($event, $el.closest('li'))" method="POST" action="{{ route('permits-licenses.sites.prerequisites.update', [$site, $doc['key']]) }}">
-                                                        @csrf
-                                                        @method('PUT')
-                                                        <input type="hidden" name="return_section" value="business-permit">
-                                                        <input type="hidden" name="applicability" value="{{ $optional ? 'applicable' : 'not_applicable' }}">
-                                                        @unless ($optional)
-                                                            <input type="hidden" name="not_applicable_reason" value="Marked optional in the Business Permit checklist.">
-                                                        @endunless
-                                                        <button type="submit" :disabled="savingDecision" class="ui-badge ui-badge-sm !font-normal ring-1 ring-inset ring-[var(--ui-divider)] hover:bg-[var(--ui-surface)]"
-                                                            aria-label="{{ $optional ? 'Set as required' : 'Set as optional' }} — {{ $doc['label'] }}">
-                                                            {{ $optional ? 'Set as required' : 'Set as optional' }}
-                                                        </button>
-                                                    </form>
-                                                @endif
-                                                @if (in_array($doc['key'], $dndHandoffTypes, true) && ($doc['preview_url'] || $doc['download_url']))
-                                                    <div class="inline-flex shrink-0 items-center gap-1">
-                                                        @if ($doc['preview_url'])
-                                                            <button
-                                                                type="button"
-                                                                class="dd-view-pdf-btn"
-                                                                aria-label="View {{ $doc['label'] }}"
-                                                                @click="$dispatch('company-document-preview', @js([
-                                                                    'title' => $doc['label'].' — '.$site->operating_name,
-                                                                    'file_name' => $doc['file_name'] ?: $doc['label'],
-                                                                    'preview_url' => $doc['preview_url'],
-                                                                    'download_url' => $doc['download_url'],
-                                                                ]))"
-                                                            >
-                                                                <x-icons.eye width="11" height="11" class="text-[var(--ui-crimson-600)]" aria-hidden="true" />
-                                                                <span>View</span>
-                                                            </button>
-                                                        @endif
-                                                        @if ($doc['download_url'])
-                                                            <a class="dd-view-pdf-btn" href="{{ $doc['download_url'] }}" aria-label="Download {{ $doc['label'] }}">
-                                                                <x-icons.download width="11" height="11" class="text-[var(--ui-crimson-600)]" aria-hidden="true" />
-                                                                <span>{{ \Illuminate\Support\Str::endsWith(strtolower($doc['file_name'] ?? ''), '.pdf') ? 'PDF' : 'Download' }}</span>
-                                                            </a>
-                                                        @endif
-                                                    </div>
-                                                @endif
-                                                @if ($optionalBadgeLabel !== null)
-                                                    <x-ui.badge variant="neutral" size="sm" class="!font-normal">{{ $optionalBadgeLabel }}</x-ui.badge>
-                                                @endif
-                                            </div>
-                                            <p x-cloak x-show="decisionErrorRow === $el.closest('li').id" x-text="decisionError" role="alert" class="w-full text-xs text-red-700"></p>
-                                            @if ($canUploadBaseline)
-                                                <div class="w-full pl-5">
-                                                    <x-ui.button type="button" variant="secondary" size="sm" @click="openUpload('{{ $doc['key'] }}')">
-                                                        <x-slot:icon><x-icons.upload width="13" height="13" /></x-slot:icon>
-                                                        {{ $doc['permit'] ? 'Replace' : 'Upload' }}
-                                                    </x-ui.button>
-                                                </div>
-                                            @endif
-                                        </li>
-                                    @endforeach
-                                </ul>
-                            </section>
-                        @endforeach
-                    </div>
-                </div>
 
                 <div id="bp-record-controls" data-ready="{{ (int) $evaluation['ready_for_business_permit'] }}">
                     @include('permits-licenses.sites.partials.business-permit-package', ['locked' => ! $evaluation['ready_for_business_permit']])
@@ -195,6 +87,7 @@
                     id="section-{{ $section['id'] }}"
                     class="dd-section-panel"
                     x-bind:class="sectionPanelClasses('{{ $section['id'] }}')"
+                    @click="activeLifecycleStep = '{{ $section['id'] }}'"
                     @focusin="activeLifecycleStep = '{{ $section['id'] }}'"
                     :title="$section['title']"
                     title-id="{{ $section['id'] }}-heading"
@@ -204,27 +97,29 @@
                     </x-slot:icon>
 
                     <x-slot:actions>
-                        @if ($section['optional'])
-                            <x-ui.badge variant="neutral" size="sm"><x-icons.circle-minus width="13" height="13" /> Optional</x-ui.badge>
-                        @elseif ($section['status'] === 'completed')
-                            <x-ui.badge variant="resolved" size="sm" :dot="true">Completed</x-ui.badge>
-                        @elseif ($section['status'] === 'incomplete')
-                            <x-ui.badge variant="in-progress" size="sm" :dot="true">Needs Attention</x-ui.badge>
-                        @else
-                            <x-ui.badge variant="pending" size="sm" :dot="true">Pending</x-ui.badge>
-                        @endif
-
-                        @if ($singleItem && ! ($singleItem['has_expiry'] ?? true))
-                            <x-ui.badge variant="neutral" size="sm">No Expiry</x-ui.badge>
-                        @endif
-
-                        @if ($singlePermit && $singlePermit->requiresAddressCheck() && filled($singlePermit->printed_address))
-                            @if ($singlePermit->isAddressCleared())
-                                <x-ui.badge variant="resolved" size="sm">Address Matched</x-ui.badge>
+                        <div class="pl-permit-panel-badges">
+                            @if ($section['optional'])
+                                <x-ui.badge variant="neutral" size="sm"><x-icons.circle-minus width="13" height="13" /> Optional</x-ui.badge>
+                            @elseif ($section['status'] === 'completed')
+                                <x-ui.badge variant="resolved" size="sm" :dot="true">Completed</x-ui.badge>
+                            @elseif ($section['status'] === 'incomplete')
+                                <x-ui.badge variant="in-progress" size="sm" :dot="true">Needs Attention</x-ui.badge>
                             @else
-                                <x-ui.badge variant="danger" size="sm">Address Review</x-ui.badge>
+                                <x-ui.badge variant="pending" size="sm" :dot="true">Pending</x-ui.badge>
                             @endif
-                        @endif
+
+                            @if ($singleItem && ! ($singleItem['has_expiry'] ?? true))
+                                <x-ui.badge variant="neutral" size="sm">No Expiry</x-ui.badge>
+                            @endif
+
+                            @if ($singlePermit && $singlePermit->requiresAddressCheck() && filled($singlePermit->printed_address))
+                                @if ($singlePermit->isAddressCleared())
+                                    <x-ui.badge variant="resolved" size="sm">Address Matched</x-ui.badge>
+                                @else
+                                    <x-ui.badge variant="danger" size="sm">Address Review</x-ui.badge>
+                                @endif
+                            @endif
+                        </div>
                     </x-slot:actions>
 
                     <div class="dd-parts-stack">
@@ -256,7 +151,7 @@
                                     default => ['variant' => 'pending', 'label' => 'Undecided'],
                                 };
 
-                                $useThreeCol = ! empty($item['has_star_rating']) || ! empty($item['is_pco']);
+                                $useThreeCol = ! empty($item['has_star_rating']);
                             @endphp
 
                             <section
@@ -267,7 +162,7 @@
                                 @if ($multipleItems)
                                     <div class="pl-permit-subpart-head">
                                         <h3 class="pl-permit-subpart-title">{{ $item['title'] }}</h3>
-                                        <div class="flex flex-wrap items-center gap-1.5">
+                                        <div class="pl-permit-panel-badges">
                                             <x-ui.badge
                                                 :variant="$itemBadge['variant']"
                                                 size="sm"
@@ -319,6 +214,8 @@
                                         enctype="multipart/form-data"
                                         class="pl-permit-form"
                                         :class="{ 'is-readonly': !editing }"
+                                        @focusin="startChecklistDocument($event, '{{ $section['id'] }}', '{{ $reqKey }}')"
+                                        @change="startChecklistDocument($event, '{{ $section['id'] }}', '{{ $reqKey }}')"
                                         @submit.prevent="submitPermitForm($event, '{{ $section['id'] }}', '{{ $reqKey }}')"
                                         x-data="{
                                             editing: @js($permit === null || $isMatchingError),
@@ -425,23 +322,6 @@
                                                 </div>
                                             @endif
 
-                                            @if (! empty($item['is_pco']))
-                                                <div class="ui-field">
-                                                    <label for="{{ $numberId }}_pco_name" class="ui-field-label">
-                                                        <span>Accredited PCO Full Name</span>
-                                                        <span class="ui-field-required" aria-hidden="true">*</span>
-                                                    </label>
-                                                    <x-ui.input
-                                                        id="{{ $numberId }}_pco_name"
-                                                        name="pco_name"
-                                                        maxlength="180"
-                                                        placeholder="Accredited PCO name"
-                                                        :value="$isMatchingError ? old('pco_name') : ($permit?->pco_name ?? '')"
-                                                        x-bind:disabled="!editing"
-                                                        required
-                                                    />
-                                                </div>
-                                            @endif
                                         </div>
 
                                         @if (! empty($item['is_pco']))
@@ -561,7 +441,9 @@
     {{-- Baseline DND Document Upload Dialog (Existing Operating Site or System Admin) --}}
     @if ($canManageBaseline)
         <x-ui.dialog id="uploadSitePermitDialog" title="Upload Baseline Site Document" size="md">
-            <form method="POST" action="{{ route('permits-licenses.sites.permits.store', $site) }}" enctype="multipart/form-data" class="grid gap-4">
+            <form method="POST" action="{{ route('permits-licenses.sites.permits.store', $site) }}" enctype="multipart/form-data" class="grid gap-4"
+                @focusin="if ($event.target.name !== 'permit_type') startChecklistDocument($event, 'dnd-requirements', permitType)"
+                @change="if ($event.target.name !== 'permit_type') startChecklistDocument($event, 'dnd-requirements', permitType)">
                 @csrf
                 <x-ui.field label="Baseline Document Type" for="baseline_permit_type" required>
                     <x-ui.select id="baseline_permit_type" name="permit_type" x-model="permitType" required>

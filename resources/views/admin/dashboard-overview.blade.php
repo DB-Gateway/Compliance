@@ -29,9 +29,10 @@
             <tr><th scope="col">Activity</th><th scope="col">Performed by</th><th scope="col">Date &amp; time</th></tr>
         </x-slot:head>
         @foreach ($recentEvents as $event)
-            <tr>
+            @php($eventUrl = route('admin.audit-logs.index', ['event' => $event->id]))
+            <tr class="dd-clickable-row" data-row-href="{{ $eventUrl }}">
                 <td data-label="Activity">
-                    <p class="branch-subject">{{ $event->description ?: str($event->action)->headline() }}</p>
+                    <a class="ui-table-ref" href="{{ $eventUrl }}">{{ $event->description ?: str($event->action)->headline() }}</a>
                     <p class="branch-meta">{{ $event->module }}</p>
                 </td>
                 <td data-label="Performed by">{{ $event->user?->name ?? 'System / Unknown User' }}</td>

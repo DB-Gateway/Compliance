@@ -66,7 +66,7 @@ class StoreSitePermitRequest extends FormRequest
                 ? ['nullable', 'date']
                 : [$requiresExpiry ? 'required' : 'nullable', 'date'],
             'dti_star_rating' => $isDti ? ['nullable', 'integer', 'between:1,5'] : ['nullable'],
-            'pco_name' => $isPco ? ['required', 'string', 'max:180'] : ['nullable', 'string', 'max:180'],
+            'pco_name' => ['nullable', 'string', 'max:180'],
             'pco_covered_site_confirmed' => $isPco ? ['accepted'] : ['boolean'],
             'bir_ocn' => $isBir ? ['required', 'string', 'max:120'] : ['nullable', 'string', 'max:120'],
             'bir_tin' => $isBir ? ['required', 'string', 'max:50'] : ['nullable', 'string', 'max:50'],

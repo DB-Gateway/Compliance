@@ -156,3 +156,10 @@ Dealer Application rows show the four working sections independently. Renewal pr
 - Exercise revision, unchanged approved plans, award receipt while the final plan upload is pending, exact-version sharing, corrected financial statements and distributor isolation.
 - Check mid-year rent escalation, reminders during pending renewal, term history and reminder reassignment when an owner is inactive.
 - Check single-bid award, construction start prerequisites, revised targets, turnover with an outstanding occupancy permit, instalments, voucher allocations and final billing after certificate acceptance.
+
+### DND Create / Edit Dealer lifecycle
+
+Show Dealer Development in the top bar and the dealer name (or Create Dealer) above the form, alongside the saved reference and save action. Use the Permits split layout with five navigable cards in order: Dealer Information, Dealership Application Documents, Documents from Other Dept., Lease Details, and Project Plan. Show each required corporate file with its availability and file actions. Track the company package and distributor dispatch separately from application milestones in the lifecycle. Both groups must still be complete to finalize the dealer.
+
+
+Each DND section has inline Edit, Cancel, and Save actions. Not Started and Pending sections accept input directly, including after a partial save or reopening a draft. Only a saved, Completed section starts in view mode. Saved values can be reviewed, including file previews, before editing. Edit one section at a time, cancel back to its saved values, or save in place. Validation keeps the editor open. Completing a dealer still requires the server-confirmed final save and confirmation.

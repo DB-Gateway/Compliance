@@ -1,0 +1,123 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class LtoDraftItem extends Model
+{
+    public const REFERENCE = 'LTO-2026-0042';
+
+    protected $guarded = [];
+
+    protected function casts(): array
+    {
+        return ['fields' => 'array', 'files' => 'array', 'version' => 'integer'];
+    }
+
+    public static function sections(): array
+    {
+        $documents = collect([
+            [
+                'key' => 'secretary_certificate',
+                'label' => "Secretary's Certificate (Notarized)",
+                'hint' => 'PDF, JPG or PNG · max 10 MB',
+            ],
+            [
+                'key' => 'corporate_secretary_ids',
+                'label' => 'Corporate Secretary IDs',
+                'hint' => 'Valid government IDs · PDF, JPG or PNG',
+            ],
+            [
+                'key' => 'authorized_signatory_ids',
+                'label' => 'Authorized Signatory IDs',
+                'hint' => 'IDs of signatory on application form · PDF, JPG or PNG',
+            ],
+            [
+                'key' => 'business_permit_ctc',
+                'label' => 'Business Permit CTC',
+                'hint' => 'Certified True Copy · PDF, JPG or PNG',
+            ],
+            [
+                'key' => 'business_permit_receipt',
+                'label' => 'Business Permit Receipt',
+                'hint' => 'Official Receipt · PDF, JPG or PNG',
+            ],
+            [
+                'key' => 'invoice',
+                'label' => 'Invoice',
+                'hint' => 'Blank invoice PDF · PDF, JPG or PNG',
+            ],
+            [
+                'key' => 'inspection_certificate',
+                'label' => 'Inspection Certificate',
+                'hint' => 'PDF, JPG or PNG · max 10 MB',
+            ],
+        ])->keyBy('key');
+        $requiredPhotos = [
+            [
+                'key' => 'lto_tarpaulin',
+                'label' => 'LTO Process Flow Tarpaulin',
+                'hint' => 'LTO layout · JPG or PNG',
+            ],
+            [
+                'key' => 'glass_door',
+                'label' => 'Glass Door Signage',
+                'hint' => 'Company name, complete address & operating hours · JPG or PNG',
+            ],
+            [
+                'key' => 'facade',
+                'label' => 'Front Showroom Facade',
+                'hint' => 'Company name, brand logo & address · JPG or PNG',
+            ],
+        ];
+
+        return [
+            'mairdoe' => ['title' => 'MAIRDOE Account', 'icon' => 'user-round', 'items' => [
+                ['key' => 'confirmation', 'label' => 'MAIRDOE Account Confirmation', 'hint' => 'PDF, JPG or PNG'],
+            ]],
+            'application-form' => ['title' => 'Application Form', 'icon' => 'file-text', 'items' => [
+                ['key' => 'signed-form', 'label' => 'Signed Application Form', 'hint' => 'PDF, JPG or PNG'],
+            ]],
+            'secretary-certificate' => ['title' => 'Secretary’s Certificate & IDs', 'icon' => 'users',
+                'items' => $documents->only(['secretary_certificate', 'corporate_secretary_ids', 'authorized_signatory_ids'])],
+            'business-permit' => ['title' => 'Business Permit', 'icon' => 'scroll-text',
+                'items' => $documents->only(['business_permit_ctc', 'business_permit_receipt'])],
+            'invoice' => ['title' => 'Invoice', 'icon' => 'file-text', 'items' => $documents->only('invoice')],
+            'inspection-certificate' => ['title' => 'Inspection Certificate', 'icon' => 'scroll-text', 'items' => $documents->only('inspection_certificate')],
+            'photos' => ['title' => 'Photos', 'icon' => 'camera', 'items' => [
+                ['key' => 'showroom', 'label' => 'Showroom with display units', 'hint' => 'Showroom angles · JPG or PNG'],
+                ...$requiredPhotos,
+            ]],
+        ];
+    }
+
+    public const FIELDS = [
+        'confirmation' => [
+            'account-number' => ['MAIRDOE account number', 'required|string|max:120', 'text'],
+            'created-date' => ['Date Created', 'nullable|date_format:Y-m-d', 'date'],
+        ],
+        'signed-form' => [
+            'date' => ['Date', 'required|date_format:Y-m-d', 'date'],
+            'business-name' => ['Business Name', 'required|string|max:255', 'text'],
+            'business-address' => ['Business Address', 'required|string|max:1000', 'text'],
+            'contact-number' => ['Contact Number', 'required|string|max:50', 'tel'],
+            'email' => ['Email Address', 'required|email|max:255', 'email'],
+            'representative' => ['Authorized Representative', 'required|string|max:255', 'text'],
+            'designation' => ['Designation', 'required|string|max:255', 'text'],
+        ],
+    ];
+
+    public function presentation(): array
+    {
+        $files = [];
+        foreach ($this->files as $index => $file) {
+            $files[] = [
+                'name' => $file['name'],
+                'url' => route('sales-support.applications.file', [$this->item_key, $index, 'version' => $this->version]),
+            ];
+        }
+
+        return ['version' => $this->version, 'fields' => $this->fields, 'files' => $files];
+    }
+}

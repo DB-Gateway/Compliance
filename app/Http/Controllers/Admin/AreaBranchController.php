@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Area;
+use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Brand;
+use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -140,12 +142,21 @@ class AreaBranchController extends Controller
             'description' => ['nullable', 'string', 'max:500'],
         ]);
 
-        Area::create([
+        $area = Area::create([
             'name' => $validated['name'],
             'code' => $validated['code'],
             'description' => $validated['description'] ?? null,
             'is_active' => true,
         ]);
+
+        app(AuditLogger::class)->record(
+            action: 'area_created',
+            module: AuditLog::MODULE_AREAS_BRANCHES,
+            description: "Created area {$area->name} ({$area->code}).",
+            subject: $area,
+            newValues: $area->only(['name', 'code', 'description', 'is_active']),
+            request: $request,
+        );
 
         return redirect()
             ->route('admin.areas-branches.index')
@@ -162,11 +173,20 @@ class AreaBranchController extends Controller
             'code' => ['required', 'string', 'max:30', 'unique:brands,code'],
         ]);
 
-        Brand::create([
+        $brand = Brand::create([
             'name' => $validated['name'],
             'code' => $validated['code'],
             'is_active' => true,
         ]);
+
+        app(AuditLogger::class)->record(
+            action: 'brand_created',
+            module: AuditLog::MODULE_AREAS_BRANCHES,
+            description: "Created brand {$brand->name} ({$brand->code}).",
+            subject: $brand,
+            newValues: $brand->only(['name', 'code', 'is_active']),
+            request: $request,
+        );
 
         return redirect()
             ->route('admin.areas-branches.index')
@@ -190,7 +210,7 @@ class AreaBranchController extends Controller
             'address' => ['nullable', 'string', 'max:500'],
         ]);
 
-        DB::transaction(function () use ($validated): void {
+        DB::transaction(function () use ($request, $validated): void {
             $branch = Branch::create([
                 'area_id' => $validated['area_id'],
                 'code' => $validated['code'],
@@ -204,6 +224,16 @@ class AreaBranchController extends Controller
             ]);
 
             $branch->brands()->sync($validated['brand_ids']);
+
+            app(AuditLogger::class)->record(
+                action: 'branch_created',
+                module: AuditLog::MODULE_AREAS_BRANCHES,
+                description: "Created branch {$branch->name} ({$branch->code}).",
+                subject: $branch,
+                newValues: $branch->only(['area_id', 'code', 'name', 'branch_head_name', 'branch_head_role', 'branch_head_mobile', 'address', 'is_active'])
+                    + ['brand_ids' => array_values(array_map('intval', $validated['brand_ids']))],
+                request: $request,
+            );
         });
 
         return redirect()
@@ -239,8 +269,11 @@ class AreaBranchController extends Controller
             'is_active' => ['required', 'boolean'],
         ]);
 
-        DB::transaction(function () use ($branch, $validated): void {
+        DB::transaction(function () use ($request, $branch, $validated): void {
             $lockedBranch = Branch::query()->lockForUpdate()->findOrFail($branch->id);
+            $snapshotFields = ['area_id', 'code', 'name', 'branch_head_name', 'branch_head_role', 'branch_head_mobile', 'address', 'is_active'];
+            $oldValues = $lockedBranch->only($snapshotFields)
+                + ['brand_ids' => $lockedBranch->brands()->orderBy('brands.id')->pluck('brands.id')->all()];
 
             $lockedBranch->update([
                 'area_id' => $validated['area_id'],
@@ -256,6 +289,19 @@ class AreaBranchController extends Controller
             if ($lockedBranch->wasChanged('area_id')) {
                 $lockedBranch->primaryUsers()->update(['area_id' => $lockedBranch->area_id]);
             }
+
+            $newValues = $lockedBranch->only($snapshotFields)
+                + ['brand_ids' => $lockedBranch->brands()->orderBy('brands.id')->pluck('brands.id')->all()];
+
+            app(AuditLogger::class)->record(
+                action: 'branch_updated',
+                module: AuditLog::MODULE_AREAS_BRANCHES,
+                description: "Updated branch {$lockedBranch->name} ({$lockedBranch->code}).",
+                subject: $lockedBranch,
+                oldValues: $oldValues,
+                newValues: $newValues,
+                request: $request,
+            );
         }, 3);
 
         return redirect()
@@ -267,12 +313,21 @@ class AreaBranchController extends Controller
     {
         $this->authorizeAdmin($request);
 
-        $deleted = DB::transaction(function () use ($branch): bool {
+        $deleted = DB::transaction(function () use ($request, $branch): bool {
             $lockedBranch = Branch::query()->lockForUpdate()->findOrFail($branch->id);
 
             if ($lockedBranch->primaryUsers()->exists() || $lockedBranch->assignedUsers()->exists()) {
                 return false;
             }
+
+            app(AuditLogger::class)->record(
+                action: 'branch_deleted',
+                module: AuditLog::MODULE_AREAS_BRANCHES,
+                description: "Deleted branch {$lockedBranch->name} ({$lockedBranch->code}).",
+                subject: $lockedBranch,
+                oldValues: $lockedBranch->only(['area_id', 'code', 'name', 'address', 'is_active']),
+                request: $request,
+            );
 
             return (bool) $lockedBranch->delete();
         }, 3);

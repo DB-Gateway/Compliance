@@ -20,6 +20,49 @@ function newEntry() {
     });
 }
 
+test('canceling a section restores its saved values and file metadata', () => {
+    const entry = newEntry();
+    entry.dealerApplicationId = 7;
+    entry.editingSection = null;
+    entry.documents.dealer_agreement.executed_file = 'signed.pdf';
+    entry.uploadedFileRegistry.da_executed_file_input = { name: 'signed.pdf', url: '/dealer/files/1' };
+    entry.beginSectionEdit('documents');
+    entry.documents.dealer_agreement.executed_file = '';
+    delete entry.uploadedFileRegistry.da_executed_file_input;
+    entry.isDirty = true;
+    entry.beginSectionEdit('lease-details');
+    assert.equal(entry.editingSection, 'documents');
+    entry.cancelSectionEdit();
+    assert.equal(entry.documents.dealer_agreement.executed_file, 'signed.pdf');
+    assert.equal(entry.uploadedFileRegistry.da_executed_file_input.url, '/dealer/files/1');
+    assert.equal(entry.editingSection, null);
+    assert.equal(entry.isDirty, false);
+});
+
+test('only saved complete panels require Edit when opening a dealer', () => {
+    const entry = newEntry();
+    entry.dealerApplicationId = 7;
+    entry.savedCompleteSections = ['dealer-information'];
+    entry.editingSection = null;
+    assert.equal(entry.isSectionLocked('documents'), false);
+    assert.equal(entry.isSectionLocked('lease-details'), false);
+    assert.equal(entry.isSectionLocked('dealer-information'), true);
+    entry.beginSectionEdit('dealer-information');
+    assert.equal(entry.isSectionLocked('dealer-information'), false);
+    entry.readOnlyDnd = true;
+    assert.equal(entry.isSectionLocked('documents'), true);
+});
+
+test('Remove keeps the first SOA and removes the last added row', () => {
+    const entry = newEntry();
+    entry.projectPlan.soas[0].amount = '120';
+    entry.addSoa();
+    entry.removeLastSoa();
+    entry.removeLastSoa();
+    assert.equal(entry.projectPlan.soas.length, 1);
+    assert.equal(entry.projectPlan.soas[0].amount, '120');
+});
+
 test('SOA rows total the paid and outstanding amounts including partial payments', () => {
     const entry = newEntry();
     entry.projectPlan.soas[0].amount = '500000';
@@ -68,7 +111,7 @@ test('Save and Continue confirms saved progress without closing or navigating aw
     assert.deepEqual(entry.showToast.mock.calls[0].arguments, ['Section Saved', 'Documents saved.', 'success']);
 });
 
-test('Save and Continue navigates to the next section while keeping the completed section open', async (context) => {
+test('saving completed dealer information returns it to view mode in place', async (context) => {
     const entry = newEntry();
     entry.steps = [
         { id: 'dealer-information', anchor: 'section-dealer-information' },
@@ -98,7 +141,8 @@ test('Save and Continue navigates to the next section while keeping the complete
 
     await entry.submitSection('continue', 'dealer-information');
     assert.equal(entry.openSections['dealer-information'], true);
-    assert.deepEqual(entry.navigateToStep.mock.calls[0].arguments, ['documents']);
+    assert.equal(entry.navigateToStep.mock.callCount(), 0);
+    assert.equal(entry.editingSection, null);
     assert.equal(entry.isSubmitting, false);
     assert.deepEqual(entry.showToast.mock.calls[0].arguments, ['Section Saved', 'Dealer Information saved.', 'success']);
 });
@@ -247,6 +291,18 @@ test('removing a bidder moves pending and saved file previews with the remaining
     assert.equal(entry.uploadedFileRegistry.pp_contractor_proposal_1, undefined);
 });
 
+test('selecting a dealer lifecycle card leaves untouched sections pending', () => {
+    const entry = newEntry();
+    entry.steps = [{ id: 'corporate-documents' }];
+    entry.activeStepId = 'dealer-information';
+    assert.equal(entry.getStepStatus('dealer-information'), 'pending');
+    entry.dealerName = 'Gateway Manila';
+    assert.equal(entry.getStepStatus('dealer-information'), 'incomplete');
+    entry.activeStepId = 'documents';
+    entry.documentsVisited = true;
+    assert.equal(entry.getStepStatus('documents'), 'pending');
+});
+
 test('Documents progress requires the selected company’s four available files and dispatch', () => {
     const entry = newEntry();
     entry.companyId = '1';
@@ -256,10 +312,14 @@ test('Documents progress requires the selected company’s four available files 
     entry.documents.dealer_agreement = { status: 'executed', executed_file: 'agreement.pdf' };
     entry.documents.other_documents.dispatched = 'yes';
     const files = entry.corporateDocumentsList.map(doc => ({ ...doc, available: true }));
+    entry.steps = [{ id: 'documents' }, { id: 'corporate-documents' }];
     entry.companyDocumentsByCompany = { 1: files.slice(1), 2: files };
+    assert.equal(entry.getStepStatus('documents'), 'completed');
+    assert.equal(entry.getStepStatus('corporate-documents'), 'incomplete');
     assert.equal(entry.isDocumentsComplete, false);
     assert.ok(entry.remainingDocumentMilestones.some(message => message.includes('Financial Statement')));
     entry.companyDocumentsByCompany[1] = files;
+    assert.equal(entry.getStepStatus('corporate-documents'), 'completed');
     assert.equal(entry.isDocumentsComplete, true);
     entry.documents.other_documents.dispatched = 'not_yet';
     assert.equal(entry.isDocumentsComplete, false);

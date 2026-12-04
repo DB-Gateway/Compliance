@@ -108,7 +108,7 @@ class GreenPrerequisiteEvaluator
             }
         }
 
-        $dtiRenewal = $this->evaluateDtiRenewal($site, $permitsByType, $today);
+        $dtiRenewal = $this->evaluateDtiRenewal($site, $permitsByType, $today, $decisionsByKey->get(SitePermit::TYPE_CGLI_INSURANCE));
         $siteBir = $this->evaluateSiteBir($permitsByType->get(SitePermit::TYPE_BIR_REGISTRATION_OCN));
 
         // Include DTI renewal sub-items (CGLI & Performance Bond) in site expiring/expired counts
@@ -274,6 +274,10 @@ class GreenPrerequisiteEvaluator
      */
     public function canMarkNotApplicable(Site $site, string $prerequisiteKey): bool
     {
+        if ($prerequisiteKey === SitePermit::TYPE_CGLI_INSURANCE) {
+            return $site->requiresDtiPermit();
+        }
+
         if (in_array($prerequisiteKey, SitePermit::ALWAYS_MANDATORY_TYPES, true)) {
             return false;
         }
@@ -370,7 +374,7 @@ class GreenPrerequisiteEvaluator
             ]);
         }
 
-        // 3. Evaluate required documents for validity, PCO fields, and address verification.
+        // 3. Evaluate required documents for validity, covered-site confirmation, and address verification.
         if ($permit === null) {
             $expiry = $dndFile && $key === SitePermit::TYPE_LEASE_CONTRACT ? $site->lease->end_date?->toDateString() : null;
             $expired = $expiry !== null && $expiry < $today->toDateString();
@@ -433,7 +437,7 @@ class GreenPrerequisiteEvaluator
             ]);
         }
 
-        if ($key === SitePermit::TYPE_PCO_DENR_ACCREDITATION && (blank($permit->pco_name) || ! $permit->pco_covered_site_confirmed)) {
+        if ($key === SitePermit::TYPE_PCO_DENR_ACCREDITATION && ! $permit->pco_covered_site_confirmed) {
             return $this->makeItemResult($key, $label, $source, [
                 'applicability' => SitePrerequisiteDecision::APPLICABLE,
                 'is_auto_resolved' => false,
@@ -442,7 +446,7 @@ class GreenPrerequisiteEvaluator
                 'not_applicable_reason' => null,
                 'status' => 'incomplete',
                 'passes_gate' => false,
-                'blocking_reason' => 'PCO accreditation must identify both the PCO name and confirm the covered site.',
+                'blocking_reason' => 'Confirm that the PCO accreditation covers this dealership site.',
                 'permit' => $permit,
                 'decision' => $decision,
                 'requires_address_check' => $requiresAddressCheck,
@@ -474,8 +478,9 @@ class GreenPrerequisiteEvaluator
      * @param  Collection<string, SitePermit>  $permitsByType
      * @return array<string, mixed>
      */
-    private function evaluateDtiRenewal(Site $site, Collection $permitsByType, CarbonImmutable $today): array
-    {
+    private function evaluateDtiRenewal(
+        Site $site, Collection $permitsByType, CarbonImmutable $today, ?SitePrerequisiteDecision $cgliDecision
+    ): array {
         $required = $site->requiresDtiPermit();
         /** @var SitePermit|null $dti */
         $dti = $permitsByType->get(SitePermit::TYPE_DTI_PERMIT);
@@ -487,6 +492,9 @@ class GreenPrerequisiteEvaluator
         $ratingNeeded = $required && ($dti === null || $dti->dti_star_rating === null);
         $bondLocked = $required && ($ratingNeeded || ! $dti->expiry_date || $dti->isExpired($today) || ! $dti->isAddressCleared());
         $bondRequired = $required && ! $bondLocked && $dti->dti_star_rating === 5;
+        $cgliOptional = $required
+            && $cgliDecision?->applicability === SitePrerequisiteDecision::NOT_APPLICABLE
+            && filled($cgliDecision->not_applicable_reason);
 
         return [
             'required' => $required,
@@ -499,8 +507,9 @@ class GreenPrerequisiteEvaluator
             'cgli' => [
                 'required' => $required,
                 'permit' => $cgli,
-                'status' => $this->simpleExpiryStatus($required, $cgli, $today),
-                'expiring_soon' => $cgli !== null && $cgli->isExpiringWithinMonths(2, $today),
+                'optional' => $cgliOptional,
+                'status' => $this->simpleExpiryStatus($required && ! $cgliOptional, $cgli, $today),
+                'expiring_soon' => ! $cgliOptional && $cgli !== null && $cgli->isExpiringWithinMonths(2, $today),
             ],
             'performance_bond' => [
                 'required' => $bondRequired,

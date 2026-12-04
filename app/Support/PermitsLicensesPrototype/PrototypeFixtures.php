@@ -167,7 +167,7 @@ final class PrototypeFixtures
             'bfp_fsic' => [
                 'code' => 'PL-R07',
                 'group' => 'business_local',
-                'label' => 'BFP / FSIC (Fire Safety Inspection Certificate)',
+                'label' => 'BFP Permit',
                 'has_expiry' => true,
                 'address_checked' => true,
                 'upload_required' => true,
@@ -3057,7 +3057,7 @@ final class PrototypeFixtures
                     'category_key' => 'business_local',
                     'category_label' => 'Business & Local Permits',
                     'req_key' => 'bfp_fsic',
-                    'title' => 'BFP / FSIC (Fire Safety Inspection Certificate)',
+                    'title' => 'BFP Permit',
                     'file_name' => "{$prefix}_BFP_FSIC_2026_v2.pdf",
                     'file_size' => '1.5 MB',
                     'reference_number' => "FSIC-2026-{$prefix}-418",

@@ -15,7 +15,7 @@ export function initClickableRows() {
             return;
         }
 
-        if (event.target.closest('a, button, input, select, textarea, label, [role="button"], [role="link"]')) {
+        if (event.target.closest('a, button, input, select, textarea, label, summary, [role="button"], [role="link"]')) {
             return;
         }
 

@@ -1,6 +1,11 @@
 @php
     $updateSiteErrors = $errors->getBag('updateSite');
-    $dealerLocation = collect([$site->city, $site->region])->filter()->implode(', ');
+    $dealerLocation = trim((string) $site->lease_reference_address);
+    foreach (array_filter([$site->city, $site->region]) as $part) {
+        if (! str_contains(mb_strtolower($dealerLocation), mb_strtolower($part))) {
+            $dealerLocation = ltrim($dealerLocation.', '.$part, ', ');
+        }
+    }
     $dealerRef = $site->dealerApplication?->reference_code ?: $site->reference_code;
     $supportingUploadedCount = collect($supportingCorporateDocs)->where('available', true)->count();
     $supportingTotalCount = count($supportingCorporateDocs);
@@ -8,51 +13,29 @@
 
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header>
-        <h1 class="gateway-topbar-title">{{ $site->operating_name }}</h1>
+        <h1 class="gateway-topbar-title">Permits</h1>
     </x-slot:topbar-header>
 
     <div class="pl-permit-page grid w-full gap-4">
-        <header class="dr-overview">
-            <div class="flex min-w-0 items-center justify-between gap-3">
-                <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
-                    <div class="flex min-w-0 items-center gap-3">
-                        <span class="dr-site-icon" aria-hidden="true"><x-icons.building-2 width="20" height="20" /></span>
-                        <div class="min-w-0">
-                            <h1>{{ $site->operating_name }}</h1>
-                            <p>{{ $site->company?->legal_name ?: 'Company not recorded' }}</p>
-                        </div>
-                    </div>
-                    <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+        <header class="dr-overview pl-dealer-overview">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex min-w-0 flex-wrap items-center gap-2">
+                        <h1>{{ $site->operating_name }}</h1>
                         @if ($dealerRef)
-                            <span class="dr-site-chip dr-site-chip-reference font-mono font-bold">
-                                <x-icons.tag width="12" height="12" aria-hidden="true" /> {{ $dealerRef }}
-                            </span>
+                            <span class="dr-site-chip pl-dealer-reference">{{ $dealerRef }}</span>
                         @endif
                         @if ($site->facility_classification)
-                            <span class="dr-site-chip bg-[var(--ui-cobalt-soft)] text-[var(--ui-cobalt-700)]">
+                            <span class="dr-site-chip">
                                 {{ $site->facility_classification }}{{ in_array($site->facility_classification, ['1S', '2S', '3S'], true) ? ' Dealership' : '' }}
                             </span>
                         @endif
-                        @if ($dealerLocation !== '')
-                            <span class="dr-site-chip bg-[var(--ui-surface-subtle)]">
-                                <x-icons.map-pin width="12" height="12" aria-hidden="true" /> {{ $dealerLocation }}
-                            </span>
-                        @endif
                     </div>
-                    @if ($canManageBaseline)
-                        <x-ui.button type="button" variant="secondary" size="sm" data-dialog-open="editSiteDialog" aria-controls="editSiteDialog">
-                            <x-slot:icon><x-icons.pencil width="14" height="14" /></x-slot:icon>
-                            Edit Site Details
-                        </x-ui.button>
-                    @endif
-                </div>
-                <nav aria-label="Dealership compliance sections" class="pl-header-options">
+                <nav aria-label="Dealership compliance sections" class="ml-auto flex flex-wrap items-center justify-end gap-2">
                     <a
                         href="{{ route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']) }}"
-                        class="pl-header-option"
+                        class="ui-btn ui-btn-sm {{ $activeTab === 'supporting-documents' ? 'ui-btn-primary' : 'ui-btn-secondary' }}"
                         @if ($activeTab === 'supporting-documents') aria-current="page" @endif
                     >
-                        <x-icons.file-text width="15" height="15" aria-hidden="true" />
                         <span>DND Documents</span>
                         <x-ui.badge :variant="$supportingUploadedCount === $supportingTotalCount ? 'resolved' : 'in-progress'" size="sm">
                             {{ $supportingUploadedCount }}/{{ $supportingTotalCount }}
@@ -61,17 +44,30 @@
 
                     <a
                         href="{{ route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']) }}"
-                        class="pl-header-option"
+                        class="ui-btn ui-btn-sm {{ $activeTab === 'permits' ? 'ui-btn-primary' : 'ui-btn-secondary' }}"
                         @if ($activeTab === 'permits') aria-current="page" @endif
                     >
-                        <x-icons.shield width="15" height="15" aria-hidden="true" />
                         <span>Permits</span>
                         <x-ui.badge id="bp-tab-progress" :variant="$evaluation['ready_for_business_permit'] ? 'resolved' : 'in-progress'" size="sm">
                             {{ $evaluation['resolved_count'] }}/{{ $evaluation['total_count'] }}
                         </x-ui.badge>
                     </a>
                 </nav>
-            </div>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                    @if ($dealerLocation !== '')
+                        <p class="flex min-w-0 items-start gap-1.5">
+                            <x-icons.map-pin width="14" height="14" class="mt-0.5 shrink-0" aria-hidden="true" />
+                            <span>{{ $dealerLocation }}</span>
+                        </p>
+                    @endif
+                    @if ($canManageBaseline)
+                        <x-ui.button type="button" variant="secondary" size="sm" class="ml-auto shrink-0" data-dialog-open="editSiteDialog" aria-controls="editSiteDialog">
+                            <x-slot:icon><x-icons.pencil width="14" height="14" /></x-slot:icon>
+                            Edit Site Details
+                        </x-ui.button>
+                    @endif
+                </div>
         </header>
 
         @if (session('success'))

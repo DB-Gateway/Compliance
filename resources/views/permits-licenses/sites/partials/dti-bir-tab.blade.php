@@ -128,7 +128,7 @@
 
     {{-- Site-Level BIR OCN / Registration Certificate / TIN --}}
     <x-ui.panel
-        title="Site BIR Registration (OCN & TIN)"
+        title="BIR Registration"
         subtitle="Site-level non-gate record (separate from Corporate VAT Form 2303). OCN has no expiry."
     >
         <x-slot:icon><x-icons.file-text width="17" height="17" /></x-slot:icon>

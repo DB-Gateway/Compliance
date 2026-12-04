@@ -10,7 +10,7 @@
             'items' => [
                 [
                     'key' => 'bfp_fsic',
-                    'title' => 'BFP / FSIC (Fire Safety Inspection Certificate)',
+                    'title' => 'BFP Permit',
                     'document' => 'BFP / FSIC',
                     'optionalizable' => false,
                 ],
@@ -49,7 +49,7 @@
             'items' => [
                 [
                     'key' => 'dti_permit',
-                    'title' => 'DTI Permit & Accreditation Rating',
+                    'title' => 'DTI Permit',
                     'document' => 'DTI Permit',
                     'optionalizable' => true,
                 ],
@@ -57,7 +57,7 @@
         ],
         [
             'id' => 'insurance',
-            'title' => 'Insurance',
+            'title' => 'Insurance - CGLI',
             'icon' => 'shield',
             'items' => [
                 [

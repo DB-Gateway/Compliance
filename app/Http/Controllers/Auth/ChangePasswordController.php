@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
+use App\Services\AuditLogger;
 use App\Services\UserSessionRevoker;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -39,6 +41,18 @@ class ChangePasswordController extends Controller
 
         app(UserSessionRevoker::class)->revoke($request->user(), $request->session()->getId());
         $request->session()->regenerate(true);
+
+        app(AuditLogger::class)->record(
+            action: 'password_changed',
+            module: AuditLog::MODULE_AUTHENTICATION,
+            description: "{$request->user()->name} ({$request->user()->username}) completed first-login password update.",
+            subject: $request->user(),
+            newValues: [
+                'reason' => 'first_login',
+                'must_change_password' => false,
+            ],
+            request: $request,
+        );
 
         $targetRoute = $request->user()->isSystemAdministrator() ? 'admin.dashboard' : 'dashboard';
 

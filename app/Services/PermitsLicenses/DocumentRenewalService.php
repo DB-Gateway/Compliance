@@ -375,13 +375,15 @@ class DocumentRenewalService
             $dti = $evaluation['dti_renewal'];
             $items = [];
 
-            $items[] = $this->formatSimplePermitPrerequisite(
-                $site,
-                SitePermit::TYPE_CGLI_INSURANCE,
-                $dti['cgli']['permit'] ?? null,
-                $today,
-                false
-            );
+            if (! $dti['cgli']['optional']) {
+                $items[] = $this->formatSimplePermitPrerequisite(
+                    $site,
+                    SitePermit::TYPE_CGLI_INSURANCE,
+                    $dti['cgli']['permit'],
+                    $today,
+                    false
+                );
+            }
 
             if (($dti['performance_bond']['required'] ?? false) === true) {
                 $items[] = $this->formatSimplePermitPrerequisite(

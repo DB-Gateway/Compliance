@@ -8,6 +8,8 @@
 <x-ui.panel :variant="$sectionPanelVariant ?? 'default'"
     id="section-project-plan-billing"
     data-dd-section="project-plan-billing"
+    @focusin.capture="activateUnfinishedSection('project-plan-billing')" @pointerdown.capture="activateUnfinishedSection('project-plan-billing')"
+                    x-data="{ get sectionLocked() { return this.isSectionLocked('project-plan-billing') } }"
     :disclosure="$readOnlyDnd ? 'project-plan-billing' : null"
     class="dd-section-anchor dd-section-panel"
     x-bind:class="sectionPanelClasses('project-plan-billing')"
@@ -20,10 +22,12 @@
     </x-slot:icon>
 
     <x-slot:actions>
-        <span x-show="isProjectPlanOverdue" x-cloak>
-            <x-ui.badge variant="danger" size="sm" :dot="true">Overdue</x-ui.badge>
-        </span>
-        @include('dnd.dealer-development.partials.section-status', ['complete' => 'isProjectPlanComplete', 'started' => 'hasProjectPlanActivity'])
+        <div @class(['pl-permit-panel-badges' => ! $readOnlyDnd])>
+            <span x-show="isProjectPlanOverdue" x-cloak>
+                <x-ui.badge variant="danger" size="sm" :dot="true">Overdue</x-ui.badge>
+            </span>
+            @include('dnd.dealer-development.partials.section-status', ['complete' => 'isProjectPlanComplete', 'started' => 'hasProjectPlanActivity'])
+        </div>
     </x-slot:actions>
 
     <div
@@ -52,7 +56,7 @@
                     <x-ui.select
                         id="pp_project_type"
                         name="project_plan[project_type]"
-                        :disabled="$readOnlyDnd"
+                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                         x-model="projectPlan.project_type"
                         x-on:change="onProjectPlanFieldChange('project_type', projectPlan.project_type)"
                         x-bind:aria-invalid="projectPlanErrors.project_type ? 'true' : null"
@@ -83,7 +87,7 @@
                         name="project_plan[start_date]"
                         type="date"
                         :value="$formState['project_plan']['start_date']"
-                        :disabled="$readOnlyDnd"
+                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                         x-model="projectPlan.start_date"
                         x-on:input="onProjectPlanFieldChange('start_date', projectPlan.start_date)"
                     />
@@ -96,7 +100,7 @@
                         name="project_plan[actual_end_date]"
                         type="date"
                         :value="$formState['project_plan']['actual_end_date']"
-                        :disabled="$readOnlyDnd"
+                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                         x-model="projectPlan.actual_end_date"
                         x-bind:min="projectPlan.start_date || null"
                         x-on:input="onProjectPlanFieldChange('actual_end_date', projectPlan.actual_end_date)"
@@ -114,7 +118,7 @@
                         name="project_plan[turnover_date]"
                         type="date"
                         :value="$formState['project_plan']['turnover_date']"
-                        :disabled="$readOnlyDnd"
+                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                         x-model="projectPlan.turnover_date"
                         x-bind:min="projectPlan.actual_end_date || null"
                         x-on:input="onProjectPlanFieldChange('turnover_date', projectPlan.turnover_date)"
@@ -131,7 +135,7 @@
                     ></p>
                     <label for="pp_punch_list_resolved" class="ui-field-label">
                         <input id="pp_punch_list_resolved" type="checkbox" name="project_plan[punch_list_resolved]"
-                            value="1" @checked($formState['project_plan']['punch_list_resolved']) @disabled($readOnlyDnd)
+                            value="1" @checked($formState['project_plan']['punch_list_resolved']) @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
                             x-model="projectPlan.punch_list_resolved"
                             @change="onProjectPlanFieldChange('punch_list_resolved', $event.target.checked)"
                             :aria-invalid="projectPlanErrors.punch_list_resolved ? 'true' : null"
@@ -162,7 +166,7 @@
                                             value="{{ $value }}"
                                             class="dd-choice-input"
                                             @checked($ocularInspectionStatus === $value)
-                                            @disabled($readOnlyDnd)
+                                            @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
                                             x-model="projectPlan.ocular_inspection_status"
                                             @change="onProjectPlanFieldChange('ocular_inspection_status', $event.target.value)"
                                         >
@@ -175,7 +179,7 @@
                     </div>
 
                     <div class="ui-field">
-                        <x-ui.file-dropzone
+                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                             replaceable
                             id="pp_ocular_inspection_report_input"
                             title="Site Occular by Gateway & Architect"
@@ -211,7 +215,7 @@
                                             value="{{ $value }}"
                                             class="dd-choice-input"
                                             @checked($architecturalApprovalStatus === $value)
-                                            @disabled($readOnlyDnd)
+                                            @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
                                             x-model="projectPlan.architectural_approval_status"
                                             @change="onProjectPlanFieldChange('architectural_approval_status', $event.target.value)"
                                         >
@@ -223,7 +227,7 @@
                     </div>
 
                     <div class="ui-field">
-                        <x-ui.file-dropzone
+                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                             replaceable
                             id="pp_final_architectural_plan_input"
                             title="{{ $readOnlyDnd ? 'Architectural Design' : 'Upload Architectural Design' }}"
@@ -242,13 +246,13 @@
                 <div class="dd-escalation-header">
                     <h3 id="pp-contractors-heading" class="dd-part-title">Contractors and Bidding</h3>
                     @unless ($readOnlyDnd)
-                        <button type="button" class="dd-inline-action-link" @click="addContractor()">
+                        <button type="button" class="dd-inline-action-link" x-bind:disabled="sectionLocked" @click="addContractor()">
                             <x-icons.plus width="14" height="14" /> Add Contractor
                         </button>
                     @endunless
                 </div>
                 <div class="dd-escalation-table-wrap">
-                    <table class="dd-escalation-table dd-bidding-table" aria-labelledby="pp-contractors-heading">
+                    <table class="dd-escalation-table dd-bidding-table dd-contractors-table" aria-labelledby="pp-contractors-heading">
                         <thead>
                             <tr>
                                 <th scope="col">Contractor</th>
@@ -266,21 +270,20 @@
                                             <input type="text" class="ui-input" :id="'pp_contractor_name_' + index"
                                                 placeholder="e.g., Alpha Builders"
                                                 :aria-label="'Contractor ' + (index + 1)" x-model="contractor.name"
-                                                @input="onProjectPlanFieldChange('contractors', contractor.name)" @disabled($readOnlyDnd)>
+                                                @input="onProjectPlanFieldChange('contractors', contractor.name)" @disabled($readOnlyDnd) x-bind:disabled="sectionLocked">
                                             @unless ($readOnlyDnd)
                                                 <button type="button" class="dd-dropzone-remove" x-show="projectPlan.contractors.length > 1"
-                                                    :aria-label="'Remove contractor ' + (index + 1)" @click="removeContractor(index)">
+                                                    :aria-label="'Remove contractor ' + (index + 1)" x-bind:disabled="sectionLocked || isSubmitting" @click="removeContractor(index)">
                                                     <x-icons.x width="14" height="14" />
                                                 </button>
                                             @endunless
                                         </div>
                                     </td>
                                     <td data-label="Site Occular Report">
-                                        <x-ui.file-dropzone
+                                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                                             replaceable
                                             inline-icon-actions
                                             class="dd-bid-upload"
-                                            subtitle="Upload"
                                             id="pp_contractor_inspection_"
                                             indexed
                                             title="Site Occular Report"
@@ -293,15 +296,14 @@
                                             on-change="onContractorFileSelected(index, 'inspection_report_file', $event)"
                                             on-remove="clearContractorFile(index, 'inspection_report_file', 'pp_contractor_inspection_' + index)"
                                         >
-                                            <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
+                                            <x-slot:icon><x-icons.upload width="20" height="20" /></x-slot:icon>
                                         </x-ui.file-dropzone>
                                     </td>
                                     <td data-label="Bid Proposal">
-                                        <x-ui.file-dropzone
+                                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                                             replaceable
                                             inline-icon-actions
                                             class="dd-bid-upload"
-                                            subtitle="Upload"
                                             id="pp_contractor_proposal_"
                                             indexed
                                             title="Bid Proposal"
@@ -314,7 +316,7 @@
                                             on-change="onContractorFileSelected(index, 'proposal_file', $event)"
                                             on-remove="clearContractorFile(index, 'proposal_file', 'pp_contractor_proposal_' + index)"
                                         >
-                                            <x-slot:icon><x-icons.paperclip width="20" height="20" /></x-slot:icon>
+                                            <x-slot:icon><x-icons.upload width="20" height="20" /></x-slot:icon>
                                         </x-ui.file-dropzone>
                                     </td>
                                     <td data-label="Bid Comparison">
@@ -322,13 +324,13 @@
                                             placeholder="e.g., 12312.00"
                                             :aria-label="'Bid comparison for contractor ' + (index + 1)" :value="contractor.bid_comparison"
                                             @input="contractor.bid_comparison = $event.target.value; onProjectPlanFieldChange('contractors', contractor.bid_comparison)"
-                                            @disabled($readOnlyDnd)>
+                                            @disabled($readOnlyDnd) x-bind:disabled="sectionLocked">
                                     </td>
                                     <td data-label="Awarded">
                                         <input type="checkbox" :checked="contractor.awarded === 'yes'"
                                             :aria-label="'Award bid to ' + (contractor.name || 'contractor ' + (index + 1))"
                                             @change="contractor.awarded = $event.target.checked ? 'yes' : 'no'; onContractorAwardChange(index)"
-                                            @disabled($readOnlyDnd)>
+                                            @disabled($readOnlyDnd) x-bind:disabled="sectionLocked">
                                     </td>
                                 </tr>
                             </template>
@@ -349,7 +351,7 @@
                         <label for="pp_award_reason" class="ui-field-label">Reason for Award</label>
                         <input id="pp_award_reason" class="ui-input" :value="awardedContractor?.award_reason || ''"
                             placeholder="e.g., Lowest bid meeting specifications"
-                            @if ($readOnlyDnd) disabled @else :disabled="!awardedContractor" @endif
+                            @if ($readOnlyDnd) disabled @else :disabled="sectionLocked || !awardedContractor" @endif
                             @input="awardedContractor.award_reason = $event.target.value; onProjectPlanFieldChange('contractors', $event.target.value)">
                     </div>
                 </div>
@@ -358,7 +360,7 @@
                 x-text="projectPlanErrors.contractors" x-cloak></p>
 
             @if (filled($formState['project_plan']['bid_comparison_file'] ?? null))
-                <x-ui.file-dropzone replaceable readonly id="pp_bid_comparison_input" title="Bid Comparison Sheet"
+                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'" replaceable readonly id="pp_bid_comparison_input" title="Bid Comparison Sheet"
                     model="projectPlan.bid_comparison_file" accept=".pdf,.xlsx,.xls,.doc,.docx" formats="PDF, Excel or Word" />
             @endif
         </section>
@@ -379,7 +381,7 @@
                                 type="text"
                                 placeholder="BP-2025-XXXX"
                                 :value="$formState['project_plan']['building_permit_number']"
-                                :disabled="$readOnlyDnd"
+                                :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                                 x-model="projectPlan.building_permit_number"
                                 x-on:input="onProjectPlanFieldChange('building_permit_number', projectPlan.building_permit_number)"
                                 x-bind:aria-invalid="projectPlanErrors.building_permit_number ? 'true' : null"
@@ -402,7 +404,7 @@
                                 name="project_plan[building_permit_date]"
                                 type="date"
                                 :value="$formState['project_plan']['building_permit_date']"
-                                :disabled="$readOnlyDnd"
+                                :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                                 x-model="projectPlan.building_permit_date"
                                 x-on:input="onProjectPlanFieldChange('building_permit_date', projectPlan.building_permit_date)"
                                 x-bind:aria-invalid="projectPlanErrors.building_permit_date ? 'true' : null"
@@ -419,7 +421,7 @@
 
                     <div class="ui-field">
                         <span class="ui-field-label">Building Permit File</span>
-                        <x-ui.file-dropzone
+                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                             replaceable
                             id="pp_building_permit_file_input"
                             title="Building Permit"
@@ -449,14 +451,14 @@
                     <h4 class="dd-part-title">Occupancy Permit</h4>
                     <div class="dd-permit-subrow">
                         <div class="ui-field">
-                            <label for="pp_occupancy_permit_number" class="ui-field-label">Occupancy Permit Number</label>
+                            <label for="pp_occupancy_permit_number" class="ui-field-label">Occupancy Permit No.</label>
                             <x-ui.input
                                 id="pp_occupancy_permit_number"
                                 name="project_plan[occupancy_permit_number]"
                                 type="text"
                                 placeholder="OP-2025-XXXX"
                                 :value="$formState['project_plan']['occupancy_permit_number']"
-                                :disabled="$readOnlyDnd"
+                                :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                                 x-model="projectPlan.occupancy_permit_number"
                                 x-on:input="onProjectPlanFieldChange('occupancy_permit_number', projectPlan.occupancy_permit_number)"
                             />
@@ -469,7 +471,7 @@
                                 name="project_plan[occupancy_permit_date]"
                                 type="date"
                                 :value="$formState['project_plan']['occupancy_permit_date']"
-                                :disabled="$readOnlyDnd"
+                                :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                                 x-model="projectPlan.occupancy_permit_date"
                                 x-on:input="onProjectPlanFieldChange('occupancy_permit_date', projectPlan.occupancy_permit_date)"
                             />
@@ -478,7 +480,7 @@
 
                     <div class="ui-field">
                         <span class="ui-field-label">Occupancy Permit File</span>
-                        <x-ui.file-dropzone
+                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                             replaceable
                             id="pp_occupancy_permit_file_input"
                             title="Occupancy Permit"
@@ -501,7 +503,7 @@
             <div class="dd-disciplines-grid">
                 @foreach ($engineeringDisciplines as $disciplineKey => $discipline)
                     <div class="dd-discipline-card">
-                        <x-ui.file-dropzone
+                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                             replaceable
                             inline-icon-actions
                             :id="'pp_discipline_'.$disciplineKey.'_file'"
@@ -537,8 +539,8 @@
                                     value="{{ $value }}"
                                     class="dd-choice-input"
                                     @checked($formState['project_plan']['gateway_acceptance_status'] === $value)
-                                    @disabled($readOnlyDnd)
-                                    x-bind:disabled="{{ $readOnlyDnd ? 'true' : 'isSubmitting' }}"
+                                    @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
+                                    
                                     x-model="projectPlan.gateway_acceptance_status"
                                     @change="onGatewayAcceptanceChange($event.target.value)"
                                 >
@@ -560,7 +562,7 @@
                         <fieldset class="min-w-0 w-full" x-show="isGatewayAccepted" x-bind:disabled="!isGatewayAccepted" x-cloak
                             aria-label="Certificate of Completion upload" @disabled($formState['project_plan']['gateway_acceptance_status'] !== 'accepted')>
                     @endunless
-                    <x-ui.file-dropzone
+                    <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                         replaceable
                         id="pp_certificate_of_completion_input"
                         title="{{ $readOnlyDnd ? 'Certificate of Completion' : 'Upload Certificate of Completion' }}"
@@ -587,4 +589,7 @@
         </section>
     </div>
 
+    @unless ($readOnlyDnd)
+        @include('dnd.dealer-development.partials.section-actions', ['section' => 'project-plan-billing'])
+    @endunless
 </x-ui.panel>

@@ -72,6 +72,41 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->actingAs($inactiveAccount)->get($renewals)->assertRedirect(route('login'));
     }
 
+    public function test_application_draft_validates_persists_and_protects_attachments(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $owner = User::factory()->create(['system_role' => 'sales_support']);
+        $url = route('sales-support.applications.save', 'confirmation');
+        $this->actingAs($owner)->postJson($url, [])->assertUnprocessable();
+        $response = $this->postJson($url, [
+            'version' => 0,
+            'fields' => ['account-number' => 'ABC-123'],
+            'attachments' => [\Illuminate\Http\UploadedFile::fake()->create('proof.pdf', 4, 'application/pdf')],
+        ])->assertOk()->assertJsonPath('version', 1);
+        $file = $response->json('files.0.url');
+        $this->get($file)->assertOk()->assertDownload('proof.pdf');
+        $this->get($file.'&preview=1')->assertOk()->assertHeader('Content-Disposition', 'inline; filename=proof.pdf');
+        $this->postJson($url, ['version' => 1, 'fields' => ['account-number' => 'UPDATED']])
+            ->assertOk()->assertJsonPath('files.0.name', 'proof.pdf');
+        $this->postJson($url, ['version' => 1, 'fields' => ['account-number' => 'STALE']])->assertConflict();
+        $this->get(route('sales-support.applications.index'))->assertSee('UPDATED');
+        $this->actingAs(User::factory()->create(['system_role' => 'sales_support']))->get($file)->assertNotFound();
+        $this->actingAs(User::factory()->dnd()->create())->postJson($url)->assertForbidden();
+    }
+
+    public function test_showroom_saves_multiple_images_and_rejects_documents(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $this->actingAs(User::factory()->create(['system_role' => 'sales_support']));
+        $url = route('sales-support.applications.save', 'showroom');
+        $files = \Illuminate\Http\UploadedFile::fake();
+        $this->postJson($url, ['version' => 0, 'attachments' => [$files->create('bad.pdf', 4, 'application/pdf')]])
+            ->assertUnprocessable();
+        $this->postJson($url, ['version' => 0, 'attachments' => [
+            $files->create('left.jpg', 4, 'image/jpeg'), $files->create('right.jpg', 4, 'image/jpeg'),
+        ]])->assertOk()->assertJsonCount(2, 'files');
+    }
+
     public function test_feature_flag_hides_and_blocks_lto_workspace(): void
     {
         config(['compliance.features.sales_support' => false]);

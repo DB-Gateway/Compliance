@@ -61,8 +61,8 @@ final class DndDashboard
         foreach ($sections as $id => $label) {
             $progress[$label] = match (true) {
                 in_array($id, $entry['completed_section_ids'], true) => 'Completed',
-                $started[$id] ?? false => 'In Progress',
-                default => 'Pending',
+                $started[$id] ?? false => 'Pending',
+                default => 'Not Started',
             };
         }
 

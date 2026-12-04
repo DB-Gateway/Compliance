@@ -5,8 +5,8 @@ import {
 } from './lease-escalation.js';
 import { printUploadedFile } from './print-uploaded-file.js';
 
-function emptySoa() {
-    return { date: '', amount: '', paid: '', statement: '', voucher: '' };
+function emptySoa(rowKey = 0) {
+    return { rowKey, source_index: null, date: '', amount: '', paid: '', statement: '', voucher: '' };
 }
 
 function soaCents(value) {
@@ -18,6 +18,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
         steps: config.steps || [],
         companies: config.companies || [],
         companyDocumentsByCompany: config.companyDocumentsByCompany || {},
+        dealerReference: config.dealerReference || '',
         dealerApplicationId: config.dealerApplicationId || null,
         storeUrl: config.storeUrl || '',
         companyStoreUrl: config.companyStoreUrl || '',
@@ -94,6 +95,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
         escalationToastTimer: null,
 
         // Section 4: Project Plan (SPEC-001 Construction / Project Plan)
+        nextSoaKey: config.initial?.project_plan?.soas?.length || 1,
         nextContractorKey: config.initial?.project_plan?.contractors?.length || 1,
         projectPlan: (() => {
             const initial = config.initial?.project_plan || {};
@@ -145,7 +147,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 gateway_acceptance_status: 'pending',
                 certificate_of_completion_file: '',
                 ...initial,
-                soas: initial.soas?.length ? initial.soas : [emptySoa()],
+                soas: initial.soas?.length || config.dealerApplicationId
+                    ? (initial.soas || []).map((row, index) => ({ ...row, rowKey: index, source_index: index }))
+                    : [emptySoa()],
                 punch_list_resolved: Boolean(initial.punch_list_resolved),
                 contractors,
                 disciplines: mergedDisciplines,
@@ -188,6 +192,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
         jumpHighlightTimer: null,
         isProgrammaticScroll: false,
         scrollTimer: null,
+        savedCompleteSections: config.savedCompleteSections || [],
+        editingSection: null,
+        editSnapshot: null,
         isSubmitting: false,
         isDirty: false,
 
@@ -425,7 +432,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         // ---- Completion & Stepper Status ----
         get hasDealerInfoActivity() {
-            return [this.companyId, this.dealerName, this.proposedLocation, this.facilityClassification, this.facilityType]
+            return [this.companyId, this.dealerName, this.proposedLocation, this.facilityClassification, this.facilityType, this.remarks]
                 .some(value => String(value).trim() !== '');
         },
 
@@ -483,14 +490,14 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 Boolean(award.award_file) ||
                 sc.notarization_status !== 'pending_notarization' ||
                 Boolean(sc.notarized_file) ||
-                od.dispatched === 'yes' ||
+                (!this.hasCorporateCard && od.dispatched === 'yes') ||
                 da.status !== 'pending' ||
                 Boolean(da.executed_file)
             );
         },
 
         get businessPlanGuidance() {
-            if (!this.documents.business_plan.status) return 'Choose the distributor’s current status to save Documents.';
+            if (!this.documents.business_plan.status) return 'Select the distributor’s current review status.';
             if (this.isBusinessPlanApproved) return 'You can record approval before the final copy arrives.';
             return 'Attach the final copy once the distributor approves the plan.';
         },
@@ -762,7 +769,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         get hasProjectPlanActivity() {
             const pp = this.projectPlan || {};
-            if (pp.soas?.some(row => Object.values(row).some(value => String(value ?? '') !== ''))) return true;
+            if (pp.soas?.some(row => ['date', 'amount', 'paid', 'statement', 'voucher'].some(key => String(row[key] ?? '') !== ''))) return true;
             if (this.isGatewayAccepted) return true;
             const scalarKeys = [
                 'project_type', 'project_status', 'start_date', 'target_completion_date',
@@ -832,10 +839,30 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return this.remainingProjectPlanMilestones.length === 0;
         },
 
+        get hasCorporateCard() {
+            return this.steps.some(step => step.id === 'corporate-documents');
+        },
+
+        get isApplicationDocumentsComplete() {
+            return this.isBusinessPlanApproved && this.isNoticeOfAwardComplete
+                && this.isSecretaryCertComplete && this.isDealerAgreementExecuted;
+        },
+
+        get isCorporateDocumentsComplete() {
+            return this.isOtherDocsDispatched && this.corporateDocumentsList.every(doc => doc.available);
+        },
+
+        get hasCorporateDocumentsActivity() {
+            return this.isOtherDocsDispatched || this.corporateDocumentsList.some(doc => doc.available);
+        },
+
         get completedCount() {
             let count = 0;
             if (this.isDealerInfoComplete) count += 1;
-            if (this.isDocumentsComplete) count += 1;
+            if (this.hasCorporateCard) {
+                if (this.isApplicationDocumentsComplete) count += 1;
+                if (this.isCorporateDocumentsComplete) count += 1;
+            } else if (this.isDocumentsComplete) count += 1;
             if (this.isLeaseDetailsComplete) count += 1;
             if (this.isProjectPlanComplete) count += 1;
             return count;
@@ -913,6 +940,19 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         getStepStatus(stepId) {
+            if (this.hasCorporateCard) {
+                // Selection controls the highlight. Progress reflects the same evidence as the panel badge.
+                const sections = {
+                    'dealer-information': ['isDealerInfoComplete', 'hasDealerInfoActivity'],
+                    documents: ['isApplicationDocumentsComplete', 'hasDocumentsActivity'],
+                    'corporate-documents': ['isCorporateDocumentsComplete', 'hasCorporateDocumentsActivity'],
+                    'lease-details': ['isLeaseDetailsComplete', 'hasLeaseActivity'],
+                    'project-plan-billing': ['isProjectPlanComplete', 'hasProjectPlanActivity'],
+                };
+                const [complete, started] = sections[stepId] || [];
+                return this[complete] ? 'completed' : (this[started] ? 'incomplete' : 'pending');
+            }
+
             if (stepId === 'dealer-information') {
                 if (this.isDealerInfoComplete) return 'completed';
                 if (this.dealerInfoVisited) return 'incomplete';
@@ -971,10 +1011,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
         sectionPanelClasses(stepId) {
             const status = this.getStepStatus(stepId);
             const isActive = this.activeStepId === stepId;
-            const tracked = ['dealer-information', 'documents', 'lease-details', 'project-plan-billing'].includes(stepId);
+            const tracked = this.steps.some(step => step.id === stepId);
 
             return {
-                'is-active-section': isActive,
+                'is-active-section': !this.hasCorporateCard && isActive,
+                'is-selected': this.hasCorporateCard && isActive,
                 'is-completed-section': tracked && status === 'completed',
                 'is-incomplete-section': tracked && status === 'incomplete',
             };
@@ -1009,16 +1050,18 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         completed: this.isSecretaryCertComplete,
                         highlightSelector: 'section[aria-labelledby="part-c-secretary-certificate"] .dd-part-box',
                     },
-                    ...this.corporateDocumentsList.map(doc => ({
-                        label: doc.title.replace(/\s*\([^)]*\)/g, '').trim(),
-                        completed: doc.available,
-                        highlightSelector: 'section[aria-labelledby="part-d-other-documents"]',
-                    })),
-                    {
-                        label: 'Corporate Documents Dispatched',
-                        completed: this.isOtherDocsDispatched,
-                        highlightSelector: 'section[aria-labelledby="part-d-other-documents"] .dd-dispatch-bar',
-                    },
+                    ...(this.hasCorporateCard ? [] : [
+                        ...this.corporateDocumentsList.map(doc => ({
+                            label: doc.title.replace(/\s*\([^)]*\)/g, '').trim(),
+                            completed: doc.available,
+                            highlightSelector: 'section[aria-labelledby="part-d-other-documents"]',
+                        })),
+                        {
+                            label: 'Corporate Documents Dispatched',
+                            completed: this.isOtherDocsDispatched,
+                            highlightSelector: 'section[aria-labelledby="part-d-other-documents"] .dd-dispatch-bar',
+                        },
+                    ]),
                     {
                         label: 'Dealer Agreement',
                         completed: this.isDealerAgreementExecuted,
@@ -1878,7 +1921,17 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         // ---- Section 4: Project Plan handlers ----
         addSoa() {
-            this.projectPlan.soas.push(emptySoa());
+            this.projectPlan.soas.push(emptySoa(this.nextSoaKey++));
+            this.isDirty = true;
+        },
+
+        removeLastSoa() {
+            if (this.isSubmitting || this.projectPlan.soas.length <= 1) return;
+            const index = this.projectPlan.soas.length - 1;
+            this.projectPlan.soas.pop();
+            this.shiftRowUploads(['pp_soa_statement_', 'pp_soa_voucher_'], index, this.projectPlan.soas.length);
+            this.projectPlanErrors.soas = '';
+            this.refreshProjectPlanValidationSummary();
             this.isDirty = true;
         },
 
@@ -1928,18 +1981,21 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 return;
             }
             this.projectPlan.contractors.splice(index, 1);
-            for (const slot of ['proposal', 'inspection']) {
-                const prefix = 'pp_contractor_' + slot + '_';
+            this.shiftRowUploads(['pp_contractor_proposal_', 'pp_contractor_inspection_'], index, this.projectPlan.contractors.length);
+            this.isDirty = true;
+            this.projectPlanErrors.contractors = '';
+            this.refreshProjectPlanValidationSummary();
+        },
+
+        shiftRowUploads(prefixes, index, remainingCount) {
+            for (const prefix of prefixes) {
                 this.revokeUploadedFile(prefix + index);
-                for (let i = index; i < this.projectPlan.contractors.length; i++) {
+                for (let i = index; i < remainingCount; i++) {
                     const next = this.uploadedFileRegistry[prefix + (i + 1)];
                     if (next) this.uploadedFileRegistry[prefix + i] = next;
                     delete this.uploadedFileRegistry[prefix + (i + 1)];
                 }
             }
-            this.isDirty = true;
-            this.projectPlanErrors.contractors = '';
-            this.refreshProjectPlanValidationSummary();
         },
 
         onContractorAwardChange(selectedIndex) {
@@ -2244,6 +2300,54 @@ export function registerDealerDevelopmentEntry(Alpine) {
             this.$nextTick(() => this.$root.querySelector('#sc_status')?.focus());
         },
 
+        isSectionLocked(section) {
+            if (this.readOnlyDnd || this.isSubmitting) return true;
+            if (this.editingSection === section) return false;
+            return this.savedCompleteSections.includes(section) || Boolean(this.editingSection && this.isDirty);
+        },
+
+        activateUnfinishedSection(section) {
+            if (this.editingSection !== section && !this.isSectionLocked(section)) {
+                this.beginSectionEdit(section);
+            }
+        },
+
+        beginSectionEdit(section) {
+            if (this.readOnlyDnd || this.isSubmitting || (this.editingSection && this.isDirty)) return;
+
+            // Files in view mode are persisted metadata. Keep them separate from editable JSON values.
+            const keys = ['companyId', 'companyName', 'companyQuery', 'dealerName', 'proposedLocation',
+                'facilityClassification', 'facilityType', 'remarks', 'documents', 'lease', 'projectPlan', 'statusChangedAt'];
+            const values = Object.fromEntries(keys.map(key => [key, this[key]]));
+            this.editSnapshot = { values: JSON.stringify(values), files: { ...this.uploadedFileRegistry } };
+            this.editingSection = section;
+            this.activeStepId = section;
+        },
+
+        cancelSectionEdit() {
+            if (this.isSubmitting || !this.editSnapshot) return;
+            for (const file of Object.values(this.uploadedFileRegistry)) {
+                if (file?.isObjectUrl) URL.revokeObjectURL(file.url);
+            }
+            Object.assign(this, JSON.parse(this.editSnapshot.values));
+            this.uploadedFileRegistry = { ...this.editSnapshot.files };
+            this.$root?.querySelectorAll('input[type=file]').forEach(input => { input.value = ''; });
+            this.companyDropdownOpen = false;
+            this.businessPlanStatusError = '';
+            this.secretaryCertificateError = '';
+            this.clearAllErrors();
+            this.clearLeaseErrors();
+            this.clearProjectPlanErrors();
+            this.isDirty = false;
+            this.editingSection = null;
+            this.editSnapshot = null;
+        },
+
+        saveEditingSection(section) {
+            if (this.editingSection !== section || !this.isDirty || this.isSubmitting) return;
+            return this.submitSection('continue', section);
+        },
+
         get canCompleteSavedEntry() {
             return this.readyToComplete && Boolean(this.completionUrl) && !this.isDirty;
         },
@@ -2290,7 +2394,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 const formData = new FormData();
                 formData.append('payload', JSON.stringify({
                     submit_action: action === 'continue' ? 'progress' : action,
-                    section,
+                    section: section === 'corporate-documents' ? 'documents' : section,
                     company_id: this.companyId,
                     company_name: this.companyName.trim(),
                     dealer_name: this.dealerName.trim(),
@@ -2300,7 +2404,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     remarks: this.remarks.trim(),
                     documents: this.documents,
                     lease,
-                    project_plan: this.projectPlan,
+                    project_plan: { ...this.projectPlan, soas: this.projectPlan.soas.map(({ rowKey, ...row }) => row) },
                     status_changed_at: this.statusChangedAt,
                 }));
 
@@ -2428,15 +2532,18 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     return;
                 }
 
+                this.projectPlan.soas.forEach((row, index) => { row.source_index = index; });
                 if (Array.isArray(payload.contractor_ids)) {
                     payload.contractor_ids.forEach((id, index) => { this.projectPlan.contractors[index].id = id; });
                 }
+                this.savedCompleteSections = payload.saved_complete_sections ?? this.savedCompleteSections;
                 this.recordStatus = payload.status || 'incomplete';
                 this.completionUrl = payload.completion_url || this.completionUrl;
                 this.readyToComplete = payload.ready_to_complete === true;
                 if (payload.company_documents) {
                     this.companyDocumentsByCompany[payload.company_id] = payload.company_documents;
                 }
+                this.dealerReference = payload.reference_code || this.dealerReference;
                 this.savedAt = payload.saved_at || null;
                 this.isDirty = false;
                 if (payload.dealer_application_id) {
@@ -2470,6 +2577,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     }
                 }
 
+                this.editingSection = null;
+                this.editSnapshot = null;
+                this.$root?.querySelectorAll('input[type=file]').forEach(input => { input.value = ''; });
                 if (decision) {
                     Object.assign(this.lease, decision);
                     return true;
@@ -2494,12 +2604,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         this.openCompletionDialog();
                     } else {
                         this.showToast('Section Saved', payload.message || 'Progress saved.', 'success');
-                        const nextIndex = this.steps.findIndex((step) => step.id === section) + 1;
-                        const nextSection = payload.next_section ?? (nextIndex > 0 ? this.steps[nextIndex]?.id : null);
-                        if (this.getStepStatus(section) === 'completed' && nextSection) {
-                            this.isSubmitting = false;
-                            await this.navigateToStep(nextSection);
-                        }
+
                     }
                 }
             } catch (error) {

@@ -129,6 +129,15 @@
        
 
         @if ($user->isSystemAdministrator())
+            @php
+                $auditLogsActive = request()->routeIs('admin.audit-logs.*');
+            @endphp
+            <a class="gateway-menu-link {{ $auditLogsActive ? 'is-active' : '' }}"
+                href="{{ route('admin.audit-logs.index') }}"
+                @if ($auditLogsActive) aria-current="page" @endif>
+                <span class="gateway-menu-icon"><x-icons.clipboard-list /></span><span>Audit Logs</span>
+            </a>
+
             <button type="button" class="gateway-menu-link" data-dialog-open="verify-reset" aria-haspopup="dialog">
                 <span class="gateway-menu-icon"><x-icons.database-backup /></span><span>Reset Data</span>
             </button>

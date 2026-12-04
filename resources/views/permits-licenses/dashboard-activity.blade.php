@@ -45,7 +45,7 @@
         </tr>
     </x-slot:head>
     @foreach ($activity['rows'] as $row)
-        <tr>
+        <tr class="dd-clickable-row" data-row-href="{{ $row['url'] }}">
             <td data-label="Activity">
                 <div>
                     <a class="ui-table-ref" href="{{ $row['url'] }}">{{ $row['reference'] }}</a>

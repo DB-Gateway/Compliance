@@ -1,6 +1,6 @@
 @php
     $packageErrors = $errors->getBag('recordBusinessPermit');
-    $record = $site->currentBusinessPermitPackage();
+    $record = $businessPermitPackage;
     $issued = $record?->isIssued() ?? false;
     $locked = ! $issued && $locked;
     $previous = fn ($key, $fallback = '') => $packageErrors->any() && is_scalar(old($key)) ? old($key) : ($record?->{$key} ?? $fallback);
@@ -20,6 +20,8 @@
 
 <form method="POST" enctype="multipart/form-data"
     @submit.prevent="submitPermitForm($event, 'business-permit', 'business-permit')"
+    @focusin="startChecklistDocument($event, 'business-permit', 'business-permit')"
+    @change="startChecklistDocument($event, 'business-permit', 'business-permit')"
     action="{{ route('permits-licenses.sites.business-permits.record', $site) }}"
     class="pl-permit-form mt-3 border-t border-[var(--ui-divider)] pt-3 {{ $locked ? 'is-locked' : '' }}"
     :class="{ 'is-locked': !packageReady, 'is-readonly': !editing }"
@@ -44,24 +46,12 @@
     @endif
 
     <fieldset class="pl-permit-fieldset" @disabled($locked) :disabled="!packageReady">
-        <div class="dd-parts-stack">
+        <div class="pl-business-permit-sections">
             {{-- Section 1: Business Permit --}}
             <section class="pl-permit-subpart" id="bp-section-permit" aria-label="Business Permit">
                 <div class="pl-permit-subpart-head">
                     <h3 class="font-semibold">Business Permit</h3>
-                    <span class="inline-flex items-center">
-                        <span x-show="!packageReady" @if (! $locked) x-cloak @endif>
-                            <x-ui.badge variant="neutral" size="sm" data-bp-lock-badge>
-                                <x-icons.lock-keyhole width="12" height="12" class="inline-block align-middle" aria-hidden="true" />
-                                Locked
-                            </x-ui.badge>
-                        </span>
-                        <span x-show="packageReady" @if ($locked) x-cloak @endif>
-                            <x-ui.badge variant="resolved" size="sm" :dot="true" data-bp-open-badge>
-                                {{ $issued ? 'Issued' : 'Ready to record' }}
-                            </x-ui.badge>
-                        </span>
-                    </span>
+                    @include('permits-licenses.sites.partials.business-permit-status-badge')
                 </div>
 
                 <div

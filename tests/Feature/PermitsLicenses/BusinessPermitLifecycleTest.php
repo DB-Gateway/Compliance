@@ -36,6 +36,9 @@ class BusinessPermitLifecycleTest extends TestCase
         $this->assertSame($draft->permit_file_path, $draft->fresh()->permit_file_path);
         $this->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
             ->assertOk()->assertSee('name="issued_id"', false)->assertSee('Save Changes')->assertSee('BP-12')
+            ->assertSee('data-business-permit-status="issued"', false)
+            ->assertSee('aria-label="Preview Business Permit"', false)
+            ->assertSee('aria-label="Download Official Receipt"', false)
             ->assertDontSee('Saved file ·')
             ->assertSee('savedFiles.receipt?.url', false);
         $site->currentPermits()->where('permit_type', SitePermit::TYPE_BFP_FSIC)->update(['expiry_date' => now()->subDay()]);
@@ -161,6 +164,8 @@ class BusinessPermitLifecycleTest extends TestCase
         $this->get($show)->assertOk()
             ->assertSee('Set as required — Sanitary Permit')
             ->assertSee('data-lifecycle-step="sanitary"', false)
+            ->assertDontSee('data-bp-locked-node', false)
+            ->assertDontSee('data-bp-locked-card', false)
             ->assertSee('data-bp-locked="false"', false)
             ->assertSee('<fieldset class="pl-permit-fieldset"  :disabled="!packageReady">', false)
             ->assertSee('id="bp-package-number"', false)
@@ -218,7 +223,8 @@ class BusinessPermitLifecycleTest extends TestCase
         $this->get($show)->assertOk()
             ->assertSee('data-bp-locked="false"', false)
             ->assertSee('<fieldset class="pl-permit-fieldset"  :disabled="!packageReady">', false)
-            ->assertSee('Ready to record')
+            ->assertSee('data-business-permit-status="not-started"', false)
+            ->assertDontSee('Ready to record')
             ->assertSee('id="bp-section-permit"', false)
             ->assertSee('id="bp-section-receipt"', false)
             ->assertSee('id="bp-section-ctc"', false)

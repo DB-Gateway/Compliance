@@ -1,9 +1,20 @@
+function readChecklistActivity(storageKey) {
+    if (!storageKey) return [];
+    try {
+        const stored = JSON.parse(window.localStorage.getItem(storageKey));
+        return Array.isArray(stored) ? stored.filter(entry => typeof entry === 'string') : [];
+    } catch {
+        return [];
+    }
+}
+
 export function registerSitePermitsWorkspace(Alpine) {
     Alpine.data('sitePermitsWorkspace', (config) => ({
         steps: config.steps || [],
         activeLifecycleStep: config.initialActiveStep || 'business-permit',
         bpReady: Boolean(config.bpReady),
         objectUrls: new Map(),
+        startedChecklistDocuments: readChecklistActivity(config.checklistStorageKey),
 
         toast: {
             visible: false,
@@ -29,6 +40,37 @@ export function registerSitePermitsWorkspace(Alpine) {
         dismissToast() {
             clearTimeout(this.toastTimer);
             this.toast.visible = false;
+        },
+
+        startChecklistDocument(event, sectionId, documentKey) {
+            if (!event.target.matches('input:not([type="hidden"]):enabled, select:enabled, textarea:enabled, button[data-choice]:enabled')) return;
+            const entry = `${sectionId}:${documentKey}`;
+            if (this.startedChecklistDocuments.includes(entry)) return;
+
+            const storageKey = config.checklistStorageKey;
+            this.startedChecklistDocuments = [...new Set([
+                ...readChecklistActivity(storageKey), ...this.startedChecklistDocuments, entry,
+            ])];
+            if (storageKey) {
+                try {
+                    window.localStorage.setItem(storageKey, JSON.stringify(this.startedChecklistDocuments));
+                } catch {
+                    // The checklist can still reflect activity on this page.
+                }
+            }
+        },
+
+        checklistStatus(status, sectionId, documentKey) {
+            const hasStarted = documentKey
+                ? this.startedChecklistDocuments.includes(`${sectionId}:${documentKey}`)
+                : this.startedChecklistDocuments.some(entry => entry.startsWith(`${sectionId}:`));
+            return status === 'not-started' && hasStarted ? 'pending' : status;
+        },
+
+        businessPermitStatus(recordedStatus) {
+            if (recordedStatus === 'issued') return 'issued';
+            if (!this.bpReady) return 'locked';
+            return this.checklistStatus(recordedStatus, 'business-permit');
         },
 
         async submitPermitForm(event, sectionId, permitKey) {
@@ -69,7 +111,7 @@ export function registerSitePermitsWorkspace(Alpine) {
 
                 const regions = isBusinessPermit
                     ? ['bp-record-controls', 'bp-checklist-status', 'permits-lifecycle-rail']
-                    : ['section-' + sectionId, 'bp-checklist', 'bp-checklist-status', 'bp-tab-progress', 'permits-lifecycle-rail'];
+                    : ['section-' + sectionId, 'bp-checklist-status', 'bp-tab-progress', 'permits-lifecycle-rail'];
                 for (const id of regions) {
                     const currentEl = document.getElementById(id);
                     const nextEl = updated.getElementById(id);
@@ -118,7 +160,7 @@ export function registerSitePermitsWorkspace(Alpine) {
             const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
             target.scrollIntoView({
                 behavior: prefersReduced ? 'auto' : 'smooth',
-                block: 'start',
+                block: 'center',
             });
         },
 
@@ -198,12 +240,16 @@ export function registerSitePermitsWorkspace(Alpine) {
 
                 // The redirect contains the same server-evaluated state as a normal form submission.
                 const updated = new DOMParser().parseFromString(await response.text(), 'text/html');
-                if (!updated.getElementById('bp-checklist')) throw new Error('Unable to confirm the update. Check your session and try again.');
+                if (!updated.getElementById('permits-lifecycle-rail')) throw new Error('Unable to confirm the update. Check your session and try again.');
                 const restoreFocus = row.contains(document.activeElement) || document.activeElement === document.body;
                 for (const element of document.querySelectorAll('.pl-permits-main [id^="section-"], .pl-permits-main [id^="permit-item-"]')) {
                     if (!updated.getElementById(element.id)) element.remove();
                 }
-                for (const id of ['section-' + row.dataset.section, 'bp-checklist', 'bp-checklist-status', 'bp-tab-progress', 'permits-lifecycle-rail']) {
+                const regions = ['bp-checklist-status', 'bp-tab-progress', 'permits-lifecycle-rail'];
+                if (row.dataset.section !== 'business-permit') {
+                    regions.unshift('section-' + row.dataset.section);
+                }
+                for (const id of regions) {
                     const currentEl = document.getElementById(id);
                     const nextEl = updated.getElementById(id);
                     if (currentEl && nextEl) {
@@ -285,6 +331,7 @@ export function registerSitePermitsWorkspace(Alpine) {
         sectionPanelClasses(stepId) {
             const status = this.getStepStatus(stepId);
             return {
+                'is-selected': this.activeLifecycleStep === stepId,
                 'is-completed-section': status === 'completed',
                 'is-incomplete-section': status === 'incomplete',
             };

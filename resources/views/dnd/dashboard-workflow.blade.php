@@ -94,7 +94,7 @@
         </x-slot:head>
         @foreach ($rows as $row)
             @php($deadline = $isAttention ? ($row['project_deadline'] ?? $row['validity']) : null)
-            <tr>
+            <tr class="cursor-pointer" data-row-href="{{ $row['url'] }}">
                 <td data-label="Activity"><div>
                     <a class="ui-table-ref" href="{{ $row['url'] }}">{{ $row['reference'] }}</a>
                     <p class="branch-subject">@if ($row['type'] === 'Renewal'){{ $row['subject'] }} · @endif{{ $row['dealer'] }}</p>
@@ -102,7 +102,7 @@
                 </div></td>
                 <td data-label="Type" class="branch-type"><x-ui.badge :variant="$row['type'] === 'Renewal' ? 'in-progress' : 'info'">{{ $row['type'] === 'Dealer Application' ? 'Dealer Development' : $row['type'] }}</x-ui.badge></td>
                 <td data-label="Activity Progress" class="branch-progress-column">
-                    <x-ui.branch-progress :progress="$row['progress']" label="Activity progress" />
+                    <x-ui.branch-progress :progress="$row['progress']" label="Activity progress" :pending-is-current="$row['type'] === 'Dealer Application'" />
                     @if ($deadline)
                         <p class="branch-meta mt-2">
                             {{ $row['type'] === 'Renewal' ? 'Lease End Date' : 'Project Target Date' }} ·
