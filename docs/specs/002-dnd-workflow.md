@@ -40,7 +40,7 @@ DND may start during preparation. For each submission, DND selects the receiving
 
 #### b. Notice of Award
 
-After distributor approval, DND confirms receipt and uploads the notice. A pending final business plan upload does not block this milestone or submission of the complete company package.
+After attaching the final business plan, DND uploads the signed and notarized notice to complete this milestone.
 
 #### c. Secretary’s Certificate or Board Resolution
 
@@ -94,13 +94,13 @@ The Dealer Development Progress column reflects each saved section independently
 
 The sticky Save button persists form changes and uploads. When all four available sections meet their completion requirements, the saved entry shows 99% and remains Incomplete while the form asks for confirmation. Cancel closes the dialog and retains the saved progress. Save and Complete checks the saved requirements, marks the entry Completed at 100%, and opens its read-only completion page. Staff can reopen confirmation for a fully saved entry.
 
-The entry screen displays Business Plan, Notice of Award, Secretary Certificate, Other Documents, and Dealer Agreement as Parts A–E. Notice of Award shows a receipt status, read-only date, and PDF, PNG, or JPEG dropzone. Staff can record receipt at any time. Attaching the final Business Plan unlocks the Notice of Award upload. Both receipt confirmation and the notice file are needed to complete the award milestone. Staff can save a draft or continue to Lease Details with the award pending.
+The entry screen displays Business Plan, Notice of Award, Secretary Certificate, Other Documents, and Dealer Agreement as Parts A–E. Attaching the final Business Plan unlocks the Notice of Award PDF, PNG, or JPEG upload. An attached notice automatically sets the read-only status to Signed and Notarized and completes the award milestone. Removing it returns the status to Pending and clears the date. Staff can save a draft or continue to Lease Details with the award pending.
 
 Secretary Certificate accepts a direct PDF, PNG, or JPEG upload and shows Pending and Signed and Notarized beside a read-only date. Attaching the certificate automatically selects Signed and Notarized. Staff can also select Signed and Notarized before attaching the file. Saving with that status and no certificate shows an inline status error and preserves the unsaved edits. Staff can explicitly select Pending, and removing the attachment returns the status to Pending and clears the date. Signed and Notarized requires an attached certificate and completes the milestone. Previously generated drafts open as Pending. Certificates previously marked Reused Same-Company File display as Signed and Notarized and retain their attachments.
 
 Document file fields in Documents use the same full-width dropzone (`<x-ui.file-dropzone>`). Each shows its accepted formats, supports the native file chooser and displays the selected filename with a remove action. The final Business Plan field follows the existing approval visibility rule. Lease Details groups Primary Property Documents (Lease Contract, Tax Declaration, Real Property Tax) into a 3-column upload card row, displays Physical Site Address, Total Lot Area (sqm), City / Municipality, Region (`Site::REGIONS`), and the Official Site Plan Blueprint upload bar, and calculates Total Agreed Term and Remaining Period automatically from the lease dates.
 
-Business Plan, Notice of Award, Secretary Certificate, distributor dispatch and Dealer Agreement dates are read-only and follow their status changes in the configured compliance timezone. Clearing Business Plan status, returning the notice to Pending Receipt, choosing Not Yet, or returning an agreement to Pending clears the corresponding date. Saving other edits preserves existing dates.
+Business Plan, Notice of Award, Secretary Certificate, distributor dispatch and Dealer Agreement dates are read-only and follow their status changes in the configured compliance timezone. Clearing Business Plan status, removing the notice, choosing Not Yet, or returning an agreement to Pending clears the corresponding date. Saving other edits preserves existing dates.
 
 ### Lease Details
 
@@ -110,7 +110,7 @@ Lease-expiry and construction-deadline reminders use in-app notifications only f
 
 DND records each increase’s percentage and effective lease month. Count months from the lease start date and apply each percentage to the monthly rent immediately before that increase. Show the applicable rent over the lease term, including split-rate years. For a lease beginning 15 January 2026, month five of year two begins 15 May 2027. The example sheet’s 5% annual increase is illustrative.
 
-Send in-app reminders to the site owner 12, 9, 6 and 3 months before expiry. DND records Renew, Extend or End in Lease Details. Renew requires the proposed new lease duration in whole months and Extend requires the proposed extension duration in whole months. End clears the duration and stops further reminders for that term. The daily reminder uses the closest reached milestone, once per recipient and expiry, including for completed dealer entries. An intention to renew or extend leaves reminders tied to the current term until the signed agreement and new end date are recorded. A signed renewal or extension creates a term on the same site and retains prior documents, dates, rates and increases. End keeps the term active through its end date and preserves the site and its history afterward.
+Send in-app reminders to the site owner 12, 9, 6 and 3 months before expiry. The reminder opens Lease Term and briefly highlights its border. A warning above the lease fields opens the decision dialog. DND can review the expiry, select Renew, Extend or End, and save the decision there. Renew requires the proposed new lease duration in whole months and Extend requires the proposed extension duration in whole months. End clears the duration and stops further reminders for that term. The daily reminder uses the closest reached milestone, once per recipient and expiry, including for completed dealer entries. An intention to renew or extend leaves reminders tied to the current term until the signed agreement and new end date are recorded. A signed renewal or extension creates a term on the same site and retains prior documents, dates, rates and increases. End keeps the term active through its end date and preserves the site and its history afterward.
 
 ### Project Plan & Billing
 

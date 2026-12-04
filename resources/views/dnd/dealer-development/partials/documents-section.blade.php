@@ -95,12 +95,11 @@
                         <label for="noa_status" class="ui-field-label">Notice of Award status</label>
                         <x-ui.select
                             id="noa_status"
-                            :disabled="$readOnlyDnd"
+                            disabled
                             x-model="documents.notice_of_award.status"
-                            x-on:change="businessPlanStatusError = ''; updateStatusDate('notice_of_award', $event.target.value)"
                         >
-                            <option value="pending">Pending Receipt</option>
-                            <option value="received">Received</option>
+                            <option value="pending">Pending</option>
+                            <option value="signed_and_notarized" @selected(filled($formState['documents']['notice_of_award']['award_file'] ?? null))>Signed and Notarized</option>
                         </x-ui.select>
                     </div>
 

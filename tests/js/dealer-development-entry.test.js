@@ -13,6 +13,7 @@ function newEntry() {
         csrfToken: 'test',
         timezone: 'Asia/Manila',
         statusDates: {
+            notice_of_award: { status: 'status', date: 'date', empty: 'pending' },
             dealer_agreement: { status: 'status', date: 'date', empty: 'pending' },
             secretary_certificate: { status: 'notarization_status', date: 'date', empty: '' },
         },
@@ -250,7 +251,7 @@ test('Documents progress requires the selected company’s four available files 
     const entry = newEntry();
     entry.companyId = '1';
     entry.documents.business_plan.status = 'approved';
-    entry.documents.notice_of_award = { status: 'received', award_file: 'award.pdf' };
+    entry.documents.notice_of_award = { status: 'signed_and_notarized', award_file: 'award.pdf' };
     entry.documents.secretary_certificate = { notarization_status: 'notarized', notarized_file: 'certificate.pdf' };
     entry.documents.dealer_agreement = { status: 'executed', executed_file: 'agreement.pdf' };
     entry.documents.other_documents.dispatched = 'yes';
@@ -296,6 +297,23 @@ test('attaching a Secretary Certificate selects Signed and Notarized without cha
         assert.equal(entry.isSecretaryCertComplete, true);
     } finally {
         entry.revokeUploadedFile(input.id);
+    }
+});
+
+test('attaching and removing a Notice of Award updates its status and date', () => {
+    const entry = newEntry();
+    const input = { id: 'noa_award_file_input', files: [new File(['award'], 'Award.pdf')] };
+    entry.onDocumentFileSelected('notice_of_award', 'award_file', { target: input });
+    assert.equal(entry.documents.notice_of_award.status, 'signed_and_notarized');
+    assert.ok(entry.documents.notice_of_award.date);
+    const previousDocument = globalThis.document;
+    try {
+        globalThis.document = { getElementById: () => null };
+        entry.clearDocumentFile('notice_of_award', 'award_file', input.id);
+        assert.equal(entry.documents.notice_of_award.status, 'pending');
+        assert.equal(entry.documents.notice_of_award.date, '');
+    } finally {
+        globalThis.document = previousDocument;
     }
 });
 

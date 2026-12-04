@@ -25,6 +25,10 @@ final class LeaseReminders
 
         if ($reader?->isDnd()) {
             $leases->whereHas('site', fn (Builder $q) => $q->where('created_by', $reader->id));
+        } elseif ($reader?->isSystemAdministrator()) {
+            $leases->whereDoesntHave('site.creator', fn (Builder $q) => $q
+                ->where('system_role', User::ROLE_DND)
+                ->where('account_status', User::STATUS_ACTIVE));
         }
 
         $count = 0;

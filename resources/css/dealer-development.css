@@ -2954,6 +2954,23 @@
     }
 }
 
+#lease-renewal-decision:target > .dd-part-box {
+    animation: ddJumpHighlightIncomplete 3s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #lease-renewal-decision:target > .dd-part-box {
+        animation: none;
+        border-color: #d97706;
+    }
+}
+
+.dd-lease-decision-alert { margin-bottom: 1rem; }
+.dd-lease-decision-alert .ui-alert-content { flex: 1; }
+.dd-lease-decision-row { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+.dd-lease-decision-row > div { flex: 1 1 14rem; }
+.dd-lease-decision-fields { display: grid; gap: 1rem; }
+
 .dd-jump-highlight {
     border-radius: 10px;
 }

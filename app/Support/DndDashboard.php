@@ -43,7 +43,6 @@ final class DndDashboard
             ]), $hasValue),
             'documents' => filled($documents['business_plan']['status'])
                 || filled($documents['business_plan']['final_plan_file'])
-                || $documents['notice_of_award']['status'] === 'received'
                 || filled($documents['notice_of_award']['award_file'])
                 || $documents['secretary_certificate']['notarization_status'] !== 'pending_notarization'
                 || filled($documents['secretary_certificate']['notarized_file'])

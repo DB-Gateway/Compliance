@@ -275,7 +275,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 'class="dd-dropzone-title">Final Business Plan</span>',
                 'Part B. Notice of Award',
                 'Notice of Award status',
-                'Pending Receipt',
+                'Signed and Notarized',
                 '<label for="noa_date" class="ui-field-label">Date &amp; Time</label>',
                 'Upload Notice of Award',
                 'Part C. Secretary Certificate',
@@ -1051,7 +1051,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ],
         ], 'Secretary_Certificate_Notarized.pdf')->assertOk()
             ->assertJsonPath('document_dates.business_plan', '2026-11-27')
-            ->assertJsonPath('document_dates.notice_of_award', '2026-11-27')
+            ->assertJsonPath('document_dates.notice_of_award', '')
             ->assertJsonPath('document_dates.secretary_certificate', '2026-11-27')
             ->assertJsonPath('document_dates.other_documents', '2026-11-28')
             ->assertJsonPath('document_dates.dealer_agreement', '2026-11-28');
@@ -1067,23 +1067,24 @@ class DealerDevelopmentCreateTest extends TestCase
             'dealer_agreement' => ['status' => 'pending'],
         ]])->assertOk()
             ->assertJsonPath('document_dates.business_plan', '2026-11-27')
-            ->assertJsonPath('document_dates.notice_of_award', '2026-11-27')
+            ->assertJsonPath('document_dates.notice_of_award', '2026-11-28')
             ->assertJsonPath('document_dates.secretary_certificate', '2026-11-27')
             ->assertJsonPath('document_dates.other_documents', '')
             ->assertJsonPath('document_dates.dealer_agreement', '');
 
         $app = DealerApplication::query()->with('noaFile')->findOrFail($appId);
         $this->assertSame('Notice_of_Award.pdf', $app->noaFile?->original_file_name);
+        $this->assertSame('signed_and_notarized', $app->noa_status);
 
         $this->postJson($updateUrl, $base + ['documents' => [
-            'notice_of_award' => ['status' => 'pending'],
+            'notice_of_award' => ['award_file' => ''],
             'secretary_certificate' => ['notarization_status' => 'pending_notarization'],
         ]])->assertOk()
             ->assertJsonPath('document_dates.notice_of_award', '')
             ->assertJsonPath('document_dates.secretary_certificate', '2026-11-28');
     }
 
-    public function test_notice_of_award_upload_requires_a_business_plan_file_but_receipt_status_can_be_saved_first(): void
+    public function test_notice_of_award_upload_requires_a_business_plan_file_and_sets_the_status(): void
     {
         Storage::fake('local');
         $this->actingAs(User::factory()->dnd()->create());

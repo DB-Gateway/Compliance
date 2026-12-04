@@ -143,12 +143,13 @@ final class CompletedDealerDossier
         );
 
         // 2. Notice of Award
-        $noaStatus = ($docs['notice_of_award']['status'] ?? '') === 'received' ? 'Received' : 'Pending Receipt';
+        $hasAward = filled($docs['notice_of_award']['award_file'] ?? '');
+        $noaStatus = $hasAward ? 'Signed and Notarized' : 'Pending';
         $rows[] = $this->makeSingleFileDocumentRow(
             title: 'Notice of Award',
             statusDate: $this->joinStatusAndDate($noaStatus, $docs['notice_of_award']['date'] ?? ''),
             fileMeta: $this->siteFileMeta($filesById->get($application->noa_file_id), 'Notice of Award', $docs['notice_of_award']['award_file'] ?? ''),
-            isComplete: ($docs['notice_of_award']['status'] ?? '') === 'received' && filled($docs['notice_of_award']['award_file'] ?? ''),
+            isComplete: $hasAward,
         );
 
         // 3. Secretary Certificate

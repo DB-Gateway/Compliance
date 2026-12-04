@@ -1152,6 +1152,10 @@ class DealerDevelopmentController extends Controller
             $previousDocuments,
             $this->normalizeDocumentStatuses($request->input('documents') ?? [])
         );
+        $awardFile = $request->file('files.noa_award_file_input')?->getClientOriginalName()
+            ?? $documentsState['notice_of_award']['award_file'];
+        $documentsState['notice_of_award']['award_file'] = $awardFile;
+        $documentsState['notice_of_award']['status'] = filled($awardFile) ? 'signed_and_notarized' : 'pending';
         $certificateUpload = $request->file('files.sc_notarized_file_input');
         $previousCertificateName = $previousDocuments['secretary_certificate']['notarized_file'];
         $documentsState['secretary_certificate']['notarized_file'] = $certificateUpload?->getClientOriginalName()
@@ -1207,7 +1211,7 @@ class DealerDevelopmentController extends Controller
                 Rule::in(['submitted', 'revise', 'approved']),
             ],
             'documents.notice_of_award' => ['required', 'array:status,date,award_file'],
-            'documents.notice_of_award.status' => ['required', Rule::in(['pending', 'received'])],
+            'documents.notice_of_award.status' => ['required', Rule::in(['pending', 'signed_and_notarized'])],
             'documents.notice_of_award.award_file' => ['nullable', 'string', 'max:255'],
             'documents.other_documents.dispatched' => ['required', Rule::in(['yes', 'not_yet'])],
             'documents.dealer_agreement.status' => ['required', Rule::in(['pending', 'executed'])],

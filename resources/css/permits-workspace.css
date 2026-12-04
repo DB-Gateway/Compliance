@@ -47,7 +47,7 @@
     .pl-permits-main {
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: 16px;
         min-width: 0;
     }
 
@@ -826,7 +826,7 @@
     }
 
     .lto-app-page .pl-permits-main {
-        gap: 18px;
+        gap: 22px;
     }
 
     .lto-app-page .pl-permits-main .dd-completed-section-summary.dossier-panel-header {

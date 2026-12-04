@@ -175,12 +175,12 @@ class PermitsPrototypeRoutesTest extends TestCase
             ->assertOk();
     }
 
-    public function test_dnd_can_open_company_documents_from_its_menu_when_the_feature_is_enabled(): void
+    public function test_dnd_can_open_company_documents_directly_when_the_feature_is_enabled(): void
     {
         $dnd = User::factory()->dnd()->create();
 
         $index = route('permits-licenses.company-documents.index');
-        $this->actingAs($dnd)->get(route('dashboard'))->assertOk()->assertSee('href="'.$index.'"', false);
+        $this->actingAs($dnd)->get(route('dashboard'))->assertOk()->assertDontSee('href="'.$index.'"', false);
         $this->get($index)->assertOk()->assertSee('Document file manager');
         $this->get(route('permits-licenses.renewals.index'))->assertForbidden();
 

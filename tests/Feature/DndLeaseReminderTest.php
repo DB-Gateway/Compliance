@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\Company;
 use App\Models\DealerApplication;
+use App\Models\SiteLease;
 use App\Models\User;
+use App\Services\Dnd\LeaseReminders;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
@@ -55,6 +57,20 @@ class DndLeaseReminderTest extends TestCase
         $owner->update(['account_status' => User::STATUS_INACTIVE]);
         $this->actingAs($admin)->getJson(route('notifications.count'))->assertJsonPath('unread', 1);
         $this->assertStringContainsString('ownership', $admin->notifications()->sole()->data['message']);
+    }
+
+    public function test_admin_poll_skips_leases_with_an_active_dnd_owner(): void
+    {
+        $this->travelTo(Carbon::parse('2028-03-01 08:00', 'Asia/Manila'));
+        $this->dealer(User::factory()->dnd()->create());
+        $admin = User::factory()->admin()->create();
+        $loaded = 0;
+        SiteLease::retrieved(function () use (&$loaded) {
+            $loaded++;
+        });
+
+        $this->assertSame(0, app(LeaseReminders::class)->dispatch($admin));
+        $this->assertSame(0, $loaded, 'An admin poll should only load leases requiring an administrator.');
     }
 
     public function test_decisions_require_the_appropriate_duration_and_preserve_the_signed_expiry(): void

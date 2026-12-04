@@ -84,7 +84,6 @@ final class DealerDevelopmentPersistence
     {
         return $this->missingCompanyDocuments($companyDocuments) === []
             && ($documents['business_plan']['status'] ?? '') === 'approved'
-            && ($documents['notice_of_award']['status'] ?? '') === 'received'
             && filled($documents['notice_of_award']['award_file'] ?? '')
             && in_array($documents['secretary_certificate']['notarization_status'] ?? '', ['notarized', 'reused'], true)
             && filled($documents['secretary_certificate']['notarized_file'] ?? '')
@@ -425,8 +424,8 @@ final class DealerDevelopmentPersistence
                 'notes' => (string) ($application->bp_notes ?? ''),
             ],
             'notice_of_award' => [
-                'status' => (string) ($application->noa_status ?? 'pending'),
-                'date' => $application->noa_date?->toDateString() ?? '',
+                'status' => $fileName($application->noa_file_id) !== '' ? 'signed_and_notarized' : 'pending',
+                'date' => $application->noa_file_id ? ($application->noa_date?->toDateString() ?? '') : '',
                 'award_file' => $fileName($application->noa_file_id),
             ],
             'secretary_certificate' => [

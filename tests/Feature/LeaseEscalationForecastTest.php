@@ -28,7 +28,10 @@ class LeaseEscalationForecastTest extends TestCase
             ->get(route('dnd.dealer-development.create'))
             ->assertOk()
             ->assertSeeInOrder([
+                'id="lease-renewal-decision"',
                 'Lease Term</h3>',
+                'Lease decision needed',
+                'Review decision',
                 'Lease Start Date',
                 'Lease End Date',
                 'Starting Monthly Rent (PHP)',
@@ -44,8 +47,9 @@ class LeaseEscalationForecastTest extends TestCase
                 'Annual Total (PHP)',
                 'Status',
                 'View Terms',
-                'Reminders start 12 months',
-                'Renew, extend, or end this lease?',
+                'id="leaseDecisionDialog"',
+                'New lease duration',
+                'Save decision',
             ], false)
             ->assertSee('id="lease_escalation_start_date"', false)
             ->assertSee('name="lease[escalation_start_date]"', false)
