@@ -100,7 +100,8 @@ final class DealerDevelopmentPersistence
             && in_array($documents['secretary_certificate']['notarization_status'] ?? '', ['notarized', 'reused'], true)
             && filled($documents['secretary_certificate']['notarized_file'] ?? '')
             && ($documents['dealer_agreement']['status'] ?? '') === 'executed'
-            && filled($documents['dealer_agreement']['executed_file'] ?? '');
+            && filled($documents['dealer_agreement']['executed_file'] ?? '')
+            && ($documents['other_documents']['dispatched'] ?? '') === 'yes';
     }
 
     /** @return array<string, string> */
@@ -569,7 +570,6 @@ final class DealerDevelopmentPersistence
             'lease_contract_file_input' => $lease?->lease_contract_file_id,
             'tax_declaration_file_input' => $lease?->tax_declaration_file_id,
             'rpt_file_input' => $lease?->rpt_file_id,
-            'lease_site_plan_input' => $lease?->site_plan_file_id,
             'pp_ocular_inspection_report_input' => $plan?->ocular_inspection_report_file_id,
             'pp_final_architectural_plan_input' => $plan?->final_architectural_plan_file_id,
             'pp_bid_comparison_input' => $plan?->bid_comparison_file_id,

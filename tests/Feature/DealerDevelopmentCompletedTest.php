@@ -125,6 +125,10 @@ class DealerDevelopmentCompletedTest extends TestCase
             ],
         ], ['Accept' => 'application/json'])->assertOk();
 
+        $this->get($storeResponse->json('edit_url'))->assertOk()
+            ->assertDontSee('lease_site_plan_input', false)
+            ->assertDontSee('Official_Site_Plan_Blueprint.pdf');
+
         $this->post($updateUrl, [
             'payload' => json_encode([
                 'submit_action' => 'continue',
@@ -269,11 +273,11 @@ class DealerDevelopmentCompletedTest extends TestCase
         $response
             ->assertSee('Accepted · 14 Files')
             ->assertSee('Ground-Up Construction')
-            ->assertSee('Nov 10, 2026 – Nov 22, 2026')
-            ->assertSee('Nov 26, 2026 (Punch list resolved)')
+            ->assertSee('November 10, 2026 – November 22, 2026')
+            ->assertSee('November 26, 2026 (Punch list resolved)')
             ->assertSee('Apex Builders Corp.')
-            ->assertSee('BP-2026-09112 (Nov 12, 2026)')
-            ->assertSee('OP-2026-01155 (Nov 25, 2026)')
+            ->assertSee('BP-2026-09112 (November 12, 2026)')
+            ->assertSee('OP-2026-01155 (November 25, 2026)')
             ->assertSee('Ocular_Inspection_Report.pdf')
             ->assertSee('Final_Architectural_Plans.pdf')
             ->assertSee('Apex_Bid_Proposal.pdf, Apex_Inspection.pdf')

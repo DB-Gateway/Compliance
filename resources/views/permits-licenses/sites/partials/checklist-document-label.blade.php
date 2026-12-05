@@ -19,9 +19,7 @@
         </span>
     @elseif (! $complete)
         <span class="inline-grid w-4 shrink-0 place-items-center text-[var(--ui-status-current-accent)]" aria-hidden="true">
-            <span @if ($notStarted) x-show="checklistStatus('not-started', 'dnd-requirements', @js($doc['key'])) === 'pending'" x-cloak @endif>
-                <x-icons.clock width="13" height="13" />
-            </span>
+            <x-icons.clock width="13" height="13" />
         </span>
     @endif
     @if (($previewName ?? false) && $doc['preview_url'])

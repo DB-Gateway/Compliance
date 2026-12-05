@@ -164,7 +164,7 @@
             </x-ui.dashboard-cards>
 
             @if ($filters['event'] !== null)
-                <x-ui.alert variant="info" :title="$focusedEvent ? 'Viewing Event '.$focusedEvent['reference'] : 'Filtered to a Single Audit Event'">
+                <x-ui.alert variant="info" :toast-duration="0" :title="$focusedEvent ? 'Viewing Event '.$focusedEvent['reference'] : 'Filtered to a Single Audit Event'">
                     <div class="flex flex-wrap items-center justify-between gap-3">
                         <p class="m-0">
                             @if ($focusedEvent)

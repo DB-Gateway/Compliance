@@ -14,16 +14,22 @@
         'label' => $label, 'count' => $counts[$key], 'href' => $cardUrl($key),
         'active' => $filter === $key, 'state' => $states[$key] ?? 'neutral',
     ])->values()->all();
-    $dealerFilters = ['in_progress' => 'In Progress', 'ready_to_complete' => 'Ready to Complete', 'completed' => 'Completed'];
+    $dealerFilters = ['in_progress' => 'Pending', 'completed' => 'Completed'];
     $attentionFilters = ['lease_end' => 'Lease End Date', 'project_end' => 'Project End Date'];
-    $documentFilters = DndDashboard::DOCUMENT_FILTERS;
     $isAttention = in_array($filter, ['attention', ...array_keys($attentionFilters)], true);
     $filterLabels = ['incomplete' => 'Incomplete applications', 'completed' => 'Completed applications', 'missing' => 'Lacking documents',
         'business' => 'Lacking documents for business permit', 'lease' => 'Lacking lease documents', 'project' => 'Lacking project documents',
         'expiring' => 'Expiring documents', 'expired' => 'Expired documents'];
     if (! $isBirDashboard) {
-        $filterLabels = array_replace($filterLabels, $dealerFilters, $attentionFilters, $documentFilters, [
-            'attention' => 'Needs Attention', 'missing' => 'Documents Needed',
+        $documentRequestUrl = fn (string $type) => route('dnd.dealer-development.index', array_filter([
+            'document_request' => $type, 'search' => $search, 'region' => $region,
+        ], fn ($value) => $value !== ''));
+        $documentSubstats = collect(DndDashboard::DOCUMENT_REQUEST_TYPES)->map(fn (array $request, string $type) => [
+            'label' => $request['label'], 'count' => $counts[$request['activity']], 'href' => $documentRequestUrl($type),
+        ])->values()->all();
+        $documentFilters = array_column(DndDashboard::DOCUMENT_REQUEST_TYPES, 'label', 'activity');
+        $filterLabels = array_replace($filterLabels, $dealerFilters, $attentionFilters, DndDashboard::DOCUMENT_FILTERS, $documentFilters, [
+            'ready_to_complete' => 'Ready to Complete', 'attention' => 'Needs Attention', 'missing' => DndDashboard::DOCUMENT_REQUEST_TITLE,
         ]);
     }
 @endphp
@@ -36,7 +42,7 @@
             :href="$cardUrl('applications')" :active="$filter === 'applications'"
             :substats="$isBirDashboard
                 ? $substats(['incomplete' => 'Incomplete', 'completed' => 'Completed'], ['incomplete' => 'pending', 'completed' => 'completed'])
-                : $substats($dealerFilters, ['in_progress' => 'in_progress', 'ready_to_complete' => 'review', 'completed' => 'completed'])" />
+                : $substats($dealerFilters, ['in_progress' => 'pending', 'completed' => 'completed'])" />
         @if ($isBirDashboard)
             <x-ui.dashboard-card title="Lacking Documents" icon="clipboard-list" tone="neutral"
                 :substats="$substats(['business' => 'For Business Permit', 'lease' => 'Lease Details', 'project' => 'Project Plan'])"
@@ -51,8 +57,8 @@
             <x-ui.dashboard-card title="Needs Attention" icon="clock" tone="warning"
                 :substats="$substats($attentionFilters, ['lease_end' => 'in_progress', 'project_end' => 'in_progress'])"
                 :href="$cardUrl('attention')" :active="$filter === 'attention'" />
-            <x-ui.dashboard-card title="Documents Needed" icon="clipboard-list" tone="neutral"
-                :substats="$substats($documentFilters)" :href="$cardUrl('missing')" :active="$filter === 'missing'" />
+            <x-ui.dashboard-card :title="DndDashboard::DOCUMENT_REQUEST_TITLE" icon="clipboard-list" tone="neutral"
+                :substats="$documentSubstats" :href="$documentRequestUrl('all')" />
         @endif
     </x-ui.dashboard-cards>
 
@@ -114,6 +120,13 @@
                         <ul class="branch-meta mt-2" aria-label="Documents needed">
                             @foreach ($row['company_document_needs'] as $type => $label)
                                 <li>{{ $label }} · {{ isset(CorporateDocument::BIR_TYPES[$type]) ? 'BIR' : 'Permits & Licenses' }}</li>
+                            @endforeach
+                        </ul>
+                    @endif
+                    @if (! empty($row['business_permit_document_needs']))
+                        <ul class="branch-meta mt-2" aria-label="Documents needed for Business Permits">
+                            @foreach ($row['business_permit_document_needs'] as $document)
+                                <li><a class="ui-table-ref" href="{{ $document['url'] }}">{{ $document['label'] }}</a></li>
                             @endforeach
                         </ul>
                     @endif

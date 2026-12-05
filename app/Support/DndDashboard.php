@@ -3,12 +3,20 @@
 namespace App\Support;
 
 use App\Models\CorporateDocument;
+use App\Models\SitePermit;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 
 final class DndDashboard
 {
+    public const DOCUMENT_REQUEST_TITLE = 'Document request';
+
+    public const DOCUMENT_REQUEST_TYPES = [
+        'outgoing' => ['label' => 'Dealer development(Outgoing)', 'files' => 'company_document_needs', 'activity' => 'waiting_for_dealer_development'],
+        'incoming' => ['label' => 'Business Permit(Incoming)', 'files' => 'business_permit_document_needs', 'activity' => 'business'],
+    ];
+
     public const DOCUMENT_FILTERS = [
         CorporateDocument::TYPE_FINANCIAL_STATEMENT => 'Financial Statement',
         CorporateDocument::TYPE_VAT_2303 => 'VAT',
@@ -22,7 +30,7 @@ final class DndDashboard
             'project_plan.building_permit_file', 'project_plan.occupancy_permit_file',
         ],
         'lease' => [
-            'lease.lease_contract_file', 'lease.tax_declaration_file', 'lease.rpt_file', 'lease.site_plan_file',
+            'lease.lease_contract_file', 'lease.tax_declaration_file', 'lease.rpt_file',
         ],
         'project' => [
             'project_plan.ocular_inspection_report_file', 'project_plan.final_architectural_plan_file',
@@ -37,6 +45,14 @@ final class DndDashboard
         $documents = $state['documents'];
         $plan = $state['project_plan'];
         $hasValue = static fn ($value) => trim((string) $value) !== '';
+        $companyDocs = $entry['company_documents'] ?? [];
+        $otherDocsDispatched = ($documents['other_documents']['dispatched'] ?? '') === 'yes';
+        $corporateComplete = $otherDocsDispatched
+            && ($companyDocs !== []
+                ? array_all($companyDocs, static fn (array $doc) => (bool) ($doc['passes_gate'] ?? false))
+                : ($entry['company_document_needs'] ?? []) === []);
+        $corporateStarted = $otherDocsDispatched
+            || array_any($companyDocs, static fn (array $doc) => (bool) ($doc['passes_gate'] ?? false));
         $started = [
             'dealer-information' => array_any(Arr::only($state, [
                 'company_id', 'dealer_name', 'proposed_location', 'facility_classification', 'facility_type',
@@ -46,10 +62,11 @@ final class DndDashboard
                 || filled($documents['notice_of_award']['award_file'])
                 || $documents['secretary_certificate']['notarization_status'] !== 'pending_notarization'
                 || filled($documents['secretary_certificate']['notarized_file'])
-                || $documents['other_documents']['dispatched'] === 'yes'
+                || $otherDocsDispatched
                 || $documents['dealer_agreement']['status'] !== 'pending'
                 || filled($documents['dealer_agreement']['executed_file']),
-            'lease-details' => array_any($state['lease'], $hasValue),
+            'corporate-documents' => $corporateStarted,
+            'lease-details' => array_any(Arr::except($state['lease'], ['site_plan_file']), $hasValue),
             'project-plan-billing' => array_any(Arr::except($plan, ['contractors', 'disciplines', 'gateway_acceptance_status', 'soas']), $hasValue)
                 || array_any($plan['soas'] ?? [], static fn (array $row) => array_any($row, $hasValue))
                 || ($plan['gateway_acceptance_status'] ?? null) === 'accepted'
@@ -59,8 +76,11 @@ final class DndDashboard
         ];
         $progress = [];
         foreach ($sections as $id => $label) {
+            $isComplete = $id === 'corporate-documents'
+                ? $corporateComplete
+                : in_array($id, $entry['completed_section_ids'], true);
             $progress[$label] = match (true) {
-                in_array($id, $entry['completed_section_ids'], true) => 'Completed',
+                $isComplete => 'Completed',
                 $started[$id] ?? false => 'Pending',
                 default => 'Not Started',
             };
@@ -84,7 +104,7 @@ final class DndDashboard
 
         foreach ($entries as $entry) {
             $state = $entry['state'];
-            $groups = self::FILE_GROUPS;
+            $groups = $forDnd ? Arr::except(self::FILE_GROUPS, ['business']) : self::FILE_GROUPS;
             $groups['project'] = self::projectFiles($state);
             $missing = array_filter(array_unique(array_merge(...array_values($groups))), fn ($key) => blank(data_get($state, $key)));
             $updated = $entry['updated_iso'];
@@ -108,11 +128,24 @@ final class DndDashboard
             }
 
             $entryUrl = $entry['edit_url'];
+            $permitNeeds = $entry['business_permit_document_needs'] ?? [];
+            $visiblePermitNeeds = [];
+            if ($permitNeeds !== []) {
+                $tags = [...$tags, 'missing', 'business'];
+                if ($filter === 'missing' || $filter === 'business') {
+                    foreach ($permitNeeds as $key => $label) {
+                        $section = self::businessPermitSection($key);
+                        $visiblePermitNeeds[] = ['label' => $label, 'url' => self::sectionUrl($entry, $section, 'section-'.$section)];
+                    }
+                    $entryUrl = $visiblePermitNeeds[0]['url'];
+                }
+            }
             $companyNeeds = $forDnd ? ($entry['company_document_needs'] ?? []) : [];
             if ($companyNeeds !== []) {
-                $tags = [...$tags, 'missing', ...array_keys($companyNeeds)];
+                $tags = [...$tags, 'missing', 'waiting_for_dealer_development', ...array_keys($companyNeeds)];
             }
-            $visibleCompanyNeeds = $filter === 'missing' ? $companyNeeds : Arr::only($companyNeeds, [$filter]);
+            $visibleCompanyNeeds = in_array($filter, ['missing', 'waiting_for_dealer_development'], true)
+                ? $companyNeeds : Arr::only($companyNeeds, [$filter]);
             if ($visibleCompanyNeeds !== []) {
                 $entryUrl = self::sectionUrl($entry, 'documents', 'part-d-other-documents');
             }
@@ -137,7 +170,7 @@ final class DndDashboard
             $dealer = [
                 'reference' => $entry['reference'],
                 'dealer' => $entry['dealer_name'],
-                'region' => data_get($state, 'lease.region') ?: 'Region not recorded',
+                'region' => self::dealerRegion($entry),
                 'url' => $entry['edit_url'],
             ];
             $stamp = filled($updated) ? CarbonImmutable::parse($updated, $today->timezone)->setTimezone($today->timezone) : null;
@@ -146,6 +179,7 @@ final class DndDashboard
                 'progress' => self::dealerProgress($entry, $sections), 'prerequisites' => [], 'validity' => null, 'tags' => $tags,
                 'missing_files' => array_map(self::fileLabel(...), array_unique($visibleMissing)),
                 'company_document_needs' => $visibleCompanyNeeds,
+                'business_permit_document_needs' => $visiblePermitNeeds,
                 'project_deadline' => $projectDeadline,
             ]);
 
@@ -177,7 +211,8 @@ final class DndDashboard
         $countedRows = $forDnd ? $matches : $rows;
         $countKeys = ['applications', 'incomplete', 'completed', 'renewals', 'expiring', 'expired'];
         if ($forDnd) {
-            $countKeys = [...$countKeys, 'in_progress', 'ready_to_complete', 'attention', 'lease_end', 'project_end', 'missing', ...array_keys(self::DOCUMENT_FILTERS)];
+            $countKeys = [...$countKeys, 'in_progress', 'ready_to_complete', 'attention', 'lease_end', 'project_end',
+                'missing', 'waiting_for_dealer_development', 'business', ...array_keys(self::DOCUMENT_FILTERS)];
         }
         $counts = [];
         foreach ($countKeys as $key) {
@@ -200,6 +235,36 @@ final class DndDashboard
             'counts' => $counts, 'filter' => $filter,
             'rows' => $filteredRows->values(),
         ];
+    }
+
+    public static function dealerRegion(array $entry): string
+    {
+        return data_get($entry, 'state.lease.region') ?: 'Region not recorded';
+    }
+
+    public static function outgoingDocumentRequestUrl(array $entry): string
+    {
+        return self::sectionUrl($entry, 'corporate-documents', 'section-corporate-documents');
+    }
+
+    public static function businessPermitDocumentUrl(array $entry, string $key): string
+    {
+        $section = self::businessPermitSection($key);
+
+        if (isset($entry['dealer_application_id'])) {
+            return route('dnd.dealer-development.edit', [
+                $entry['dealer_application_id'],
+                'section' => $section,
+                'document' => $key,
+            ]).'#section-'.$section;
+        }
+
+        return $entry['edit_url'].'#section-'.$section;
+    }
+
+    private static function businessPermitSection(string $key): string
+    {
+        return in_array($key, SitePermit::CONSTRUCTION_BASELINE_TYPES, true) ? 'project-plan-billing' : 'lease-details';
     }
 
     private static function sectionUrl(array $entry, string $section, string $anchor): string

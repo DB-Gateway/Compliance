@@ -124,17 +124,15 @@ export function initAuditLogs() {
 
     let lastOpener = null;
 
-    document.addEventListener('click', (event) => {
-        const copyTrigger = event.target.closest('[data-audit-copy-ref]');
-        if (copyTrigger && dialog.contains(copyTrigger)) {
-            const status = dialog.querySelector('[data-audit-drawer-status]');
-            const ref = copyTrigger.getAttribute('data-copy-text') || '';
-            if (status && ref) {
-                status.textContent = `Copied ${ref} to clipboard.`;
-            }
-            return;
+    dialog.addEventListener('copy-result', (event) => {
+        const status = dialog.querySelector('[data-audit-drawer-status]');
+        if (status && event.target.closest('[data-audit-copy-ref]')) {
+            const { text, copied } = event.detail;
+            status.textContent = copied ? `Copied ${text} to clipboard.` : `Could not copy ${text} to clipboard.`;
         }
+    });
 
+    document.addEventListener('click', (event) => {
         const trigger = event.target.closest('[data-audit-inspect]');
         if (!trigger) {
             return;

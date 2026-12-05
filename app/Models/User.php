@@ -57,6 +57,12 @@ class User extends Authenticatable
 
     public const STATUS_SUSPENDED = 'suspended';
 
+    public const STATUSES = [
+        self::STATUS_ACTIVE => 'Active',
+        self::STATUS_SUSPENDED => 'Suspended',
+        self::STATUS_INACTIVE => 'Inactive',
+    ];
+
     public const USERNAME_RULES = ['required', 'string', 'min:3', 'max:40', 'regex:/^[a-z0-9][a-z0-9._-]*$/'];
 
     protected $fillable = [

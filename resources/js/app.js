@@ -2,7 +2,10 @@ import './bootstrap';
 import { initUiDialogs } from './ui/dialog';
 import { initPageFilters } from './ui/page-filters';
 import { initClickableRows } from './ui/clickable-rows';
+import { initDocumentRequestPreviews } from './ui/document-request-previews';
 import { initAuditLogs } from './ui/audit-logs';
+import { initUsersAndRoles } from './ui/users-and-roles';
+import { registerNotificationToast } from './ui/notification-toast';
 import { registerDealerDevelopmentCompleted } from './ui/dealer-development-completed';
 import { registerDealerDevelopmentEntry } from './ui/dealer-development-entry';
 import { registerPermitsLicensesPrototype } from './ui/permits-licenses-prototype';
@@ -12,6 +15,7 @@ import { registerSalesSupportLtoApplication } from './ui/sales-support-lto-appli
 import Alpine from 'alpinejs';
 
 window.Alpine = Alpine;
+registerNotificationToast(Alpine);
 registerDealerDevelopmentCompleted(Alpine);
 registerDealerDevelopmentEntry(Alpine);
 registerPermitsLicensesPrototype(Alpine);
@@ -19,9 +23,11 @@ registerSitePermitsWorkspace(Alpine);
 registerSalesSupportLtoApplication(Alpine);
 
 Alpine.start();
+initUsersAndRoles();
 initUiDialogs();
 initPageFilters();
 initClickableRows();
+initDocumentRequestPreviews();
 initAuditLogs();
 
 document.addEventListener('click', (event) => {

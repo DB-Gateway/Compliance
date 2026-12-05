@@ -72,14 +72,15 @@ class DocumentRenewalWorkspaceTest extends TestCase
             $site->update(['reference_code' => str_replace('TEST-', 'SITE-', $site->reference_code)]);
         }
         $this->actingAs(User::factory()->permitsLicenses()->create());
-        $this->get(route('permits-licenses.dealer-compliance.index'))->assertOk()
-            ->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
+        $directory = route('permits-licenses.dealer-compliance.index');
+        $this->get($directory)->assertRedirect(route('permits-licenses.dashboard'));
         $this->get(route('permits-licenses.renewals.index'))->assertOk()
             ->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
         $this->get(route('permits-licenses.sites.show', $sites[0]))->assertNotFound();
         $sites[0]->permits()->first()->update(['file_sha256' => hash('sha256', 'real upload')]);
         \App\Models\DealerApplication::create(['reference_code' => 'DND-TEST', 'site_id' => $sites[1]->id]);
         $this->assertSame(2, Site::count());
+        $this->get($directory)->assertOk()->assertViewHas('rows', fn ($rows) => $rows->count() === 2);
     }
 
     public function test_renewals_index_and_expired_business_permit_show_render_renew_panel_without_address_field(): void

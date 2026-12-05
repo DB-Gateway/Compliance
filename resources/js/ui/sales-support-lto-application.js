@@ -1,3 +1,12 @@
+function itemValues(key, defaults, savedFields) {
+    if (key !== 'signed-form') return { ...defaults, ...savedFields };
+
+    return Object.fromEntries(Object.entries(defaults).map(([name, fallback]) => {
+        const value = savedFields?.[name] ?? fallback;
+        return [name, name === 'email' || name === 'date' ? value : value.toUpperCase()];
+    }));
+}
+
 export function registerSalesSupportLtoApplication(Alpine) {
     Alpine.data('salesSupportLtoApplication', (sections, initial) => ({
         sections, saved: initial, dirty: {}, notice: '', activeSection: Object.keys(sections)[0],
@@ -62,27 +71,85 @@ export function registerSalesSupportLtoApplication(Alpine) {
 
     Alpine.data('ltoItem', (key, initial, defaults) => ({
         editing: !initial, busy: false, error: '', picked: '',
-        values: { ...defaults, ...initial?.fields },
+        values: itemValues(key, defaults, initial?.fields),
+
+        capitalizeField(event) {
+            const input = event.target;
+            const name = input.dataset.uppercaseField;
+            if (!name || event.isComposing) return;
+            const original = input.value;
+            const uppercase = original.toUpperCase();
+            if (uppercase === original) return;
+            const start = original.slice(0, input.selectionStart).toUpperCase().length;
+            const end = original.slice(0, input.selectionEnd).toUpperCase().length;
+            input.value = uppercase;
+            input.setSelectionRange(start, end);
+            this.values[name] = uppercase;
+        },
 
         clearAttachment(clearDirty) {
-            document.getElementById('lto-' + key).value = '';
+            const input = document.getElementById('lto-' + key);
+            if (input) input.value = '';
             this.picked = '';
             if (clearDirty) this.dirty[key] = false;
         },
 
         cancel(form) {
-            form.querySelector('input[type=file]').value = '';
-            this.values = { ...defaults, ...this.saved[key]?.fields };
+            const input = form.querySelector('input[type=file]');
+            if (input) input.value = '';
+            this.values = itemValues(key, defaults, this.saved[key]?.fields);
             this.picked = '';
             this.dirty[key] = false;
             this.editing = !this.saved[key];
             this.error = '';
         },
 
+        async exportPrintable(form, url) {
+            if (this.busy || !form.reportValidity()) return;
+            this.busy = true;
+            this.error = '';
+            this.notice = '';
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': form.elements._token.value,
+                    },
+                    body: JSON.stringify({ fields: this.values }),
+                });
+                if (!response.ok || !response.headers.get('Content-Type')?.startsWith('application/pdf')) {
+                    const data = await response.json().catch(() => ({}));
+                    this.error = Object.values(data.errors ?? {}).flat().join(' ') ||
+                        (response.status === 403 && data.message ? data.message : 'Could not generate the printable PDF.');
+                    return;
+                }
+                this.$dispatch('company-document-preview', {
+                    title: 'Printable LTO Application',
+                    file_name: response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'LTO-New-Application.pdf',
+                    blob: await response.blob(),
+                });
+            } catch {
+                this.error = 'Could not preview the printable PDF. Please try again.';
+            } finally {
+                this.busy = false;
+            }
+        },
+
         async save(form, announce = true) {
             if (this.busy || !form.reportValidity()) return;
-            const payload = new FormData(form);
-            if (!this.picked) payload.delete('attachments[]');
+            const printable = key === 'signed-form';
+            const payload = printable ? new FormData() : new FormData(form);
+            if (printable) {
+                const signedFile = form.querySelector('input[type=file]').files[0];
+                if (!signedFile) return;
+                payload.set('_token', form.elements._token.value);
+                payload.set('fields', JSON.stringify(this.values));
+                payload.set('attachments[]', signedFile);
+            } else if (!this.picked) {
+                payload.delete('attachments[]');
+            }
             payload.set('version', this.saved[key]?.version ?? 0);
             this.busy = true;
             this.error = '';
@@ -94,12 +161,13 @@ export function registerSalesSupportLtoApplication(Alpine) {
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok || !data.version) {
                     this.error = Object.values(data.errors ?? {}).flat().join(' ') ||
-                        (response.status === 409 ? data.message : 'Could not save. Check your session and try again.');
+                        ([403, 409].includes(response.status) && data.message ? data.message : 'Could not save. Check your session and try again.');
                     return;
                 }
                 this.saved[key] = data;
-                this.values = { ...defaults, ...data.fields };
-                form.querySelector('input[type=file]').value = '';
+                this.values = itemValues(key, defaults, data.fields);
+                const input = form.querySelector('input[type=file]');
+                if (input) input.value = '';
                 this.picked = '';
                 this.editing = false;
                 this.dirty[key] = false;

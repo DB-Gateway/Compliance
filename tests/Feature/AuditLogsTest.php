@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Brand;
 use App\Models\Company;
+use App\Models\DealerApplication;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -156,6 +157,14 @@ class AuditLogsTest extends TestCase
     {
         $admin = User::factory()->admin()->create(['name' => 'Audit Admin', 'username' => 'audit.admin']);
 
+        $description = 'Exported document labeled \"signed copy\"';
+        AuditLog::create([
+            'user_id' => $admin->id,
+            'action' => 'branch_updated',
+            'module' => AuditLog::MODULE_AREAS_BRANCHES,
+            'description' => $description,
+        ]);
+
         AuditLog::create([
             'user_id' => $admin->id,
             'action' => 'branch_created',
@@ -180,6 +189,8 @@ class AuditLogsTest extends TestCase
         $csv = $response->streamedContent();
         $this->assertStringContainsString("'=CMD(\"\"calc\"\") Formula Injection Attempt", $csv);
         $this->assertStringNotContainsString('Unrelated login event', $csv);
+        $rows = array_map(fn ($line) => str_getcsv($line, escape: ''), explode("\n", trim($csv)));
+        $this->assertContains($description, array_column($rows, 8));
 
         $this->assertDatabaseHas('audit_logs', [
             'user_id' => $admin->id,
@@ -307,11 +318,22 @@ class AuditLogsTest extends TestCase
             'user_id' => $dnd->id,
         ]);
 
+        $dealer = DealerApplication::sole();
+        $this->post(route('dnd.dealer-development.update', $dealer), [
+            'payload' => json_encode([
+                'submit_action' => 'progress',
+                'section' => 'documents',
+                'documents' => ['business_plan' => ['status' => 'approved']],
+            ], JSON_THROW_ON_ERROR),
+            'files' => ['bp_final_file_input' => UploadedFile::fake()->createWithContent('plan.pdf', "%PDF-1.4\nPlan\n%%EOF")],
+        ], ['Accept' => 'application/json'])->assertOk();
+
         // Sales Support: LTO requirement save logs with canonical module & IP
-        $this->actingAs($sales)->postJson(route('sales-support.applications.save', 'confirmation'), [
+        $this->actingAs($sales)->postJson(route('sales-support.applications.save', [
+            'item' => 'confirmation', 'dealer' => $dealer->reference_code,
+        ]), [
             'version' => 0,
             'fields' => ['account-number' => 'LTO-7788'],
-            'attachments' => [UploadedFile::fake()->create('proof.pdf', 4, 'application/pdf')],
         ])->assertOk();
 
         $ltoLog = AuditLog::where('action', 'lto_item_saved')->sole();

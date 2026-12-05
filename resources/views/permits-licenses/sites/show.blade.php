@@ -16,7 +16,7 @@
         <h1 class="gateway-topbar-title">Permits</h1>
     </x-slot:topbar-header>
 
-    <div class="pl-permit-page grid w-full gap-4">
+    <div class="pl-permit-page grid w-full max-w-none gap-4">
         <header class="dr-overview pl-dealer-overview">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex min-w-0 flex-wrap items-center gap-2">

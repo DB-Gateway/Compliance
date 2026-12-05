@@ -3,7 +3,9 @@
 namespace Tests\Feature\Auth;
 
 use App\Models\User;
+use App\Services\AuditLogger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
@@ -72,6 +74,20 @@ class AuthenticationTest extends TestCase
 
         $this->assertGuest();
         $response->assertRedirect(route('login'));
+    }
+
+    public function test_logout_invalidates_the_session_when_the_audit_write_fails(): void
+    {
+        Exceptions::fake();
+        $failure = new \RuntimeException('Audit storage unavailable');
+        $this->mock(AuditLogger::class)->shouldReceive('record')->once()->andThrow($failure);
+        $user = User::factory()->dnd()->create();
+
+        $response = $this->actingAs($user)->withSession(['private_session_marker' => true])->post('/logout');
+
+        $this->assertGuest();
+        $response->assertRedirect(route('login'))->assertSessionMissing('private_session_marker');
+        Exceptions::assertReported(fn (\RuntimeException $error) => $error === $failure);
     }
 
     public function test_legacy_import_password_is_unusable_for_login_and_existing_sessions(): void

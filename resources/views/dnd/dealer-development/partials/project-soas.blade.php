@@ -30,10 +30,16 @@
                         </td>
                         @foreach (['date' => 'Date', 'amount' => 'Amount', 'paid' => 'Paid'] as $field => $label)
                             <td data-label="{{ $label }}">
-                                <input class="ui-input" :id="'pp_soa_{{ $field }}_' + index"
-                                    :aria-label="'{{ $label }} for SOA ' + (index + 1)" x-model="row.{{ $field }}"
-                                    @if ($field === 'date') type="date" @else type="number" step="0.01" min="0" placeholder="0.00" @endif
-                                    @disabled($readOnlyDnd) x-bind:disabled="sectionLocked">
+                                @if ($field === 'date')
+                                    <x-ui.dnd-date-input model="row.date" x-bind:id="'pp_soa_date_' + index"
+                                        x-bind:aria-label="'Date for SOA ' + (index + 1)"
+                                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked" />
+                                @else
+                                    <input class="ui-input" :id="'pp_soa_{{ $field }}_' + index"
+                                        :aria-label="'{{ $label }} for SOA ' + (index + 1)" x-model="row.{{ $field }}"
+                                        type="number" step="0.01" min="0" placeholder="0.00"
+                                        @disabled($readOnlyDnd) x-bind:disabled="sectionLocked">
+                                @endif
                             </td>
                         @endforeach
                         <td data-label="Outstanding" class="whitespace-nowrap tabular-nums">

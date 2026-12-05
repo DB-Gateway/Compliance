@@ -58,7 +58,7 @@ final class CompletedDealerDossier
                 'dealer_name' => $state['dealer_name'] ?: 'Untitled Dealer',
                 'company_name' => $state['company_name'] ?: '—',
                 'reference_code' => $application->reference_code,
-                'completed_date' => $completedAt?->format('M d, Y') ?? '—',
+                'completed_date' => $completedAt?->format('F j, Y') ?? '—',
                 'edit_url' => route('dnd.dealer-development.edit', $application),
             ],
             'dealerInfo' => [
@@ -473,7 +473,7 @@ final class CompletedDealerDossier
 
         $rateLabel = $this->formatPercent($rate);
         $summaryParts = [
-            $start->format('M j, Y').' – '.$end->format('M j, Y'),
+            $start->format('F j, Y').' – '.$end->format('F j, Y'),
             $termSummaryLabel,
         ];
         if ($rate > 0) {
@@ -548,7 +548,7 @@ final class CompletedDealerDossier
 
                 $rows[] = [
                     'year' => 'Year '.($yearIndex + 1),
-                    'period' => $periodStart->format('M j, Y').' – '.$periodEndInclusive->format('M j, Y'),
+                    'period' => $periodStart->format('F j, Y').' – '.$periodEndInclusive->format('F j, Y'),
                     'escalation' => $escalationLabel,
                     'monthly_rent' => $monthlyLabel,
                     'annual_rent' => $this->formatPeso($annualTotal),
@@ -623,13 +623,13 @@ final class CompletedDealerDossier
         $end = $this->parseDate($endStr);
 
         if ($start && $end) {
-            return $start->format('M j, Y').' – '.$end->format('M j, Y');
+            return $start->format('F j, Y').' – '.$end->format('F j, Y');
         }
         if ($start) {
-            return $start->format('M j, Y');
+            return $start->format('F j, Y');
         }
         if ($end) {
-            return $end->format('M j, Y');
+            return $end->format('F j, Y');
         }
 
         return '—';
@@ -642,7 +642,7 @@ final class CompletedDealerDossier
             return '—';
         }
 
-        return $date->format('M j, Y').($punchListResolved ? ' (Punch list resolved)' : '');
+        return $date->format('F j, Y').($punchListResolved ? ' (Punch list resolved)' : '');
     }
 
     private function formatPermitLabel(string $number, string $dateStr): string
@@ -654,17 +654,17 @@ final class CompletedDealerDossier
             return '—';
         }
         if ($trimmed !== '' && $date) {
-            return "{$trimmed} ({$date->format('M j, Y')})";
+            return "{$trimmed} ({$date->format('F j, Y')})";
         }
 
-        return $trimmed !== '' ? $trimmed : $date->format('M j, Y');
+        return $trimmed !== '' ? $trimmed : $date->format('F j, Y');
     }
 
     private function joinStatusAndDate(string $status, string $dateStr): string
     {
         $date = $this->parseDate($dateStr);
 
-        return $date ? "{$status} · {$date->format('M d, Y')}" : $status;
+        return $date ? "{$status} · {$date->format('F j, Y')}" : $status;
     }
 
     private function parseDate(string $value): ?CarbonImmutable

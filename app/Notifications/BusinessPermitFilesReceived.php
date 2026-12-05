@@ -24,6 +24,7 @@ class BusinessPermitFilesReceived extends Notification
         $files = Arr::join($labels, ', ', ' and ');
 
         return [
+            'site_id' => $this->site->id,
             'title' => $count === 1 ? "{$files} received" : "{$count} Business Permit files received",
             'message' => Str::finish("DND uploaded {$files} for {$this->site->operating_name}", '.'),
             'action_url' => route('permits-licenses.sites.show', ['site' => $this->site, 'tab' => 'permits', 'section' => 'business-permit']),

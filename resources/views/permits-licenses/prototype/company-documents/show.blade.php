@@ -252,12 +252,10 @@
 
                 {{-- General / Upload Failure / Stale Conflict Alert --}}
                 <template x-if="uploadModal.errorGeneral">
-                    <div class="ui-alert ui-alert-error" role="alert">
-                        <div class="ui-alert-content">
-                            <strong class="ui-alert-title" x-text="uploadModal.staleConflict ? 'Version Conflict Detected' : 'Upload Could Not Be Completed'"></strong>
-                            <p class="m-0" x-text="uploadModal.errorGeneral"></p>
-                        </div>
-                    </div>
+                    <x-ui.alert variant="error">
+                        <strong x-text="uploadModal.staleConflict ? 'Version Conflict Detected' : 'Upload Could Not Be Completed'"></strong>
+                        <p class="m-0" x-text="uploadModal.errorGeneral"></p>
+                    </x-ui.alert>
                 </template>
 
                 {{-- Interactive Dropzone --}}

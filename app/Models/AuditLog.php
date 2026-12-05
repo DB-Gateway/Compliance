@@ -55,6 +55,7 @@ class AuditLog extends Model
         'user_deleted',
         'user_password_reset',
         'account_suspended',
+        'account_deactivated',
         'branch_deleted',
         'database_reset',
         'business_permit_lgu_correction_flagged',
@@ -69,10 +70,14 @@ class AuditLog extends Model
         'profile_updated' => 'Profile Updated',
         'user_created' => 'User Created',
         'user_updated' => 'User Updated',
+        'user_role_changed' => 'User Role Changed',
+        'user_access_changed' => 'User Access Changed',
         'user_deleted' => 'User Deleted',
         'user_imported' => 'User Imported',
         'user_password_reset' => 'Password Reset',
         'account_suspended' => 'Account Suspended',
+        'account_deactivated' => 'Account Deactivated',
+        'account_reactivated' => 'Account Reactivated',
         'area_created' => 'Area Created',
         'brand_created' => 'Brand Created',
         'branch_created' => 'Branch Created',
@@ -99,6 +104,7 @@ class AuditLog extends Model
         'business_permit_receipt_recorded' => 'Business Permit Receipt Recorded',
         'business_permit_ctc_recorded' => 'Business Permit CTC Recorded',
         'lto_item_saved' => 'LTO Requirement Saved',
+        'lto_accreditation_recorded' => 'LTO Accreditation Recorded',
         'database_reset' => 'Operational Data Reset',
         'audit_logs_exported' => 'Audit Logs Exported',
     ];
@@ -186,7 +192,7 @@ class AuditLog extends Model
             return 'neutral';
         }
 
-        if (str_contains($key, 'delete') || str_contains($key, 'suspend') || $key === 'database_reset') {
+        if (str_contains($key, 'delete') || str_contains($key, 'suspend') || in_array($key, ['account_deactivated', 'database_reset'], true)) {
             return 'danger';
         }
 

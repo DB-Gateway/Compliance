@@ -61,6 +61,7 @@ class DndSupportingDocumentNotification extends Notification
         }
 
         return [
+            'dealer_application_id' => $this->application->id,
             'title' => $title,
             'message' => Str::finish("{$team} {$action} for {$this->company->legal_name}", '.'),
             'action_url' => route('dnd.dealer-development.edit', [

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerDealerDevelopmentEntry } from '../../resources/js/ui/dealer-development-entry.js';
 
-function newEntry() {
+const identifiedDealer = { company_id: '1', company_name: 'Gateway Motors Corp.', dealer_name: 'Gateway Lipa Outlet' };
+
+function newEntry(initial = {}) {
     let createEntry;
     registerDealerDevelopmentEntry({
         data(_name, factory) {
@@ -11,8 +13,10 @@ function newEntry() {
     });
     return createEntry({
         csrfToken: 'test',
+        initial,
         timezone: 'Asia/Manila',
         statusDates: {
+            business_plan: { status: 'status', date: 'date', empty: '' },
             notice_of_award: { status: 'status', date: 'date', empty: 'pending' },
             dealer_agreement: { status: 'status', date: 'date', empty: 'pending' },
             secretary_certificate: { status: 'notarization_status', date: 'date', empty: '' },
@@ -20,8 +24,28 @@ function newEntry() {
     });
 }
 
-test('canceling a section restores its saved values and file metadata', () => {
+test('dealer date fields show the full month name without changing the ISO date', () => {
     const entry = newEntry();
+    entry.lease.start_date = '2026-09-08';
+    assert.equal(entry.formatDealerDate(entry.lease.start_date), 'September 8, 2026');
+    assert.equal(entry.lease.start_date, '2026-09-08');
+    assert.equal(entry.formatDealerDate(''), '');
+});
+
+test('Lease Details completes with primary property documents and lease terms', () => {
+    const entry = newEntry(identifiedDealer);
+    Object.assign(entry.lease, {
+        lease_contract_file: 'lease.pdf', tax_declaration_file: 'tax.pdf', rpt_file: 'rpt.pdf',
+        site_address: 'Main Street', lot_area: '500', city: 'Lipa', region: 'South Luzon',
+        start_date: '2026-12-01', end_date: '2027-11-30', monthly_rent: '12000',
+    });
+
+    assert.equal(entry.isLeaseDetailsComplete, true);
+    assert.ok(entry.getStepChecklist('lease-details').every(item => item.completed));
+});
+
+test('canceling a section restores its saved values and file metadata', () => {
+    const entry = newEntry(identifiedDealer);
     entry.dealerApplicationId = 7;
     entry.editingSection = null;
     entry.documents.dealer_agreement.executed_file = 'signed.pdf';
@@ -39,8 +63,117 @@ test('canceling a section restores its saved values and file metadata', () => {
     assert.equal(entry.isDirty, false);
 });
 
-test('only saved complete panels require Edit when opening a dealer', () => {
+test('other panels unlock only after entering a dealer name and selecting a company', async () => {
+    const entry = newEntry(identifiedDealer);
+    const otherSections = ['documents', 'lease-details', 'project-plan-billing'];
+    entry.dealerName = '   ';
+    assert.equal(entry.isSectionLocked('dealer-information'), false);
+    for (const section of otherSections) {
+        assert.equal(entry.isSectionLocked(section), true);
+        await entry.requestSectionEdit(section);
+        entry.beginSectionEdit(section);
+        assert.equal(entry.editingSection, null);
+    }
+
+    entry.dealerName = 'Gateway Lipa';
+    entry.companyId = '';
+    entry.companyQuery = 'Unselected Company';
+    assert.equal(entry.isSectionLocked('documents'), true);
+
+    entry.selectCompany({ id: '1', name: 'Gateway Motors Corp.' });
+    for (const section of otherSections) {
+        assert.equal(entry.isSectionLocked(section), false);
+    }
+    await entry.requestSectionEdit('documents');
+    assert.equal(entry.editingSection, 'documents');
+});
+
+test('the dealer identity alert appears after a blocked edit, without starting the panel', async () => {
     const entry = newEntry();
+    entry.steps = [{ id: 'lease-details' }];
+    assert.equal(entry.showDealerIdentityAlert, false);
+    await entry.navigateToStep('lease-details');
+    assert.equal(entry.showDealerIdentityAlert, false);
+
+    const target = { closest: () => null, matches: () => true };
+    await entry.activateUnfinishedSection('lease-details', { type: 'pointerdown', target });
+    assert.equal(entry.showDealerIdentityAlert, true);
+    assert.equal(entry.editingSection, null);
+});
+
+test('changing panels automatically saves partial progress and opens the next editor', async context => {
+    const entry = newEntry(identifiedDealer);
+    entry.storeUrl = '/dealer';
+    entry.beginSectionEdit('dealer-information');
+    entry.dealerName = 'Gateway Manila';
+    entry.isDirty = true;
+    const fetch = context.mock.method(globalThis, 'fetch', async (_url, options) => {
+        const submitted = JSON.parse(options.body.get('payload'));
+        assert.equal(submitted.submit_action, 'progress');
+        assert.equal(submitted.section, 'dealer-information');
+        assert.equal(submitted.dealer_name, 'Gateway Manila');
+        return Response.json({ ok: true, dealer_application_id: 7, ready_to_complete: true });
+    });
+    await entry.requestSectionEdit('lease-details');
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.equal(entry.editingSection, 'lease-details');
+    assert.equal(entry.isDirty, false);
+});
+
+test('automatic saves are shared and a failure leaves the edits available to retry', async context => {
+    const entry = newEntry(identifiedDealer);
+    entry.beginSectionEdit('dealer-information');
+    entry.dealerName = 'Unsaved';
+    entry.isDirty = true;
+    context.mock.method(entry, 'showToast', () => {});
+    const fetch = context.mock.method(globalThis, 'fetch', async () => Response.json({ ok: false }, { status: 500 }));
+    await Promise.all([entry.requestSectionEdit('documents'), entry.requestSectionEdit('lease-details')]);
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.equal(entry.editingSection, 'dealer-information');
+    assert.equal(entry.dealerName, 'Unsaved');
+    assert.equal(entry.isDirty, true);
+});
+
+test('leaving waits for a successful save and a failed save retains edits', async context => {
+    const entry = newEntry();
+    const actions = [];
+    entry.isDirty = true;
+    entry.$refs = { cancelEntryDialog: { open: false, showModal() { this.open = true; }, close() { this.open = false; } } };
+    const save = context.mock.method(entry, 'autosaveChanges', async () => false);
+    entry.requestPageExit(() => actions.push('left'));
+    assert.equal(entry.$refs.cancelEntryDialog.open, true);
+
+    await entry.confirmPageExit(true);
+    assert.equal(save.mock.callCount(), 1);
+    assert.deepEqual(actions, []);
+    assert.equal(entry.isDirty, true);
+    assert.ok(entry.exitError);
+
+    save.mock.mockImplementation(async () => { entry.isDirty = false; return true; });
+    await entry.confirmPageExit(true);
+    assert.deepEqual(actions, ['left']);
+    assert.equal(entry.allowPageExit, true);
+});
+
+test('cancel stays on the dealer page and leaving without saving makes no save request', async context => {
+    const entry = newEntry();
+    const actions = [];
+    entry.isDirty = true;
+    entry.$refs = { cancelEntryDialog: { open: false, showModal() { this.open = true; }, close() { this.open = false; } } };
+    const save = context.mock.method(entry, 'autosaveChanges', () => null);
+    entry.requestPageExit(() => actions.push('left'));
+    entry.cancelPageExit();
+    assert.equal(entry.$refs.cancelEntryDialog.open, false);
+    assert.deepEqual(actions, []);
+
+    entry.requestPageExit(() => actions.push('left'));
+    await entry.confirmPageExit(false);
+    assert.deepEqual(actions, ['left']);
+    assert.equal(save.mock.callCount(), 0);
+});
+
+test('only saved complete panels require Edit when opening a dealer', () => {
+    const entry = newEntry(identifiedDealer);
     entry.dealerApplicationId = 7;
     entry.savedCompleteSections = ['dealer-information'];
     entry.editingSection = null;
@@ -51,6 +184,26 @@ test('only saved complete panels require Edit when opening a dealer', () => {
     assert.equal(entry.isSectionLocked('dealer-information'), false);
     entry.readOnlyDnd = true;
     assert.equal(entry.isSectionLocked('documents'), true);
+});
+
+test('dispatch uses the Dealer Documents editor and saves when leaving the panel', async context => {
+    const entry = newEntry(identifiedDealer);
+    entry.steps = [{ id: 'documents' }, { id: 'corporate-documents' }];
+    entry.savedCompleteSections = ['documents'];
+    const radio = { closest: () => null, matches: () => true };
+    context.mock.method(entry, 'restoreEditingFocus', () => {});
+    const autosave = context.mock.method(entry, 'autosaveChanges', () => {});
+
+    assert.equal(entry.isSectionLocked('documents'), true);
+    entry.beginSectionEdit('documents');
+    await entry.activateUnfinishedSection('documents', { type: 'pointerdown', target: radio });
+    assert.equal(entry.editingSection, 'documents');
+    assert.equal(entry.isSectionLocked('documents'), false);
+
+    await entry.navigateToStep('documents');
+    assert.equal(autosave.mock.callCount(), 0);
+    await entry.navigateToStep('corporate-documents');
+    assert.equal(autosave.mock.callCount(), 1);
 });
 
 test('Remove keeps the first SOA and removes the last added row', () => {
@@ -78,7 +231,7 @@ test('SOA rows total the paid and outstanding amounts including partial payments
 });
 
 test('Save and Continue confirms saved progress without closing or navigating away from the current panel', async (context) => {
-    const entry = newEntry();
+    const entry = newEntry(identifiedDealer);
     entry.activeStepId = 'documents';
     entry.openSections = { documents: true };
     entry.remarks = 'Follow up with the dealer.';
@@ -148,7 +301,7 @@ test('saving completed dealer information returns it to view mode in place', asy
 });
 
 test('progress saves before the confirmation and completion uses the saved entry', async (context) => {
-    const entry = newEntry();
+    const entry = newEntry(identifiedDealer);
     const dialog = {
         open: false,
         showModal() { this.open = true; },
@@ -322,11 +475,17 @@ test('Documents progress requires the selected company’s four available files 
     assert.equal(entry.getStepStatus('corporate-documents'), 'completed');
     assert.equal(entry.isDocumentsComplete, true);
     entry.documents.other_documents.dispatched = 'not_yet';
+    assert.equal(entry.getStepStatus('documents'), 'incomplete');
+    const dispatch = () => entry.getStepChecklist('documents').find(item => item.label === 'Requirements Submitted to Distributor');
+    assert.equal(dispatch()?.completed, false);
     assert.equal(entry.isDocumentsComplete, false);
+    entry.documents.other_documents.dispatched = 'yes';
+    assert.equal(entry.getStepStatus('documents'), 'completed');
+    assert.equal(dispatch()?.completed, true);
 });
 
 test('saving a signed status without a certificate opens Documents and flags the status', async () => {
-    const entry = newEntry();
+    const entry = newEntry(identifiedDealer);
     entry.documents.secretary_certificate.notarization_status = 'notarized';
     entry.$nextTick = callback => callback();
     let focused;
@@ -337,6 +496,28 @@ test('saving a signed status without a certificate opens Documents and flags the
     assert.equal(entry.openSections.documents, true);
     assert.equal(focused, '#sc_status');
     assert.equal(entry.isSecretaryCertComplete, false);
+});
+
+test('attaching the final Business Plan sets the status to Approved and records the date', () => {
+    const entry = newEntry(identifiedDealer);
+    const plan = entry.documents.business_plan;
+    plan.status = 'revise';
+    const input = { id: 'bp_final_file_input', files: [] };
+    const selectFile = () => entry.onDocumentFileSelected('business_plan', 'final_plan_file', { target: input });
+
+    selectFile();
+    assert.equal(plan.status, 'revise');
+
+    input.files = [new File(['%PDF-1.4'], 'Final_Plan.pdf', { type: 'application/pdf' })];
+    try {
+        selectFile();
+        assert.equal(plan.final_plan_file, 'Final_Plan.pdf');
+        assert.equal(plan.status, 'approved');
+        assert.ok(entry.statusChangedAt.business_plan);
+        assert.equal(entry.isNoticeOfAwardUnlocked, true);
+    } finally {
+        entry.revokeUploadedFile(input.id);
+    }
 });
 
 test('attaching a Secretary Certificate selects Signed and Notarized without changing the status manually', () => {

@@ -74,6 +74,8 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->group(function () {
             Route::get('/', [DealerDevelopmentController::class, 'index'])
                 ->name('index');
+            Route::delete('/', [DealerDevelopmentController::class, 'destroy'])
+                ->middleware('role:system_admin')->name('destroy');
 
             Route::get('/create', [DealerDevelopmentController::class, 'create'])
                 ->name('create');
@@ -265,12 +267,18 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->group(function () {
             Route::get('/lto-application', [LtoWorkspaceController::class, 'applications'])
                 ->name('applications.index');
+            Route::get('/lto-application/create', [LtoWorkspaceController::class, 'createApplication'])
+                ->name('applications.create');
+            Route::post('/lto-application/printable-form', [LtoWorkspaceController::class, 'printableForm'])
+                ->name('applications.printable-form');
             Route::post('/lto-application/items/{item}', [LtoWorkspaceController::class, 'save'])
                 ->name('applications.save');
             Route::get('/lto-application/items/{item}/files/{index}', [LtoWorkspaceController::class, 'file'])
                 ->whereNumber('index')->name('applications.file');
             Route::get('/lto-renewal', [LtoWorkspaceController::class, 'renewals'])
                 ->name('renewals.index');
+            Route::post('/lto-renewal', [LtoWorkspaceController::class, 'storeAccreditation'])
+                ->name('renewals.store');
         });
 
     /*
@@ -367,11 +375,11 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
             ->name('admin.settings.index');
 
         Route::post('/admin/database/reset/verify', [AdministrationController::class, 'verifyResetPassword'])
-            ->middleware('throttle:5,1')->name('admin.database.verify');
+            ->middleware('throttle:5,1')->block()->name('admin.database.verify');
         Route::post('/admin/database/reset', [AdministrationController::class, 'resetDatabase'])
             ->block()->name('admin.database.reset');
 
-        // User Management CRUD
+        // Users and account access
         Route::get('/admin/users', [UserManagementController::class, 'index'])
             ->name('admin.users.index');
 
@@ -387,8 +395,8 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         Route::post('/admin/users/{user}/reset-password', [UserManagementController::class, 'resetPassword'])
             ->name('admin.users.reset-password');
 
-        Route::delete('/admin/users/{user}', [UserManagementController::class, 'destroy'])
-            ->name('admin.users.destroy');
+        Route::patch('/admin/users/{user}/status', [UserManagementController::class, 'updateStatus'])
+            ->name('admin.users.status');
 
         Route::get('/admin/users/{user}', [UserManagementController::class, 'show'])
             ->name('admin.users.show');

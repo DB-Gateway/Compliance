@@ -9,9 +9,9 @@ use App\Models\Brand;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -60,7 +60,8 @@ class AccountAdministrationTest extends TestCase
 
         $this->actingAs($admin)->put(route('admin.users.update', $admin), [
             'name' => $admin->name, 'username' => $admin->username, 'system_role' => $role, 'account_status' => $status,
-        ])->assertSessionHasErrors('system_role');
+            'expected_system_role' => $admin->system_role, 'expected_account_status' => $admin->account_status,
+        ])->assertSessionHasErrors($role === User::ROLE_SYSTEM_ADMIN ? 'account_status' : 'system_role');
 
         $this->assertSame(User::ROLE_SYSTEM_ADMIN, $admin->fresh()->system_role);
         $this->assertTrue($admin->fresh()->isActive());
@@ -81,20 +82,19 @@ class AccountAdministrationTest extends TestCase
         $this->assertAuthenticated();
     }
 
-    public function test_administrator_can_demote_self_when_another_active_administrator_remains(): void
+    public function test_administrator_cannot_demote_self_even_with_an_active_backup(): void
     {
         $admin = User::factory()->admin()->create();
         $backup = User::factory()->admin()->create();
         $this->actingAs($admin)->put(route('admin.users.update', $admin), [
             'name' => $admin->name, 'username' => $admin->username,
             'system_role' => User::ROLE_DND, 'account_status' => User::STATUS_ACTIVE,
-        ])->assertSessionHasNoErrors()->assertRedirect();
+            'expected_system_role' => $admin->system_role, 'expected_account_status' => $admin->account_status,
+        ])->assertSessionHasErrors('system_role');
 
-        $this->assertSame(User::ROLE_DND, $admin->fresh()->system_role);
+        $this->assertSame(User::ROLE_SYSTEM_ADMIN, $admin->fresh()->system_role);
         $this->assertTrue($backup->fresh()->isSystemAdministrator());
-        $log = AuditLog::where('action', 'user_updated')->sole();
-        $this->assertSame(User::ROLE_SYSTEM_ADMIN, $log->old_values['system_role']);
-        $this->assertSame(User::ROLE_DND, $log->new_values['system_role']);
+        $this->assertDatabaseCount('audit_logs', 0);
     }
 
     public function test_self_deletion_with_backup_keeps_auditable_identity(): void
@@ -191,21 +191,33 @@ class AccountAdministrationTest extends TestCase
 
         $this->put(route('admin.users.update', $user), [
             'name' => 'Updated User', 'username' => 'managed.user',
-            'system_role' => User::ROLE_SYSTEM_ADMIN, 'account_status' => User::STATUS_SUSPENDED,
+            'system_role' => User::ROLE_SYSTEM_ADMIN,
+            'expected_system_role' => User::ROLE_DND, 'expected_account_status' => User::STATUS_ACTIVE,
         ])->assertSessionHasNoErrors()->assertRedirect();
-        $updated = AuditLog::where('action', 'user_updated')->sole();
+        $updated = AuditLog::where('action', 'user_role_changed')->sole();
         $this->assertSame('Managed User', $updated->old_values['name']);
         $this->assertSame('Updated User', $updated->new_values['name']);
-        $this->assertSame(User::STATUS_SUSPENDED, $updated->new_values['account_status']);
+        $this->assertSame(User::ROLE_SYSTEM_ADMIN, $updated->new_values['system_role']);
+
+        $this->patch(route('admin.users.status', $user), [
+            'account_status' => User::STATUS_SUSPENDED,
+            'expected_system_role' => User::ROLE_SYSTEM_ADMIN, 'expected_account_status' => User::STATUS_ACTIVE,
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $suspended = AuditLog::where('action', 'account_suspended')->sole();
+        $this->assertSame(User::STATUS_ACTIVE, $suspended->old_values['account_status']);
+        $this->assertSame(User::STATUS_SUSPENDED, $suspended->new_values['account_status']);
 
         $this->post(route('admin.users.reset-password', $user))->assertSessionHasNoErrors()->assertRedirect();
         $resetPassword = session('temporary_credentials.password');
         $this->assertTrue(Hash::check($resetPassword, $user->fresh()->password));
-        $this->delete(route('admin.users.destroy', $user))->assertSessionHasNoErrors()->assertRedirect();
-        $this->assertNull($user->fresh());
+        $this->patch(route('admin.users.status', $user), [
+            'account_status' => User::STATUS_INACTIVE,
+            'expected_system_role' => User::ROLE_SYSTEM_ADMIN, 'expected_account_status' => User::STATUS_SUSPENDED,
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame(User::STATUS_INACTIVE, $user->fresh()->account_status);
 
         $logs = AuditLog::orderBy('id')->get();
-        $this->assertSame(['user_created', 'user_updated', 'user_password_reset', 'user_deleted'], $logs->pluck('action')->all());
+        $this->assertSame(['user_created', 'user_role_changed', 'account_suspended', 'user_password_reset', 'account_deactivated'], $logs->pluck('action')->all());
         foreach ($logs as $log) {
             $this->assertSame($admin->id, $log->user_id);
             $this->assertSame($user->id, $log->subject_id);
@@ -245,6 +257,7 @@ class AccountAdministrationTest extends TestCase
         $branch = Branch::create(['area_id' => $area->id, 'name' => 'Branch', 'code' => 'BR']);
         $otherBranch = Branch::create(['area_id' => $area->id, 'name' => 'Other Branch', 'code' => 'OTHER']);
         $user->assignedBranches()->attach($branch);
+        $user->update(['area_id' => $area->id, 'branch_id' => $branch->id]);
         $attributes = [
             'name' => 'Updated Name', 'username' => $user->username,
             'system_role' => $user->system_role, 'account_status' => $user->account_status,
@@ -252,6 +265,8 @@ class AccountAdministrationTest extends TestCase
 
         $this->actingAs($admin)->put(route('admin.users.update', $user), $attributes)
             ->assertSessionHasNoErrors();
+        $this->assertSame($area->id, $user->fresh()->area_id);
+        $this->assertSame($branch->id, $user->fresh()->branch_id);
         $this->assertDatabaseHas('user_branch_assignments', ['user_id' => $user->id, 'branch_id' => $branch->id]);
 
         $this->put(route('admin.users.update', $user), $attributes + ['assigned_branch_ids' => [$otherBranch->id]])
@@ -269,10 +284,8 @@ class AccountAdministrationTest extends TestCase
         $admin = User::factory()->admin()->create();
         User::factory()->admin()->mustChangePassword()->create(['imported_default_password' => true]);
 
-        $this->actingAs($admin)->put(route('admin.users.update', $admin), [
-            'name' => $admin->name, 'username' => $admin->username,
-            'system_role' => User::ROLE_DND, 'account_status' => User::STATUS_ACTIVE,
-        ])->assertSessionHasErrors('system_role');
+        $this->actingAs($admin)->delete('/profile', ['password' => 'password'])
+            ->assertSessionHasErrorsIn('userDeletion', 'password');
 
         $this->assertTrue($admin->fresh()->hasFullAccess());
     }
@@ -351,17 +364,14 @@ class AccountAdministrationTest extends TestCase
             ->assertViewHas('users', fn ($users) => $users->pluck('id')->all() === [$admin->id]);
     }
 
-    public function test_admin_deletion_removes_the_users_public_profile_photo(): void
+    public function test_admin_deletion_endpoint_is_retired_and_keeps_the_account_and_photo(): void
     {
-        Storage::fake('public');
-        Storage::disk('public')->put('profile-photos/fixture.png', 'fixture');
         $admin = User::factory()->admin()->create();
         $user = User::factory()->dnd()->create(['profile_photo_path' => 'profile-photos/fixture.png']);
 
-        $this->actingAs($admin)->delete(route('admin.users.destroy', $user))->assertRedirect(route('admin.users.index'));
+        $this->actingAs($admin)->delete(route('admin.users.show', $user))->assertStatus(405);
 
-        Storage::disk('public')->assertMissing('profile-photos/fixture.png');
-        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'profile_photo_path' => 'profile-photos/fixture.png']);
     }
 
     public function test_failed_audit_write_rolls_back_account_change(): void
@@ -375,10 +385,207 @@ class AccountAdministrationTest extends TestCase
         $this->actingAs($admin)->put(route('admin.users.update', $user), [
             'name' => 'Should roll back', 'username' => $user->username,
             'system_role' => User::ROLE_SYSTEM_ADMIN, 'account_status' => User::STATUS_ACTIVE,
+            'expected_system_role' => User::ROLE_DND, 'expected_account_status' => User::STATUS_ACTIVE,
         ])->assertStatus(500);
 
         $this->assertSame($user->name, $user->fresh()->name);
         $this->assertSame(User::ROLE_DND, $user->fresh()->system_role);
         $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_access_changes_require_confirmation_and_block_stale_updates_under_lock(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $user = User::factory()->dnd()->create();
+        $area = Area::create(['name' => 'North', 'code' => 'N']);
+        $branch = Branch::create(['area_id' => $area->id, 'name' => 'North Branch', 'code' => 'N1']);
+        $user->update(['area_id' => $area->id, 'branch_id' => $branch->id]);
+        $user->assignedBranches()->attach($branch);
+        $payload = ['name' => $user->name, 'username' => $user->username, 'system_role' => User::ROLE_SYSTEM_ADMIN];
+        $confirmed = ['expected_system_role' => User::ROLE_DND, 'expected_account_status' => User::STATUS_ACTIVE];
+
+        $this->actingAs($admin)->putJson(route('admin.users.update', $user), $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors(['expected_system_role', 'expected_account_status']);
+        $this->assertSame(User::ROLE_DND, $user->fresh()->system_role);
+
+        $this->put(route('admin.users.update', ['user' => $user, 'role' => User::ROLE_DND]), $payload + $confirmed)
+            ->assertRedirect(route('admin.users.index', ['role' => User::ROLE_DND]))->assertSessionHasNoErrors();
+        $promoted = $user->fresh();
+        $this->assertSame(User::ROLE_SYSTEM_ADMIN, $promoted->system_role);
+        $this->assertSame(User::defaultDepartmentForRole(User::ROLE_SYSTEM_ADMIN), $promoted->department);
+        $this->assertNull($promoted->area_id);
+        $this->assertNull($promoted->branch_id);
+        $this->assertFalse($promoted->assignedBranches()->exists());
+
+        $this->putJson(route('admin.users.update', $user), $payload + $confirmed)
+            ->assertUnprocessable()->assertJsonValidationErrors('expected_system_role');
+        $this->assertSame(1, AuditLog::where('action', 'user_role_changed')->count());
+    }
+
+    public function test_status_transitions_reject_stale_repeated_and_unsupported_requests(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $user = User::factory()->dnd()->mustChangePassword()->create();
+        $route = route('admin.users.status', $user);
+        $data = ['expected_system_role' => User::ROLE_DND, 'expected_account_status' => User::STATUS_ACTIVE];
+        $suspend = $data + ['account_status' => User::STATUS_SUSPENDED];
+
+        $this->actingAs($admin)->patch($route, $suspend)->assertSessionHasNoErrors()->assertRedirect();
+        $this->patchJson($route, $suspend)->assertUnprocessable()->assertJsonValidationErrors('expected_account_status');
+        $this->patchJson($route, ['expected_account_status' => User::STATUS_SUSPENDED] + $suspend)
+            ->assertUnprocessable()->assertJsonValidationErrors('account_status');
+
+        $this->patch($route, [
+            'expected_account_status' => User::STATUS_SUSPENDED, 'account_status' => User::STATUS_INACTIVE,
+        ] + $data)->assertSessionHasNoErrors()->assertRedirect();
+        $this->patchJson($route, ['expected_account_status' => User::STATUS_INACTIVE] + $suspend)
+            ->assertUnprocessable()->assertJsonValidationErrors('account_status');
+        $this->patch($route, [
+            'expected_account_status' => User::STATUS_INACTIVE, 'account_status' => User::STATUS_ACTIVE,
+        ] + $data)->assertSessionHasNoErrors()->assertRedirect();
+
+        $reactivated = $user->fresh();
+        $this->assertSame(User::STATUS_ACTIVE, $reactivated->account_status);
+        $this->assertSame(User::ROLE_DND, $reactivated->system_role);
+        $this->assertTrue($reactivated->must_change_password);
+        $this->assertSame(
+            ['account_suspended', 'account_deactivated', 'account_reactivated'],
+            AuditLog::orderBy('id')->pluck('action')->all(),
+        );
+    }
+
+    public function test_status_endpoint_rejects_self_changes_and_rechecks_a_revoked_administrator(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $otherAdmin = User::factory()->admin()->create();
+        $base = ['expected_system_role' => User::ROLE_SYSTEM_ADMIN, 'expected_account_status' => User::STATUS_ACTIVE];
+
+        foreach ([User::STATUS_INACTIVE, User::STATUS_SUSPENDED] as $status) {
+            $this->actingAs($admin)->patchJson(route('admin.users.status', $admin), $base + ['account_status' => $status])
+                ->assertUnprocessable()->assertJsonValidationErrors('account_status');
+        }
+
+        $this->patch(route('admin.users.status', $otherAdmin), $base + ['account_status' => User::STATUS_INACTIVE])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $this->actingAs($otherAdmin)->patchJson(route('admin.users.status', $admin), $base + ['account_status' => User::STATUS_INACTIVE])
+            ->assertForbidden();
+        $this->assertTrue($admin->fresh()->isActive());
+        $this->assertDatabaseCount('audit_logs', 1);
+    }
+
+    public function test_revoked_administrator_cannot_complete_a_competing_demotion(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $otherAdmin = User::factory()->admin()->create();
+        $demotion = [
+            'system_role' => User::ROLE_DND,
+            'expected_system_role' => User::ROLE_SYSTEM_ADMIN,
+            'expected_account_status' => User::STATUS_ACTIVE,
+        ];
+
+        $this->actingAs($admin)->put(route('admin.users.update', $otherAdmin), $demotion + [
+            'name' => $otherAdmin->name,
+            'username' => $otherAdmin->username,
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $this->actingAs($otherAdmin)->putJson(route('admin.users.update', $admin), $demotion + [
+            'name' => $admin->name,
+            'username' => $admin->username,
+        ])->assertForbidden();
+
+        $this->assertSame(User::ROLE_SYSTEM_ADMIN, $admin->fresh()->system_role);
+        $this->assertDatabaseCount('audit_logs', 1);
+    }
+
+    public function test_suspension_blocks_sign_in_until_reactivation_without_clearing_password_setup(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $user = User::factory()->dnd()->mustChangePassword()->create();
+        $route = route('admin.users.status', $user);
+        $role = ['expected_system_role' => User::ROLE_DND];
+        $credentials = ['username' => $user->username, 'password' => 'password'];
+
+        $this->actingAs($admin)->patch($route, $role + [
+            'expected_account_status' => User::STATUS_ACTIVE,
+            'account_status' => User::STATUS_SUSPENDED,
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->post(route('logout'))->assertRedirect(route('login'));
+        $this->from(route('login'))->post(route('login.store'), $credentials)
+            ->assertRedirect(route('login'))->assertSessionHasErrors('username');
+        $this->assertGuest();
+
+        $this->actingAs($admin)->patch($route, $role + [
+            'expected_account_status' => User::STATUS_SUSPENDED,
+            'account_status' => User::STATUS_ACTIVE,
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->post(route('logout'))->assertRedirect(route('login'));
+        $this->post(route('login.store'), $credentials)->assertRedirect(route('password.change.show'));
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_access_changes_revoke_target_database_sessions_and_remembered_access(): void
+    {
+        config(['session.driver' => 'database']);
+        $admin = User::factory()->admin()->create();
+        $user = User::factory()->dnd()->create(['email' => 'resettable@example.test']);
+        $previousToken = $user->getRememberToken();
+        $recoveryToken = Password::createToken($user);
+        $insertSession = function (string $id, User $owner): void {
+            DB::table('sessions')->insert([
+                'id' => $id, 'user_id' => $owner->id,
+                'payload' => base64_encode(serialize([])), 'last_activity' => now()->timestamp,
+            ]);
+        };
+        $insertSession('other-admin-session', $admin);
+        $insertSession('target-role-session', $user);
+
+        $this->actingAs($admin)->put(route('admin.users.update', $user), [
+            'name' => $user->name, 'username' => $user->username, 'system_role' => User::ROLE_BIR,
+            'expected_system_role' => User::ROLE_DND, 'expected_account_status' => User::STATUS_ACTIVE,
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('sessions', ['id' => 'target-role-session']);
+        $roleToken = $user->fresh()->getRememberToken();
+        $this->assertNotSame($previousToken, $roleToken);
+
+        $insertSession('target-status-session', $user);
+        $this->patch(route('admin.users.status', $user), [
+            'account_status' => User::STATUS_SUSPENDED,
+            'expected_system_role' => User::ROLE_BIR, 'expected_account_status' => User::STATUS_ACTIVE,
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('sessions', ['id' => 'target-status-session']);
+        $suspendedToken = $user->fresh()->getRememberToken();
+        $this->assertNotSame($roleToken, $suspendedToken);
+
+        $insertSession('target-reactivate-session', $user);
+        $this->patch(route('admin.users.status', $user), [
+            'account_status' => User::STATUS_ACTIVE,
+            'expected_system_role' => User::ROLE_BIR, 'expected_account_status' => User::STATUS_SUSPENDED,
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('sessions', ['id' => 'target-reactivate-session']);
+        $activeToken = $user->fresh()->getRememberToken();
+        $this->assertNotSame($suspendedToken, $activeToken);
+
+        $insertSession('target-reset-session', $user);
+        $this->post(route('admin.users.reset-password', $user))->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('sessions', ['id' => 'target-reset-session']);
+        $this->assertNotSame($activeToken, $user->fresh()->getRememberToken());
+        $this->assertFalse(Password::tokenExists($user->fresh(), $recoveryToken));
+        $this->assertDatabaseHas('sessions', ['id' => 'other-admin-session']);
+    }
+
+    public function test_import_only_provisions_active_accounts(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $file = UploadedFile::fake()->createWithContent('users.csv',
+            "full_name,username,user_role,department,area_code,primary_branch_code,status\n"
+            ."Active User,active.user,dnd,,,,active\n"
+            ."Inactive User,inactive.user,dnd,,,,inactive\n");
+
+        $this->actingAs($admin)->post(route('admin.users.import'), ['import_file' => $file])
+            ->assertRedirect(route('admin.users.index'))
+            ->assertSessionHas('import_result.imported', 1)
+            ->assertSessionHas('import_result.skipped', 1);
+        $this->assertDatabaseHas('users', ['username' => 'active.user', 'account_status' => User::STATUS_ACTIVE]);
+        $this->assertDatabaseMissing('users', ['username' => 'inactive.user']);
     }
 }

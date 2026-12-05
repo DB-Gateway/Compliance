@@ -1,11 +1,11 @@
 <aside class="pl-lifecycle-rail" aria-labelledby="dealer-lifecycle-title">
     <div class="pl-lifecycle-head">
-        <h2 class="pl-lifecycle-title" id="dealer-lifecycle-title">Dealer lifecycle</h2>
+        <h2 class="pl-lifecycle-title" id="dealer-lifecycle-title">Dealer Development lifecycle</h2>
         <div class="pl-lifecycle-sub">
             <span><span x-text="completedCount">{{ $lifecycleCompletedCount }}</span> of {{ count($lifecycleSteps) }} sections complete</span>
             <strong x-text="completionPercent + '%'">{{ $lifecyclePercent }}%</strong>
         </div>
-        <div class="pl-lifecycle-bar" role="progressbar" aria-label="Dealer lifecycle completion"
+        <div class="pl-lifecycle-bar" role="progressbar" aria-label="Dealer Development lifecycle completion"
             aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $lifecyclePercent }}" :aria-valuenow="completionPercent">
             <div class="pl-lifecycle-bar-fill" :class="{ 'is-complete': completionPercent === 100 }"
                 style="width: {{ $lifecyclePercent }}%" :style="{ width: completionPercent + '%' }"></div>

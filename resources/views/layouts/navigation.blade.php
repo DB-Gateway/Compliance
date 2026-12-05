@@ -74,7 +74,7 @@
                 href="{{ route('sales-support.applications.index') }}"
                 @if ($ltoApplicationActive) aria-current="page" @endif>
                 <span class="gateway-menu-icon"><x-icons.file-text /></span>
-                <span>LTO Application</span>
+                <span>LTO Accreditation</span>
             </a>
 
             <a class="gateway-menu-link {{ $ltoRenewalActive ? 'is-active' : '' }}"
@@ -130,8 +130,21 @@
 
         @if ($user->isSystemAdministrator())
             @php
+                $areasAndBranchesActive = request()->routeIs('admin.areas-branches.*', 'admin.branches.*');
+                $usersAndRolesActive = request()->routeIs('admin.users.*', 'admin.roles.*');
                 $auditLogsActive = request()->routeIs('admin.audit-logs.*');
             @endphp
+            <a class="gateway-menu-link {{ $areasAndBranchesActive ? 'is-active' : '' }}"
+                href="{{ route('admin.areas-branches.index') }}"
+                @if ($areasAndBranchesActive) aria-current="page" @endif>
+                <span class="gateway-menu-icon"><x-icons.map-pin /></span><span>Areas &amp; Branches</span>
+            </a>
+
+            <a class="gateway-menu-link {{ $usersAndRolesActive ? 'is-active' : '' }}" href="{{ route('admin.users.index') }}"
+                @if ($usersAndRolesActive) aria-current="page" @endif>
+                <span class="gateway-menu-icon"><x-icons.users /></span><span>Users &amp; Roles</span>
+            </a>
+
             <a class="gateway-menu-link {{ $auditLogsActive ? 'is-active' : '' }}"
                 href="{{ route('admin.audit-logs.index') }}"
                 @if ($auditLogsActive) aria-current="page" @endif>

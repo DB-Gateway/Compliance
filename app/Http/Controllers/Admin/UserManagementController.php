@@ -5,13 +5,13 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreSystemUserRequest;
 use App\Http\Requests\UpdateSystemUserRequest;
+use App\Http\Requests\UpdateSystemUserStatusRequest;
 use App\Models\Area;
 use App\Models\Branch;
 use App\Models\Department;
 use App\Models\User;
 use App\Services\AccountAdministration;
 use App\Services\ListFilters;
-use App\Services\UserSessionRevoker;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -19,7 +19,6 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -37,44 +36,62 @@ class UserManagementController extends Controller
     {
         $this->authorizeAdmin($request);
 
-        $search = trim((string) $request->query('search'));
-        $matchingRoles = array_keys(array_filter(User::ROLES, fn (string $label) => Str::contains($label, $search, ignoreCase: true)));
+        $search = $request->query('search');
+        $search = is_string($search) ? trim($search) : '';
         $month = ListFilters::from($request)['month'] ?? null;
+        $role = $request->query('role');
+        $role = is_string($role) && isset(User::ROLES[$role]) ? $role : null;
+        $status = $request->query('status');
+        $status = is_string($status) && isset(User::STATUSES[$status]) ? $status : null;
+        $filters = array_filter(
+            ['search' => $search, 'month' => $month, 'role' => $role, 'status' => $status],
+            fn (?string $value) => $value !== null && $value !== '',
+        );
 
-        $userQuery = User::with(['area', 'branch', 'assignedBranches']);
+        $userQuery = User::with(['area', 'branch']);
         ListFilters::applyMonth($userQuery, $month);
 
-        $users = $userQuery
+        $matchingRoles = array_keys(array_filter(User::ROLES, fn (string $label) => Str::contains($label, $search, ignoreCase: true)));
+        $userQuery
+            ->when($role !== null, fn ($query) => $query->where('system_role', $role))
             ->when($search !== '', fn ($query) => $query->where(
                 fn ($q) => $q->where('name', 'like', "%{$search}%")
                     ->orWhere('username', 'like', "%{$search}%")
                     ->orWhere('system_role', 'like', "%{$search}%")
                     ->orWhereIn('system_role', $matchingRoles)
                     ->orWhere('department', 'like', "%{$search}%")
-            ))
+            ));
+
+        $statusCounts = (clone $userQuery)
+            ->selectRaw('account_status, COUNT(*) as total')
+            ->groupBy('account_status')
+            ->pluck('total', 'account_status');
+
+        $users = $userQuery
+            ->when($status !== null, fn ($query) => $query->where('account_status', $status))
             ->latest()
+            ->orderByDesc('id')
             ->paginate(12)
-            ->withQueryString();
+            ->appends($filters);
+
+        $directoryQuery = $filters;
+        if ($users->currentPage() > 1) {
+            $directoryQuery['page'] = $users->currentPage();
+        }
 
         $branches = Branch::with('area')->orderBy('name')->get();
 
         return view('admin.users.index', [
-            'pageTitle' => 'User Management',
             'users' => $users,
-            'month' => $month,
+            'filters' => $filters,
+            'directoryQuery' => $directoryQuery,
+            'statusOptions' => User::STATUSES,
+            'statusCounts' => $statusCounts,
             'areas' => Area::orderBy('name')->get(),
             'branches' => $branches,
             'branchHeads' => $this->getBranchHeads($branches),
             'departments' => Department::where('is_active', true)->orderBy('name')->get(),
             'roles' => User::ROLES,
-            'counts' => [
-                'active' => User::where('account_status', User::STATUS_ACTIVE)->count(),
-                'system_admins' => User::where('system_role', User::ROLE_SYSTEM_ADMIN)->count(),
-                'dnd' => User::where('system_role', User::ROLE_DND)->count(),
-                'permits_licenses' => User::where('system_role', User::ROLE_PERMITS_LICENSES)->count(),
-                'bir' => User::where('system_role', User::ROLE_BIR)->count(),
-                'password_change_required' => User::where('must_change_password', true)->count(),
-            ],
         ]);
     }
 
@@ -250,7 +267,7 @@ class UserManagementController extends Controller
                 ?: User::defaultDepartmentForRole($role);
             $areaCode = strtoupper(trim((string) ($data['area_code'] ?? '')));
             $branchCode = strtoupper(trim((string) ($data['primary_branch_code'] ?? '')));
-            $status = strtolower(trim((string) ($data['status'] ?? 'active'))) ?: 'active';
+            $status = strtolower(trim((string) ($data['status'] ?? ''))) ?: User::STATUS_ACTIVE;
 
             if ($name === '' || ! preg_match('/^[a-z0-9][a-z0-9._-]{2,39}$/D', $username)) {
                 $skipped++;
@@ -266,9 +283,9 @@ class UserManagementController extends Controller
                 continue;
             }
 
-            if (! in_array($status, [User::STATUS_ACTIVE, User::STATUS_INACTIVE], true)) {
+            if ($status !== User::STATUS_ACTIVE) {
                 $skipped++;
-                $errors[] = "Row {$rowNumber}: Status must be active or inactive.";
+                $errors[] = "Row {$rowNumber}: New accounts must be active.";
 
                 continue;
             }
@@ -316,7 +333,6 @@ class UserManagementController extends Controller
                     $username,
                     $role,
                     $department,
-                    $status,
                     $area,
                     $branch,
                     $request,
@@ -333,7 +349,7 @@ class UserManagementController extends Controller
                         'branch_id' => $isAllAccess ? null : $primaryBranch?->id,
                         'system_role' => $role,
                         'department' => $department,
-                        'account_status' => $status,
+                        'account_status' => User::STATUS_ACTIVE,
                         'must_change_password' => true,
                         'password_changed_at' => null,
                         'temporary_password_generated_at' => now(),
@@ -368,15 +384,15 @@ class UserManagementController extends Controller
             }
         }
 
-        return redirect()
-            ->route('admin.users.index')
-            ->with('import_result', [
-                'imported' => $imported,
-                'skipped' => $skipped,
-                'errors' => array_slice($errors, 0, 15),
-                'credentials_url' => $credentialsUrl,
-                'credentials_unavailable' => $credentials !== [] && $credentialsUrl === null,
-            ]);
+        $response = $this->directoryRedirect($request)->with('import_result', [
+            'imported' => $imported,
+            'skipped' => $skipped,
+            'errors' => array_slice($errors, 0, 15),
+            'credentials_url' => $credentialsUrl,
+            'credentials_unavailable' => $credentials !== [] && $credentialsUrl === null,
+        ]);
+
+        return $imported > 0 ? $response->with('success', 'Users imported.') : $response;
     }
 
     public function exportCredentials(Request $request): StreamedResponse
@@ -551,11 +567,13 @@ class UserManagementController extends Controller
             return $user;
         }, 3);
 
-        return redirect()->route('admin.users.index')->with('temporary_credentials', [
-            'name' => $user->name,
-            'username' => $user->username,
-            'password' => $temporaryPassword,
-        ]);
+        return $this->directoryRedirect($request)
+            ->with('success', 'User created.')
+            ->with('temporary_credentials', [
+                'name' => $user->name,
+                'username' => $user->username,
+                'password' => $temporaryPassword,
+            ]);
     }
 
     public function update(UpdateSystemUserRequest $request, User $user): RedirectResponse
@@ -563,25 +581,33 @@ class UserManagementController extends Controller
         $data = $request->validated();
         $isAllAccess = $data['system_role'] === User::ROLE_SYSTEM_ADMIN;
 
-        $defaultDepartment = User::defaultDepartmentForRole($data['system_role']);
+        DB::transaction(function () use ($request, $user, $data, $isAllAccess) {
+            $accounts = app(AccountAdministration::class);
+            $user = $accounts->lockForUpdate($request->user(), $user, $data);
+            $oldValues = $accounts->snapshot($user);
 
-        DB::transaction(function () use ($request, $user, $data, $isAllAccess, $defaultDepartment) {
+            // Explicit nulls clear an assignment. Unsubmitted fields keep the latest saved value.
+            $scope = $data + $user->only(['area_id', 'branch_id']);
             $primaryBranch = $isAllAccess ? null : $this->lockBranches(
-                $data['area_id'] ?? null,
-                $data['branch_id'] ?? null,
+                $scope['area_id'],
+                $scope['branch_id'],
                 $data['assigned_branch_ids'] ?? [],
             );
-            $accounts = app(AccountAdministration::class);
-            $user = $accounts->lockForChange($user, $data['system_role'], $data['account_status']);
-            $oldValues = $accounts->snapshot($user);
+            $roleChanged = $user->system_role !== $data['system_role'];
+            $status = $data['account_status'] ?? $user->account_status;
+            $statusChanged = $user->account_status !== $status;
+            $department = $data['department'] ?? null;
+            if (! array_key_exists('department', $data) && ! $roleChanged) {
+                $department = $user->department;
+            }
             $attributes = [
                 'name' => $data['name'],
                 'username' => strtolower($data['username']),
-                'area_id' => $isAllAccess ? null : ($primaryBranch?->area_id ?? $data['area_id'] ?? null),
+                'area_id' => $isAllAccess ? null : ($primaryBranch?->area_id ?? $scope['area_id']),
                 'branch_id' => $primaryBranch?->id,
                 'system_role' => $data['system_role'],
-                'department' => filled($data['department'] ?? null) ? $data['department'] : $defaultDepartment,
-                'account_status' => $data['account_status'],
+                'department' => filled($department) ? $department : User::defaultDepartmentForRole($data['system_role']),
+                'account_status' => $status,
             ];
 
             if (array_key_exists('email', $data) && $data['email'] !== $user->recoveryEmail()) {
@@ -593,16 +619,53 @@ class UserManagementController extends Controller
             if ($user->isDirty('email')) {
                 $user->email_verified_at = null;
             }
-            $user->save();
+            if ($roleChanged || $statusChanged) {
+                $accounts->revokeAccess($user);
+            } else {
+                $user->save();
+            }
 
             if ($isAllAccess || isset($data['assigned_branches_present']) || array_key_exists('assigned_branch_ids', $data)) {
                 $user->assignedBranches()->sync($isAllAccess ? [] : ($data['assigned_branch_ids'] ?? []));
             }
 
-            $accounts->audit($request, $user, 'user_updated', $oldValues, $accounts->snapshot($user));
+            $action = match (true) {
+                $roleChanged && $statusChanged => 'user_access_changed',
+                $roleChanged => 'user_role_changed',
+                $statusChanged => $accounts->statusAction($status),
+                default => 'user_updated',
+            };
+            $accounts->audit($request, $user, $action, $oldValues, $accounts->snapshot($user));
         }, 3);
 
-        return redirect()->route('admin.users.index')->with('success', 'User updated successfully.');
+        return $this->directoryRedirect($request)->with('success', 'User updated.');
+    }
+
+    public function updateStatus(UpdateSystemUserStatusRequest $request, User $user): RedirectResponse
+    {
+        $data = $request->validated();
+        $status = $data['account_status'];
+
+        DB::transaction(function () use ($request, $user, $data, $status) {
+            $accounts = app(AccountAdministration::class);
+            $user = $accounts->lockForUpdate($request->user(), $user, $data);
+            if ($status === $user->account_status) {
+                throw ValidationException::withMessages(['account_status' => 'This account already has the selected status.']);
+            }
+
+            $oldValues = $accounts->snapshot($user);
+            $user->account_status = $status;
+            $accounts->revokeAccess($user);
+            $accounts->audit($request, $user, $accounts->statusAction($status), $oldValues, $accounts->snapshot($user));
+        }, 3);
+
+        $message = match ($status) {
+            User::STATUS_SUSPENDED => 'Account suspended.',
+            User::STATUS_INACTIVE => 'Account deactivated.',
+            User::STATUS_ACTIVE => 'Account reactivated.',
+        };
+
+        return $this->directoryRedirect($request)->with('success', $message);
     }
 
     public function resetPassword(Request $request, User $user): RedirectResponse
@@ -617,56 +680,38 @@ class UserManagementController extends Controller
 
         $temporaryPassword = Str::password(12);
 
-        DB::transaction(function () use ($request, $user, $temporaryPassword) {
-            $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+        $user = DB::transaction(function () use ($request, $user, $temporaryPassword) {
             $accounts = app(AccountAdministration::class);
+            $user = $accounts->lockForUpdate($request->user(), $user);
             $oldValues = $accounts->snapshot($user);
             $user->forceFill([
                 'password' => Hash::make($temporaryPassword),
-                'remember_token' => Str::random(60),
                 'must_change_password' => true,
                 'password_changed_at' => null,
                 'temporary_password_generated_at' => now(),
                 'imported_default_password' => false,
-            ])->save();
+            ]);
 
+            $accounts->revokeAccess($user);
             Password::deleteToken($user);
-            app(UserSessionRevoker::class)->revoke($user);
             $accounts->audit($request, $user, 'user_password_reset', $oldValues, $accounts->snapshot($user));
-        });
 
-        return redirect()->route('admin.users.index')->with('temporary_credentials', [
-            'name' => $user->name,
-            'username' => $user->username,
-            'password' => $temporaryPassword,
-        ]);
+            return $user;
+        }, 3);
+
+        return $this->directoryRedirect($request)
+            ->with('success', 'Password reset.')
+            ->with('temporary_credentials', [
+                'name' => $user->name,
+                'username' => $user->username,
+                'password' => $temporaryPassword,
+            ]);
     }
 
-    public function destroy(Request $request, User $user): RedirectResponse
+    private function directoryRedirect(Request $request): RedirectResponse
     {
-        $this->authorizeAdmin($request);
+        $query = array_intersect_key($request->query(), array_flip(['search', 'month', 'role', 'status', 'page']));
 
-        if ($request->user()->is($user)) {
-            return back()->withErrors([
-                'delete_user' => 'You cannot delete your own account.',
-            ]);
-        }
-
-        $photoPath = DB::transaction(function () use ($request, $user) {
-            $accounts = app(AccountAdministration::class);
-            $user = $accounts->lockForChange($user, null, null, 'delete_user');
-            $accounts->audit($request, $user, 'user_deleted', $accounts->snapshot($user), null);
-            Password::deleteToken($user);
-            $user->assignedBranches()->detach();
-            $user->delete();
-
-            return $user->profile_photo_path;
-        });
-
-        if ($photoPath) {
-            Storage::disk('public')->delete($photoPath);
-        }
-
-        return redirect()->route('admin.users.index')->with('success', 'User deleted successfully.');
+        return redirect()->route('admin.users.index', array_filter($query, 'is_string'));
     }
 }

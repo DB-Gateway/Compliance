@@ -6,13 +6,13 @@
 <x-ui.panel :variant="$sectionPanelVariant ?? 'default'"
     id="section-documents"
     data-dd-section="documents"
-    @focusin.capture="activateUnfinishedSection('documents')" @pointerdown.capture="activateUnfinishedSection('documents')"
+    @focusin.capture="activateUnfinishedSection('documents', $event)" @pointerdown.capture="activateUnfinishedSection('documents', $event)"
                     x-data="{ get sectionLocked() { return this.isSectionLocked('documents') } }"
     :disclosure="$readOnlyDnd ? 'documents' : null"
     :initially-open="$readOnlyDnd"
     class="dd-section-anchor dd-section-panel"
     x-bind:class="sectionPanelClasses('documents')"
-    :title="$readOnlyDnd ? 'Documents' : 'Dealership Application Documents'"
+    :title="$readOnlyDnd ? 'Documents' : 'Dealer Documents'"
     title-id="documents-heading"
 >
     <x-slot:icon>
@@ -54,7 +54,7 @@
                         </x-ui.select>
                         @unless ($readOnlyDnd)
                             <p id="bp-status-help" class="ui-field-hint" :class="{ 'ui-field-error': businessPlanStatusError }" aria-live="polite"
-                               x-text="businessPlanStatusError || businessPlanGuidance"></p>
+                               x-text="businessPlanStatusError || 'Uploading the final Business Plan sets the status to Approved.'"></p>
                         @endunless
                     </div>
 
@@ -67,12 +67,7 @@
                     </div>
                 </div>
 
-                <div
-                    @unless ($readOnlyDnd)
-                        x-show="isBusinessPlanApproved || documents.business_plan.final_plan_file"
-                        x-cloak
-                    @endunless
-                >
+                <div>
                     <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                         replaceable
                         id="bp_final_file_input"
@@ -239,6 +234,17 @@
                 />
             </div>
         </section>
+
+        @unless ($readOnlyDnd)
+            <section class="dd-part dd-part-flat dd-section-anchor" aria-labelledby="part-e-dispatch-heading"
+                id="part-e-dispatch" tabindex="-1">
+                <div class="dd-part-head">
+                    <h3 id="part-e-dispatch-heading" class="dd-part-title">Part E. Dispatch to Distributor</h3>
+                </div>
+
+                @include('dnd.dealer-development.partials.corporate-dispatch')
+            </section>
+        @endunless
     </div>
 
     @unless ($readOnlyDnd)

@@ -38,6 +38,7 @@ class ShellAccessTest extends TestCase
             ->assertSee('<title>DND Compliance Dashboard</title>', false)
             ->assertSee('class="gateway-menu-link is-active" href="'.route('dashboard').'"', false)
             ->assertSeeInOrder(['<span>Dashboard</span>', '<span>Dealer Development</span>', '<span>My Profile</span>', '<span>Log Out</span>'], false)
+            ->assertDontSee('<span>Areas &amp; Branches</span>', false)
             ->assertDontSee('<span>Notifications</span>', false)
             ->assertSee('id="gw-notification-trigger"', false)
             ->assertDontSee('class="ui-page-header"', false)
@@ -45,6 +46,28 @@ class ShellAccessTest extends TestCase
             ->assertDontSee('<span>Documents</span>', false)
             ->assertDontSee([route('dnd.dealer-development.create'), 'Create New Dealer', 'Resume Draft', 'View Dealer Entries'])
             ->assertDontSee(['Compliance Hub', 'Dealer Network', 'User Management']);
+    }
+
+    public function test_shared_dealer_feedback_uses_a_toast_only_for_system_admin(): void
+    {
+        $url = route('dnd.dealer-development.index');
+        $flash = ['dealer_development_status' => 'Dealer changes saved.'];
+
+        $this->actingAs(User::factory()->admin()->create())->withSession($flash)->get($url)
+            ->assertOk()->assertSee('data-ui-toast', false)->assertSee($flash['dealer_development_status'])
+            ->assertDontSee('class="ui-alert ui-alert-success"', false);
+
+        $this->actingAs(User::factory()->dnd()->create())->withSession($flash)->get($url)
+            ->assertOk()->assertSee('class="ui-alert ui-alert-success"', false)->assertSee($flash['dealer_development_status']);
+    }
+
+    public function test_admin_uses_a_toast_for_reset_feedback(): void
+    {
+        $this->actingAs(User::factory()->admin()->create())
+            ->withSession(['database_reset_error' => 'The reset could not be completed.'])
+            ->get(route('admin.dashboard'))
+            ->assertOk()->assertSee('data-ui-toast', false)->assertSee('The reset could not be completed.')
+            ->assertDontSee('class="ui-alert ui-alert-error"', false);
     }
 
     public function test_admin_dashboard_shows_live_account_status_and_recent_audit_activity(): void
@@ -67,6 +90,7 @@ class ShellAccessTest extends TestCase
             ->assertSee('<title>System Admin Dashboard</title>', false)
             ->assertSee('class="gateway-menu-link is-active" href="'.route('admin.dashboard').'"', false)
             ->assertSeeInOrder(['<span>Dashboard</span>', '<span>Notifications</span>', '<span>My Profile</span>', '<span>Log Out</span>'], false)
+            ->assertSee('<span>Areas &amp; Branches</span>', false)
             ->assertDontSee(['href="'.route('permits-licenses.dashboard').'"', 'href="'.route('bir.supporting-documents.index').'"'], false)
             ->assertSee('Recent Audit Activity')->assertSee('Suspended the test account.')
             ->assertSee(route('admin.users.index'))->assertSee(route('admin.roles.index'))

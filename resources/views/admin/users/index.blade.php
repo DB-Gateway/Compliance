@@ -1,4 +1,4 @@
-<x-app-layout :page-title="$pageTitle">
+<x-app-layout page-title="Users">
     @php
         $createErrors = $errors->getBag('createUser');
         $importErrors = $errors->getBag('importUsers');
@@ -32,19 +32,15 @@
         }
     </style>
 
-    <x-ui.page-header eyebrow="ADMINISTRATION" title="User Management">
+    <x-ui.page-header title="Users">
         <x-slot:actions>
-            <x-ui.button :href="route('admin.users.import-template')" variant="secondary">
-                <x-slot:icon><x-icons.download /></x-slot:icon>
-                Download Template
-            </x-ui.button>
-            <x-ui.import-button id="openImportUsers" size="md" data-dialog-open="importUsersModal"
-                aria-haspopup="dialog" aria-controls="importUsersModal">
-                Import Users
-            </x-ui.import-button>
             <x-ui.export-button :href="route('admin.users.export-credentials')" size="md">
                 Export Users
             </x-ui.export-button>
+            <x-ui.import-button id="openImportUsers" size="md" data-dialog-open="importUsersModal"
+                aria-haspopup="dialog" aria-controls="importUsersModal">
+                Import CSV
+            </x-ui.import-button>
             <x-ui.button id="openCreateUser" type="button" data-dialog-open="createUserModal"
                 aria-haspopup="dialog" aria-controls="createUserModal">
                 <x-slot:icon><x-icons.plus /></x-slot:icon>
@@ -53,28 +49,30 @@
         </x-slot:actions>
     </x-ui.page-header>
 
+    @include('admin.users.section-nav', ['active' => 'users'])
+
+    @if (session('success'))
+        <x-ui.toast id="users-success-toast" :title="session('success')" />
+    @endif
+
     <div class="mt-4 grid gap-4">
         @if (session('temporary_credentials'))
-            <x-ui.alert title="Temporary Credentials Generated">
+            <x-ui.panel title="Temporary Credentials Generated">
                 <dl class="my-2 grid gap-1">
                     <div><dt class="inline font-semibold">Name</dt> <dd class="inline">{{ session('temporary_credentials.name') }}</dd></div>
                     <div><dt class="inline font-semibold">Username</dt> <dd class="inline">{{ session('temporary_credentials.username') }}</dd></div>
                     <div><dt class="inline font-semibold">Temporary Password</dt> <dd class="inline font-mono">{{ session('temporary_credentials.password') }}</dd></div>
                 </dl>
-                <p>Share the password securely. The user must change it at first sign-in.</p>
-            </x-ui.alert>
-        @endif
-
-        @if (session('success'))
-            <x-ui.alert variant="success">{{ session('success') }}</x-ui.alert>
+                <p>Share the password securely. The user must change it at their next sign-in.</p>
+            </x-ui.panel>
         @endif
 
         @if ($importResult)
-            <x-ui.alert :variant="($importResult['credentials_unavailable'] ?? false) || $importResult['skipped'] ? 'warning' : 'success'"
-                title="Import Complete">
+            <x-ui.alert :variant="($importResult['credentials_unavailable'] ?? false) || $importResult['skipped'] ? 'warning' : 'info'"
+                title="Import Results" :toast-duration="0">
                 <p>{{ $importResult['imported'] }} created · {{ $importResult['skipped'] }} skipped</p>
                 @if (! empty($importResult['errors']))
-                    <ul class="ui-alert-list">
+                    <ul class="mt-1 list-disc pl-4">
                         @foreach ($importResult['errors'] as $importError)
                             <li>{{ $importError }}</li>
                         @endforeach
@@ -97,31 +95,38 @@
             <x-ui.alert variant="error" title="Action Could Not Be Completed" :messages="$pageErrors->all()" />
         @endif
 
-        <dl class="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
-            @foreach ([
-                'active' => 'Active Users',
-                'system_admins' => 'System Administrators',
-                'dnd' => 'DND Accounts',
-                'permits_licenses' => 'Permits & Licenses',
-                'bir' => 'BIR Team',
-                'password_change_required' => 'Pending Password Change',
-            ] as $key => $label)
-                <div class="rounded-xl border border-[var(--ui-border)] bg-white px-4 py-3">
-                    <dt class="text-xs font-semibold text-[var(--ui-ink-muted)]">{{ $label }}</dt>
-                    <dd class="mt-1 text-2xl font-bold text-[var(--ui-ink-strong)]">{{ $counts[$key] }}</dd>
-                </div>
+        @php
+            $statusScope = array_diff_key($filters, ['status' => true]);
+            $statusStyles = [
+                'active' => ['circle-check', 'success'],
+                'suspended' => ['clock', 'warning'],
+                'inactive' => ['circle-minus', 'neutral'],
+            ];
+        @endphp
+        <x-ui.dashboard-cards aria-label="Account status summary" data-filter-region="users-status-summary">
+            <x-ui.dashboard-card title="All users" icon="users" tone="info" :value="number_format($statusCounts->sum())"
+                :href="route('admin.users.index', $statusScope)" :active="! isset($filters['status'])" small />
+            @foreach ($statusOptions as $status => $label)
+                <x-ui.dashboard-card :title="$label" :icon="$statusStyles[$status][0]" :tone="$statusStyles[$status][1]"
+                    :value="number_format($statusCounts->get($status, 0))"
+                    :href="route('admin.users.index', $statusScope + ['status' => $status])"
+                    :active="($filters['status'] ?? null) === $status" small />
             @endforeach
-        </dl>
+        </x-ui.dashboard-cards>
 
-        <x-ui.table caption="User accounts" data-filter-region="results">
+        <x-ui.table caption="User accounts" data-filter-region="users-results">
             <x-slot:toolbar>
                 <x-ui.filter-toolbar :action="route('admin.users.index')" :reset-url="route('admin.users.index')"
-                    aria-label="Filter user accounts">
-                    <x-ui.filter-search id="user-search" label="Search Users" :value="request('search')"
-                        placeholder="Search by name, username, or role" />
-                    <x-ui.field label="Account Creation Month" for="user-month">
-                        <x-ui.input id="user-month" name="month" type="month" :value="$month" />
+                    submit-label="Apply filters" aria-label="Filter user accounts">
+                    <x-ui.filter-search id="user-search" label="Search" :value="$filters['search'] ?? null"
+                        placeholder="Name, username, department or role" />
+                    <x-ui.field label="Creation Month" for="user-month" class="min-w-0 flex-[1_1_9.5rem] lg:flex-[1_1_0%]">
+                        <x-ui.input id="user-month" name="month" type="month" :value="$filters['month'] ?? null" />
                     </x-ui.field>
+                    <x-ui.filter-select id="user-role" name="role" label="Role" all-label="All roles"
+                        :options="$roles" :value="$filters['role'] ?? null" />
+                    <x-ui.filter-select id="user-status" name="status" label="Status" all-label="All statuses"
+                        :options="$statusOptions" :value="$filters['status'] ?? null" />
                 </x-ui.filter-toolbar>
             </x-slot:toolbar>
 
@@ -144,24 +149,22 @@
                             <span aria-hidden="true" class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--ui-navy-700)] font-bold text-white">
                                 {{ Str::upper(Str::substr($user->name, 0, 1)) }}
                             </span>
-                            <span class="min-w-0 break-words">
+                            <span class="min-w-0 [overflow-wrap:anywhere]">
                                 <span class="block font-semibold">{{ $user->name }}</span>
                                 <span class="text-xs text-[var(--ui-ink-muted)]">{{ $user->username }}</span>
                             </span>
                         </div>
                     </td>
                     <td data-label="Role">
-                        <div class="min-w-0">
-                            <x-ui.badge :variant="$user->isSystemAdministrator() ? 'brand' : ($user->isPermitsLicenses() ? 'resolved' : 'info')">
-                                {{ $user->role_display_name }}
-                            </x-ui.badge>
+                        <div class="min-w-0 [overflow-wrap:anywhere]">
+                            <span class="font-semibold">{{ $user->role_display_name }}</span>
                             @if ($user->department)
                                 <span class="mt-1 block text-xs text-[var(--ui-ink-muted)]">{{ $user->department }}</span>
                             @endif
                         </div>
                     </td>
-                    <td data-label="Area">{{ $user->isSystemAdministrator() ? 'All Areas' : ($user->area?->name ?? 'All Areas') }}</td>
-                    <td data-label="Primary Branch">{{ $user->isSystemAdministrator() ? 'All Branches' : ($user->branch?->name ?? 'Not set') }}</td>
+                    <td data-label="Area"><span class="min-w-0 [overflow-wrap:anywhere]">{{ $user->isSystemAdministrator() ? 'All Areas' : ($user->area?->name ?? 'All Areas') }}</span></td>
+                    <td data-label="Primary Branch"><span class="min-w-0 [overflow-wrap:anywhere]">{{ $user->isSystemAdministrator() ? 'All Branches' : ($user->branch?->name ?? 'Not set') }}</span></td>
                     <td data-label="Status">
                         <x-ui.badge :variant="$user->account_status === 'suspended' ? 'danger' : $user->account_status">
                             {{ ucfirst($user->account_status) }}
@@ -177,42 +180,36 @@
                         @endif
                     </td>
                     <td data-label="Actions">
-                        <div class="flex flex-wrap items-center gap-1.5">
-                            <x-ui.button :href="route('admin.users.show', $user)" variant="secondary" size="sm" icon-only
+                        <div class="flex min-w-0 flex-wrap items-center gap-1.5 max-sm:justify-end">
+                            <x-ui.button :href="route('admin.users.show', ['user' => $user] + $directoryQuery)" variant="secondary" size="sm" icon-only
                                 aria-label="View {{ $user->name }}" title="View User">
                                 <x-slot:icon><x-icons.eye /></x-slot:icon>
                             </x-ui.button>
-                            <x-ui.button :href="route('admin.users.edit', $user)" variant="secondary" size="sm" icon-only
+                            <x-ui.button :href="route('admin.users.edit', ['user' => $user] + $directoryQuery)" variant="secondary" size="sm" icon-only
                                 aria-label="Edit {{ $user->name }}" title="Edit User">
                                 <x-slot:icon><x-icons.pencil /></x-slot:icon>
                             </x-ui.button>
 
-                            @unless ($user->is(auth()->user()))
-                                <form method="POST" action="{{ route('admin.users.reset-password', $user) }}"
-                                    data-confirm-message="Generate a new temporary password for {{ $user->name }}?"
-                                    onsubmit="return confirm(this.dataset.confirmMessage)">
-                                    @csrf
-                                    <x-ui.button variant="secondary" size="sm" icon-only
-                                        aria-label="Reset password for {{ $user->name }}" title="Reset Password">
-                                        <x-slot:icon><x-icons.lock-keyhole /></x-slot:icon>
-                                    </x-ui.button>
-                                </form>
-                                <form method="POST" action="{{ route('admin.users.destroy', $user) }}"
-                                    data-confirm-message="Delete {{ $user->name }}? This action cannot be undone."
-                                    onsubmit="return confirm(this.dataset.confirmMessage)">
-                                    @csrf
-                                    @method('DELETE')
-                                    <x-ui.button variant="soft-danger" size="sm" title="Delete User"
-                                        aria-label="Delete {{ $user->name }}">Delete</x-ui.button>
-                                </form>
-                            @endunless
+                            @include('admin.users.account-action-buttons', ['target' => $user, 'compact' => true])
                         </div>
                     </td>
                 </tr>
             @endforeach
 
             @if ($users->isEmpty())
-                <x-slot:empty>No users found.</x-slot:empty>
+                <x-slot:empty>
+                    <div class="grid justify-items-center gap-3">
+                        @if ($filters || $users->total())
+                            <p>{{ $users->total() ? 'No users on this page.' : 'No users match these filters.' }}</p>
+                            <x-ui.button :href="route('admin.users.index')" variant="secondary">Clear filters</x-ui.button>
+                        @else
+                            <p>No user accounts yet.</p>
+                            <x-ui.button type="button" data-dialog-open="createUserModal" aria-haspopup="dialog" aria-controls="createUserModal">
+                                Create User
+                            </x-ui.button>
+                        @endif
+                    </div>
+                </x-slot:empty>
             @endif
 
             @if ($users->hasPages())
@@ -221,13 +218,14 @@
         </x-ui.table>
     </div>
 
-    <x-ui.dialog id="createUserModal" title="Create New User" :open="$createErrors->any()" class="user-drawer">
-        <form method="POST" action="{{ route('admin.users.store') }}" data-user-form>
+    <x-ui.dialog id="createUserModal" title="Create User" :open="$createErrors->any()" class="user-drawer">
+        <form method="POST" action="{{ route('admin.users.store', $directoryQuery) }}" data-user-form data-user-directory-action
+            data-user-pending="Creating user…">
             @csrf
 
             @if ($createErrors->any())
                 <x-ui.alert variant="error" title="Please correct the following" :messages="$createErrors->all()"
-                    class="mb-4" tabindex="-1" autofocus />
+                    class="mb-4" tabindex="-1" data-validation-summary />
             @endif
 
             @include('admin.users.form-fields', ['errorBag' => 'createUser', 'autofocusName' => ! $createErrors->any()])
@@ -236,15 +234,20 @@
 
             <div class="mt-5 flex flex-wrap justify-end gap-2">
                 <x-ui.button type="button" variant="secondary" data-dialog-close>Cancel</x-ui.button>
-                <x-ui.button>Create User &amp; Generate Password</x-ui.button>
+                <x-ui.button>Create User</x-ui.button>
             </div>
         </form>
     </x-ui.dialog>
 
-    <x-ui.dialog id="importUsersModal" title="Import Users" :open="$importErrors->any()" class="user-drawer user-drawer-import">
-        <form method="POST" action="{{ route('admin.users.import') }}" enctype="multipart/form-data">
+    <x-ui.dialog id="importUsersModal" title="Import CSV" :open="$importErrors->any()" class="user-drawer user-drawer-import">
+        <form method="POST" action="{{ route('admin.users.import', $directoryQuery) }}" enctype="multipart/form-data"
+            data-user-directory-action data-user-pending="Importing users…">
             @csrf
 
+            <x-ui.button :href="route('admin.users.import-template')" variant="secondary" size="sm" class="mb-4">
+                <x-slot:icon><x-icons.download /></x-slot:icon>
+                Download Template
+            </x-ui.button>
             <x-ui.field label="CSV Import File" for="import_file" error-bag="importUsers" required
                 hint="Use the downloaded CSV template. Each account gets a unique temporary password.">
                 <x-ui.file-input name="import_file" error-bag="importUsers" accept=".csv,.txt" required autofocus
@@ -253,19 +256,10 @@
 
             <div class="mt-5 flex flex-wrap justify-end gap-2">
                 <x-ui.button type="button" variant="secondary" data-dialog-close>Cancel</x-ui.button>
-                <x-ui.button>Import Users</x-ui.button>
+                <x-ui.button>Import CSV</x-ui.button>
             </div>
         </form>
     </x-ui.dialog>
 
-    <script>
-        for (const [drawer, opener] of [
-            ['createUserModal', 'openCreateUser'],
-            ['importUsersModal', 'openImportUsers'],
-        ]) {
-            document.getElementById(drawer).addEventListener('close', () => {
-                document.getElementById(opener)?.focus();
-            });
-        }
-    </script>
+    @include('admin.users.account-action-dialog')
 </x-app-layout>

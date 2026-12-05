@@ -42,10 +42,11 @@ class LeaseEscalationForecastTest extends TestCase
                 'Remaining Period',
                 'Rent Escalation Forecast',
                 'Hide Table',
-                'Period',
-                'Monthly Rent (PHP)',
-                'Annual Total (PHP)',
-                'Status',
+                '>Year</th>',
+                '>Months</th>',
+                '>Lease per month</th>',
+                '>Escalation rate</th>',
+                '>Total Lease</th>',
                 'View Terms',
                 'id="leaseDecisionDialog"',
                 'New lease duration',
@@ -99,18 +100,18 @@ class LeaseEscalationForecastTest extends TestCase
             ->postJson(route('dnd.dealer-development.store'), $identity + [
                 'section' => 'lease-details',
                 'submit_action' => 'continue',
-                'lease' => $baseLease + ['escalation_start_date' => '2026-03-01'],
+                'lease' => $baseLease + ['escalation_start_date' => '2026-03-15'],
             ])
             ->assertOk();
 
         $this->assertDatabaseHas('site_leases', [
-            'escalation_start_date' => '2026-03-01 00:00:00',
+            'escalation_start_date' => '2026-03-15 00:00:00',
         ]);
 
         $this->actingAs($dnd)
             ->get($saved->json('edit_url'))
             ->assertOk()
-            ->assertSee('value="2026-03-01"', false)
-            ->assertViewHas('formState', fn ($state) => ($state['lease']['escalation_start_date'] ?? null) === '2026-03-01');
+            ->assertSee('value="2026-03-15"', false)
+            ->assertViewHas('formState', fn ($state) => ($state['lease']['escalation_start_date'] ?? null) === '2026-03-15');
     }
 }

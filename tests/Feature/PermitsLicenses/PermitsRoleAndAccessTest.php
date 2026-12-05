@@ -46,7 +46,8 @@ class PermitsRoleAndAccessTest extends TestCase
             ->assertSee('<span>Documents</span>', false)
             ->assertDontSee('Dealer Development');
 
-        $this->actingAs($permitsUser)->get(route('permits-licenses.dealer-compliance.index'))->assertOk();
+        $this->actingAs($permitsUser)->get(route('permits-licenses.dealer-compliance.index'))
+            ->assertRedirect(route('permits-licenses.dashboard'));
         $this->actingAs($permitsUser)->get(route('permits-licenses.corporate-documents.index'))->assertOk();
 
         // Denied /admin/* and /dnd/*
@@ -94,7 +95,8 @@ class PermitsRoleAndAccessTest extends TestCase
             ->assertOk()
             ->assertSee('Permits &amp; Licenses', false);
 
-        $this->actingAs($admin)->get(route('permits-licenses.dealer-compliance.index'))->assertOk();
+        $this->actingAs($admin)->get(route('permits-licenses.dealer-compliance.index'))
+            ->assertRedirect(route('permits-licenses.dashboard'));
         $this->actingAs($admin)->get(route('permits-licenses.corporate-documents.index'))->assertOk();
     }
 

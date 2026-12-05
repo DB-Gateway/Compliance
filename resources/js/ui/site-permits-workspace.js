@@ -128,12 +128,14 @@ export function registerSitePermitsWorkspace(Alpine) {
                 }
                 this.activeLifecycleStep = sectionId;
 
-                const serverError = updated.querySelector('#section-' + sectionId + ' .ui-alert-error');
-                const serverWarning = updated.querySelector('.pl-permit-page > .ui-alert-warning');
-                const serverSuccess = updated.querySelector('.pl-permit-page > .ui-alert-success');
+                const serverError = nextSection.querySelector('.ui-alert-error, [data-toast-variant="error"]');
+                const serverWarning = updated.querySelector('.pl-permit-page > .ui-alert-warning, .pl-permit-page > [data-toast-variant="warning"] [data-toast-content]');
+                const serverSuccess = updated.querySelector('.pl-permit-page > .ui-alert-success, .pl-permit-page > [data-toast-variant="success"] [data-toast-content]');
 
                 if (serverError) {
-                    this.showToast('Action required', 'Please fix the highlighted fields in this section.', 'warning');
+                    if (!serverError.hasAttribute('data-ui-toast')) {
+                        this.showToast('Action required', 'Please fix the highlighted fields in this section.', 'warning');
+                    }
                 } else if (serverWarning) {
                     this.showToast('Saved with notice', serverWarning.textContent.trim(), 'warning');
                 } else if (justUnlocked) {

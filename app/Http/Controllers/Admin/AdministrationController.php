@@ -11,10 +11,13 @@ use App\Services\ListFilters;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
@@ -42,19 +45,29 @@ class AdministrationController extends Controller
         $configuredRoles = (array) config('compliance.roles', []);
         $roles = [];
 
-        foreach ($configuredRoles as $key => $meta) {
+        foreach (User::ROLES as $key => $name) {
+            $meta = $configuredRoles[$key] ?? [];
+            $workspaces = $meta['workspaces'] ?? [];
+            $permissions = $meta['permissions'] ?? [];
+
+            foreach ($meta['features'] ?? [] as $feature => $access) {
+                if (config("compliance.features.{$feature}", false)) {
+                    array_push($workspaces, ...($access['workspaces'] ?? []));
+                    array_push($permissions, ...($access['permissions'] ?? []));
+                }
+            }
+
             $roles[] = [
                 'key' => $key,
-                'name' => $meta['name'] ?? (User::ROLES[$key] ?? ucwords(str_replace('_', ' ', $key))),
-                'scope' => $meta['scope'] ?? '',
-                'permissions' => $meta['permissions'] ?? [],
+                'name' => $name,
+                'workspaces' => $workspaces,
+                'permissions' => $permissions,
+                'user_count' => (int) ($counts[$key] ?? 0),
             ];
         }
 
         return view('admin.roles.index', [
-            'pageTitle' => 'Role Management',
             'roles' => $roles,
-            'counts' => $counts,
         ]);
     }
 
@@ -192,7 +205,7 @@ class AdministrationController extends Controller
                 'IP Address',
                 'Client',
                 'Changes',
-            ]);
+            ], escape: '');
 
             foreach ($rows as $log) {
                 $presented = $this->presentAuditEvent($log, $timezone);
@@ -213,7 +226,7 @@ class AdministrationController extends Controller
                     $presented['ip_address'] ?: '—',
                     $presented['user_agent_summary'] ?: '—',
                     $changeSummary !== '' ? $changeSummary : '—',
-                ]));
+                ]), escape: '');
             }
 
             fclose($handle);
@@ -443,9 +456,23 @@ class AdministrationController extends Controller
     {
         $this->authorizeAdmin($request);
         $request->session()->forget('verified_reset');
+        $options = array_keys(DatabaseResetService::OPTIONS);
+        $validator = Validator::make($request->only('categories'), [
+            'categories' => ['required', 'array', 'list', 'max:'.count($options)],
+            'categories.*' => ['bail', 'required', 'string', 'distinct', Rule::in($options)],
+        ], [
+            'categories.required' => 'Select at least one type of data to reset.',
+            'categories.*' => 'Choose from the listed reset options.',
+        ]);
+        $selection = array_values(array_intersect($options, array_filter((array) $request->input('categories'), 'is_string')));
+        if ($validator->fails()) {
+            return to_route('admin.dashboard')->withErrors($validator)->withInput(['categories' => $selection]);
+        }
+
         $password = $request->input('password');
         if (! is_string($password) || ! Hash::check($password, $request->user()->password)) {
-            return to_route('admin.dashboard')->withErrors(['reset_password' => 'Enter your current administrator password.']);
+            return to_route('admin.dashboard')->withErrors(['reset_password' => 'Enter your current administrator password.'])
+                ->withInput(['categories' => $selection]);
         }
 
         $token = bin2hex(random_bytes(32));
@@ -453,6 +480,7 @@ class AdministrationController extends Controller
             'user' => $request->user()->id,
             'token' => $token,
             'expires' => now()->addMinutes(5)->timestamp,
+            'categories' => $selection,
         ]);
 
         return to_route('admin.dashboard')->with('reset_confirmation', $token);
@@ -464,25 +492,31 @@ class AdministrationController extends Controller
         $currentUser = $request->user();
         $verified = $request->session()->pull('verified_reset');
         $confirmation = $request->input('confirmation');
-        if (! $verified || $verified['user'] !== $currentUser->id || $verified['expires'] <= now()->timestamp
+        if (empty($verified['categories']) || $verified['user'] !== $currentUser->id || $verified['expires'] <= now()->timestamp
             || ! is_string($confirmation) || ! hash_equals($verified['token'], $confirmation)) {
-            return to_route('admin.dashboard')->withErrors(['reset_password' => 'Verify your password before confirming the reset.']);
+            return to_route('admin.dashboard')->withErrors(['reset_password' => 'Verify your password again to review the reset.'])
+                ->withInput(['categories' => $verified['categories'] ?? []]);
         }
 
         try {
-            $pendingCleanup = $reset->reset($currentUser, $request->ip(), $request->userAgent());
+            $result = $reset->reset($currentUser, $verified['categories'], $request->ip(), $request->userAgent());
         } catch (Throwable $exception) {
             Log::error('Database reset outcome could not be confirmed.', ['exception_type' => $exception::class]);
 
             return redirect()->route('admin.dashboard')->with('database_reset_error', 'The reset could not be confirmed. Check the audit trail and application log before retrying.');
         }
 
-        $request->session()->regenerate();
-
-        if ($pendingCleanup !== null) {
-            return redirect()->route('admin.dashboard')->with('database_reset_warning', 'File cleanup is pending for reset '.$pendingCleanup.'. Use Reset Data again to retry the cleanup.');
+        if (! $result['applied']) {
+            return to_route('admin.dashboard')->with('database_reset_warning', 'The new reset is blocked by incomplete file cleanup from an earlier reset. Check the application log before retrying. Cleanup reference '.$result['pending_cleanup'].'.');
         }
 
-        return redirect()->route('admin.dashboard')->with('success', 'Operational records and uploads were cleared. Company folders, document-type folders, accounts, and audit history were preserved.');
+        $request->session()->regenerate();
+        if ($result['pending_cleanup'] !== null) {
+            return to_route('admin.dashboard')->with('database_reset_warning', 'The reset was recorded. File cleanup is pending and will retry before the next reset. Cleanup reference '.$result['pending_cleanup'].'.');
+        }
+
+        $labels = array_column(array_intersect_key(DatabaseResetService::OPTIONS, array_flip($verified['categories'])), 'label');
+
+        return to_route('admin.dashboard')->with('success', 'Reset complete for '.Arr::join($labels, ', ', ' and ').'.');
     }
 }

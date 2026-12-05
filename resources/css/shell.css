@@ -581,6 +581,85 @@ button.gateway-menu-link {
 }
 
 /* System Admin Reset Database Modal */
+.database-reset-legend,
+.database-reset-option-label {
+    color: var(--ui-ink-strong);
+    font-size: var(--ui-type-control);
+    font-weight: 700;
+}
+
+.database-reset-legend { margin-bottom: 8px; }
+
+.database-reset-options,
+.database-reset-review {
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+}
+
+.database-reset-option,
+.database-reset-review li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+}
+
+.database-reset-option { cursor: pointer; }
+.database-reset-option:first-child { border-radius: var(--ui-radius-md) var(--ui-radius-md) 0 0; }
+.database-reset-option:last-child { border-radius: 0 0 var(--ui-radius-md) var(--ui-radius-md); }
+.database-reset-option:hover { background: var(--ui-surface-subtle); }
+.database-reset-option:has(:checked) { background: var(--ui-cobalt-soft); }
+
+.database-reset-option + .database-reset-option,
+.database-reset-review li + li { border-top: 1px solid var(--ui-divider); }
+
+.database-reset-option input {
+    margin-top: 3px;
+    flex-shrink: 0;
+    border-color: var(--ui-ink-subtle);
+    border-radius: 3px;
+    color: var(--ui-cobalt-700);
+}
+
+.database-reset-option input:focus-visible {
+    outline: 2px solid var(--ui-focus-outline);
+    outline-offset: 2px;
+}
+
+.database-reset-check {
+    width: 16px;
+    height: 16px;
+    margin-top: 3px;
+    color: var(--ui-ink-muted);
+}
+
+.database-reset-detail {
+    display: block;
+    color: var(--ui-ink-muted);
+}
+
+.database-reset-count {
+    margin-right: auto;
+    color: var(--ui-ink-muted);
+    font-size: var(--ui-type-body);
+}
+
+.database-reset-dialog .ui-dialog-body { overscroll-behavior: contain; }
+.database-reset-dialog .ui-dialog-footer { padding-inline: 16px; }
+
+@media (max-width: 410px) {
+    .database-reset-dialog .ui-dialog-footer { gap: 8px; }
+    .database-reset-dialog .ui-dialog-body,
+    .database-reset-dialog .ui-dialog-header { padding-inline: 16px; }
+
+    #confirm-reset .ui-dialog-footer {
+        display: grid;
+        grid-template-columns: 1fr auto;
+    }
+
+    #confirm-reset button[form] { grid-column: 1 / -1; }
+}
+
 .gw-modal-backdrop {
     position: fixed;
     inset: 0;
@@ -950,6 +1029,19 @@ button.gateway-menu-link {
 .gw-notification-empty { margin: 0; padding: 28px 18px; text-align: center; color: #64748b; font-size: 13px; }
 .gw-notification-footer { display: block; padding: 13px; text-align: center; color: #174870; font-size: 12px; font-weight: 700; text-decoration: none; }
 .gw-notification-toast { position: fixed; z-index: 300; top: 78px; right: 20px; max-width: min(340px, calc(100vw - 32px)); padding: 13px 16px; border-left: 4px solid #c52639; border-radius: 8px; background: #fff; color: #17283e; box-shadow: 0 10px 30px rgba(0, 15, 32, .22); font-size: 13px; }
+.gw-notification-toast[data-ui-toast] {
+    top: calc(78px + var(--toast-offset, 0px));
+    max-height: min(55dvh, 26rem);
+    overflow: auto;
+}
+dialog .gw-notification-toast[data-ui-toast] {
+    position: sticky;
+    top: 0;
+    right: auto;
+    margin: 0 0 0.75rem auto;
+    max-width: 100%;
+    width: fit-content;
+}
 @media (max-width: 640px) { .gw-notification-panel { position: fixed; top: 64px; right: 12px; } .gw-notification-toast { right: 12px; } }
 
 .dashboard-empty {

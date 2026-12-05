@@ -4,7 +4,8 @@
 
     @if ($branches->isNotEmpty())
         <x-ui.select id="assigned_branch_ids" name="assigned_branch_ids[]" multiple size="5"
-            aria-label="Additional Branches" :invalid="filled($assignmentError)" class="mt-2">
+            aria-label="Additional Branches" :aria-describedby="$assignmentError ? 'additional-branch-hint additional-branch-error' : 'additional-branch-hint'"
+            :invalid="filled($assignmentError)" class="mt-2">
             @foreach ($branches as $branch)
                 <option value="{{ $branch->id }}" @selected(in_array((string) $branch->id, $selectedBranchIds, true))>
                     {{ $branch->name }}{{ $branch->area ? ' — '.$branch->area->name : '' }}{{ $branch->is_active ? '' : ' (Inactive)' }}

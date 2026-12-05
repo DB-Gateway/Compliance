@@ -230,7 +230,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         Storage::fake('local');
         $officer = User::factory()->dnd()->create();
         $company = Company::create(['legal_name' => 'Dealer Company', 'legal_address' => 'Manila']);
-        $entry = $this->createEntry($officer, $company, 'DND Dealer');
+        $entry = $this->createRequestReadyEntry($officer, $company, 'DND Dealer');
         $permits = User::factory()->permitsLicenses()->create();
         $url = route('permits-licenses.sites.show', ['site' => $entry->site_id, 'tab' => 'supporting-documents']).'#supporting-other-docs-upload';
         $feed = route('notifications.count');
@@ -281,8 +281,8 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $otherBir = User::factory()->bir()->create();
         $inactiveBir = User::factory()->bir()->inactive()->create();
         $company = Company::create(['legal_name' => 'Dealer Company', 'legal_address' => 'Manila']);
-        $entry = $this->createEntry($dnd, $company, 'Gateway Manila');
-        $otherEntry = $this->createEntry($dnd, $company, 'Gateway Makati');
+        $entry = $this->createRequestReadyEntry($dnd, $company, 'Gateway Manila');
+        $otherEntry = $this->createRequestReadyEntry($dnd, $company, 'Gateway Makati');
         $uploadUrl = route('bir.supporting-documents.show', $entry).'#supporting-other-docs-upload';
         $feed = route('notifications.count');
 
@@ -328,7 +328,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $dnd = User::factory()->dnd()->create();
         $bir = User::factory()->bir()->create();
         $company = Company::create(['legal_name' => 'Dealer Company', 'legal_address' => 'Manila']);
-        $entry = $this->createEntry($dnd, $company, 'Gateway Manila');
+        $entry = $this->createRequestReadyEntry($dnd, $company, 'Gateway Manila');
         $feed = route('notifications.count');
 
         $this->actingAs($bir)->post(route('bir.supporting-documents.store', $entry), [
@@ -350,6 +350,62 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->getJson($feed)->assertJsonPath('unread', 1);
         config(['compliance.features.dnd_document_notifications' => false]);
         $this->getJson($feed)->assertJsonCount(0, 'notifications');
+    }
+
+    public function test_requests_require_an_approved_business_plan_and_its_uploaded_file(): void
+    {
+        Storage::fake('local');
+        $dnd = User::factory()->dnd()->create();
+        $bir = User::factory()->bir()->create();
+        $permits = User::factory()->permitsLicenses()->create();
+        $company = Company::create(['legal_name' => 'Business Plan Gate', 'legal_address' => 'Manila']);
+        $entry = $this->createEntry($dnd, $company, 'Gateway Manila');
+        $feed = route('notifications.count');
+        $birShow = route('bir.supporting-documents.show', $entry);
+        $permitsShow = route('permits-licenses.sites.show', $entry->site_id);
+
+        $this->actingAs($bir)->getJson($feed)->assertJsonCount(0, 'notifications');
+        $this->get($birShow)->assertViewHas('lackingSupportingDocKeys', []);
+        $this->actingAs($permits)->getJson($feed)->assertJsonCount(0, 'notifications');
+        $this->get($permitsShow)->assertViewHas('lackingSupportingDocKeys', []);
+
+        $entry->update(['bp_status' => 'approved']);
+        $this->actingAs($bir)->getJson($feed)->assertJsonCount(0, 'notifications');
+        $this->actingAs($permits)->getJson($feed)->assertJsonCount(0, 'notifications');
+
+        $this->saveApprovedBusinessPlan($dnd, $entry);
+        $this->actingAs($bir)->getJson($feed)->assertJsonCount(1, 'notifications');
+        $this->get($birShow)->assertViewHas('lackingSupportingDocKeys', [CorporateDocument::TYPE_FINANCIAL_STATEMENT]);
+        $this->actingAs($permits)->getJson($feed)->assertJsonCount(1, 'notifications');
+        $this->get($permitsShow)->assertViewHas('lackingSupportingDocKeys', array_keys(CorporateDocument::SHARED_TYPES));
+
+        $entry->update(['bp_status' => 'submitted']);
+        $this->actingAs($bir)->getJson($feed)->assertJsonCount(0, 'notifications');
+        $this->actingAs($permits)->getJson($feed)->assertJsonCount(0, 'notifications');
+
+        $entry->update(['bp_status' => 'approved']);
+        Storage::disk('local')->delete($entry->fresh()->bpFile->file_path);
+        $this->actingAs($bir)->getJson($feed)->assertJsonCount(0, 'notifications');
+        $this->actingAs($permits)->getJson($feed)->assertJsonCount(0, 'notifications');
+    }
+
+    private function createRequestReadyEntry(User $owner, Company $company, string $dealer): DealerApplication
+    {
+        $entry = $this->createEntry($owner, $company, $dealer);
+        $this->saveApprovedBusinessPlan($owner, $entry);
+
+        return $entry->refresh();
+    }
+
+    private function saveApprovedBusinessPlan(User $owner, DealerApplication $entry): void
+    {
+        $this->actingAs($owner)->post(route('dnd.dealer-development.update', $entry), [
+            'payload' => json_encode([
+                'submit_action' => 'progress',
+                'section' => 'documents',
+            ], JSON_THROW_ON_ERROR),
+            'files' => ['bp_final_file_input' => $this->pdf('business-plan.pdf')],
+        ], ['Accept' => 'application/json'])->assertOk();
     }
 
     private function createEntry(User $owner, Company $company, string $dealer): DealerApplication

@@ -149,6 +149,7 @@ class SupportingDocumentsController extends Controller
 
         $timezone = config('compliance.sla.timezone', 'Asia/Manila');
         $state = $this->persistence->toFormState($dealerApplication);
+        unset($state['lease']['site_plan_file']);
         $initialFiles = $this->persistence->initialFilesMap(
             $dealerApplication,
             fn (SiteFile $file): string => route('bir.supporting-documents.files.download', [
@@ -182,7 +183,6 @@ class SupportingDocumentsController extends Controller
             && filled($lease['city'] ?? '')
             && filled($lease['region'] ?? '')
             && is_numeric($lease['lot_area'] ?? null) && (float) $lease['lot_area'] > 0
-            && filled($lease['site_plan_file'] ?? '')
             && filled($lease['start_date'] ?? '')
             && filled($lease['end_date'] ?? '')
             && is_numeric($lease['monthly_rent'] ?? null) && (float) $lease['monthly_rent'] > 0;
@@ -242,6 +242,7 @@ class SupportingDocumentsController extends Controller
         $site = $dealerApplication->site;
         $supportingCorporateDocs = $site ? $this->buildSupportingCorporateDocs($site, $timezone) : [];
         $lackingSupportingDocKeys = $site?->company?->is_active
+            && $dealerApplication->canRequestCompanyDocuments()
             ? collect($supportingCorporateDocs)
                 ->where('available', false)
                 ->pluck('key')

@@ -1,41 +1,49 @@
-<div class="dd-part-box dd-dispatch-bar">
+<div @class(['dd-part-box dd-dispatch-bar', 'dd-tinted-question' => ! $readOnlyDnd])>
     <div class="dd-dispatch-label">
-        <strong>Have all corporate documents been dispatched to the Distributor?</strong>
+        <strong id="corporate-dispatch-question">
+            {{ $readOnlyDnd ? 'Have all corporate documents been dispatched to the Distributor?' : 'Have you submitted all requirements to the distributor?' }}
+        </strong>
     </div>
 
-    <div class="dd-dispatch-controls">
-        <label class="dd-radio-label">
+    <div class="dd-dispatch-controls" role="radiogroup" aria-labelledby="corporate-dispatch-question">
+        <label class="{{ $readOnlyDnd ? 'dd-radio-label' : 'dd-choice-pill is-yes' }}"
+            @unless ($readOnlyDnd) :class="{ 'is-selected': documents.other_documents.dispatched === 'yes' }" @endunless>
             <input
                 type="radio"
                 name="other_docs_dispatched"
                 value="yes"
+                @unless ($readOnlyDnd) class="dd-choice-input" @endunless
                 @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
                 x-model="documents.other_documents.dispatched"
                 @change="updateStatusDate('other_documents', $event.target.value)"
             >
-            <span>Yes, Transmitted</span>
+            <span>{{ $readOnlyDnd ? 'Yes, Transmitted' : 'Yes' }}</span>
         </label>
 
-        <label class="dd-radio-label">
+        <label class="{{ $readOnlyDnd ? 'dd-radio-label' : 'dd-choice-pill is-no' }}"
+            @unless ($readOnlyDnd) :class="{ 'is-selected': documents.other_documents.dispatched === 'not_yet' }" @endunless>
             <input
                 type="radio"
                 name="other_docs_dispatched"
                 value="not_yet"
+                @unless ($readOnlyDnd) class="dd-choice-input" @endunless
                 @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
                 x-model="documents.other_documents.dispatched"
                 @change="updateStatusDate('other_documents', $event.target.value)"
             >
-            <span>Not Yet</span>
+            <span>{{ $readOnlyDnd ? 'Not Yet' : 'No' }}</span>
         </label>
 
-        <p
-            id="other_docs_dispatched_date"
-            class="dd-auto-date dd-dispatch-auto-date"
-            aria-label="Date dispatched to distributor"
-            aria-live="polite"
-        >
-            <span x-show="statusDateDisplay('other_documents')" x-text="statusDateDisplay('other_documents')" x-cloak></span>
-            <em class="dd-auto-date-placeholder" x-show="!statusDateDisplay('other_documents')">{{ $readOnlyDnd ? 'Not recorded' : 'Auto-Updated' }}</em>
-        </p>
+        @if ($readOnlyDnd)
+            <p
+                id="other_docs_dispatched_date"
+                class="dd-auto-date dd-dispatch-auto-date"
+                aria-label="Date dispatched to distributor"
+                aria-live="polite"
+            >
+                <span x-show="statusDateDisplay('other_documents')" x-text="statusDateDisplay('other_documents')" x-cloak></span>
+                <em class="dd-auto-date-placeholder" x-show="!statusDateDisplay('other_documents')">{{ $readOnlyDnd ? 'Not recorded' : 'Auto-Updated' }}</em>
+            </p>
+        @endif
     </div>
 </div>

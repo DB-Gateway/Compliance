@@ -80,6 +80,10 @@
             <x-ui.alert variant="warning" title="Attention Needed" :dismissible="true" class="dr-alert">
                 {{ session('warning') }}
             </x-ui.alert>
+        @elseif (auth()->user()->isSystemAdministrator())
+            <x-ui.toast :variant="$alertVariant" :title="$status['badge']">
+                {{ $status['message'] }}
+            </x-ui.toast>
         @else
             {{-- Existing Gateway Alert Banner for Expired / Expiring Soon / Up to Date --}}
             <div

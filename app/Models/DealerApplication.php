@@ -6,6 +6,7 @@ use App\Services\PermitsLicenses\PermitReferenceSequence;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
 
 class DealerApplication extends Model
 {
@@ -90,6 +91,27 @@ class DealerApplication extends Model
     public function updater(): BelongsTo
     {
         return $this->belongsTo(User::class, 'updated_by');
+    }
+
+    public function canRequestCompanyDocuments(): bool
+    {
+        return $this->status !== 'completed'
+            && $this->other_docs_dispatched !== 'yes'
+            && $this->hasApprovedBusinessPlan();
+    }
+
+    public function hasApprovedBusinessPlan(): bool
+    {
+        if ($this->bp_status !== 'approved' || ! $this->bp_file_id) {
+            return false;
+        }
+
+        $plan = $this->bpFile;
+
+        return $plan !== null
+            && $plan->site_id === $this->site_id
+            && filled($plan->file_path)
+            && Storage::disk('local')->fileExists($plan->file_path);
     }
 
     public function bpFile(): BelongsTo

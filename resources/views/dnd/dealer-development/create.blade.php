@@ -1,12 +1,13 @@
 @php
     $dealerDevelopmentIndexRoute = route('dnd.dealer-development.index');
-    $openDocuments = $dealerApplicationId !== null && request()->query('section') === 'documents';
-    $initialActiveId = $openDocuments ? 'documents' : 'dealer-information';
+    $requestedSection = request()->query('section');
+    $initialActiveId = $dealerApplicationId !== null && in_array($requestedSection, ['documents', 'corporate-documents'], true)
+        ? $requestedSection : 'dealer-information';
     $readOnlyDnd = false;
     $sectionPanelVariant = 'dossier';
     $lifecycleSteps = collect($steps)->map(function ($step) {
         $step['label'] = match ($step['id']) {
-            'documents' => 'Dealership Application Documents',
+            'documents' => 'Dealer Documents',
             'project-plan-billing' => 'Project Plan',
             default => $step['label'],
         };
@@ -46,7 +47,7 @@
             'facility_type' => $errors->first('facility_type'),
             'remarks' => $errors->first('remarks'),
         ],
-        'flashStatus' => session('dealer_development_status'),
+        'flashStatus' => auth()->user()->isSystemAdministrator() ? null : session('dealer_development_status'),
     ];
 @endphp
 
@@ -56,8 +57,11 @@
     </x-slot:topbar-header>
 
     <div
-        class="dd-entry-page dd-dealer-form pl-permit-page grid w-full gap-4"
+        class="dd-entry-page dd-dealer-form pl-permit-page grid w-full max-w-none gap-4"
         x-data="dealerDevelopmentEntry(@js($alpineConfig))"
+        @click.window="guardExitLink($event)"
+        @submit.window="guardExitForm($event)"
+        @beforeunload.window="warnBeforeUnload($event)"
         @focusin="activeStepId = $event.target.closest('[data-dd-section]')?.dataset.ddSection || activeStepId"
         @click="activeStepId = $event.target.closest('[data-dd-section]')?.dataset.ddSection || activeStepId"
     >
@@ -68,14 +72,21 @@
                     <span class="dr-site-chip pl-dealer-reference" x-show="dealerReference" x-text="dealerReference"
                         @if (!$dealerReference) x-cloak @endif>{{ $dealerReference }}</span>
                 </div>
-                <x-ui.button type="button" size="sm" class="ml-auto" x-cloak
-                    x-show="canCompleteSavedEntry && !editingSection" x-bind:disabled="isSubmitting"
-                    aria-haspopup="dialog" @click="openCompletionDialog()">Complete Dealer</x-ui.button>
+                <div class="ml-auto flex items-center gap-2">
+                    <span class="text-xs text-[var(--ui-ink-muted)]" role="status" x-cloak
+                        x-text="autosaveRequest ? 'Saving changes…' : (savedAt && !isDirty ? 'Saved' : '')"></span>
+                    <x-ui.button type="button" size="sm" x-cloak
+                        x-show="canCompleteSavedEntry" x-bind:disabled="isSubmitting"
+                        aria-haspopup="dialog" @click="openCompletionDialog()">Complete Dealer</x-ui.button>
+                </div>
             </div>
             <p class="flex min-w-0 items-start gap-1.5">
                 <x-icons.briefcase width="14" height="14" class="mt-0.5 shrink-0" aria-hidden="true" />
                 <span>Track this dealer from proposal to turnover.</span>
             </p>
+            <x-ui.validation-banner id="dealer-identity-alert" hidden x-ref="dealerIdentityAlert" x-bind:hidden="!showDealerIdentityAlert" tabindex="-1">
+                Enter the dealer name and select a company in Dealer Information to start the other sections.
+            </x-ui.validation-banner>
         </header>
 
         @if (session('dealer_development_status'))
@@ -100,7 +111,7 @@
                     variant="dossier"
                     id="section-dealer-information"
                     data-dd-section="dealer-information"
-                    @focusin.capture="activateUnfinishedSection('dealer-information')" @pointerdown.capture="activateUnfinishedSection('dealer-information')"
+                    @focusin.capture="activateUnfinishedSection('dealer-information', $event)" @pointerdown.capture="activateUnfinishedSection('dealer-information', $event)"
                     x-data="{ get sectionLocked() { return this.isSectionLocked('dealer-information') } }"
                     class="dd-section-anchor dd-section-panel"
                     x-bind:class="sectionPanelClasses('dealer-information')"
@@ -444,8 +455,8 @@
 
             <x-ui.panel variant="dossier" title="Documents from Other Dept." id="section-corporate-documents"
                 data-dd-section="corporate-documents"
-                    @focusin.capture="activateUnfinishedSection('corporate-documents')" @pointerdown.capture="activateUnfinishedSection('corporate-documents')"
-                    x-data="{ get sectionLocked() { return this.isSectionLocked('corporate-documents') } }" class="dd-section-anchor dd-section-panel"
+                @focusin.capture="autosaveChanges()" @pointerdown.capture="autosaveChanges()"
+                class="dd-section-anchor dd-section-panel"
                 x-bind:class="sectionPanelClasses('corporate-documents')">
                 <x-slot:icon><x-icons.file-text width="18" height="18" /></x-slot:icon>
                 <x-slot:actions>
@@ -455,9 +466,12 @@
                 </x-slot:actions>
                 <div id="part-d-other-documents" class="grid gap-4">
                     @include('dnd.dealer-development.partials.corporate-file-rows')
-                    @include('dnd.dealer-development.partials.corporate-dispatch')
+                    <div>
+                        <x-ui.button href="#part-e-dispatch" variant="secondary" size="sm">
+                            Go to dispatch
+                        </x-ui.button>
+                    </div>
                 </div>
-                @include('dnd.dealer-development.partials.section-actions', ['section' => 'corporate-documents'])
             </x-ui.panel>
 
             @include('dnd.dealer-development.partials.lease-details-section')
@@ -557,26 +571,31 @@
 
         <x-ui.dialog
             id="cancelEntryDialog"
-            eyebrow="UNSAVED CHANGES"
-            title="Leave Create New Entry?"
-            description="You have unsaved changes in Dealer Information. Save as Draft first if you want to keep your progress."
+            x-ref="cancelEntryDialog"
+            title="Save changes before leaving?"
+            description="You have unsaved changes to this dealer entry."
             size="sm"
             variant="danger"
+            :dismissible="false"
+            @cancel.prevent="cancelPageExit()"
         >
             <x-slot:icon>
                 <x-icons.triangle-alert width="19" height="19" />
             </x-slot:icon>
-
-            <p style="margin: 0; color: var(--ui-ink-muted); font-size: 13px; line-height: 1.5;">
-                Leaving now will discard any unsaved edits made since your last save.
-            </p>
+            <x-slot:close>
+                <button type="button" class="ui-dialog-close dd-exit-close" aria-label="Close and keep editing" autofocus
+                    x-bind:disabled="savingBeforeExit" @click="cancelPageExit()">
+                    <x-icons.x width="24" height="24" aria-hidden="true" />
+                </button>
+            </x-slot:close>
+            <p class="ui-field-error dd-exit-error" role="alert" x-show="exitError" x-text="exitError" x-cloak></p>
 
             <x-slot:footer>
-                <x-ui.button type="button" variant="secondary" data-dialog-close>
-                    Keep Editing
-                </x-ui.button>
-                <x-ui.button :href="$dealerDevelopmentIndexRoute" variant="danger">
-                    Leave Page
+                <x-ui.button type="button" variant="secondary"
+                    x-bind:disabled="savingBeforeExit || isSubmitting" @click="confirmPageExit(false)">Discard Changes</x-ui.button>
+                <x-ui.button type="button"
+                    x-bind:disabled="savingBeforeExit || (isSubmitting && !autosaveRequest)" @click="confirmPageExit(true)">
+                    <span x-text="savingBeforeExit ? 'Saving…' : 'Save Changes'">Save Changes</span>
                 </x-ui.button>
             </x-slot:footer>
         </x-ui.dialog>

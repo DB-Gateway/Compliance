@@ -58,8 +58,13 @@ class AuthenticatedSessionController extends Controller
     {
         $user = $request->user();
 
+        Auth::guard('web')->logout();
+
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
         if ($user) {
-            app(AuditLogger::class)->record(
+            rescue(fn () => app(AuditLogger::class)->record(
                 action: 'user_logged_out',
                 module: AuditLog::MODULE_AUTHENTICATION,
                 description: "{$user->name} ({$user->username}) signed out of the system.",
@@ -70,13 +75,8 @@ class AuthenticatedSessionController extends Controller
                 ],
                 request: $request,
                 actor: $user,
-            );
+            ));
         }
-
-        Auth::guard('web')->logout();
-
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
 
         return redirect()->route('login');
     }

@@ -4,11 +4,14 @@
         if (!form) return;
 
         const role = form.elements.system_role;
+        const department = form.elements.department;
         const area = form.elements.area_id;
         const primaryBranch = form.elements.branch_id;
         const scope = form.querySelector('[data-user-scope]');
         const fullAccess = form.querySelector('[data-full-access]');
         const branches = [...primaryBranch.options];
+        let defaultDepartment = role.selectedOptions?.[0]?.dataset.department ?? '';
+        department.placeholder = defaultDepartment;
 
         function updatePrimaryBranches(preserveExisting = false) {
             const selected = primaryBranch.value;
@@ -34,7 +37,15 @@
             fullAccess.hidden = !isAdmin;
         }
 
-        role.addEventListener('change', updateScope);
+        role.addEventListener('change', () => {
+            const nextDepartment = role.selectedOptions?.[0]?.dataset.department ?? '';
+            if (department.value && department.value.toLowerCase() === defaultDepartment.toLowerCase()) {
+                department.value = nextDepartment;
+            }
+            defaultDepartment = nextDepartment;
+            department.placeholder = defaultDepartment;
+            updateScope();
+        });
         area.addEventListener('change', () => updatePrimaryBranches());
         primaryBranch.addEventListener('change', () => updatePrimaryBranches());
         updatePrimaryBranches(true);
@@ -56,6 +67,9 @@
             checkbox.type = 'checkbox';
             checkbox.checked = option.selected;
             checkbox.className = 'mt-0.5 rounded border-slate-400 text-[var(--ui-cobalt-600)]';
+            if (additional.getAttribute('aria-invalid') === 'true') {
+                checkbox.setAttribute('aria-describedby', 'additional-branch-error');
+            }
             checkbox.addEventListener('change', () => {
                 option.selected = checkbox.checked;
             });

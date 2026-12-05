@@ -1,5 +1,6 @@
 const MS_PER_DAY = 86400000;
 const MAX_FORECAST_YEARS = 50;
+const monthDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 export function parseIsoDate(value) {
     const text = String(value || '').trim();
@@ -49,21 +50,6 @@ export function addMonthsUtc(dateObj, monthsToAdd) {
     };
 }
 
-function fullYearsBetweenUtc(anchor, target) {
-    if (target.utc < anchor.utc) {
-        return -1;
-    }
-    let years = target.year - anchor.year;
-    if (target.month < anchor.month || (target.month === anchor.month && target.day < anchor.day)) {
-        years -= 1;
-    }
-    return Math.max(0, years);
-}
-
-function roundCents(value) {
-    return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
 function toIsoString(dateObj) {
     return `${String(dateObj.year).padStart(4, '0')}-${String(dateObj.month).padStart(2, '0')}-${String(dateObj.day).padStart(2, '0')}`;
 }
@@ -95,7 +81,7 @@ export function formatDisplayDateUtc(dateObj) {
         return '—';
     }
     return new Intl.DateTimeFormat('en-US', {
-        month: 'short',
+        month: 'long',
         day: 'numeric',
         year: 'numeric',
         timeZone: 'UTC',
@@ -132,6 +118,18 @@ export function computeRenewalNotice(startDateStr, endDateStr, noticeMonths = 12
     };
 }
 
+function escalationMonthsCovered(anchor, firstMonthIndex, endExclusiveUtc) {
+    for (let months = 0; months < 12; months += 1) {
+        const nextMonthUtc = addMonthsUtc(anchor, firstMonthIndex + months + 1).utc;
+        if (endExclusiveUtc < nextMonthUtc) {
+            const monthStartUtc = addMonthsUtc(anchor, firstMonthIndex + months).utc;
+            return months + (endExclusiveUtc - monthStartUtc) / (nextMonthUtc - monthStartUtc);
+        }
+    }
+
+    return 12;
+}
+
 export function computeLeaseEscalationForecast(lease, todayDateStr) {
     const empty = {
         ready: false,
@@ -139,6 +137,7 @@ export function computeLeaseEscalationForecast(lease, todayDateStr) {
         rateLabel: '',
         escalationStartLabel: '',
         rows: [],
+        yearCount: 0,
         totalContractRent: 0,
         totalContractRentLabel: '',
         signature: '',
@@ -174,108 +173,89 @@ export function computeLeaseEscalationForecast(lease, todayDateStr) {
     }
 
     const today = parseIsoDate(todayDateStr);
-    const endExclusive = dateObjFromUtc(end.utc + MS_PER_DAY);
-    const startsAtLeaseStart = escStart.utc === start.utc;
-    const rows = [];
-    let totalContractRent = 0;
-    let truncated = false;
+    const endExclusiveUtc = end.utc + MS_PER_DAY;
+    const forecastLimitUtc = addMonthsUtc(start, MAX_FORECAST_YEARS * 12).utc;
+    const rateLabel = formatRatePercent(rate);
+    const rateBasisPoints = Math.round(rate * 100);
+    let monthlyRentCents = Math.round(baseRent * 100);
+    // A date matching the lease start keeps the first lease year at the base rate.
+    let escalationYear = escStart.utc === start.utc ? 1 : 0;
+    let nextEscalationUtc = rateBasisPoints > 0 ? addMonthsUtc(escStart, escalationYear * 12).utc : Infinity;
+    let activeRateLabel = '—';
+    let totalContractRentCents = 0;
+    const segments = [];
+    let segment;
+    let monthIndex = 0;
 
-    for (let yearIndex = 0; yearIndex < MAX_FORECAST_YEARS; yearIndex += 1) {
-        const periodStart = addMonthsUtc(start, yearIndex * 12);
-        if (periodStart.utc >= endExclusive.utc) {
+    for (; monthIndex < MAX_FORECAST_YEARS * 12; monthIndex += 1) {
+        const monthStartUtc = addMonthsUtc(start, monthIndex).utc;
+        if (monthStartUtc >= endExclusiveUtc) {
             break;
         }
 
-        const nextYearStart = addMonthsUtc(start, (yearIndex + 1) * 12);
-        const periodEndExclusive = nextYearStart.utc < endExclusive.utc ? nextYearStart : endExclusive;
-        const periodEndInclusiveUtc = periodEndExclusive.utc - MS_PER_DAY;
+        const nextMonthUtc = addMonthsUtc(start, monthIndex + 1).utc;
+        const monthEndUtc = Math.min(nextMonthUtc, endExclusiveUtc);
+        const billingDays = (nextMonthUtc - monthStartUtc) / MS_PER_DAY;
 
-        const segments = [];
-        let annualTotal = 0;
-        let monthsCovered = 0;
-
-        for (let monthOffset = 0; monthOffset < 12; monthOffset += 1) {
-            const monthStart = addMonthsUtc(start, yearIndex * 12 + monthOffset);
-            if (monthStart.utc >= periodEndExclusive.utc) {
-                break;
-            }
-            const monthNext = addMonthsUtc(start, yearIndex * 12 + monthOffset + 1);
-            const fullMonthMs = monthNext.utc - monthStart.utc;
-            const coveredMs = Math.min(monthNext.utc, periodEndExclusive.utc) - monthStart.utc;
-            const weight = fullMonthMs > 0 ? Math.min(1, coveredMs / fullMonthMs) : 1;
-
-            let steps = 0;
-            if (monthStart.utc >= escStart.utc) {
-                const elapsedYears = fullYearsBetweenUtc(escStart, monthStart);
-                steps = startsAtLeaseStart ? elapsedYears : elapsedYears + 1;
+        for (let portionStartUtc = monthStartUtc; portionStartUtc < monthEndUtc;) {
+            const escalates = portionStartUtc === nextEscalationUtc;
+            if (escalates) {
+                const monthsCovered = escalationMonthsCovered(escStart, escalationYear * 12, endExclusiveUtc);
+                const appliedBasisPoints = Math.round(rateBasisPoints * monthsCovered / 12);
+                activeRateLabel = formatRatePercent(appliedBasisPoints / 100);
+                monthlyRentCents += Math.round(monthlyRentCents * appliedBasisPoints / 10000);
+                escalationYear += 1;
+                nextEscalationUtc = addMonthsUtc(escStart, escalationYear * 12).utc;
             }
 
-            const monthlyRent = roundCents(baseRent * Math.pow(1 + rate / 100, steps));
-            annualTotal = roundCents(annualTotal + roundCents(monthlyRent * weight));
-            monthsCovered += weight;
-
-            const lastSegment = segments[segments.length - 1];
-            if (lastSegment && lastSegment.rent === monthlyRent) {
-                lastSegment.months += weight;
-            } else {
-                segments.push({ rent: monthlyRent, months: weight });
+            if (!segment || escalates) {
+                segment = {
+                    startUtc: portionStartUtc,
+                    yearNumber: Math.floor(monthIndex / 12) + 1,
+                    monthlyRent: monthlyRentCents / 100,
+                    escalationRateLabel: activeRateLabel,
+                    totalCents: 0,
+                };
+                segments.push(segment);
             }
-        }
 
-        totalContractRent = roundCents(totalContractRent + annualTotal);
-
-        let status = 'scheduled';
-        let statusLabel = 'Scheduled';
-        if (today) {
-            if (today.utc >= periodStart.utc && today.utc <= periodEndInclusiveUtc) {
-                status = 'current';
-                statusLabel = 'Current';
-            } else if (today.utc > periodEndInclusiveUtc) {
-                status = 'completed';
-                statusLabel = 'Completed';
-            }
-        }
-
-        const isFullYear = Math.abs(monthsCovered - 12) < 0.05;
-        const roundedMonths = Math.max(1, Math.round(monthsCovered * 10) / 10);
-        const periodLabel = isFullYear
-            ? `Year ${yearIndex + 1} (${periodStart.year})`
-            : `Year ${yearIndex + 1} (${periodStart.year} · ${roundedMonths} ${roundedMonths === 1 ? 'mo' : 'mos'})`;
-
-        const isSplitRate = segments.length > 1;
-        const monthlyRentLabel = isSplitRate
-            ? `${formatPhpCurrency(segments[0].rent)} → ${formatPhpCurrency(segments[segments.length - 1].rent)}`
-            : formatPhpCurrency(segments[0]?.rent ?? baseRent);
-
-        const monthlyDetail = isSplitRate
-            ? segments.map((seg) => {
-                const m = Math.round(seg.months * 10) / 10;
-                return `${m} ${m === 1 ? 'mo' : 'mos'}`;
-            }).join(' / ')
-            : '';
-
-        rows.push({
-            yearNumber: yearIndex + 1,
-            calendarYear: periodStart.year,
-            periodLabel,
-            periodStartIso: toIsoString(periodStart),
-            periodEndIso: toIsoString(dateObjFromUtc(periodEndInclusiveUtc)),
-            monthlyRent: segments[segments.length - 1]?.rent ?? baseRent,
-            monthlyRentLabel,
-            monthlyDetail,
-            isSplitRate,
-            annualTotal,
-            annualTotalLabel: formatPhpCurrency(annualTotal),
-            status,
-            statusLabel,
-        });
-
-        if (yearIndex === MAX_FORECAST_YEARS - 1 && nextYearStart.utc < endExclusive.utc) {
-            truncated = true;
+            const portionEndUtc = Math.min(monthEndUtc, nextEscalationUtc);
+            const coveredDays = (portionEndUtc - portionStartUtc) / MS_PER_DAY;
+            const portionRentCents = Math.round(monthlyRentCents * coveredDays / billingDays);
+            segment.totalCents += portionRentCents;
+            segment.endUtc = portionEndUtc - MS_PER_DAY;
+            totalContractRentCents += portionRentCents;
+            portionStartUtc = portionEndUtc;
         }
     }
 
-    const rateLabel = formatRatePercent(rate);
+    const rows = [];
+    for (const { startUtc, endUtc, yearNumber, monthlyRent, escalationRateLabel, totalCents } of segments) {
+        const periodStart = dateObjFromUtc(startUtc);
+        const periodEnd = dateObjFromUtc(endUtc);
+        const startLabel = monthDay.format(startUtc);
+        const spanTotal = totalCents / 100;
+        let status = 'scheduled';
+        if (today?.utc >= startUtc) {
+            status = today.utc <= endUtc ? 'current' : 'completed';
+        }
+
+        rows.push({
+            yearNumber,
+            yearLabel: periodEnd.year === periodStart.year ? String(periodStart.year) : `${periodStart.year}–${periodEnd.year}`,
+            monthsLabel: startUtc === endUtc ? startLabel : `${startLabel} – ${monthDay.format(endUtc)}`,
+            periodStartIso: toIsoString(periodStart),
+            periodEndIso: toIsoString(periodEnd),
+            monthlyRent,
+            monthlyRentLabel: formatPhpCurrency(monthlyRent),
+            escalationRateLabel,
+            spanTotal,
+            spanTotalLabel: formatPhpCurrency(spanTotal),
+            status,
+        });
+    }
+
+    const totalContractRent = totalContractRentCents / 100;
 
     return {
         ready: rows.length > 0,
@@ -283,9 +263,10 @@ export function computeLeaseEscalationForecast(lease, todayDateStr) {
         rateLabel,
         escalationStartLabel: formatDisplayDateUtc(escStart),
         rows,
+        yearCount: Math.ceil(monthIndex / 12),
         totalContractRent,
         totalContractRentLabel: formatPhpCurrency(totalContractRent),
         signature: `${lease.start_date}|${lease.end_date}|${baseRent}|${rate}|${lease.escalation_start_date}`,
-        truncated,
+        truncated: forecastLimitUtc < endExclusiveUtc,
     };
 }

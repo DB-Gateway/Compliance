@@ -48,7 +48,7 @@ class AreaBranchController extends Controller
         $branchId = filter_var($request->query('branch_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $layout = $request->query('layout') === 'horizontal' ? 'horizontal' : 'vertical';
 
-        $branchChoices = Branch::query()->with(['area', 'brands'])->orderBy('name')->get();
+        $branchChoices = Branch::query()->with(['area', 'brands'])->orderBy('name')->orderBy('code')->get();
         $branchRegions = $branchChoices->mapWithKeys(fn (Branch $branch) => [
             $branch->id => $this->directoryRegion($branch, $cities[$branch->code] ?? null, $regions, $legacyRegions),
         ]);
@@ -66,6 +66,11 @@ class AreaBranchController extends Controller
         $regionLabels = $branchChoices->mapWithKeys(fn (Branch $branch) => [
             $branch->id => $regions[$branchRegions[$branch->id]] ?? $branch->area?->name ?? 'Unassigned',
         ]);
+        $regionOrder = array_flip(array_values($regions));
+        $branchGroups = $branches
+            ->groupBy(fn (Branch $branch) => $regionLabels[$branch->id])
+            ->sortKeysUsing(fn (string $left, string $right) => ($regionOrder[$left] ?? PHP_INT_MAX)
+                <=> ($regionOrder[$right] ?? PHP_INT_MAX) ?: strnatcasecmp($left, $right));
 
         return view('admin.areas-branches.index', [
             'pageTitle' => 'Areas & Branches',
@@ -79,6 +84,7 @@ class AreaBranchController extends Controller
             'layout' => $layout,
             'branchChoices' => $branchChoices,
             'branches' => $branches,
+            'branchGroups' => $branchGroups,
             'regionLabels' => $regionLabels,
             'cities' => $cities,
         ]);

@@ -1,12 +1,10 @@
-<x-ui.dialog id="delete-branch" title="Delete Branch" eyebrow="BRANCH ADMINISTRATION"
+<x-ui.dialog id="delete-branch" title="Permanently Delete Branch" eyebrow="BRANCH ADMINISTRATION"
     variant="danger" size="sm" aria-describedby="delete-branch-warning">
     <x-slot:icon>
         <x-icons.triangle-alert width="20" height="20" />
     </x-slot:icon>
 
-    <x-ui.alert variant="warning" title="Permanently Delete Branch">
-        <p id="delete-branch-warning">Delete <strong data-delete-branch-name>{{ $branch->name ?? '' }}</strong>? This action is permanent.</p>
-    </x-ui.alert>
+    <p id="delete-branch-warning">Delete <strong data-delete-branch-name>{{ $branch->name ?? '' }}</strong>? This action is permanent.</p>
 
     <p class="mt-3 text-sm text-[var(--ui-ink-muted)]">
         Branches with user assignments must be set to Inactive instead.

@@ -88,68 +88,19 @@
                 @endif
             </x-ui.panel>
 
-            @if ($layout === 'vertical')
-                <x-ui.table caption="Branch directory" data-directory-layout="vertical">
-                    <x-slot:head>
-                        <tr>
-                            <th scope="col">Branch</th>
-                            <th scope="col">Area / Region</th>
-                            <th scope="col">Brand</th>
-                            <th scope="col">City</th>
-                            <th scope="col">Status</th>
-                            <th scope="col">Actions</th>
-                        </tr>
-                    </x-slot:head>
-
-                    @foreach ($branches as $branch)
-                        <tr>
-                            <td data-label="Branch">
-                                <div class="flex min-w-0 items-center gap-2">
-                                    <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--ui-navy-700)] text-white" aria-hidden="true">
-                                        <x-icons.map-pin width="16" height="16" />
-                                    </span>
-                                    <div class="min-w-0">
-                                        <a class="{{ $branchLink }}" href="{{ route('admin.branches.show', $branch) }}">{{ $branch->name }}</a>
-                                        <span class="block text-xs text-[var(--ui-ink-muted)]">{{ $branch->code }}</span>
-                                    </div>
-                                </div>
-                            </td>
-                            <td data-label="Area / Region">{{ $regionLabels[$branch->id] }}</td>
-                            <td data-label="Brand">{{ $branch->brands->pluck('name')->join(', ') ?: ($branch->brand ?: '—') }}</td>
-                            <td data-label="City">{{ $cities[$branch->code] ?? '—' }}</td>
-                            <td data-label="Status">
-                                <x-ui.badge :variant="$branch->is_active ? 'active' : 'inactive'">
-                                    {{ $branch->is_active ? 'Active' : 'Inactive' }}
-                                </x-ui.badge>
-                            </td>
-                            <td data-label="Actions">
-                                <div class="flex flex-wrap items-center gap-1.5">
-                                    <x-ui.button :href="route('admin.branches.show', $branch)" variant="secondary" size="sm" icon-only
-                                        aria-label="View {{ $branch->name }}" title="View Branch">
-                                        <x-slot:icon><x-icons.eye /></x-slot:icon>
-                                    </x-ui.button>
-                                    <x-ui.button :href="route('admin.branches.edit', $branch)" variant="secondary" size="sm" icon-only
-                                        aria-label="Edit {{ $branch->name }}" title="Edit Branch">
-                                        <x-slot:icon><x-icons.pencil /></x-slot:icon>
-                                    </x-ui.button>
-                                    <x-ui.button type="button" variant="soft-danger" size="sm" icon-only
-                                        aria-label="Delete {{ $branch->name }}" title="Delete Branch"
-                                        data-dialog-open="delete-branch" data-branch-name="{{ $branch->name }}"
-                                        data-branch-delete-url="{{ route('admin.branches.destroy', $branch) }}">
-                                        <x-slot:icon><x-icons.trash-2 /></x-slot:icon>
-                                    </x-ui.button>
-                                </div>
-                            </td>
-                        </tr>
+            @if ($branchGroups->isEmpty())
+                <x-ui.panel>
+                    <p class="text-sm text-[var(--ui-ink-muted)]">No branches match the selected filters.</p>
+                </x-ui.panel>
+            @elseif ($layout === 'vertical')
+                <div class="grid min-w-0 gap-4" data-directory-layout="vertical">
+                    @foreach ($branchGroups as $label => $group)
+                        @include('admin.areas-branches.region-table', ['regionLabel' => $label, 'branchesInRegion' => $group])
                     @endforeach
-
-                    @if ($branches->isEmpty())
-                        <x-slot:empty>No branches match the selected filters.</x-slot:empty>
-                    @endif
-                </x-ui.table>
+                </div>
             @else
                 <div class="grid min-w-0 items-start gap-4 lg:grid-cols-2 2xl:grid-cols-3" data-directory-layout="horizontal">
-                    @forelse ($branches->groupBy(fn ($branch) => $regionLabels[$branch->id]) as $label => $group)
+                    @foreach ($branchGroups as $label => $group)
                         <x-ui.panel :title="$label" :flush="true">
                             <ul class="divide-y divide-[var(--ui-divider)]">
                                 @foreach ($group as $branch)
@@ -174,11 +125,7 @@
                                 @endforeach
                             </ul>
                         </x-ui.panel>
-                    @empty
-                        <x-ui.panel class="col-span-full">
-                            <p class="text-sm text-[var(--ui-ink-muted)]">No branches match the selected filters.</p>
-                        </x-ui.panel>
-                    @endforelse
+                    @endforeach
                 </div>
             @endif
         </div>

@@ -23,9 +23,9 @@
                     :value="0" :href="$activityUrl('renewals')" :active="$filter === 'renewals'" />
                 <x-ui.dashboard-card-stack>
                     <x-ui.dashboard-card title="Expiring Accreditations" icon="clock" tone="warning"
-                        :value="0" :href="$activityUrl('expiring')" :active="$filter === 'expiring'" :small="true" />
+                        :value="$expiringCount" :href="route('sales-support.renewals.index', ['status' => 'expiring'])" :small="true" />
                     <x-ui.dashboard-card title="Expired Accreditations" icon="calendar" tone="danger"
-                        :value="0" :href="$activityUrl('expired')" :active="$filter === 'expired'" :small="true" />
+                        :value="$expiredCount" :href="route('sales-support.renewals.index', ['status' => 'expired'])" :small="true" />
                 </x-ui.dashboard-card-stack>
             </x-ui.dashboard-cards>
 

@@ -113,6 +113,7 @@ class SitePermitWorkspaceController extends Controller
 
         $supportingCorporateDocs = $this->buildSupportingCorporateDocs($site);
         $lackingSupportingDocKeys = $site->company?->is_active
+            && $site->dealerApplication?->canRequestCompanyDocuments()
             ? collect($supportingCorporateDocs)
                 ->where('available', false)
                 ->pluck('key')

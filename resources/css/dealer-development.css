@@ -551,6 +551,57 @@
         min-height: 44px;
     }
 
+    .dd-date-input {
+        position: relative;
+        min-width: 0;
+    }
+
+    .dd-date-input-display {
+        position: absolute;
+        inset: 0 2.125rem 0 0.75rem;
+        display: flex;
+        align-items: center;
+        font-size: var(--ui-type-caption);
+        line-height: 1.2;
+        color: var(--ui-ink);
+        pointer-events: none;
+    }
+
+    .dd-date-input:not(:focus-within):has(.dd-date-input-display:not([x-cloak])) > input {
+        color: transparent;
+    }
+
+    .dd-date-input:focus-within .dd-date-input-display {
+        display: none;
+    }
+
+    #cancelEntryDialog .dd-exit-close {
+        width: 44px;
+        height: 44px;
+        border-color: var(--ui-divider);
+        border-radius: var(--ui-radius-pill);
+        background: var(--ui-surface);
+        color: var(--ui-ink-strong);
+    }
+
+    #cancelEntryDialog .dd-exit-close:hover:not(:disabled) {
+        background: var(--ui-surface-subtle);
+    }
+
+    #cancelEntryDialog .ui-dialog-body {
+        padding: 0;
+    }
+
+    #cancelEntryDialog .dd-exit-error {
+        margin: 0;
+        padding: 12px 22px;
+    }
+
+    #cancelEntryDialog .ui-dialog-footer .ui-btn {
+        min-width: 104px;
+        border-radius: var(--ui-radius-pill);
+    }
+
     .dd-entry-page .dd-inline-action-link {
         font-size: var(--ui-type-body);
     }
@@ -1699,6 +1750,56 @@
         white-space: nowrap;
     }
 
+    .dd-dispatch-bar.dd-tinted-question,
+    .dd-acceptance-row.dd-tinted-question {
+        border-radius: var(--ui-radius-md);
+        padding: 10px 12px;
+        border: 1px solid var(--ui-divider);
+        background: var(--ui-cobalt-soft);
+        justify-content: flex-start;
+        column-gap: 12px;
+        row-gap: 8px;
+    }
+
+    .dd-dispatch-bar.dd-tinted-question {
+        padding: 14px 16px;
+    }
+
+    .dd-tinted-question .dd-dispatch-label {
+        flex: 0 1 auto;
+    }
+
+    .dd-tinted-question :is(.dd-dispatch-label strong, .dd-acceptance-question) {
+        font-size: var(--ui-type-control);
+        font-weight: 600;
+    }
+
+    .dd-tinted-question :is(.dd-dispatch-controls, .dd-choice-group) {
+        flex: 0 0 auto;
+        gap: 8px;
+        max-width: 100%;
+    }
+
+    .dd-tinted-question .dd-choice-pill {
+        min-height: 36px;
+        padding-inline: 12px;
+        font-size: var(--ui-type-control);
+        font-weight: 600;
+    }
+
+    .dd-dispatch-bar.dd-tinted-question .dd-choice-pill,
+    .dd-acceptance-row.dd-tinted-question .dd-choice-pill {
+        min-width: 48px;
+        min-height: 28px;
+        padding-inline: 10px;
+        font-size: var(--ui-type-caption);
+    }
+
+    .dd-tinted-question .dd-choice-pill:has(input:disabled),
+    .dd-tinted-question .dd-choice-input:disabled {
+        cursor: default;
+    }
+
     /* 6. Lease Details Section (Section 3 — Gateway Token Alignment) */
     .dd-lease-layout {
         container: lease-form / inline-size;
@@ -2203,23 +2304,24 @@
         white-space: nowrap;
     }
 
-    .dd-escalation-split-note {
-        display: block;
-        margin-top: 2px;
-        color: var(--ui-ink-subtle);
-        font-size: var(--ui-type-caption);
-        font-weight: 500;
+    .dd-lease-schedule :is(thead, tbody, tfoot) :is(th, td) {
+        padding: 8px clamp(6px, 1.2cqi, 14px);
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
 
-    .dd-escalation-col-status {
+    .dd-lease-schedule :is(th, td).dd-escalation-cell-amount {
         text-align: right;
-        white-space: nowrap;
     }
 
-    .dd-escalation-status-scheduled {
-        color: var(--ui-ink-subtle);
-        font-size: var(--ui-type-caption);
-        font-weight: 600;
+    .dd-lease-schedule tfoot {
+        border-top: 1px solid var(--ui-divider);
+        background: var(--ui-surface-subtle);
+        font-weight: 700;
+    }
+
+    .dd-lease-schedule tfoot th {
+        text-align: left;
     }
 
     .dd-lease-reminder {
@@ -2362,29 +2464,30 @@
         font-weight: 800;
     }
 
-    @media (max-width: 640px) {
-        .dd-escalation-table:not(.dd-bidding-table) thead {
-            display: none;
+    @container lease-form (max-width: 32rem) {
+        .dd-lease-schedule thead {
+            @apply sr-only;
         }
 
-        .dd-escalation-table:not(.dd-bidding-table),
-        .dd-escalation-table:not(.dd-bidding-table) tbody,
-        .dd-escalation-table:not(.dd-bidding-table) tr,
-        .dd-escalation-table:not(.dd-bidding-table) td {
+        .dd-lease-schedule,
+        .dd-lease-schedule tbody,
+        .dd-lease-schedule tfoot,
+        .dd-lease-schedule tr,
+        .dd-lease-schedule td {
             display: block;
             width: 100%;
         }
 
-        .dd-escalation-table:not(.dd-bidding-table) tbody tr {
+        .dd-lease-schedule tbody tr {
             padding: 10px 14px;
             border-bottom: 1px solid var(--ui-divider);
         }
 
-        .dd-escalation-table:not(.dd-bidding-table) tbody tr:last-child {
+        .dd-lease-schedule tbody tr:last-child {
             border-bottom: 0;
         }
 
-        .dd-escalation-table:not(.dd-bidding-table) tbody td {
+        .dd-lease-schedule tbody td {
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -2395,7 +2498,7 @@
             text-align: right;
         }
 
-        .dd-escalation-table:not(.dd-bidding-table) tbody td::before {
+        .dd-lease-schedule tbody td::before {
             content: attr(data-label);
             color: var(--ui-ink-muted);
             font-size: var(--ui-type-caption);
@@ -2404,6 +2507,19 @@
             flex-shrink: 0;
         }
 
+        .dd-lease-schedule tfoot tr {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .dd-lease-schedule tfoot :is(th, td) {
+            width: auto;
+            padding: 8px 12px;
+        }
+    }
+
+    @media (max-width: 640px) {
         .dd-lease-reminder-actions {
             width: 100%;
         }
@@ -2547,11 +2663,14 @@
         .dd-bidding-table tfoot td[colspan] { display: none; }
     }
 
+    .dd-bidding-table .dd-bid-upload.dd-replaceable-upload :is(.dd-dropzone, .dd-attached-file) {
+        width: 100%;
+        min-height: 38px;
+        height: 38px;
+        padding: 0 6px;
+    }
+
     .dd-bidding-table .dd-bid-upload.dd-replaceable-upload .dd-dropzone {
-        width: 2.5rem;
-        height: 2.5rem;
-        min-height: 0;
-        padding: 0;
         grid-template: "icon" 1fr / 1fr;
         place-items: center;
         gap: 0;
@@ -2572,10 +2691,10 @@
         display: none;
     }
 
-    .dd-bid-upload.dd-replaceable-upload .dd-attached-file {
-        min-height: 40px;
-        padding: 4px 6px;
-        grid-template: "file replace remove" auto / minmax(0, 1fr) 24px 24px;
+    .dd-bidding-table .dd-bid-upload.dd-replaceable-upload .dd-attached-file {
+        grid-template: "file replace remove" minmax(0, 1fr) / minmax(0, 1fr) auto auto;
+        align-items: center;
+        gap: 2px;
     }
 
     .dd-bidding-table .dd-bid-upload .dd-dropzone-file-trigger {
@@ -2586,6 +2705,17 @@
 
     .dd-bid-upload .dd-dropzone-filename {
         display: block;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .dd-bidding-table .dd-bid-upload .dd-attached-file :is(.dd-inline-action-link, .dd-dropzone-remove) {
+        display: grid;
+        place-items: center;
+        width: 24px;
+        height: 24px;
+        padding: 0;
     }
 
     .dd-bidding-table .dd-bid-upload .dd-inline-action-link {
@@ -2750,11 +2880,6 @@
     .dd-discipline-dropzone {
         flex: 1 1 auto;
         min-height: 112px;
-    }
-
-    .dd-acceptance-field {
-        padding-bottom: 12px;
-        border-bottom: 1px solid var(--ui-divider);
     }
 
     .dd-acceptance-row {

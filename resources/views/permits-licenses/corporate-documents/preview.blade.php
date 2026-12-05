@@ -1,7 +1,7 @@
 <div x-data="companyDocumentPreview" @company-document-preview.window="openPreview($event.detail)">
     <x-ui.dialog id="viewCurrentFileDialog" size="xl"
         aria-labelledby="viewCurrentFileDialog-title" aria-describedby="viewCurrentFileDialog-description"
-        @close="uploadedFilePreview = {}">
+        @close="closePreview()">
         <x-slot:header>
             <h2 id="viewCurrentFileDialog-title" class="ui-dialog-title break-words" x-text="uploadedFilePreview.name"></h2>
             <p id="viewCurrentFileDialog-description" class="ui-dialog-description" x-text="uploadedFilePreview.title"></p>

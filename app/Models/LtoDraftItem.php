@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class LtoDraftItem extends Model
 {
-    public const REFERENCE = 'LTO-2026-0042';
+    public const REFERENCE = 'LTO-2026-0042'; // Standalone drafts created before the DND handoff.
 
     protected $guarded = [];
 
@@ -74,7 +74,7 @@ class LtoDraftItem extends Model
 
         return [
             'mairdoe' => ['title' => 'MAIRDOE Account', 'icon' => 'user-round', 'items' => [
-                ['key' => 'confirmation', 'label' => 'MAIRDOE Account Confirmation', 'hint' => 'PDF, JPG or PNG'],
+                ['key' => 'confirmation', 'label' => 'MAIRDOE Account Confirmation'],
             ]],
             'application-form' => ['title' => 'Application Form', 'icon' => 'file-text', 'items' => [
                 ['key' => 'signed-form', 'label' => 'Signed Application Form', 'hint' => 'PDF, JPG or PNG'],
@@ -105,16 +105,49 @@ class LtoDraftItem extends Model
             'email' => ['Email Address', 'required|email|max:255', 'email'],
             'representative' => ['Authorized Representative', 'required|string|max:255', 'text'],
             'designation' => ['Designation', 'required|string|max:255', 'text'],
+            'residential-address' => ['Affiant Residential Address', 'nullable|string|max:300', 'text'],
         ],
     ];
+
+    public static function allowsUpload(string $item): bool
+    {
+        return $item !== 'confirmation';
+    }
+
+    public static function fieldRules(string $item, bool $forPrint = false): array
+    {
+        $fields = collect(self::FIELDS[$item] ?? [])->map(fn ($field) => $field[1])->all();
+        if ($item === 'signed-form' && $forPrint) {
+            $fields['residential-address'] = 'required|string|max:300';
+        }
+        $rules = ['fields' => $fields ? 'required|array:'.implode(',', array_keys($fields)) : 'prohibited'];
+        foreach ($fields as $name => $rule) {
+            $rules['fields.'.$name] = $rule;
+        }
+        return $rules;
+    }
+
+    public static function capitalizeFormFields(array $fields): array
+    {
+        foreach ($fields as $name => $value) {
+            if (is_string($value) && $name !== 'email' && $name !== 'date') {
+                $fields[$name] = mb_strtoupper($value, 'UTF-8');
+            }
+        }
+
+        return $fields;
+    }
 
     public function presentation(): array
     {
         $files = [];
-        foreach ($this->files as $index => $file) {
+        foreach ($this->files ?? [] as $index => $file) {
             $files[] = [
                 'name' => $file['name'],
-                'url' => route('sales-support.applications.file', [$this->item_key, $index, 'version' => $this->version]),
+                'url' => route('sales-support.applications.file', [
+                    $this->item_key, $index, 'version' => $this->version,
+                    ...($this->reference === self::REFERENCE ? [] : ['dealer' => $this->reference]),
+                ]),
             ];
         }
 

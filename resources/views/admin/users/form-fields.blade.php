@@ -26,9 +26,10 @@
             :aria-describedby="$bag->has('email') ? 'email-error' : null" maxlength="255" autocomplete="off" />
     </x-ui.field>
 
-    <x-ui.field label="Department" for="department" :error-bag="$errorBag">
+    <x-ui.field label="Department" for="department" :error-bag="$errorBag" hint="Leave blank to use the role’s default department.">
         <x-ui.input name="department" list="user-departments" :value="old('department', $user?->department)"
-            :error-bag="$errorBag" :aria-describedby="$bag->has('department') ? 'department-error' : null" maxlength="100" />
+            :error-bag="$errorBag" :aria-describedby="$bag->has('department') ? 'department-hint department-error' : 'department-hint'"
+            maxlength="100" />
         <datalist id="user-departments">
             @foreach ($departments as $department)
                 <option value="{{ $department->name }}"></option>
@@ -36,25 +37,30 @@
         </datalist>
     </x-ui.field>
 
-    <x-ui.field label="User Role" for="system_role" :error-bag="$errorBag" required>
-        <x-ui.select name="system_role" :error-bag="$errorBag"
-            :aria-describedby="$bag->has('system_role') ? 'system_role-error' : null" required>
-            <option value="" disabled @selected(! $selectedRole)>Select role</option>
-            @foreach ($roles as $roleKey => $roleLabel)
-                <option value="{{ $roleKey }}" @selected($selectedRole === $roleKey)>{{ $roleLabel }}</option>
-            @endforeach
-        </x-ui.select>
-    </x-ui.field>
-
-    @if ($user)
-        <x-ui.field label="Account Status" for="account_status" :error-bag="$errorBag" required>
-            <x-ui.select name="account_status" :error-bag="$errorBag"
-                :aria-describedby="$bag->has('account_status') ? 'account_status-error' : null" required>
-                @foreach (['active' => 'Active', 'inactive' => 'Inactive', 'suspended' => 'Suspended'] as $status => $label)
-                    <option value="{{ $status }}" @selected(old('account_status', $user->account_status) === $status)>{{ $label }}</option>
+    @if ($user?->is(auth()->user()))
+        <div>
+            <span class="ui-field-label">Role</span>
+            <x-ui.readonly class="mt-1">{{ $user->role_display_name }}</x-ui.readonly>
+        </div>
+        <input type="hidden" name="system_role" value="{{ $user->system_role }}">
+    @else
+        <x-ui.field label="Role" for="system_role" :error-bag="$errorBag" required>
+            <x-ui.select name="system_role" :error-bag="$errorBag"
+                :aria-describedby="$bag->has('system_role') ? 'system_role-error' : null" required>
+                <option value="" disabled @selected(! $selectedRole)>Select role</option>
+                @foreach ($roles as $roleKey => $roleLabel)
+                    <option value="{{ $roleKey }}" data-department="{{ \App\Models\User::defaultDepartmentForRole($roleKey) }}"
+                        @selected($selectedRole === $roleKey)>{{ $roleLabel }}</option>
                 @endforeach
             </x-ui.select>
         </x-ui.field>
+    @endif
+
+    @if ($user)
+        <div>
+            <span class="ui-field-label">Status</span>
+            <x-ui.readonly class="mt-1">{{ ucfirst($user->account_status) }}</x-ui.readonly>
+        </div>
     @endif
 </div>
 
@@ -78,7 +84,7 @@
                 :aria-describedby="$bag->has('branch_id') ? 'branch_id-error' : null">
                 <option value="">No primary branch</option>
                 @foreach ($branches as $branch)
-                    <option value="{{ $branch->id }}" data-area-id="{{ $branch->area_id }}"
+                    <option value="{{ $branch->id }}" data-area-id="{{ $branch->area_id }}" data-area-name="{{ $branch->area?->name }}"
                         @selected((string) old('branch_id', $user?->branch_id) === (string) $branch->id)>
                         {{ $branch->name }}{{ $branch->area ? ' — '.$branch->area->name : '' }}{{ $branch->is_active ? '' : ' (Inactive)' }}
                     </option>

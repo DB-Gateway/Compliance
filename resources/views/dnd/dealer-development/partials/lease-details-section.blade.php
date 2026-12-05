@@ -5,7 +5,7 @@
 <x-ui.panel :variant="$sectionPanelVariant ?? 'default'"
     id="section-lease-details"
     data-dd-section="lease-details"
-    @focusin.capture="activateUnfinishedSection('lease-details')" @pointerdown.capture="activateUnfinishedSection('lease-details')"
+    @focusin.capture="activateUnfinishedSection('lease-details', $event)" @pointerdown.capture="activateUnfinishedSection('lease-details', $event)"
                     x-data="{ get sectionLocked() { return this.isSectionLocked('lease-details') } }"
     :disclosure="$readOnlyDnd ? 'lease-details' : null"
     class="dd-section-anchor dd-section-panel"
@@ -221,27 +221,6 @@
                     ></p>
                 </div>
             </div>
-
-            {{-- Official Site Plan Blueprint --}}
-            <div class="ui-field">
-                <span id="lease_site_plan_label" class="ui-field-label">Official Site Plan Blueprint</span>
-
-                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
-                    replaceable
-                    id="lease_site_plan_input"
-                    title="{{ $readOnlyDnd ? 'Official Site Plan Blueprint' : 'Upload Official Site Plan Blueprint' }}"
-                    model="lease.site_plan_file"
-                    accept=".pdf,.dwg,.dxf,.png,.jpg,.jpeg"
-                    formats="PDF, DWG, DXF, PNG or JPEG"
-                    :readonly="$readOnlyDnd"
-                    on-change="onLeaseFileSelected('site_plan_file', $event)"
-                    on-remove="clearLeaseFile('site_plan_file', 'lease_site_plan_input')"
-                >
-                    <x-slot:icon>
-                        <x-icons.map width="20" height="20" />
-                    </x-slot:icon>
-                </x-ui.file-dropzone>
-            </div>
         </section>
 
         {{-- Lease Term --}}
@@ -253,18 +232,19 @@
 
             <div class="dd-part-box">
                 @if (! $readOnlyDnd)
-                    <x-ui.alert variant="warning" class="dd-lease-decision-alert"
-                        x-show="leaseRenewalNoticeMeta && todayDate >= leaseRenewalNoticeMeta.dueDateIso" x-cloak>
-                        <div class="dd-lease-decision-row">
-                            <x-icons.triangle-alert width="18" height="18" aria-hidden="true" />
-                            <div>
-                                <strong x-text="lease.renewal_intent ? 'Lease decision recorded' : 'Lease decision needed'"></strong>
-                                <div x-text="leaseDecisionSummary"></div>
+                    <template x-if="leaseRenewalNoticeMeta && todayDate >= leaseRenewalNoticeMeta.dueDateIso">
+                        <x-ui.alert variant="warning" class="dd-lease-decision-alert" :toast-duration="0" :toast-dismissible="false">
+                            <div class="dd-lease-decision-row">
+                                <x-icons.triangle-alert width="18" height="18" aria-hidden="true" />
+                                <div>
+                                    <strong x-text="lease.renewal_intent ? 'Lease decision recorded' : 'Lease decision needed'"></strong>
+                                    <div x-text="leaseDecisionSummary"></div>
+                                </div>
+                                <x-ui.button type="button" size="sm" variant="secondary" aria-haspopup="dialog"
+                                    aria-controls="leaseDecisionDialog" x-bind:disabled="sectionLocked" x-on:click="openLeaseDecision()">Review decision</x-ui.button>
                             </div>
-                            <x-ui.button type="button" size="sm" variant="secondary" aria-haspopup="dialog"
-                                aria-controls="leaseDecisionDialog" x-bind:disabled="sectionLocked" x-on:click="openLeaseDecision()">Review decision</x-ui.button>
-                        </div>
-                    </x-ui.alert>
+                        </x-ui.alert>
+                    </template>
                 @endif
                 <div class="dd-form-grid dd-lease-terms-grid">
                     <div class="ui-field">
@@ -273,13 +253,12 @@
                             <span class="ui-field-required" aria-hidden="true">*</span>
                             <span class="sr-only">(Required)</span>
                         </label>
-                        <x-ui.input
+                        <x-ui.dnd-date-input
                             id="lease_start_date"
                             name="lease[start_date]"
-                            type="date"
                             :value="$formState['lease']['start_date']"
                             :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                            x-model="lease.start_date"
+                            model="lease.start_date"
                             x-on:input="onLeaseFieldChange('start_date', lease.start_date)"
                             x-bind:aria-invalid="leaseErrors.start_date ? 'true' : null"
                             aria-describedby="lease_start_date-error"
@@ -301,13 +280,12 @@
                             <span class="ui-field-required" aria-hidden="true">*</span>
                             <span class="sr-only">(Required)</span>
                         </label>
-                        <x-ui.input
+                        <x-ui.dnd-date-input
                             id="lease_end_date"
                             name="lease[end_date]"
-                            type="date"
                             :value="$formState['lease']['end_date']"
                             :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                            x-model="lease.end_date"
+                            model="lease.end_date"
                             x-on:input="onLeaseFieldChange('end_date', lease.end_date)"
                             x-bind:aria-invalid="leaseErrors.end_date ? 'true' : null"
                             aria-describedby="lease_end_date-error"
@@ -389,13 +367,12 @@
                         <label for="lease_escalation_start_date" class="ui-field-label">
                             <span>Escalation Start Date</span>
                         </label>
-                        <x-ui.input
+                        <x-ui.dnd-date-input
                             id="lease_escalation_start_date"
                             name="lease[escalation_start_date]"
-                            type="date"
                             :value="$formState['lease']['escalation_start_date'] ?? ''"
                             :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                            x-model="lease.escalation_start_date"
+                            model="lease.escalation_start_date"
                             x-bind:min="lease.start_date || null"
                             x-bind:max="lease.end_date || null"
                             x-on:input="onLeaseFieldChange('escalation_start_date', lease.escalation_start_date)"
@@ -478,50 +455,35 @@
                             expanded="leaseEscalationTableOpen"
                             :initially-open="true"
                         >
-                            <table class="dd-escalation-table">
-                                <caption class="sr-only">Projected yearly rent escalation schedule</caption>
+                            <table class="dd-escalation-table dd-lease-schedule">
+                                <caption class="sr-only">Projected lease payments by date range</caption>
                                 <thead>
                                     <tr>
-                                        <th scope="col">Period</th>
-                                        <th scope="col">Monthly Rent (PHP)</th>
-                                        <th scope="col">Annual Total (PHP)</th>
-                                        <th scope="col" class="dd-escalation-col-status">Status</th>
+                                        <th scope="col">Year</th>
+                                        <th scope="col">Months</th>
+                                        <th scope="col" class="dd-escalation-cell-amount">Lease per month</th>
+                                        <th scope="col">Escalation rate</th>
+                                        <th scope="col" class="dd-escalation-cell-amount">Total Lease</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <template x-for="row in leaseEscalationForecast.rows" :key="row.yearNumber">
-                                        <tr :class="{ 'is-current-row': row.status === 'current' }">
-                                            <td data-label="Period" class="dd-escalation-cell-period">
-                                                <span x-text="row.periodLabel"></span>
-                                            </td>
-                                            <td data-label="Monthly Rent (PHP)" class="dd-escalation-cell-amount">
-                                                <span x-text="row.monthlyRentLabel"></span>
-                                                <span
-                                                    class="dd-escalation-split-note"
-                                                    x-show="row.isSplitRate && row.monthlyDetail"
-                                                    x-text="row.monthlyDetail"
-                                                ></span>
-                                            </td>
-                                            <td data-label="Annual Total (PHP)" class="dd-escalation-cell-amount">
-                                                <span x-text="row.annualTotalLabel"></span>
-                                            </td>
-                                            <td data-label="Status" class="dd-escalation-col-status">
-                                                <span
-                                                    x-show="row.status === 'current'"
-                                                    class="ui-badge ui-badge-sm ui-badge-resolved"
-                                                >Current</span>
-                                                <span
-                                                    x-show="row.status === 'completed'"
-                                                    class="ui-badge ui-badge-sm ui-badge-pending"
-                                                >Completed</span>
-                                                <span
-                                                    x-show="row.status === 'scheduled'"
-                                                    class="dd-escalation-status-scheduled"
-                                                >Scheduled</span>
-                                            </td>
+                                    <template x-for="row in leaseEscalationForecast.rows" :key="row.periodStartIso">
+                                        <tr :class="{ 'is-current-row': row.status === 'current' }"
+                                            :aria-current="row.status === 'current' ? 'date' : null">
+                                            <td data-label="Year" class="dd-escalation-cell-period" x-text="row.yearLabel"></td>
+                                            <td data-label="Months" x-text="row.monthsLabel"></td>
+                                            <td data-label="Lease per month" class="dd-escalation-cell-amount" x-text="row.monthlyRentLabel"></td>
+                                            <td data-label="Escalation rate" x-text="row.escalationRateLabel"></td>
+                                            <td data-label="Total Lease" class="dd-escalation-cell-amount" x-text="row.spanTotalLabel"></td>
                                         </tr>
                                     </template>
                                 </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <th scope="row" colspan="4" x-text="leaseEscalationForecast.truncated ? 'Total for shown years' : 'Total Lease'">Total Lease</th>
+                                        <td class="dd-escalation-cell-amount" x-text="leaseEscalationForecast.totalContractRentLabel"></td>
+                                    </tr>
+                                </tfoot>
                             </table>
                         </x-ui.disclosure-body>
                     </div>

@@ -147,12 +147,9 @@
                             <template x-if="renewal.status !== 'Completed'">
                                 <form @submit.prevent="saveRenewal('complete')" class="grid gap-4">
                                     <template x-if="form.generalError">
-                                        <div class="ui-alert ui-alert-error" role="alert">
-                                            <div class="ui-alert-content">
-                                                <strong class="ui-alert-title">Incomplete Renewal</strong>
-                                                <p class="m-0" x-text="form.generalError"></p>
-                                            </div>
-                                        </div>
+                                        <x-ui.alert variant="error" title="Incomplete Renewal">
+                                            <p class="m-0" x-text="form.generalError"></p>
+                                        </x-ui.alert>
                                     </template>
 
                                     <div class="ui-field">

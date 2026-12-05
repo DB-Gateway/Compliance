@@ -422,6 +422,10 @@
         color: var(--ui-ink-muted);
     }
 
+    .dd-dealer-form .pl-permits-workspace .dd-dropzone .dd-dropzone-sub {
+        font-size: 0.71875rem;
+    }
+
     .pl-permits-workspace .dd-replaceable-upload .dd-inline-action-link {
         display: inline-flex;
         align-items: center;

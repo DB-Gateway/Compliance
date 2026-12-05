@@ -1,8 +1,9 @@
 <x-app-layout :page-title="$pageTitle">
-    <x-ui.page-header eyebrow="USER MANAGEMENT" title="User Details">
+    @php($directoryQuery = request()->only(['search', 'month', 'role', 'status', 'page']))
+    <x-ui.page-header title="User Details">
         <x-slot:actions>
-            <x-ui.button :href="route('admin.users.index')" variant="secondary">Back to Users</x-ui.button>
-            <x-ui.button :href="route('admin.users.edit', $managedUser)">
+            <x-ui.button :href="route('admin.users.index', $directoryQuery)" variant="secondary">Back to Users</x-ui.button>
+            <x-ui.button :href="route('admin.users.edit', ['user' => $managedUser] + $directoryQuery)">
                 <x-slot:icon><x-icons.pencil /></x-slot:icon>
                 Edit User
             </x-ui.button>

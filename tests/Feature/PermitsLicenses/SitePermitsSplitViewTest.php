@@ -371,7 +371,7 @@ class SitePermitsSplitViewTest extends TestCase
         [, $site] = $this->createDndSiteWithFiles($dnd, $company);
 
         // All permit panels remain accessible while the Business Permit form is locked.
-        $this->actingAs($permits)
+        $permitsPage = $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
             ->assertOk()
             ->assertSee('id="permits-lifecycle-rail"', false)
@@ -419,6 +419,13 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertSee('<template x-ref="validationToast">', false)
             ->assertDontSee('lackingToastOpen', false)
             ->assertSee('id="permit-number-bfp_fsic"', false);
+
+        $page = new \DOMDocument;
+        $page->loadHTML($permitsPage->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
+        $xpath = new \DOMXPath($page);
+        $this->assertSame(1.0, $xpath->evaluate(
+            'count(//*[@id="rail-doc-tax_declaration"]/div[@class="pl-checklist-label"]/span[not(@x-cloak)]/svg/polyline[@points="12 6 12 12 16 14"])'
+        ));
 
         // Inline upload of BFP FSIC persists and redirects back to the BFP section on the Permits tab
         $this->actingAs($permits)

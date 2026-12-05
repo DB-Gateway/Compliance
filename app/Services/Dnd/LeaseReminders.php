@@ -85,6 +85,7 @@ final class LeaseReminders
         $notification = $recipient->notifications()->firstOrCreate(['id' => $id->toString()], [
             'type' => 'dnd_lease_expiry',
             'data' => [
+                'dealer_application_id' => $site->dealerApplication->id,
                 'title' => "Lease reminder ({$months} months)",
                 'message' => "{$site->operating_name} lease ends on {$date}. {$action}",
                 'severity' => 'warning',

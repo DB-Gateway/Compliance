@@ -8,7 +8,7 @@
 <x-ui.panel :variant="$sectionPanelVariant ?? 'default'"
     id="section-project-plan-billing"
     data-dd-section="project-plan-billing"
-    @focusin.capture="activateUnfinishedSection('project-plan-billing')" @pointerdown.capture="activateUnfinishedSection('project-plan-billing')"
+    @focusin.capture="activateUnfinishedSection('project-plan-billing', $event)" @pointerdown.capture="activateUnfinishedSection('project-plan-billing', $event)"
                     x-data="{ get sectionLocked() { return this.isSectionLocked('project-plan-billing') } }"
     :disclosure="$readOnlyDnd ? 'project-plan-billing' : null"
     class="dd-section-anchor dd-section-panel"
@@ -82,26 +82,24 @@
 
                 <div class="ui-field">
                     <label for="pp_start_date" class="ui-field-label">Project Start Date</label>
-                    <x-ui.input
+                    <x-ui.dnd-date-input
                         id="pp_start_date"
                         name="project_plan[start_date]"
-                        type="date"
                         :value="$formState['project_plan']['start_date']"
                         :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                        x-model="projectPlan.start_date"
+                        model="projectPlan.start_date"
                         x-on:input="onProjectPlanFieldChange('start_date', projectPlan.start_date)"
                     />
                 </div>
 
                 <div class="ui-field">
                     <label for="pp_actual_end_date" class="ui-field-label">Project End Date</label>
-                    <x-ui.input
+                    <x-ui.dnd-date-input
                         id="pp_actual_end_date"
                         name="project_plan[actual_end_date]"
-                        type="date"
                         :value="$formState['project_plan']['actual_end_date']"
                         :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                        x-model="projectPlan.actual_end_date"
+                        model="projectPlan.actual_end_date"
                         x-bind:min="projectPlan.start_date || null"
                         x-on:input="onProjectPlanFieldChange('actual_end_date', projectPlan.actual_end_date)"
                         x-bind:aria-invalid="projectPlanErrors.actual_end_date ? 'true' : null"
@@ -113,13 +111,12 @@
 
                 <div class="ui-field">
                     <label for="pp_turnover_date" class="ui-field-label">Project Turnover Date</label>
-                    <x-ui.input
+                    <x-ui.dnd-date-input
                         id="pp_turnover_date"
                         name="project_plan[turnover_date]"
-                        type="date"
                         :value="$formState['project_plan']['turnover_date']"
                         :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                        x-model="projectPlan.turnover_date"
+                        model="projectPlan.turnover_date"
                         x-bind:min="projectPlan.actual_end_date || null"
                         x-on:input="onProjectPlanFieldChange('turnover_date', projectPlan.turnover_date)"
                         x-bind:aria-invalid="projectPlanErrors.turnover_date ? 'true' : null"
@@ -350,7 +347,7 @@
                     <div class="ui-field">
                         <label for="pp_award_reason" class="ui-field-label">Reason for Award</label>
                         <input id="pp_award_reason" class="ui-input" :value="awardedContractor?.award_reason || ''"
-                            placeholder="e.g., Lowest bid meeting specifications"
+                            placeholder="e.g., Lowest price"
                             @if ($readOnlyDnd) disabled @else :disabled="sectionLocked || !awardedContractor" @endif
                             @input="awardedContractor.award_reason = $event.target.value; onProjectPlanFieldChange('contractors', $event.target.value)">
                     </div>
@@ -399,13 +396,12 @@
 
                         <div class="ui-field">
                             <label for="pp_building_permit_date" class="ui-field-label">Validity Date</label>
-                            <x-ui.input
+                            <x-ui.dnd-date-input
                                 id="pp_building_permit_date"
                                 name="project_plan[building_permit_date]"
-                                type="date"
                                 :value="$formState['project_plan']['building_permit_date']"
                                 :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                                x-model="projectPlan.building_permit_date"
+                                model="projectPlan.building_permit_date"
                                 x-on:input="onProjectPlanFieldChange('building_permit_date', projectPlan.building_permit_date)"
                                 x-bind:aria-invalid="projectPlanErrors.building_permit_date ? 'true' : null"
                             />
@@ -466,13 +462,12 @@
 
                         <div class="ui-field">
                             <label for="pp_occupancy_permit_date" class="ui-field-label">Validity Date</label>
-                            <x-ui.input
+                            <x-ui.dnd-date-input
                                 id="pp_occupancy_permit_date"
                                 name="project_plan[occupancy_permit_date]"
-                                type="date"
                                 :value="$formState['project_plan']['occupancy_permit_date']"
                                 :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                                x-model="projectPlan.occupancy_permit_date"
+                                model="projectPlan.occupancy_permit_date"
                                 x-on:input="onProjectPlanFieldChange('occupancy_permit_date', projectPlan.occupancy_permit_date)"
                             />
                         </div>
@@ -527,12 +522,13 @@
 
             {{-- Gateway Acceptance & Certificate of Completion (SPEC-001) --}}
             <div class="dd-part-box">
-                <div class="dd-acceptance-row dd-acceptance-field" role="radiogroup" aria-labelledby="pp_gateway_acceptance_label">
+                <div class="dd-acceptance-row dd-tinted-question" role="radiogroup" aria-labelledby="pp_gateway_acceptance_label">
                     <span id="pp_gateway_acceptance_label" class="dd-acceptance-question">Accepted by Gateway?</span>
 
                     <div class="dd-choice-group">
                         @foreach (['accepted' => 'Yes', 'pending' => 'No'] as $value => $label)
-                            <label @class(['dd-choice-pill', 'is-yes' => $value === 'accepted'])>
+                            <label class="dd-choice-pill {{ $value === 'accepted' ? 'is-yes' : 'is-no' }}"
+                                :class="{ 'is-selected': projectPlan.gateway_acceptance_status === @js($value) }">
                                 <input
                                     type="radio"
                                     name="project_plan[gateway_acceptance_status]"
@@ -540,11 +536,9 @@
                                     class="dd-choice-input"
                                     @checked($formState['project_plan']['gateway_acceptance_status'] === $value)
                                     @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
-                                    
                                     x-model="projectPlan.gateway_acceptance_status"
                                     @change="onGatewayAcceptanceChange($event.target.value)"
                                 >
-                                <span class="dd-ocular-check" aria-hidden="true"><x-icons.check width="14" height="14" /></span>
                                 <span>{{ $label }}</span>
                             </label>
                         @endforeach

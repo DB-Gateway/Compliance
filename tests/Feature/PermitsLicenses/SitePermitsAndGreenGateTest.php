@@ -62,15 +62,6 @@ class SitePermitsAndGreenGateTest extends TestCase
         $company = $this->createCompany();
         $directory = route('permits-licenses.dealer-compliance.index');
 
-        $this->actingAs($permitsUser)->get($directory)->assertOk()
-            ->assertDontSee('data-dialog-open="onboardSiteDialog"', false)
-            ->assertSee('action="'.route('permits-licenses.sites.store').'"', false);
-
-        $this->from($directory)->post(route('permits-licenses.sites.store'))
-            ->assertRedirect($directory)
-            ->assertSessionHasErrors('operating_name', null, 'createSite');
-        $this->get($directory)->assertSee('Please fix the following');
-
         // Permits user onboarding forces origin_type = existing_operating_site
         $this->actingAs($permitsUser)
             ->post(route('permits-licenses.sites.store'), [
@@ -88,8 +79,14 @@ class SitePermitsAndGreenGateTest extends TestCase
         $existingSite = Site::where('operating_name', 'Gateway Cebu Legacy')->firstOrFail();
         $this->assertSame(Site::ORIGIN_EXISTING_OPERATING, $existingSite->origin_type);
         $this->get($directory)->assertOk()
+            ->assertDontSee('data-dialog-open="onboardSiteDialog"', false)
+            ->assertSee('action="'.route('permits-licenses.sites.store').'"', false)
             ->assertSee($existingSite->reference_code)
             ->assertSee('href="'.route('permits-licenses.sites.show', $existingSite).'"', false);
+        $this->from($directory)->post(route('permits-licenses.sites.store'))
+            ->assertRedirect($directory)
+            ->assertSessionHasErrors('operating_name', null, 'createSite');
+        $this->get($directory)->assertSee('Please fix the following');
         $this->get(route('permits-licenses.sites.index', [
             'search' => 'A.S. Fortuna',
             'origin' => Site::ORIGIN_EXISTING_OPERATING,

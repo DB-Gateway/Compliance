@@ -32,19 +32,26 @@ final class DndFileRequestInbox
             User::whereKey($recipient->id)->lockForUpdate()->firstOrFail(['id']);
             $previous = $inbox->get()->keyBy('data.dealer_application_id');
             $entries = DealerApplication::query()
-                ->where('other_docs_dispatched', '!=', 'yes')
+                ->where('status', '!=', 'completed')
+                ->where('bp_status', 'approved')
+                ->whereNotNull('bp_file_id')
                 ->whereHas('site.company', fn ($query) => $query->where('is_active', true))
                 ->with([
+                    'bpFile:id,site_id,file_path',
                     'site:id,company_id,operating_name',
                     'site.company:id,legal_name',
                     'site.company.currentCorporateDocuments' => fn ($query) => $query
                         ->select('company_id', 'document_type', 'file_path')
                         ->whereIn('document_type', array_keys($requiredTypes)),
                 ])
-                ->get(['id', 'site_id']);
+                ->get(['id', 'site_id', 'status', 'bp_status', 'bp_file_id', 'other_docs_dispatched']);
 
             $missingByCompany = [];
             foreach ($entries as $entry) {
+                if (! $entry->canRequestCompanyDocuments()) {
+                    continue;
+                }
+
                 $site = $entry->site;
                 $company = $site->company;
                 $missing = $missingByCompany[$company->id] ??= array_diff_key(

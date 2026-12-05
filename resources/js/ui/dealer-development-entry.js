@@ -2,6 +2,8 @@ import {
     computeLeaseEscalationForecast,
     computeRenewalNotice,
     formatPhpCurrency,
+    formatDisplayDateUtc,
+    parseIsoDate,
 } from './lease-escalation.js';
 import { printUploadedFile } from './print-uploaded-file.js';
 
@@ -65,7 +67,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
             lot_area: '',
             city: '',
             region: '',
-            site_plan_file: '',
             start_date: '',
             end_date: '',
             monthly_rent: '',
@@ -194,9 +195,16 @@ export function registerDealerDevelopmentEntry(Alpine) {
         scrollTimer: null,
         savedCompleteSections: config.savedCompleteSections || [],
         editingSection: null,
+        showDealerIdentityAlert: false,
+        autosaveRequest: null,
+        sectionEditRequest: 0,
         editSnapshot: null,
         isSubmitting: false,
         isDirty: false,
+        allowPageExit: false,
+        pendingPageExit: null,
+        savingBeforeExit: false,
+        exitError: '',
 
         // Combobox state
         companyDropdownOpen: false,
@@ -245,6 +253,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         init() {
+            this.$watch('hasDealerIdentity', (ready) => {
+                if (ready) this.showDealerIdentityAlert = false;
+            });
+
             if (config.flashStatus) {
                 this.showToast('Saved', config.flashStatus, 'success');
             }
@@ -256,7 +268,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 };
             }
             this.lastEscalationToastSignature = this.leaseEscalationForecast.signature;
-            this.$nextTick(() => {
+            this.$nextTick(async () => {
+                if (config.initialActiveId === 'corporate-documents') {
+                    await this.navigateToStep('corporate-documents');
+                }
                 this.setupScrollTracking();
                 if (window.location.hash === '#lease-renewal-decision') {
                     const term = document.getElementById('lease-renewal-decision');
@@ -266,11 +281,23 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         term.focus({ preventScroll: true });
                     }
                 }
+                const requestedDocument = new URLSearchParams(window.location.search).get('document');
+                const documentTargets = {
+                    lease_contract: { stepId: 'lease-details', focusSelector: '#lease_contract_file_input', completed: Boolean(this.lease.lease_contract_file) },
+                    tax_declaration: { stepId: 'lease-details', focusSelector: '#tax_declaration_file_input', completed: Boolean(this.lease.tax_declaration_file) },
+                    rpt_document: { stepId: 'lease-details', focusSelector: '#rpt_file_input', completed: Boolean(this.lease.rpt_file) },
+                    building_permit: { stepId: 'project-plan-billing', focusSelector: '#pp_building_permit_file_input', preferPartBox: true, completed: Boolean(this.projectPlan.building_permit_file) },
+                    occupancy_permit: { stepId: 'project-plan-billing', focusSelector: '#pp_occupancy_permit_file_input', preferPartBox: true, completed: Boolean(this.projectPlan.occupancy_permit_file) },
+                };
+                if (requestedDocument && documentTargets[requestedDocument]) {
+                    const target = documentTargets[requestedDocument];
+                    this.focusChecklistTarget(target.stepId, target);
+                }
             });
         },
 
         documentUploadDateRules: {
-            business_plan: { fileField: 'final_plan_file', uploadStatuses: ['approved'] },
+            business_plan: { fileField: 'final_plan_file', uploadStatuses: ['approved'], statusOnUpload: 'approved' },
             notice_of_award: { fileField: 'award_file', uploadStatuses: ['signed_and_notarized'], statusOnUpload: 'signed_and_notarized' },
             secretary_certificate: {
                 fileField: 'notarized_file',
@@ -342,6 +369,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             const uploadRule = this.documentUploadDateRules[group];
             if (uploadRule?.statusOnUpload && uploadRule.fileField === fileField) {
                 this.documents[group][fields.status] = uploadRule.statusOnUpload;
+                if (group === 'business_plan') this.businessPlanStatusError = '';
                 if (group === 'secretary_certificate') this.secretaryCertificateError = '';
             }
             const currentStatus = String(this.documents[group]?.[fields?.status] || '');
@@ -382,6 +410,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }
         },
 
+        formatDealerDate(value) {
+            const date = parseIsoDate(value);
+            return date ? formatDisplayDateUtc(date) : '';
+        },
+
         statusDateDisplay(group) {
             const fields = config.statusDates[group];
             if (!fields) return '';
@@ -392,7 +425,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 if (!Number.isNaN(parsed.getTime())) {
                     return new Intl.DateTimeFormat('en-US', {
                         timeZone: config.timezone,
-                        month: 'short',
+                        month: 'long',
                         day: 'numeric',
                         year: 'numeric',
                         hour: 'numeric',
@@ -405,20 +438,14 @@ export function registerDealerDevelopmentEntry(Alpine) {
             const rawDate = String(this.documents?.[group]?.[fields.date] || '').trim();
             if (!rawDate) return '';
 
-            if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
-                const [y, m, d] = rawDate.split('-').map(Number);
-                return new Intl.DateTimeFormat('en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                    year: 'numeric',
-                }).format(new Date(y, m - 1, d));
-            }
+            const dateOnly = parseIsoDate(rawDate);
+            if (dateOnly) return formatDisplayDateUtc(dateOnly);
 
             const parsed = new Date(rawDate);
             if (!Number.isNaN(parsed.getTime())) {
                 return new Intl.DateTimeFormat('en-US', {
                     timeZone: config.timezone,
-                    month: 'short',
+                    month: 'long',
                     day: 'numeric',
                     year: 'numeric',
                     hour: 'numeric',
@@ -436,10 +463,13 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 .some(value => String(value).trim() !== '');
         },
 
+        get hasDealerIdentity() {
+            return Boolean(this.companyId) && this.dealerName.trim() !== '';
+        },
+
         get isDealerInfoComplete() {
             return (
-                this.companyName.trim() !== '' &&
-                this.dealerName.trim() !== '' &&
+                this.hasDealerIdentity &&
                 this.proposedLocation.trim() !== '' &&
                 this.facilityClassification.trim() !== '' &&
                 this.facilityType.trim() !== '' &&
@@ -482,7 +512,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
             const bp = this.documents?.business_plan || {};
             const award = this.documents.notice_of_award;
             const sc = this.documents?.secretary_certificate || {};
-            const od = this.documents?.other_documents || {};
             const da = this.documents?.dealer_agreement || {};
             return (
                 Boolean(bp.status) ||
@@ -490,16 +519,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 Boolean(award.award_file) ||
                 sc.notarization_status !== 'pending_notarization' ||
                 Boolean(sc.notarized_file) ||
-                (!this.hasCorporateCard && od.dispatched === 'yes') ||
+                this.isOtherDocsDispatched ||
                 da.status !== 'pending' ||
                 Boolean(da.executed_file)
             );
-        },
-
-        get businessPlanGuidance() {
-            if (!this.documents.business_plan.status) return 'Select the distributor’s current review status.';
-            if (this.isBusinessPlanApproved) return 'You can record approval before the final copy arrives.';
-            return 'Attach the final copy once the distributor approves the plan.';
         },
 
         get remainingDocumentMilestones() {
@@ -653,10 +676,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     return;
                 }
                 this.lastEscalationToastSignature = forecast.signature;
+                const yearCount = forecast.yearCount;
                 const notice = this.leaseRenewalNoticeMeta;
                 const summary = notice
-                    ? `${forecast.rows.length}-year schedule calculated (${forecast.rateLabel} yearly). First lease reminder ${notice.dueMonthYear}.`
-                    : `${forecast.rows.length}-year schedule calculated (${forecast.rateLabel} yearly).`;
+                    ? `${yearCount}-year schedule calculated (${forecast.rateLabel} yearly). First lease reminder ${notice.dueMonthYear}.`
+                    : `${yearCount}-year schedule calculated (${forecast.rateLabel} yearly).`;
                 this.showToast('Rent Escalation Forecast Ready', summary, 'warning');
             }, delay);
         },
@@ -733,9 +757,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 || lotArea <= 0
             ) {
                 remaining.push('Complete physical site address, lot area, city and region.');
-            }
-            if (!String(lease.site_plan_file || '').trim()) {
-                remaining.push('Attach the Official Site Plan Blueprint.');
             }
             const start = this.parseIsoDate(lease.start_date);
             const end = this.parseIsoDate(lease.end_date);
@@ -845,7 +866,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         get isApplicationDocumentsComplete() {
             return this.isBusinessPlanApproved && this.isNoticeOfAwardComplete
-                && this.isSecretaryCertComplete && this.isDealerAgreementExecuted;
+                && this.isSecretaryCertComplete && this.isDealerAgreementExecuted && this.isOtherDocsDispatched;
         },
 
         get isCorporateDocumentsComplete() {
@@ -1067,6 +1088,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         completed: this.isDealerAgreementExecuted,
                         highlightSelector: 'section[aria-labelledby="part-e-dealer-agreement"] .dd-part-box',
                     },
+                    ...(this.hasCorporateCard ? [{
+                        label: 'Requirements Submitted to Distributor',
+                        completed: this.isOtherDocsDispatched,
+                        highlightSelector: '#part-e-dispatch .dd-dispatch-bar',
+                    }] : []),
                 ];
             }
 
@@ -1107,11 +1133,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         highlightSelector: 'section[aria-labelledby="lease-site-details-heading"] .dd-form-grid',
                         focusSelector: '#lease_site_address',
                         focusField: true,
-                    },
-                    {
-                        label: 'Official Site Plan Blueprint',
-                        completed: Boolean(String(lease.site_plan_file || '').trim()),
-                        focusSelector: '#lease_site_plan_input',
                     },
                     {
                         label: 'Lease Start/End Dates & Monthly Rent',
@@ -1353,6 +1374,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (!step) {
                 return;
             }
+
+            if (this.editingSection !== stepId) this.autosaveChanges();
 
             if (this.activeStepId === 'dealer-information' && stepId !== 'dealer-information' && !this.isDealerInfoComplete) {
                 this.dealerInfoVisited = true;
@@ -2300,28 +2323,85 @@ export function registerDealerDevelopmentEntry(Alpine) {
             this.$nextTick(() => this.$root.querySelector('#sc_status')?.focus());
         },
 
+        requiresDealerIdentity(section) {
+            return section !== 'dealer-information' && !this.hasDealerIdentity;
+        },
+
         isSectionLocked(section) {
-            if (this.readOnlyDnd || this.isSubmitting) return true;
+            if (this.readOnlyDnd || this.isSubmitting || this.requiresDealerIdentity(section)) return true;
             if (this.editingSection === section) return false;
             return this.savedCompleteSections.includes(section) || Boolean(this.editingSection && this.isDirty);
         },
 
-        activateUnfinishedSection(section) {
-            if (this.editingSection !== section && !this.isSectionLocked(section)) {
+        async activateUnfinishedSection(section, event) {
+            if (this.readOnlyDnd) return;
+            const target = event?.target.closest('label')?.control ?? event?.target;
+            const isField = target?.matches('input:not([type="hidden"]), select, textarea');
+            if (this.requiresDealerIdentity(section)) {
+                if (event?.type === 'pointerdown' && isField) await this.requestSectionEdit(section);
+                return;
+            }
+            if (this.editingSection === section) {
+                if (event?.type === 'focusin' && isField && this.isDirty && event.relatedTarget?.matches('input, select, textarea')) {
+                    await this.autosaveChanges();
+                    this.restoreEditingFocus(target);
+                }
+            } else if (isField && !this.savedCompleteSections.includes(section)) {
+                await this.requestSectionEdit(section, target);
+            } else if (this.editingSection && this.isDirty) {
+                this.autosaveChanges();
+            } else if (!this.isSectionLocked(section)) {
                 this.beginSectionEdit(section);
             }
         },
 
-        beginSectionEdit(section) {
-            if (this.readOnlyDnd || this.isSubmitting || (this.editingSection && this.isDirty)) return;
+        async restoreEditingFocus(target) {
+            if (!target || target.type === 'file') return;
+            await this.$nextTick();
+            if (document.activeElement === document.body && target.isConnected && !target.matches(':disabled')) {
+                target.focus({ preventScroll: true });
+            }
+        },
 
+        autosaveChanges() {
+            if (this.autosaveRequest) return this.autosaveRequest;
+            if (this.readOnlyDnd || !this.editingSection || !this.isDirty || this.isSubmitting) return null;
+
+            this.autosaveRequest = this.submitSection('autosave', this.editingSection).finally(() => {
+                this.autosaveRequest = null;
+            });
+            return this.autosaveRequest;
+        },
+
+        async requestSectionEdit(section, target = null) {
+            if (this.readOnlyDnd || (this.isSubmitting && !this.autosaveRequest)) return;
+            if (this.requiresDealerIdentity(section)) {
+                this.showDealerIdentityAlert = true;
+                const alert = this.$refs?.dealerIdentityAlert;
+                if (alert) await this.$nextTick(() => alert.focus());
+                return;
+            }
+            const request = ++this.sectionEditRequest;
+            const save = this.editingSection !== section ? this.autosaveChanges() : null;
+            if (save && !await save) return;
+            if (request !== this.sectionEditRequest) return;
+            if (this.editingSection !== section) this.beginSectionEdit(section);
+            await this.restoreEditingFocus(target);
+        },
+
+        beginSectionEdit(section) {
+            if (this.readOnlyDnd || this.isSubmitting || this.requiresDealerIdentity(section) || (this.editingSection && this.isDirty)) return;
+            this.editSnapshot = this.captureSectionSnapshot();
+            this.editingSection = section;
+            this.activeStepId = section;
+        },
+
+        captureSectionSnapshot() {
             // Files in view mode are persisted metadata. Keep them separate from editable JSON values.
             const keys = ['companyId', 'companyName', 'companyQuery', 'dealerName', 'proposedLocation',
                 'facilityClassification', 'facilityType', 'remarks', 'documents', 'lease', 'projectPlan', 'statusChangedAt'];
             const values = Object.fromEntries(keys.map(key => [key, this[key]]));
-            this.editSnapshot = { values: JSON.stringify(values), files: { ...this.uploadedFileRegistry } };
-            this.editingSection = section;
-            this.activeStepId = section;
+            return { values: JSON.stringify(values), files: { ...this.uploadedFileRegistry } };
         },
 
         cancelSectionEdit() {
@@ -2361,7 +2441,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         async submitSection(action, section = 'dealer-information', decision = null) {
-            if (this.isSubmitting) {
+            if (this.isSubmitting || this.requiresDealerIdentity(section)) {
                 return;
             }
 
@@ -2370,6 +2450,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 return;
             }
 
+            const isAutosave = action === 'autosave';
             if (this.documents.secretary_certificate.notarization_status === 'notarized' && !this.hasSecretaryCertFile) {
                 this.showSecretaryCertificateError('Attach the signed and notarized certificate or select Pending before saving.');
                 return;
@@ -2393,8 +2474,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 }
                 const formData = new FormData();
                 formData.append('payload', JSON.stringify({
-                    submit_action: action === 'continue' ? 'progress' : action,
-                    section: section === 'corporate-documents' ? 'documents' : section,
+                    submit_action: action === 'continue' || isAutosave ? 'progress' : action,
+                    section,
                     company_id: this.companyId,
                     company_name: this.companyName.trim(),
                     dealer_name: this.dealerName.trim(),
@@ -2426,17 +2507,23 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 const payload = await response.json().catch(() => ({}));
 
                 if (response.status === 422 && payload?.errors) {
+                    if (isAutosave) {
+                        const message = Object.values(payload.errors)[0]?.[0] || 'Review the current section and try again.';
+                        this.showToast('Changes could not be saved', message, 'warning');
+                    }
+
                     const certificateError = payload.errors['files.sc_notarized_file_input']?.[0]
                         || payload.errors['documents.secretary_certificate.notarized_file']?.[0];
                     if (certificateError) {
                         this.showSecretaryCertificateError(certificateError);
                         return;
                     }
-                    const businessPlanError = payload.errors['documents.business_plan.status']?.[0]
+                    const businessPlanError = payload.errors['files.bp_final_file_input']?.[0]
+                        || payload.errors['documents.business_plan.status']?.[0]
                         || payload.errors['documents.notice_of_award.award_file']?.[0];
                     if (businessPlanError) {
                         this.businessPlanStatusError = businessPlanError;
-                        this.$root.querySelector('#bp_status')?.focus();
+                        if (!isAutosave) this.$root.querySelector('#bp_status')?.focus();
                         return;
                     }
                     const leaseFieldMap = {
@@ -2462,7 +2549,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     if (firstLeaseErrorId) {
                         this.leaseVisited = true;
                         this.leaseValidationSummary = 'Please review the highlighted fields in Lease Details before saving.';
-                        this.$nextTick(() => {
+                        if (!isAutosave) this.$nextTick(() => {
                             const target = document.getElementById(firstLeaseErrorId);
                             target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                             target?.focus();
@@ -2508,7 +2595,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     if (firstProjectErrorId) {
                         this.projectPlanVisited = true;
                         this.projectPlanValidationSummary = 'Please review the highlighted fields in Project Plan before saving.';
-                        this.$nextTick(() => {
+                        if (!isAutosave) this.$nextTick(() => {
                             const target = document.getElementById(firstProjectErrorId);
                             target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                             target?.focus();
@@ -2577,9 +2664,14 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     }
                 }
 
+                this.$root?.querySelectorAll('input[type=file]').forEach(input => { input.value = ''; });
+                if (isAutosave) {
+                    if (this.isDirty) return false;
+                    this.editSnapshot = this.captureSectionSnapshot();
+                    return true;
+                }
                 this.editingSection = null;
                 this.editSnapshot = null;
-                this.$root?.querySelectorAll('input[type=file]').forEach(input => { input.value = ''; });
                 if (decision) {
                     Object.assign(this.lease, decision);
                     return true;
@@ -2641,18 +2733,82 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }
         },
 
-        handleCancel() {
+        guardExitLink(event) {
+            if (this.allowPageExit || !this.isDirty || event.defaultPrevented
+                || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+            const link = event.target.closest('a[href]');
+            if (!link || (link.target && link.target !== '_self') || link.hasAttribute('download')
+                || !['http:', 'https:'].includes(link.protocol)) return;
+
+            const { origin, pathname, search } = window.location;
+            if (link.origin === origin && link.pathname === pathname && link.search === search && link.hash) return;
+
+            event.preventDefault();
+            this.requestPageExit(() => window.location.assign(link.href));
+        },
+
+        guardExitForm(event) {
+            const form = event.target;
+            if (this.allowPageExit || !this.isDirty || event.defaultPrevented
+                || this.$root.contains(form) || (form.target && form.target !== '_self')) return;
+
+            event.preventDefault();
+            this.requestPageExit(() => form.requestSubmit(event.submitter ?? undefined));
+        },
+
+        warnBeforeUnload(event) {
+            if (this.allowPageExit || !this.isDirty) return;
+            event.preventDefault();
+            event.returnValue = '';
+        },
+
+        requestPageExit(action) {
             if (!this.isDirty) {
-                window.location.href = this.cancelUrl;
+                action();
                 return;
             }
 
-            const dialog = document.getElementById('cancelEntryDialog');
-            if (dialog && typeof dialog.showModal === 'function') {
-                dialog.showModal();
-            } else {
-                window.location.href = this.cancelUrl;
+            const dialog = this.$refs.cancelEntryDialog;
+            if (dialog.open) return;
+            this.pendingPageExit = action;
+            this.exitError = '';
+            dialog.showModal();
+        },
+
+        cancelPageExit() {
+            if (this.savingBeforeExit) return;
+            this.pendingPageExit = null;
+            this.exitError = '';
+            this.$refs.cancelEntryDialog.close();
+        },
+
+        async confirmPageExit(save) {
+            const action = this.pendingPageExit;
+            if (!action || this.savingBeforeExit) return;
+            this.exitError = '';
+
+            if (save && this.isDirty) {
+                this.savingBeforeExit = true;
+                try {
+                    await this.autosaveChanges();
+                } finally {
+                    this.savingBeforeExit = false;
+                }
+                if (this.isDirty) {
+                    this.exitError = 'Changes could not be saved. Stay on this page to review them or try saving again.';
+                    return;
+                }
             }
+
+            this.allowPageExit = true;
+            this.pendingPageExit = null;
+            this.$refs.cancelEntryDialog.close();
+            action();
+        },
+
+        handleCancel() {
+            this.requestPageExit(() => window.location.assign(this.cancelUrl));
         },
 
         showToast(title, message, tone = 'success') {

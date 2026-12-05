@@ -25,7 +25,7 @@ class DealerComplianceDirectoryController extends Controller
         return redirect()->route('permits-licenses.dealer-compliance.index', $filters);
     }
 
-    public function __invoke(Request $request, GreenPrerequisiteEvaluator $evaluator, PermitsDashboardActivity $activity): View
+    public function __invoke(Request $request, GreenPrerequisiteEvaluator $evaluator, PermitsDashboardActivity $activity): View|RedirectResponse
     {
         $filters = [];
         foreach (['search', 'company', 'brand', 'region', 'classification', 'permit_type', 'queue', 'origin', 'readiness', 'stage', 'status'] as $key) {
@@ -37,6 +37,11 @@ class DealerComplianceDirectoryController extends Controller
                 'currentPermits.uploader', 'currentPermits.addressReviewer', 'prerequisiteDecisions.decider',
                 'businessPermitApplications', ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS)])
             ->latest('id')->get();
+
+        if ($sites->isEmpty()) {
+            return redirect()->route('permits-licenses.dashboard')->with('permits_entry_blocked', true);
+        }
+
         $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
         $companies = $sites->pluck('company.legal_name', 'company_id')->filter()->sort();
         $stages = ['dnd_documents' => 'DND Documents', 'business_permits' => 'Business Permits', 'bfp_permit' => 'BFP Permit',

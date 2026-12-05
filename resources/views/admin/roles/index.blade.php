@@ -1,130 +1,49 @@
-<x-app-layout :page-title="$pageTitle">
-    <style>
-        .admin-page {
-            max-width: 1480px;
-            margin: 0 auto;
-        }
+<x-app-layout page-title="Roles">
+    <x-ui.page-header title="Roles" />
 
-        .admin-description {
-            margin: 8px 0 20px;
-            color: #6b7a90;
-            font-size: 13px;
-        }
+    @include('admin.users.section-nav', ['active' => 'roles', 'directoryQuery' => request()->only(['search', 'month', 'role', 'status', 'page'])])
 
-        .role-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 16px;
-        }
+    @php($rolesInUse = count(array_filter($roles, fn ($role) => $role['user_count'] > 0)))
+    <x-ui.dashboard-cards :columns="3" aria-label="Role assignment summary" class="mt-4">
+        <x-ui.dashboard-card title="Built-in roles" icon="shield" tone="info" :value="count($roles)" small />
+        <x-ui.dashboard-card title="Roles in use" icon="users" tone="success" :value="$rolesInUse" small />
+        <x-ui.dashboard-card title="Roles without users" icon="circle-minus" tone="neutral" :value="count($roles) - $rolesInUse" small />
+    </x-ui.dashboard-cards>
 
-        .role-card {
-            padding: 20px;
-            border: 1px solid #dbe5f1;
-            border-radius: 12px;
-            background: #fff;
-            box-shadow: 0 4px 14px rgba(20, 33, 58, .04);
-        }
+    <x-ui.table caption="Built-in roles" class="mt-4">
+        <x-slot:head>
+            <tr>
+                <th scope="col">Role</th>
+                <th scope="col">Effective Workspaces</th>
+                <th scope="col">Main Actions</th>
+                <th scope="col" class="tabular-nums">Total Users</th>
+                <th scope="col">Actions</th>
+            </tr>
+        </x-slot:head>
 
-        .role-card-head {
-            display: flex;
-            align-items: flex-start;
-            justify-content: space-between;
-            gap: 14px;
-            margin-bottom: 14px;
-        }
-
-        .role-name {
-            margin: 0;
-            color: #132342;
-            font-size: 16px;
-            font-weight: 800;
-        }
-
-        .role-scope {
-            margin: 6px 0 0;
-            color: #6d7e95;
-            font-size: 12px;
-        }
-
-        .role-count {
-            min-width: 72px;
-            padding: 7px 9px;
-            border-radius: 8px;
-            background: #edf4ff;
-            color: #2167d9;
-            font-size: 12px;
-            font-weight: 800;
-            text-align: center;
-        }
-
-        .permission-list {
-            display: grid;
-            gap: 8px;
-            margin: 0;
-            padding: 0;
-            list-style: none;
-        }
-
-        .permission-list li {
-            display: flex;
-            gap: 8px;
-            color: #40516a;
-            font-size: 13px;
-            line-height: 1.4;
-        }
-
-        .permission-list li::before {
-            content: "✓";
-            color: #16a34a;
-            font-weight: 900;
-        }
-
-        .page-actions {
-            display: flex;
-            justify-content: flex-end;
-            margin-top: 20px;
-        }
-
-        @media (max-width: 850px) {
-            .role-grid {
-                grid-template-columns: 1fr;
-            }
-        }
-    </style>
-
-    <section class="admin-page">
-        <x-ui.page-header eyebrow="Administration" title="Role Management" />
-        <p class="admin-description">
-            Active roles configured in the Compliance Management System. Additional roles can be added in <code>App\Models\User::ROLES</code> and <code>config/compliance.php</code> without a schema migration.
-        </p>
-
-        <section class="role-grid">
-            @foreach ($roles as $role)
-                <article class="role-card">
-                    <div class="role-card-head">
-                        <div>
-                            <h2 class="role-name">{{ $role['name'] }}</h2>
-                            <p class="role-scope">{{ $role['scope'] }}</p>
-                        </div>
-
-                        <span class="role-count">
-                            {{ $counts[$role['key']] ?? 0 }} User(s)
-                        </span>
-                    </div>
-
-                    <ul class="permission-list">
+        @foreach ($roles as $role)
+            <tr>
+                <td data-label="Role" class="font-semibold">{{ $role['name'] }}</td>
+                <td data-label="Effective Workspaces">
+                    <ul class="space-y-1">
+                        @foreach ($role['workspaces'] as $workspace)
+                            <li>{{ $workspace }}</li>
+                        @endforeach
+                    </ul>
+                </td>
+                <td data-label="Main Actions">
+                    <ul class="space-y-1">
                         @foreach ($role['permissions'] as $permission)
                             <li>{{ $permission }}</li>
                         @endforeach
                     </ul>
-                </article>
-            @endforeach
-        </section>
-
-        <div class="page-actions">
-            <x-ui.button :href="route('admin.users.index')">
-                Manage User Accounts
-            </x-ui.button>
-        </div>
-    </section>
+                </td>
+                <td data-label="Total Users" class="tabular-nums">{{ $role['user_count'] }}</td>
+                <td data-label="Actions">
+                    <x-ui.button :href="route('admin.users.index', ['role' => $role['key']])" variant="secondary" size="sm"
+                        aria-label="View users with the {{ $role['name'] }} role">View users</x-ui.button>
+                </td>
+            </tr>
+        @endforeach
+    </x-ui.table>
 </x-app-layout>

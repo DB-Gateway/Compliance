@@ -477,18 +477,43 @@ export function registerPermitsLicensesPrototype(Alpine) {
      * ------------------------------------------------------------------------- */
     Alpine.data('companyDocumentPreview', () => ({
         uploadedFilePreview: {},
+        previewObjectUrl: null,
         openPreview(file) {
+            this.closePreview();
+            if (file.blob instanceof Blob) {
+                this.previewObjectUrl = URL.createObjectURL(file.blob);
+            }
             this.uploadedFilePreview = {
                 title: file.title,
                 name: file.file_name,
-                url: file.preview_url,
-                downloadUrl: file.download_url,
+                url: this.previewObjectUrl ?? file.preview_url,
+                downloadUrl: this.previewObjectUrl ?? file.download_url,
                 kind: /\.(png|jpe?g)$/i.test(file.file_name) ? 'image' : 'pdf',
             };
             openNativeDialog('viewCurrentFileDialog');
         },
+        closePreview() {
+            const url = this.previewObjectUrl;
+            this.previewObjectUrl = null;
+            this.uploadedFilePreview = {};
+            if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+        },
+        destroy() {
+            this.closePreview();
+        },
         downloadUploadedFile() {
-            if (this.uploadedFilePreview.downloadUrl) window.location.assign(this.uploadedFilePreview.downloadUrl);
+            const { downloadUrl, name } = this.uploadedFilePreview;
+            if (!downloadUrl) return;
+            if (this.previewObjectUrl) {
+                const link = document.createElement('a');
+                link.href = downloadUrl;
+                link.download = name;
+                document.body.append(link);
+                link.click();
+                link.remove();
+            } else {
+                window.location.assign(downloadUrl);
+            }
         },
         printUploadedFile,
     }));

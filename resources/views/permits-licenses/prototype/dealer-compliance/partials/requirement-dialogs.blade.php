@@ -22,12 +22,9 @@
 
         {{-- General / Validation / Simulation Error Alert --}}
         <template x-if="reqForm.generalError">
-            <div class="ui-alert ui-alert-error" role="alert">
-                <div class="ui-alert-content">
-                    <strong class="ui-alert-title">Review Required</strong>
-                    <p class="m-0" x-text="reqForm.generalError"></p>
-                </div>
-            </div>
+            <x-ui.alert variant="error" title="Review Required">
+                <p class="m-0" x-text="reqForm.generalError"></p>
+            </x-ui.alert>
         </template>
 
         {{-- 2. Conditional Applicability Controls (for conditional permits like Sanitary, Building Inspection, DTI, Bond) --}}

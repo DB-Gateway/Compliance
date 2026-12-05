@@ -4,6 +4,11 @@
     </x-slot:topbar-header>
 
     <div class="branch-dashboard workflow-dashboard">
+        @if (session('permits_entry_blocked'))
+            <x-ui.toast variant="warning" title="No dealerships available">
+                No dealerships are available to start permit work.
+            </x-ui.toast>
+        @endif
         @if (session('success'))
             <x-ui.alert variant="success" :dismissible="true">{{ session('success') }}</x-ui.alert>
         @endif

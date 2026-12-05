@@ -22,7 +22,7 @@ export function initUiDialogs() {
         }
     };
 
-    document.addEventListener('click', (event) => {
+    document.addEventListener('click', async (event) => {
         const copyTrigger = event.target.closest('[data-copy-text]');
         if (copyTrigger) {
             const text = copyTrigger.getAttribute('data-copy-text') || '';
@@ -30,30 +30,33 @@ export function initUiDialogs() {
             const originalLabel = copyTrigger.dataset.copyOriginalLabel || labelNode.textContent;
             copyTrigger.dataset.copyOriginalLabel = originalLabel;
 
-            const showCopied = () => {
-                labelNode.textContent = 'Copied!';
-                window.setTimeout(() => {
-                    labelNode.textContent = originalLabel;
-                }, 1800);
-            };
-
-            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-                navigator.clipboard.writeText(text).then(showCopied).catch(() => {});
-            } else {
-                const temp = document.createElement('textarea');
-                temp.value = text;
-                temp.setAttribute('readonly', 'readonly');
-                temp.style.position = 'fixed';
-                temp.style.opacity = '0';
-                document.body.appendChild(temp);
-                temp.select();
-                try {
-                    document.execCommand('copy');
-                    showCopied();
-                } finally {
-                    document.body.removeChild(temp);
+            let copied = false;
+            let temp;
+            try {
+                if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(text);
+                    copied = true;
+                } else {
+                    temp = document.createElement('textarea');
+                    temp.value = text;
+                    temp.setAttribute('readonly', 'readonly');
+                    temp.style.position = 'fixed';
+                    temp.style.opacity = '0';
+                    (copyTrigger.closest('dialog') || document.body).appendChild(temp);
+                    temp.select();
+                    copied = document.execCommand('copy');
                 }
+            } catch {
+                copied = false;
+            } finally {
+                temp?.remove();
             }
+            if (copyTrigger.getAttribute('data-copy-text') !== text) return;
+            labelNode.textContent = copied ? 'Copied!' : 'Copy failed';
+            window.setTimeout(() => {
+                labelNode.textContent = originalLabel;
+            }, 1800);
+            copyTrigger.dispatchEvent(new CustomEvent('copy-result', { bubbles: true, detail: { text, copied } }));
             return;
         }
 

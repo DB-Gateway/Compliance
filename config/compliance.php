@@ -73,52 +73,69 @@ return [
     */
     'roles' => [
         User::ROLE_SYSTEM_ADMIN => [
-            'name' => 'System Administrator',
-            'scope' => 'Full enterprise access across all areas, branches, user accounts, compliance modules, and system administration.',
+            'workspaces' => ['Administration', 'Dealer Development', 'Supporting Documents'],
             'permissions' => [
-                'Manage user accounts, reset temporary passwords, and configure area/branch assignments',
-                'Maintain organization master data (Areas, Brands, Branches, and Departments)',
-                'Review role definitions, audit trails, system configuration policies, and Permits & Licenses records',
-                'Clear designated compliance files while preserving audit history, master data, and accounts',
+                'Manage accounts, roles, passwords, and assignments',
+                'Maintain organization master data, review audit logs, and reset designated compliance data',
+                'Manage dealer development records and upload financial statements',
+            ],
+            'features' => [
+                'permits_licenses' => [
+                    'workspaces' => ['Permits & Licenses', 'Company Documents'],
+                    'permissions' => ['Manage company documents, dealership permits, and renewals'],
+                ],
             ],
         ],
         User::ROLE_DND => [
-            'name' => 'DND (Dealers Network Development)',
-            'scope' => 'Dealers Network Development workspace for dealership network oversight and distributor application workflows.',
+            'workspaces' => ['DND Compliance Dashboard', 'Dealer Development', 'Dealer Network', 'Compliance Hub'],
             'permissions' => [
-                'Access the DND Compliance Dashboard, Dealer Development workspace, and Compliance Hub',
-                'Browse the Gateway dealer network directory across areas, branches, and brands',
-                'Read and download corporate VAT Form 2303, SEC Registration, and GIS files for distributor submissions',
-                'Receive compliance alerts and manage personal profile information and account password',
+                'Manage dealer applications, supporting files, lease decisions, and project records',
+                'Browse the dealer network within the assigned area or across all areas when unassigned',
+            ],
+            'features' => [
+                'permits_licenses' => [
+                    'workspaces' => ['Company Documents'],
+                    'permissions' => ['View company documents and download shared permit files'],
+                ],
             ],
         ],
         User::ROLE_PERMITS_LICENSES => [
-            'name' => 'Permits & Licenses',
-            'scope' => 'Network-wide legal company document repository, dealership site permits, green prerequisite gate, and business permit applications.',
-            'permissions' => [
-                'Maintain versioned legal company VAT Registration (Form 2303), SEC Registration, and GIS files',
-                'Manage dealership site permits, address verification reviews, applicability decisions, DTI/CGLI/Bond, and Site BIR OCN/TIN',
-                'Start, submit, resubmit, and record issued Business Permits with separate Receipt and CTC tracking',
-                'Receive automated permit expiry notifications (2-month prompts and 6-month/2-month PCO renewal reminders)',
+            'workspaces' => ['Dealer Network', 'Compliance Hub'],
+            'permissions' => ['Browse the dealer network within the assigned area or across all areas when unassigned'],
+            'features' => [
+                'permits_licenses' => [
+                    'workspaces' => ['Permits & Licenses', 'Company Documents', 'Renewals'],
+                    'permissions' => [
+                        'Maintain versioned company documents and browse completed dealer folders',
+                        'Manage site permits, address reviews, and prerequisite decisions',
+                        'Process Business Permits, track receipts and certified copies, and manage renewals',
+                    ],
+                ],
             ],
         ],
         User::ROLE_BIR => [
-            'name' => 'BIR Team',
-            'scope' => 'Network-wide Financial Reporting & BIR Compliance workspace synced with DND dealer applications.',
+            'workspaces' => ['BIR Compliance Dashboard', 'Supporting Documents', 'Dealer Network', 'Compliance Hub'],
             'permissions' => [
-                'Access the BIR Compliance Dashboard mirroring DND activity, lacking documents, and renewal tracking',
-                'Browse the Supporting Documents directory synced live with dealers created in DND',
-                'Inspect synced DND dealer records and download shared supporting files',
-                'Receive compliance alerts and manage personal profile information and account password',
+                'Review DND dealer records, document gaps, and renewal activity',
+                'Download shared DND supporting files and upload company financial statements',
+            ],
+            'features' => [
+                'permits_licenses' => [
+                    'permissions' => ['Download shared corporate documents from dealer records'],
+                ],
             ],
         ],
         User::ROLE_SALES_SUPPORT => [
-            'name' => 'Sales Support',
-            'scope' => 'Sales Support workspace for LTO dealership accreditation.',
-            'permissions' => [
-                'Access the Sales Support Dashboard and LTO application and renewal pages',
-                'Review the preparation requirements for each LTO workflow',
-                'View personal notifications and manage profile information and account password',
+            'workspaces' => ['Sales Support Dashboard', 'Compliance Hub'],
+            'permissions' => ['Review LTO activity categories on the dashboard'],
+            'features' => [
+                'sales_support' => [
+                    'workspaces' => ['LTO Application', 'LTO Renewal'],
+                    'permissions' => [
+                        'Save draft application requirements and supporting files',
+                        'Review the LTO renewal requirements',
+                    ],
+                ],
             ],
         ],
     ],

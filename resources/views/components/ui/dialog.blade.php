@@ -73,7 +73,9 @@
                 </div>
             </div>
 
-            @if ($dismissible)
+            @if (isset($close))
+                {{ $close }}
+            @elseif ($dismissible)
                 <button type="button" class="ui-dialog-close" data-dialog-close aria-label="Close dialog">&times;</button>
             @endif
         </div>

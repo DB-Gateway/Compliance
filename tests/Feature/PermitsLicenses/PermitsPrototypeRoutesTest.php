@@ -4,6 +4,7 @@ namespace Tests\Feature\PermitsLicenses;
 
 use App\Models\Company;
 use App\Models\CorporateDocument;
+use App\Models\Site;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -92,11 +93,16 @@ class PermitsPrototypeRoutesTest extends TestCase
         $this->assertSame(url('/permits-licenses'), route('permits-licenses.dealer-compliance.index'));
         $this->get('/permits-licenses/dealer-compliance?status=completed')
             ->assertRedirect('/permits-licenses?status=completed');
-        $this->get(route('permits-licenses.dealer-compliance.index'))->assertOk()
-            ->assertSee('Permits Progress')
-            ->assertSee('name="status"', false)
-            ->assertViewHas('rows', fn ($rows) => $rows->isEmpty())
+        $dashboard = route('permits-licenses.dashboard');
+        $this->get(route('permits-licenses.dealer-compliance.index'))
+            ->assertRedirect($dashboard)
+            ->assertSessionHas('permits_entry_blocked', true);
+        $this->get($dashboard)->assertOk()
+            ->assertSee('data-toast-variant="warning"', false)
+            ->assertSee('No dealerships are available to start permit work.')
+            ->assertDontSee('Permits Progress')
             ->assertDontSee('Gateway MG Otis Manila');
+        $this->get($dashboard)->assertOk()->assertDontSee('No dealerships are available to start permit work.');
         $this->get(route('permits-licenses.renewals.index'))->assertOk()
             ->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
         $this->get('/permits-licenses/dealer-compliance/dlr-mg-otis')->assertNotFound();
@@ -108,6 +114,11 @@ class PermitsPrototypeRoutesTest extends TestCase
         $permitsUser = User::factory()->permitsLicenses()->create();
 
         $company = Company::create(['legal_name' => 'Registered Company', 'legal_address' => 'Cebu City']);
+        Site::create([
+            'reference_code' => 'SITE-TEST-001',
+            'company_id' => $company->id,
+            'operating_name' => 'Gateway Cebu Test',
+        ]);
         $routes = [
             route('dashboard') => 'All Activity',
             route('permits-licenses.dashboard') => 'All Activity',
@@ -148,8 +159,14 @@ class PermitsPrototypeRoutesTest extends TestCase
         $this->actingAs($permitsUser)
             ->get(route('permits-licenses.dealer-compliance.index', ['search' => 'Cebu']))
             ->assertOk()
+            ->assertSee('Permits Progress')
+            ->assertSee('name="status"', false)
+            ->assertSee('Gateway Cebu Test')
             ->assertViewHas('filters', fn (array $filters) => $filters['search'] === 'Cebu')
             ->assertSeeInOrder(['href="'.route('permits-licenses.dealer-compliance.index').'"', '<span>Permits</span>'], false);
+
+        $this->get(route('permits-licenses.dealer-compliance.index', ['search' => 'No matching site']))
+            ->assertOk()->assertSee('No permit records match your current filters.');
 
         $this->actingAs($permitsUser)
             ->get(route('permits-licenses.sites.index'))

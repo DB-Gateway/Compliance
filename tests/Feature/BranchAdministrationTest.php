@@ -12,6 +12,33 @@ class BranchAdministrationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_directory_groups_filtered_branches_in_region_order_and_keeps_unmapped_areas(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $ncr = Area::create(['name' => 'Metro Manila', 'code' => 'NCR']);
+        $visayas = Area::create(['name' => 'Visayas', 'code' => 'VISAYAS']);
+        $other = Area::create(['name' => 'Special Area', 'code' => 'OTHER']);
+        $otis = $ncr->branches()->create(['name' => 'Zeta Branch', 'code' => 'MG-OTIS']);
+        $vinfast = $ncr->branches()->create(['name' => 'Beta Branch', 'code' => 'VINFAST-OTIS']);
+        $pasig = $ncr->branches()->create(['name' => 'Alpha Branch', 'code' => 'MITSU-PASIG']);
+        $cebu = $visayas->branches()->create(['name' => 'Cebu Branch', 'code' => 'HONDA-CEBU']);
+        $unmapped = $other->branches()->create(['name' => 'Aardvark Branch', 'code' => 'UNKNOWN']);
+        $this->actingAs($admin);
+
+        foreach (['vertical', 'horizontal'] as $layout) {
+            $groups = $this->get(route('admin.areas-branches.index', ['layout' => $layout]))
+                ->assertOk()->viewData('branchGroups');
+
+            $this->assertSame(['NCR District 1', 'NCR District 2', 'Visayas', 'Special Area'], $groups->keys()->all());
+            $this->assertSame([$vinfast->id, $otis->id], $groups['NCR District 1']->pluck('id')->all());
+            $this->assertSame([$pasig->id, $cebu->id, $unmapped->id], $groups->slice(1)->flatten(1)->pluck('id')->all());
+        }
+
+        $this->get(route('admin.areas-branches.index', ['region' => 'ncr-district-1']))
+            ->assertOk()
+            ->assertViewHas('branchGroups', fn ($groups) => $groups->keys()->all() === ['NCR District 1']);
+    }
+
     public function test_directory_defaults_to_a_table_and_filters_regions_and_branches_in_both_layouts(): void
     {
         $admin = User::factory()->admin()->create();
@@ -35,6 +62,24 @@ class BranchAdministrationTest extends TestCase
             ->assertDontSee('data-branch-filter-summary', false);
         foreach ($branches as $branch) {
             $list->assertSee(route('admin.branches.show', $branch));
+        }
+
+        $regionLabels = config('branch-directory.regions');
+        $expectedRegions = array_intersect_key($regionLabels, $branches);
+        foreach (['vertical', 'horizontal'] as $layout) {
+            $directory = $this->get(route($index, ['layout' => $layout]))->assertOk();
+            $document = new \DOMDocument;
+            $document->loadHTML($directory->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+            $xpath = new \DOMXPath($document);
+            $sections = $xpath->query("//*[@data-directory-layout='{$layout}']/section");
+
+            $this->assertSame(count($expectedRegions), $sections->length);
+            foreach (array_keys($expectedRegions) as $position => $regionKey) {
+                $section = $sections->item($position);
+                $this->assertSame($expectedRegions[$regionKey], $xpath->evaluate('normalize-space(.//h2)', $section));
+                $branchUrl = route('admin.branches.show', $branches[$regionKey]);
+                $this->assertGreaterThan(0, $xpath->evaluate("count(.//a[@href='{$branchUrl}'])", $section));
+            }
         }
 
         foreach ($branches as $region => $branch) {

@@ -263,14 +263,28 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         ])->assertOk();
 
         $application = DealerApplication::with('site')->latest('id')->firstOrFail();
+        $this->post(route('dnd.dealer-development.update', $application), [
+            'payload' => json_encode([
+                'submit_action' => 'progress',
+                'section' => 'documents',
+                'documents' => ['business_plan' => ['status' => 'approved']],
+            ], JSON_THROW_ON_ERROR),
+            'files' => ['bp_final_file_input' => UploadedFile::fake()->createWithContent('plan.pdf', "%PDF-1.4\nPlan\n%%EOF")],
+        ], ['Accept' => 'application/json'])->assertOk();
+
 
         // When Financial Statement is missing, Documents auto-opens with Part D toast + red border highlight
         $this->actingAs($bir)
             ->get(route('bir.supporting-documents.show', $application))
             ->assertOk()
             ->assertViewHas('lackingSupportingDocKeys', [CorporateDocument::TYPE_FINANCIAL_STATEMENT])
-            ->assertSee('Part D. Other Documents')
+            ->assertSeeInOrder([
+                'Part D. Other Documents',
+                'Have all corporate documents been dispatched to the Distributor?',
+                'Part E. Dealer Agreement',
+            ])
             ->assertSee('Financial Statement')
+            ->assertDontSee('Official Site Plan Blueprint')
             ->assertSee('name="files[financial_statement]"', false)
             ->assertDontSee('name="files[vat_2303]"', false)
             ->assertDontSee('name="files[sec_registration]"', false)
