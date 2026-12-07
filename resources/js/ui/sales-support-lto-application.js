@@ -167,8 +167,13 @@ export function registerSalesSupportLtoApplication(Alpine) {
                 return false;
             }
             delete this.editedPanels[id];
-            const readyMessage = Object.keys(this.sections).length === 4 ? 'All four renewal sections are ready.' : 'All seven sections are ready.';
-            if (announce) this.showToast('success', this.percent === 100 ? readyMessage : 'Changes saved.');
+            if (announce) {
+                const readyMessage = Object.keys(this.sections).length === 4 ? 'All four renewal sections are ready.' : 'All seven sections are ready.';
+                const message = id === 'lto-accreditation' && this.accreditationIssued
+                    ? 'LTO Accreditation is now completed.'
+                    : (this.percent === 100 ? readyMessage : 'Changes saved.');
+                this.showToast('success', message);
+            }
             return true;
         },
     }));

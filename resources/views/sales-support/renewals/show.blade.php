@@ -1,6 +1,15 @@
 @php
     $sectionKeys = collect($sections)->map(fn ($section) => collect($section['items'])->pluck('key')->values());
-    $statusLabel = $renewalStatus === 'expired' ? 'Expired' : 'Expiring';
+    $statusLabel = match ($renewalStatus) {
+        'expired' => 'Expired',
+        'expiring' => 'Expiring',
+        default => 'Active',
+    };
+    $statusVariant = match ($renewalStatus) {
+        'expired' => 'overdue',
+        'expiring' => 'in-progress',
+        default => 'resolved',
+    };
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
@@ -19,7 +28,7 @@
                     @if ($dealership['facility_classification'])
                         <span class="dr-site-chip">{{ $dealership['facility_classification'] }}</span>
                     @endif
-                    <x-ui.badge :variant="$renewalStatus === 'expired' ? 'overdue' : 'in-progress'" size="sm" dot>
+                    <x-ui.badge :variant="$statusVariant" size="sm" dot>
                         {{ $statusLabel }} · {{ $accreditation->expires_on->format('M j, Y') }}
                     </x-ui.badge>
                     @if ($accreditation->accreditation_number)

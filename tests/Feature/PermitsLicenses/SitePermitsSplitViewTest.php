@@ -131,7 +131,8 @@ class SitePermitsSplitViewTest extends TestCase
         $this->get($received)->assertOk()->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
         $this->get($sent)->assertOk()->assertSee($site->operating_name);
         $this->get($directory)->assertOk()
-            ->assertSeeInOrder(['Dealer Development (Received)', '0 files', 'Business Permit (Sent)', '4 files']);
+            ->assertDontSee('0 files')
+            ->assertSeeInOrder(['Business Permit (Sent)', '4 files']);
 
         $this->actingAs($dnd)->post(route('dnd.dealer-development.update', $dealer), [
             'submit_action' => 'draft',
@@ -140,7 +141,8 @@ class SitePermitsSplitViewTest extends TestCase
             ],
         ])->assertSessionHasNoErrors()->assertRedirect();
         $this->actingAs($permits)->get($directory)->assertOk()
-            ->assertSeeInOrder(['Dealer Development (Received)', '0 files', 'Business Permit (Sent)', '3 files']);
+            ->assertDontSee('0 files')
+            ->assertSeeInOrder(['Business Permit (Sent)', '3 files']);
     }
 
     public function test_dnd_handoff_counts_real_files_and_preserves_the_submitted_version(): void

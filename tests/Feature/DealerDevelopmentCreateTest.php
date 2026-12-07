@@ -1718,4 +1718,41 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSee('doc in corporateDocumentsList', false)
             ->assertSee('openCorporateDocPreview(doc)', false);
     }
+
+    public function test_creating_dealer_rejects_duplicate_dealer_name(): void
+    {
+        $dnd = User::factory()->dnd()->create();
+        $company = Company::create([
+            'legal_name' => 'Gateway Motors Corp.',
+            'legal_address' => 'Manila',
+            'is_active' => true,
+        ]);
+
+        $first = $this->actingAs($dnd)->postJson(route('dnd.dealer-development.store'), [
+            'submit_action' => 'draft',
+            'section' => 'dealer-information',
+            'company_id' => (string) $company->id,
+            'company_name' => $company->legal_name,
+            'dealer_name' => 'Gateway Cebu North',
+        ])->assertOk();
+
+        // Creating another dealer with the same name (case-insensitive) is rejected
+        $this->actingAs($dnd)->postJson(route('dnd.dealer-development.store'), [
+            'submit_action' => 'draft',
+            'section' => 'dealer-information',
+            'company_id' => (string) $company->id,
+            'company_name' => $company->legal_name,
+            'dealer_name' => '  gateway cebu north  ',
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['dealer_name']);
+
+        // Updating the same dealer with its own name is still allowed
+        $this->actingAs($dnd)->postJson($first->json('update_url'), [
+            'submit_action' => 'draft',
+            'section' => 'dealer-information',
+            'company_id' => (string) $company->id,
+            'company_name' => $company->legal_name,
+            'dealer_name' => 'Gateway Cebu North',
+        ])->assertOk();
+    }
 }

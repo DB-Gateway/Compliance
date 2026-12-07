@@ -4,6 +4,7 @@ namespace App\Http\Controllers\SalesSupport;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Company;
 use App\Models\DealerApplication;
 use App\Models\LtoAccreditation;
 use App\Models\LtoDraftItem;
@@ -115,8 +116,13 @@ class LtoWorkspaceController extends Controller
         }
         $applications = $applications->sortByDesc('updated_at');
 
+        $allCompanies = Company::query()->orderBy('legal_name')->pluck('legal_name', 'id')
+            ->mapWithKeys(fn (string $name, int|string $id) => [(string) $id => $name]);
         $options = [
-            'company' => $applications->pluck('legal_name', 'company_code')->filter()->sort()->all(),
+            'company' => $allCompanies
+                ->union($applications->pluck('legal_name', 'company_code')->filter())
+                ->sort()
+                ->all(),
             'stage' => $sections->map(fn ($section) => $section['title'])->all(),
             'status' => ['not-started' => 'Not started', 'in-progress' => 'In progress', 'ready' => 'Ready'],
         ];
@@ -505,26 +511,60 @@ class LtoWorkspaceController extends Controller
     public function renewals(Request $request): View
     {
         $today = today(config('compliance.sla.timezone'));
+        $todayString = $today->toDateString();
+        $afterNoticeWindow = $today->copy()->addDays(LtoAccreditation::RENEWAL_NOTICE_DAYS + 1)->toDateString();
+        $companies = Company::query()->orderBy('legal_name')->pluck('legal_name', 'id')
+            ->mapWithKeys(fn (string $name, int|string $id) => [(string) $id => $name])
+            ->all();
         $search = $request->query('search');
+        $company = $request->query('company');
         $status = $request->query('status');
         $filters = [
             'search' => is_string($search) ? trim($search) : '',
-            'status' => in_array($status, ['expired', 'expiring'], true) ? $status : '',
+            'company' => is_string($company) && isset($companies[$company]) ? $company : '',
+            'status' => in_array($status, ['expired', 'expiring', 'active'], true) ? $status : '',
         ];
-        $accreditations = LtoAccreditation::dueForRenewal($today)
-            ->with('site.company')
-            ->when($filters['status'] === 'expired', fn ($query) => $query->where('expires_on', '<', $today->toDateString()))
-            ->when($filters['status'] === 'expiring', fn ($query) => $query->where('expires_on', '>=', $today->toDateString()))
+        $total = LtoAccreditation::whereHas('site')->count();
+        $renewalSections = collect(LtoDraftItem::renewalSections());
+        $renewalDrafts = $this->drafts($request)
+            ->where('reference', 'like', LtoDraftItem::RENEWAL_PREFIX.'%')
+            ->get(['reference', 'item_key', 'files'])
+            ->groupBy('reference');
+        $accreditations = LtoAccreditation::whereHas('site')
+            ->with(['site.company', 'site.businessPermitApplications'])
+            ->when($filters['company'] !== '', fn ($query) => $query->whereHas('site', fn ($siteQuery) => $siteQuery->where('company_id', $filters['company'])))
+            ->when($filters['status'] === 'expired', fn ($query) => $query->where('expires_on', '<', $todayString))
+            ->when($filters['status'] === 'expiring', fn ($query) => $query->where('expires_on', '>=', $todayString)->where('expires_on', '<', $afterNoticeWindow))
+            ->when($filters['status'] === 'active', fn ($query) => $query->where('expires_on', '>=', $afterNoticeWindow))
             ->orderBy('expires_on')->orderBy('id')->get();
-        $rows = $accreditations->map(fn (LtoAccreditation $accreditation) => [
-            'id' => $accreditation->id,
-            'reference_code' => $accreditation->site->reference_code,
-            'operating_name' => $accreditation->site->operating_name,
-            'legal_name' => $accreditation->site->company?->legal_name,
-            'accreditation_number' => $accreditation->accreditation_number,
-            'expires_on' => $accreditation->expires_on,
-            'status' => $accreditation->expires_on->toDateString() < $today->toDateString() ? 'expired' : 'expiring',
-        ]);
+        $rows = $accreditations->map(function (LtoAccreditation $accreditation) use ($todayString, $afterNoticeWindow, $renewalSections, $renewalDrafts) {
+            $rowStatus = match (true) {
+                $accreditation->expires_on->toDateString() < $todayString => 'expired',
+                $accreditation->expires_on->toDateString() < $afterNoticeWindow => 'expiring',
+                default => 'active',
+            };
+            $reference = LtoDraftItem::renewalReference($accreditation->site->reference_code);
+            $saved = $renewalDrafts->get($reference, collect());
+            $businessPermit = $accreditation->site->latestIssuedBusinessPermit() ?? $accreditation->site->businessPermitApplications->first();
+            $savedKeys = $saved->filter(fn ($row) => ! empty($row->files))
+                ->pluck('item_key')
+                ->when($businessPermit?->hasCtc(), fn (Collection $keys) => $keys->push('business_permit_ctc'))
+                ->when($businessPermit?->hasReceipt(), fn (Collection $keys) => $keys->push('business_permit_receipt'))
+                ->unique()
+                ->values();
+
+            return [
+                'id' => $accreditation->id,
+                'reference_code' => $accreditation->site->reference_code,
+                'operating_name' => $accreditation->site->operating_name,
+                'legal_name' => $accreditation->site->company?->legal_name,
+                'accreditation_number' => $accreditation->accreditation_number,
+                'expires_on' => $accreditation->expires_on,
+                'status' => $rowStatus,
+                'can_renew' => $rowStatus !== 'active' || $saved->isNotEmpty(),
+                'progress' => $this->sectionProgress($renewalSections, $savedKeys),
+            ];
+        });
         if ($filters['search'] !== '') {
             $rows = $rows->filter(fn ($row) => Str::contains(implode(' ', [
                 $row['operating_name'], $row['reference_code'], $row['legal_name'], $row['accreditation_number'],
@@ -534,6 +574,8 @@ class LtoWorkspaceController extends Controller
         return view('sales-support.renewals.index', [
             'pageTitle' => 'LTO Renewal',
             'rows' => $rows,
+            'total' => $total,
+            'companies' => $companies,
             'filters' => $filters,
         ]);
     }
@@ -575,11 +617,14 @@ class LtoWorkspaceController extends Controller
         abort_unless($accreditation->site, 404);
         $reference = LtoDraftItem::renewalReference($accreditation->site->reference_code);
         $saved = $this->drafts($request)->where('reference', $reference)->get();
-        if ($saved->isEmpty()) {
-            $this->ensureRenewalEligible($accreditation);
-        }
 
         $today = today(config('compliance.sla.timezone'));
+        $afterNoticeWindow = $today->copy()->addDays(LtoAccreditation::RENEWAL_NOTICE_DAYS + 1)->toDateString();
+        $renewalStatus = match (true) {
+            $accreditation->expires_on->toDateString() < $today->toDateString() => 'expired',
+            $accreditation->expires_on->toDateString() < $afterNoticeWindow => 'expiring',
+            default => 'active',
+        };
         $businessPermitDocuments = $this->businessPermitDocuments($accreditation->site);
         $savedPresentation = $this->mergeBusinessPermitSaved(
             $saved->mapWithKeys(fn (LtoDraftItem $row) => [$row->item_key => $this->renewalPresentation($accreditation, $row)]),
@@ -589,7 +634,7 @@ class LtoWorkspaceController extends Controller
         return view('sales-support.renewals.show', [
             'pageTitle' => 'LTO Renewal Checklist',
             'accreditation' => $accreditation,
-            'renewalStatus' => $accreditation->expires_on->toDateString() < $today->toDateString() ? 'expired' : 'expiring',
+            'renewalStatus' => $renewalStatus,
             'sections' => LtoDraftItem::renewalSections(),
             'fields' => LtoDraftItem::FIELDS,
             'saved' => $savedPresentation,
@@ -610,9 +655,6 @@ class LtoWorkspaceController extends Controller
 
         $reference = LtoDraftItem::renewalReference($accreditation->site->reference_code);
         $draft = $this->drafts($request)->where('reference', $reference);
-        if (! $draft->exists()) {
-            $this->ensureRenewalEligible($accreditation);
-        }
 
         $signedForm = $item === 'renewal-signed-form';
         if ($signedForm && is_string($request->input('fields'))) {
@@ -659,9 +701,6 @@ class LtoWorkspaceController extends Controller
                 $request->user()->newQuery()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
                 $lockedAccreditation = LtoAccreditation::whereKey($accreditation->id)->lockForUpdate()->first();
                 abort_unless($lockedAccreditation && $lockedAccreditation->site, 404);
-                if (! $draft->exists()) {
-                    $this->ensureRenewalEligible($lockedAccreditation);
-                }
                 $row = (clone $draft)->firstOrNew(['item_key' => $item]);
                 abort_if((int) $row->version !== (int) $data['version'], 409, 'This item changed. Reload to see the saved version.');
                 $existing = $row->files ?? [];

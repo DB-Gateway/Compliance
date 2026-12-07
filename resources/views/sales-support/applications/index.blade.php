@@ -103,16 +103,20 @@
                             </div>
                         </td>
                         <td data-label="Document Request">
-                            <div class="flex flex-col items-start gap-1">
-                                <x-ui.document-request-preview
-                                    :id="'lto-business-permit-request-'.Str::slug($application['reference_code'])"
-                                    label="Business Permit"
-                                    :count="$application['document_request']['count']"
-                                    variant="in-progress"
-                                    :documents="$application['document_request']['documents']"
-                                    empty-message="No applicable Business Permit documents."
-                                />
-                            </div>
+                            @if ($application['document_request']['count'] > 0)
+                                <div class="flex flex-col items-start gap-1">
+                                    <x-ui.document-request-preview
+                                        :id="'lto-business-permit-request-'.Str::slug($application['reference_code'])"
+                                        label="Business Permit"
+                                        :count="$application['document_request']['count']"
+                                        variant="in-progress"
+                                        :documents="$application['document_request']['documents']"
+                                        empty-message="No applicable Business Permit documents."
+                                    />
+                                </div>
+                            @else
+                                <span class="text-xs text-[var(--ui-ink-subtle)]">—</span>
+                            @endif
                         </td>
                         <td data-label="Last Updated">
                             <div class="dd-updated-cell">

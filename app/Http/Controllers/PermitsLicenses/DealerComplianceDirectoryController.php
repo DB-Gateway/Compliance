@@ -48,7 +48,7 @@ class DealerComplianceDirectoryController extends Controller
         }
 
         $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
-        $companies = $sites->pluck('company.legal_name', 'company_id')->filter()->sort();
+        $companies = Company::query()->orderBy('legal_name')->pluck('legal_name', 'id');
         $stages = ['dnd_documents' => 'DND Documents', 'business_permits' => 'Business Permits', 'bfp_permit' => 'BFP Permit',
             'bir_permit' => 'BIR Permit', 'other_permits' => 'Other Permits'];
         $statuses = ['not_started' => 'Not Started', 'in_progress' => 'In Progress', 'completed' => 'Completed'];

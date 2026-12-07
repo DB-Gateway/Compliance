@@ -95,7 +95,7 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertSee($applications);
         $this->get($renewals)
             ->assertOk()
-            ->assertSee('Accreditations Due for Renewal')
+            ->assertSee('Showing 0 of 0 entries')
             ->assertDontSee('Register Prior Accreditation')
             ->assertDontSee('Preparation Requirements')
             ->assertDontSee('MAIRDOE account number');
@@ -406,6 +406,12 @@ class SalesSupportWorkspaceTest extends TestCase
             'accreditation_number' => 'LTO-ACC-2026-0099',
             'expires_on' => '2027-12-31 00:00:00',
         ]);
+
+        // Completed LTO Accreditation immediately reflects on the LTO Renewal page.
+        $this->get(route('sales-support.renewals.index'))
+            ->assertOk()
+            ->assertSee('LTO-ACC-2026-0099')
+            ->assertSee('Active');
     }
 
     public function test_signed_form_upload_requires_confirmation_and_a_file_but_no_printable_fields(): void
@@ -595,17 +601,12 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertOk()
             ->assertSeeInOrder([
                 LtoDraftItem::REFERENCE,
-                'Business Permit',
-                '0 files',
-                'CTC Business Permit',
-                'Complete',
-                'Business Permit Receipt',
-                'Complete',
                 'MAIRDOE Account',
                 'Completed',
-                'Photos',
+                'Business Permit',
                 'Completed',
-            ]);
+            ])
+            ->assertDontSee('0 files');
         $this->get(route('sales-support.applications.index', ['search' => ['invalid'], 'status' => 'unknown']))
             ->assertOk()->assertSee(LtoDraftItem::REFERENCE);
 
@@ -701,14 +702,9 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertSeeInOrder([
                 $dealer->reference_code,
                 'Business Permit',
-                '0 files',
-                'CTC Business Permit',
-                'Complete',
-                'Business Permit Receipt',
-                'Complete',
-                'Business Permit',
                 'Completed',
-            ]);
+            ])
+            ->assertDontSee('0 files');
         $this->get(route('sales-support.applications.create'))->assertSee($dealer->reference_code);
         $this->get($create)->assertOk()->assertSee('Gateway LTO Integration Dealer')->assertSee('Cebu LTO Integration Address');
         $reopened = $this->postJson($save, $payload())->assertOk();

@@ -1,7 +1,7 @@
 @php
     $indexUrl = route('sales-support.renewals.index');
-    $statuses = ['expiring' => 'Expiring', 'expired' => 'Expired'];
-    $hasFilters = $filters['search'] !== '' || $filters['status'] !== '';
+    $statuses = ['active' => 'Active', 'expiring' => 'Expiring', 'expired' => 'Expired'];
+    $hasFilters = $filters['search'] !== '' || $filters['company'] !== '' || $filters['status'] !== '';
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
@@ -20,6 +20,8 @@
                 <x-ui.filter-search id="lto-renewal-search" label="Search Renewals" icon="search"
                     :value="$filters['search']" placeholder="Search dealership, company, or accreditation"
                     :class="$filters['search'] !== '' ? 'ui-filter-control-active' : null" />
+                <x-ui.filter-select id="lto-renewal-company" name="company" label="Company" all-label="All companies"
+                    :options="$companies" :value="$filters['company']" :highlighted="$filters['company'] !== ''" icon="building-2" />
                 <x-ui.filter-select id="lto-renewal-status" name="status" label="Status" all-label="All statuses"
                     :options="$statuses" :value="$filters['status']" :highlighted="$filters['status'] !== ''" icon="filter" />
             </x-ui.filter-toolbar>
@@ -27,12 +29,10 @@
 
         <x-ui.table caption="LTO accreditations due for renewal" class="dd-entries-table">
             <x-slot:toolbar>
-                <div class="grid gap-1">
-                    <div class="dd-table-header-title-wrap">
-                        <h2 class="dd-table-header-title">Accreditations Due for Renewal</h2>
-                        <span class="dd-table-count-pill">{{ $rows->count() }} {{ Str::plural('record', $rows->count()) }}</span>
-                    </div>
-                    <p class="ui-field-hint">Expired accreditations and those expiring within 60 days.</p>
+                <div class="dd-table-header-bar">
+                    <p class="shrink-0 text-xs font-medium text-[var(--ui-ink-subtle)]">
+                        Showing {{ number_format($rows->count()) }} of {{ number_format($total) }} {{ Str::plural('entry', $total) }}
+                    </p>
                 </div>
             </x-slot:toolbar>
 
@@ -43,13 +43,19 @@
                     <th scope="col">Accreditation Number</th>
                     <th scope="col">Expiry Date</th>
                     <th scope="col">Status</th>
+                    <th scope="col" class="branch-progress-column">LTO Renewal Progress</th>
                 </tr>
             </x-slot:head>
 
             @forelse ($rows as $row)
-                <tr>
+                @php($renewalUrl = route('sales-support.renewals.show', $row['id']))
+                <tr @if ($row['can_renew']) class="dd-clickable-row" data-row-href="{{ $renewalUrl }}" @endif>
                     <td data-label="Site Reference" class="dd-ref-col">
-                        <a class="dd-ref-link" href="{{ route('sales-support.renewals.show', $row['id']) }}">{{ $row['reference_code'] }}</a>
+                        @if ($row['can_renew'])
+                            <a class="ui-table-ref" href="{{ $renewalUrl }}">{{ $row['reference_code'] }}</a>
+                        @else
+                            <span class="text-[var(--ui-ink-subtle)]">{{ $row['reference_code'] }}</span>
+                        @endif
                     </td>
                     <td data-label="Dealership &amp; Company">
                         <div class="dd-dealer-cell">
@@ -62,9 +68,15 @@
                         <time datetime="{{ $row['expires_on']->toDateString() }}">{{ $row['expires_on']->format('M j, Y') }}</time>
                     </td>
                     <td data-label="Status">
-                        <x-ui.badge :variant="$row['status'] === 'expired' ? 'overdue' : 'in-progress'" size="sm" dot>
+                        <x-ui.badge :variant="match ($row['status']) { 'expired' => 'overdue', 'expiring' => 'in-progress', default => 'resolved' }" size="sm" dot>
                             {{ $statuses[$row['status']] }}
                         </x-ui.badge>
+                    </td>
+                    <td data-label="LTO Renewal Progress" class="branch-progress-column">
+                        <x-ui.branch-progress
+                            :progress="$row['progress']"
+                            label="LTO Renewal Progress"
+                        />
                     </td>
                 </tr>
             @empty

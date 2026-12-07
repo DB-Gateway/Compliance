@@ -36,14 +36,15 @@ class LtoRenewalTest extends TestCase
             ->assertSee(route('sales-support.renewals.index', ['status' => 'expiring']))
             ->assertSee(route('sales-support.renewals.index', ['status' => 'expired']));
         $this->get(route('sales-support.renewals.index'))->assertOk()
-            ->assertSeeTextInOrder(['ACC-DATE--1-END', 'ACC-DATE-0-END', 'ACC-DATE-60-END'])
-            ->assertDontSeeText('ACC-DATE-61-END');
+            ->assertSeeTextInOrder(['ACC-DATE--1-END', 'ACC-DATE-0-END', 'ACC-DATE-60-END', 'ACC-DATE-61-END']);
+        $this->get(route('sales-support.renewals.index', ['status' => 'active']))->assertOk()
+            ->assertSeeText('ACC-DATE-61-END')->assertDontSeeText('ACC-DATE-60-END');
         $this->get(route('sales-support.renewals.index', ['status' => 'expired']))->assertOk()
             ->assertSeeText('ACC-DATE--1-END')->assertDontSeeText('ACC-DATE-0-END');
         $this->get(route('sales-support.renewals.index', ['status' => 'expiring', 'search' => 'DATE-60']))->assertOk()
             ->assertSeeText('ACC-DATE-60-END')->assertDontSeeText('ACC-DATE--1-END')->assertDontSeeText('ACC-DATE-0-END');
         $this->travel(1)->day();
-        $this->get(route('sales-support.renewals.index'))->assertOk()->assertSeeText('ACC-DATE-61-END');
+        $this->get(route('sales-support.renewals.index', ['status' => 'expiring']))->assertOk()->assertSeeText('ACC-DATE-61-END');
     }
 
     public function test_historical_entry_accepts_an_unknown_number_and_protects_an_existing_site_record(): void
@@ -106,11 +107,14 @@ class LtoRenewalTest extends TestCase
         ]);
 
         $showUrl = route('sales-support.renewals.show', $due);
+        $futureUrl = route('sales-support.renewals.show', $future);
         $this->actingAs($owner)->get(route('sales-support.renewals.index'))
             ->assertOk()
-            ->assertSee('href="'.e($showUrl).'"', false);
+            ->assertSee('data-row-href="'.e($showUrl).'"', false)
+            ->assertSee('href="'.e($showUrl).'"', false)
+            ->assertDontSee('data-row-href="'.e($futureUrl).'"', false);
 
-        $this->get(route('sales-support.renewals.show', $future))->assertForbidden();
+        $this->get(route('sales-support.renewals.show', $future))->assertOk()->assertSee('Active');
 
         $this->get($showUrl)
             ->assertOk()
@@ -209,6 +213,21 @@ class LtoRenewalTest extends TestCase
         $this->get($showUrl)
             ->assertOk()
             ->assertSeeInOrder(['Documents', 'Status', 'Actions', 'Business Permit CTC', 'Completed', 'PDF', 'Business Permit Receipt', 'Completed', 'PDF']);
+
+        // Renewal main page syncs progress from the checklist and Permits & Licenses.
+        $this->get(route('sales-support.renewals.index', ['status' => 'expiring']))
+            ->assertOk()
+            ->assertSeeInOrder([
+                $dueSite->reference_code,
+                'Renewal Application Form',
+                'Completed',
+                'Secretary’s Certificate &amp; IDs',
+                'Not Started',
+                'Business Permit',
+                'Completed',
+                'Unsold Units (Inventory)',
+                'Completed',
+            ], false);
 
         // Renewal drafts must not appear on the New LTO Applications list or be reachable via ?dealer=RENEWAL:...
         $this->get(route('sales-support.applications.index'))

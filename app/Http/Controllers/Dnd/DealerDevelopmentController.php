@@ -596,8 +596,9 @@ class DealerDevelopmentController extends Controller
         $regionOptions = $allEntries->map(DndDashboard::dealerRegion(...))->push($region)->filter()->unique()->sort()
             ->mapWithKeys(fn (string $option) => [$option => $option])->all();
 
-        $companyOptions = collect($this->persistence->activeCompanies())
-            ->pluck('name')
+        $companyOptions = Company::query()
+            ->orderBy('legal_name')
+            ->pluck('legal_name')
             ->merge($allEntries->pluck('company_name'))
             ->filter(fn ($name) => filled($name) && $name !== 'Company not yet selected')
             ->unique()
@@ -1269,6 +1270,18 @@ class DealerDevelopmentController extends Controller
         }
         $companyName = $company?->legal_name ?? '';
         $dealerName = trim((string) ($validated['dealer_name'] ?? $existingDraft['dealer_name'] ?? ''));
+        if ($dealerName !== '') {
+            $duplicateExists = Site::query()
+                ->whereRaw('LOWER(TRIM(operating_name)) = ?', [Str::lower($dealerName)])
+                ->when($dealerApplication?->site_id, fn ($query, $siteId) => $query->where('id', '!=', $siteId))
+                ->exists();
+
+            if ($duplicateExists) {
+                throw ValidationException::withMessages([
+                    'dealer_name' => 'A dealer with this name already exists. Please enter a different dealer name.',
+                ]);
+            }
+        }
         $identityErrors = [];
         if (! $company) {
             $identityErrors['company_name'] = 'Select a company in Dealer Information to start the other sections.';

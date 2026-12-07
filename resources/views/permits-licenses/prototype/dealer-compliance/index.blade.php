@@ -143,25 +143,37 @@
                         </td>
 
                         <td data-label="Document Request">
-                            <div class="flex flex-col items-start gap-1">
-                                <x-ui.document-request-preview
-                                    :id="'permits-received-request-'.$site->id"
-                                    :label="PermitDocumentRequests::TYPES['received']"
-                                    :count="$row['documentRequests']['received']['count']"
-                                    variant="info"
-                                    :href="route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']).'#supporting-other-docs-upload'"
-                                    :documents="$row['documentRequests']['received']['documents']"
-                                    empty-message="No applicable Dealer Development documents."
-                                />
-                                <x-ui.document-request-preview
-                                    :id="'permits-sent-request-'.$site->id"
-                                    :label="PermitDocumentRequests::TYPES['sent']"
-                                    :count="$row['documentRequests']['sent']['count']"
-                                    variant="in-progress"
-                                    :documents="array_map(fn ($item) => $item + ['url' => route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']).'#rail-doc-'.$item['key']], $row['documentRequests']['sent']['documents'])"
-                                    empty-message="No applicable Business Permit documents."
-                                />
-                            </div>
+                            @php
+                                $receivedCount = $row['documentRequests']['received']['count'];
+                                $sentCount = $row['documentRequests']['sent']['count'];
+                            @endphp
+                            @if ($receivedCount > 0 || $sentCount > 0)
+                                <div class="flex flex-col items-start gap-1">
+                                    @if ($receivedCount > 0)
+                                        <x-ui.document-request-preview
+                                            :id="'permits-received-request-'.$site->id"
+                                            :label="PermitDocumentRequests::TYPES['received']"
+                                            :count="$receivedCount"
+                                            variant="info"
+                                            :href="route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']).'#supporting-other-docs-upload'"
+                                            :documents="$row['documentRequests']['received']['documents']"
+                                            empty-message="No applicable Dealer Development documents."
+                                        />
+                                    @endif
+                                    @if ($sentCount > 0)
+                                        <x-ui.document-request-preview
+                                            :id="'permits-sent-request-'.$site->id"
+                                            :label="PermitDocumentRequests::TYPES['sent']"
+                                            :count="$sentCount"
+                                            variant="in-progress"
+                                            :documents="array_map(fn ($item) => $item + ['url' => route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']).'#rail-doc-'.$item['key']], $row['documentRequests']['sent']['documents'])"
+                                            empty-message="No applicable Business Permit documents."
+                                        />
+                                    @endif
+                                </div>
+                            @else
+                                <span class="text-xs text-[var(--ui-ink-subtle)]">—</span>
+                            @endif
                         </td>
 
                         <td data-label="Last Updated">
