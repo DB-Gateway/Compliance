@@ -1730,7 +1730,7 @@
         background-color: var(--ui-surface);
         color: var(--ui-ink);
         font-size: var(--ui-type-control);
-        font-weight: 500;
+        font-weight: 400;
         line-height: 1.45;
         font-variant-numeric: tabular-nums;
     }
@@ -2280,17 +2280,8 @@
         border-top: 1px solid var(--ui-divider);
     }
 
-    .dd-soa-totals td {
-        padding: 10px 16px;
-    }
-
     .dd-soa-totals strong {
         display: block;
-        white-space: nowrap;
-    }
-
-    .dd-soa-total-outstanding {
-        white-space: nowrap;
     }
 
     .dd-escalation-cell-period {
@@ -2615,15 +2606,18 @@
     .dd-soa-table th:first-child { width: 8%; }
     .dd-soa-table th:nth-child(2) { width: 20%; }
     .dd-soa-table th:nth-child(3),
-    .dd-soa-table th:nth-child(4) { width: 5.25rem; }
+    .dd-soa-table th:nth-child(4) { width: 17%; }
+    .dd-soa-table th:nth-child(5) { width: 22%; }
 
-    .dd-soa-table input[type="number"] {
-        max-width: 4.5rem;
+    .dd-soa-table input[type="number"],
+    .dd-soa-table td[data-label="Outstanding"] .ui-input {
         padding-inline: 0.375rem;
         font-variant-numeric: tabular-nums;
+        text-align: right;
     }
 
-    .dd-soa-table .dd-soa-totals strong { white-space: normal; }
+    .dd-soa-table thead th:nth-child(n+3):nth-child(-n+5),
+    .dd-soa-totals td { text-align: right; }
 
     /* Wrap fields within their own record when the panel gets narrow. */
     @container project-form (max-width: 42rem) {
@@ -3166,6 +3160,95 @@
     outline: none;
 }
 
+#part-d-other-documents .dd-corporate-docs-table {
+    box-shadow: none;
+}
+
+#part-d-other-documents .dd-corporate-docs-table tbody tr {
+    transition: background-color 150ms ease;
+}
+
+#part-d-other-documents .dd-corporate-docs-table tbody tr:is(:hover, :focus-within) {
+    background-color: var(--ui-input-hover-bg, #f1f5f9);
+}
+
+#part-d-other-documents .dd-corporate-docs-table tbody tr.dd-jump-highlight-completed {
+    animation: ddJumpHighlightRowCompleted 3s ease-out forwards;
+}
+
+#part-d-other-documents .dd-corporate-docs-table tbody tr.dd-jump-highlight-incomplete {
+    animation: ddJumpHighlightRowIncomplete 3s ease-out forwards;
+}
+
+@keyframes ddJumpHighlightRowCompleted {
+    0% {
+        background-color: var(--ui-status-done-bg, #e3f5e9);
+        box-shadow: inset 0 0 0 2px #16a34a;
+    }
+    100% {
+        background-color: transparent;
+        box-shadow: inset 0 0 0 2px rgba(22, 163, 74, 0);
+    }
+}
+
+@keyframes ddJumpHighlightRowIncomplete {
+    0% {
+        background-color: var(--ui-status-current-bg, #ffeadb);
+        box-shadow: inset 0 0 0 2px #d97706;
+    }
+    100% {
+        background-color: transparent;
+        box-shadow: inset 0 0 0 2px rgba(217, 119, 6, 0);
+    }
+}
+
+#part-d-other-documents .dd-corporate-doc-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+#part-d-other-documents .dd-corporate-doc-title {
+    font-size: var(--ui-type-control);
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--ui-ink-strong);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#part-d-other-documents .dd-repo-check {
+    width: 24px;
+    height: 24px;
+    flex: 0 0 24px;
+}
+
+#part-d-other-documents .dd-corporate-doc-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+}
+
+#part-d-other-documents .dd-view-pdf-btn {
+    font-size: var(--ui-type-body);
+    padding: 4px 10px;
+    min-height: 30px;
+    gap: 5px;
+}
+
+.pl-lifecycle-rail .dd-rail-corporate-docs .pl-checklist-row {
+    padding: 5px 6px;
+    margin: 0 -6px;
+    border-radius: var(--ui-radius-sm);
+    transition: background-color 150ms ease;
+}
+
+.pl-lifecycle-rail .dd-rail-corporate-docs .pl-checklist-row:is(:hover, :focus-within) {
+    background-color: var(--ui-input-hover-bg, #f1f5f9);
+}
+
 .dd-jump-highlight-incomplete {
     animation: ddJumpHighlightIncomplete 3s ease-out forwards;
 }
@@ -3199,12 +3282,13 @@
 /* Completed Dealer Read-Only Dossier (Synced with Stitch "Read-Only UX Redesign") */
 @layer components {
     .dd-completed-page {
-        max-width: 1024px;
-        margin: 0 auto;
-        padding: 8px 12px 24px;
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+        padding: 0 0 24px;
         display: flex;
         flex-direction: column;
-        gap: 24px;
+        gap: 20px;
         color: #1b1b1d;
         font-family: var(--ui-font-sans);
     }
@@ -3362,11 +3446,11 @@
         top: 8px;
         z-index: 20;
         background: #ffffff;
-        padding: 8px 24px;
+        padding: 8px 16px;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 16px;
+        gap: 12px;
     }
 
     .dd-completed-stepper-nav {
@@ -3374,9 +3458,9 @@
         min-width: 0;
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 6px;
         overflow-x: auto;
-        padding: 4px;
+        padding: 4px 2px;
         scrollbar-width: none;
     }
 
@@ -3387,21 +3471,34 @@
     .dd-completed-pill {
         display: inline-flex;
         align-items: center;
-        gap: 8px;
-        padding: 6px 16px;
+        gap: 6px;
+        padding: 5px 10px;
         border-radius: 9999px;
         background: #dcfce7;
         color: #14532d;
         border: 1px solid rgba(21, 128, 61, 0.3);
-        font-family: var(--ui-font-sans);
-        font-size: 12px;
-        line-height: 16px;
-        letter-spacing: 0.2px;
+        font-size: 12.5px;
+        line-height: 18px;
         font-weight: 500;
         white-space: nowrap;
         flex-shrink: 0;
         cursor: pointer;
-        transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
+        transition: border-color 140ms ease-out, box-shadow 140ms ease-out;
+    }
+
+    .dd-completed-pill-num {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 9999px;
+        background: #15803d;
+        color: #ffffff;
+        font-size: 11px;
+        line-height: 1;
+        font-weight: 700;
+        flex-shrink: 0;
     }
 
     .dd-completed-pill:hover {
@@ -3427,7 +3524,7 @@
         height: 2px;
         background: #15803d;
         flex: 1 1 auto;
-        min-width: 16px;
+        min-width: 10px;
     }
 
     .dd-completed-toggle-all {
@@ -3465,6 +3562,8 @@
         display: flex;
         flex-direction: column;
         gap: 16px;
+        width: 100%;
+        min-width: 0;
     }
 
     .dd-completed-section {
@@ -3473,6 +3572,8 @@
         background: #ffffff;
         border: 1px solid #e1e2ea;
         overflow: hidden;
+        width: 100%;
+        min-width: 0;
     }
 
     .dd-completed-section-summary {
@@ -3548,6 +3649,21 @@
         min-width: 0;
     }
 
+    .dd-completed-section-num {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 24px;
+        width: 24px;
+        height: 24px;
+        border-radius: 9999px;
+        background: #0f1e36;
+        color: #ffffff;
+        font-size: 12px;
+        line-height: 1;
+        font-weight: 700;
+    }
+
     .dd-completed-section-icon {
         display: grid;
         place-items: center;
@@ -3596,27 +3712,30 @@
     .dd-completed-section-body {
         padding: 16px 24px 24px;
         border-top: 1px solid #e1e2ea;
+        min-width: 0;
     }
 
     .dd-completed-section-stack {
         display: flex;
         flex-direction: column;
         gap: 24px;
+        min-width: 0;
     }
 
     /* Key-Value Definition Lists */
     .dd-completed-dl {
         margin: 0;
         display: grid;
-        gap: 24px;
+        gap: 20px 24px;
+        min-width: 0;
     }
 
     .dd-completed-dl-2 {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
     }
 
     .dd-completed-dl-3 {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
     }
 
     .dd-completed-dl-span-2 {
@@ -3916,10 +4035,455 @@
         font-weight: 600;
     }
 
+    /* Redesigned Completed Dealer Document Lists & File Grids */
+    .dd-doc-subgroup-title-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .dd-doc-list {
+        display: flex;
+        flex-direction: column;
+        border: 1px solid #e1e2ea;
+        border-radius: 10px;
+        background: #ffffff;
+        overflow: hidden;
+    }
+
+    .dd-doc-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 13px 16px;
+        background: #ffffff;
+        transition: background-color 140ms ease-out;
+    }
+
+    .dd-doc-list-compact .dd-doc-row {
+        padding: 11px 16px;
+    }
+
+    .dd-doc-row + .dd-doc-row {
+        border-top: 1px solid #eef0f5;
+    }
+
+    .dd-doc-row:hover {
+        background: #f8fafc;
+    }
+
+    .dd-doc-row-main {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+
+    .dd-doc-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 36px;
+        width: 36px;
+        height: 36px;
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+        background: #f8fafc;
+        color: #64748b;
+    }
+
+    .dd-doc-icon.is-ready {
+        border-color: #dbeafe;
+        background: #eff6ff;
+        color: #1d4ed8;
+    }
+
+    .dd-doc-info {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+
+    .dd-doc-title-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .dd-doc-part-tag {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        border-radius: 5px;
+        background: #f1f5f9;
+        border: 1px solid #e2e8f0;
+        color: #475569;
+        font-size: 11px;
+        line-height: 14px;
+        font-weight: 600;
+        letter-spacing: 0.2px;
+        white-space: nowrap;
+    }
+
+    .dd-doc-title {
+        color: #1b1b1d;
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 600;
+    }
+
+    .dd-doc-status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 8px;
+        border-radius: 9999px;
+        font-size: 11px;
+        line-height: 16px;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .dd-doc-status-pill.is-complete {
+        background: #ecfdf3;
+        color: #15803d;
+        border: 1px solid #bbf7d0;
+    }
+
+    .dd-doc-status-pill.is-warning {
+        background: var(--ui-status-current-bg, #ffeadb);
+        color: var(--ui-status-current, #a14812);
+        border: 1px solid var(--ui-status-current-border, #fed7aa);
+    }
+
+    .dd-doc-status-pill.is-expired {
+        background: var(--ui-status-danger-bg, #fff1f2);
+        color: var(--ui-status-danger, #b42338);
+        border: 1px solid #fecdd3;
+    }
+
+    .dd-doc-status-pill.is-pending {
+        background: #f3f4f6;
+        color: #4b5563;
+        border: 1px solid #e5e7eb;
+    }
+
+    .dd-project-date-dd {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+    }
+
+    .dd-completed-table-wrap {
+        width: 100%;
+        max-width: 100%;
+        border: 1px solid var(--ui-border);
+        border-radius: var(--ui-radius-md);
+        background: var(--ui-surface);
+        overflow-x: auto;
+    }
+
+    .dd-completed-page .dd-completed-subgroup,
+    .dd-completed-page .dd-escalation-card,
+    .dd-completed-page .dd-escalation-table-wrap {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    .dd-completed-page .dd-escalation-table-wrap {
+        overflow-x: auto;
+    }
+
+    .dd-completed-page .dd-doc-row,
+    .dd-completed-page .dd-file-card {
+        flex-wrap: wrap;
+        min-width: 0;
+    }
+
+    .dd-completed-page .dd-file-grid {
+        grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+    }
+
+    .dd-completed-page .dd-completed-stepper {
+        flex-wrap: wrap;
+    }
+
+    .dd-completed-page .dd-row-clickable {
+        cursor: pointer;
+        transition: background-color 150ms ease;
+    }
+
+    .dd-completed-page .dd-row-clickable:hover {
+        background-color: var(--ui-input-hover-bg, #f1f5f9);
+    }
+
+    .dd-completed-permits-table th,
+    .dd-completed-permits-table td {
+        vertical-align: middle;
+    }
+
+    .dd-expiry-status-cell {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 3px;
+    }
+
+    .dd-expiry-remaining {
+        font-size: 11.5px;
+        line-height: 15px;
+        color: var(--ui-ink-muted);
+        white-space: nowrap;
+    }
+
+    .dd-completed-readonly-table td {
+        vertical-align: middle;
+    }
+
+    .dd-completed-page .dd-soa-table thead th,
+    .dd-completed-page .dd-soa-table tbody td,
+    .dd-completed-page .dd-soa-table tfoot td {
+        padding: 10px 14px;
+    }
+
+    .dd-completed-page .dd-soa-table th:first-child { width: 10%; text-align: left; }
+    .dd-completed-page .dd-soa-table th:nth-child(2) { width: 16%; text-align: left; }
+    .dd-completed-page .dd-soa-table th:nth-child(3) { width: 15%; text-align: right; }
+    .dd-completed-page .dd-soa-table th:nth-child(4) { width: 15%; text-align: right; }
+    .dd-completed-page .dd-soa-table th:nth-child(5) { width: 16%; text-align: right; }
+    .dd-completed-page .dd-soa-table th:nth-child(6) { width: 28%; text-align: left; }
+
+    .dd-completed-page .dd-soa-table tbody td:first-child,
+    .dd-completed-page .dd-soa-table tbody td:nth-child(2),
+    .dd-completed-page .dd-soa-table tbody td:nth-child(6) {
+        text-align: left;
+    }
+
+    .dd-completed-page .dd-soa-table tbody td:nth-child(n+3):nth-child(-n+5),
+    .dd-completed-page .dd-soa-table .dd-soa-totals td {
+        text-align: right;
+    }
+
+    .dd-completed-inline-file {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+    }
+
+    .dd-completed-contractors-group {
+        display: grid;
+        gap: 12px;
+    }
+
+    .dd-doc-count-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 7px;
+        border-radius: 9999px;
+        background: #eef2ff;
+        color: #3730a3;
+        font-size: 11px;
+        line-height: 16px;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .dd-doc-meta-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 14px;
+        min-width: 0;
+        color: #64748b;
+        font-size: 12px;
+        line-height: 17px;
+    }
+
+    .dd-doc-meta-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+    }
+
+    .dd-doc-filename {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        max-width: 100%;
+        color: #475569;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12px;
+        line-height: 17px;
+    }
+
+    .dd-doc-filename span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .dd-doc-row-actions,
+    .dd-file-card-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+
+    .dd-doc-action-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        height: 30px;
+        padding: 0 10px;
+        border-radius: 6px;
+        border: 1px solid #dce1ec;
+        background: #ffffff;
+        color: #334155;
+        font-family: var(--ui-font-sans);
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+        text-decoration: none;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
+    }
+
+    .dd-doc-action-btn:hover {
+        background: #f8fafc;
+        border-color: #cbd5e1;
+        color: #0f172a;
+    }
+
+    .dd-doc-action-btn.dd-doc-action-view {
+        color: #0053db;
+        border-color: #d6e4ff;
+        background: #f5f9ff;
+    }
+
+    .dd-doc-action-btn.dd-doc-action-view:hover {
+        background: #e8f1ff;
+        border-color: #93c5fd;
+        color: #003da5;
+    }
+
+    .dd-doc-action-btn:focus-visible {
+        outline: 2px solid #0053db;
+        outline-offset: 2px;
+    }
+
+    /* 2-Column Compact File Card Grid (Part E Corporate Docs & Lease Property Files) */
+    .dd-file-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+    }
+
+    .dd-file-card {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 13px 14px;
+        border-radius: 10px;
+        border: 1px solid #e1e2ea;
+        background: #ffffff;
+        min-width: 0;
+        transition: border-color 140ms ease-out, background-color 140ms ease-out;
+    }
+
+    .dd-file-card:hover {
+        border-color: #cbd5e1;
+        background: #f8fafc;
+    }
+
+    .dd-file-card-main {
+        display: flex;
+        align-items: flex-start;
+        gap: 11px;
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+
+    .dd-file-card-actions {
+        justify-content: flex-end;
+        padding-top: 8px;
+        border-top: 1px solid #f1f5f9;
+    }
+
+    .dd-file-card-copy {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+
+    .dd-file-card-copy .dd-doc-title {
+        font-size: 13px;
+        line-height: 18px;
+    }
+
+    .dd-file-card-name {
+        color: #64748b;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 11.5px;
+        line-height: 16px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .dd-dispatch-summary-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px 14px;
+        padding: 12px 16px;
+        border-radius: 10px;
+        border: 1px solid #e1e2ea;
+        background: #f8fafc;
+    }
+
+    .dd-dispatch-summary-label {
+        color: #1b1b1d;
+        font-size: 13.5px;
+        line-height: 20px;
+        font-weight: 600;
+    }
+
+    .dd-completed-lease-term .dd-part-box .ui-readonly {
+        background: var(--ui-surface, #ffffff);
+        min-height: 42px;
+        display: flex;
+        align-items: center;
+        color: var(--ui-ink-strong, #1b1b1d);
+        font-weight: 500;
+    }
+
     /* Responsive Breakpoints */
     @media (max-width: 900px) {
         .dd-completed-dl-3 {
             grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .dd-file-grid {
+            grid-template-columns: 1fr;
         }
     }
 
@@ -3930,17 +4494,47 @@
         }
 
         .dd-completed-header-card {
-            padding: 18px;
+            padding: 16px;
+        }
+
+        .dd-completed-header-row {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 14px;
+        }
+
+        .dd-completed-header-copy {
+            flex: 0 0 auto;
         }
 
         .dd-completed-stepper {
-            padding: 8px 12px;
+            position: static;
+            padding: 10px 12px;
             flex-wrap: wrap;
             gap: 8px;
         }
 
+        .dd-completed-stepper-nav {
+            width: 100%;
+            flex-basis: 100%;
+        }
+
+        .dd-completed-stepper-line {
+            display: none;
+        }
+
+        .dd-completed-toggle-all {
+            margin-left: auto;
+        }
+
         .dd-completed-section-summary {
             padding: 14px 16px;
+            gap: 10px;
+        }
+
+        .dd-completed-section-title {
+            font-size: 16px;
+            line-height: 22px;
         }
 
         .dd-completed-section-body {
@@ -3960,6 +4554,28 @@
         .dd-completed-col-doc {
             width: auto;
         }
+
+        .dd-doc-row {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 10px;
+            padding: 12px 14px;
+        }
+
+        .dd-doc-row-actions {
+            justify-content: flex-end;
+            padding-top: 8px;
+            border-top: 1px solid #f1f5f9;
+        }
+
+        .dd-completed-lease-term .dd-lease-terms-grid {
+            grid-template-columns: 1fr;
+            gap: 14px;
+        }
+
+        .dd-completed-lease-term .dd-lease-summary-grid {
+            grid-template-columns: 1fr;
+        }
     }
 
     @media (max-width: 640px) {
@@ -3975,6 +4591,65 @@
 
         .dd-completed-header-actions .dd-completed-btn {
             flex: 1 1 auto;
+        }
+
+        .dd-completed-lease-term .dd-escalation-header {
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .dd-completed-lease-term .dd-escalation-table.dd-lease-schedule thead {
+            display: none;
+        }
+
+        .dd-completed-lease-term .dd-escalation-table.dd-lease-schedule,
+        .dd-completed-lease-term .dd-escalation-table.dd-lease-schedule tbody,
+        .dd-completed-lease-term .dd-escalation-table.dd-lease-schedule tr,
+        .dd-completed-lease-term .dd-escalation-table.dd-lease-schedule td,
+        .dd-completed-lease-term .dd-escalation-table.dd-lease-schedule tfoot {
+            display: block;
+            width: 100%;
+        }
+
+        .dd-completed-lease-term .dd-escalation-table.dd-lease-schedule tbody tr {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--ui-divider);
+        }
+
+        .dd-completed-lease-term .dd-escalation-table.dd-lease-schedule tbody td {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 5px 0;
+            border: 0;
+            text-align: right;
+        }
+
+        .dd-completed-lease-term .dd-escalation-table.dd-lease-schedule tbody td::before {
+            content: attr(data-label);
+            color: var(--ui-ink-muted);
+            font-size: 12px;
+            font-weight: 600;
+            text-align: left;
+            flex-shrink: 0;
+        }
+
+        .dd-completed-lease-term .dd-escalation-table.dd-lease-schedule tfoot tr {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 14px;
+            background: var(--ui-surface-subtle);
+            border-top: 1px solid var(--ui-divider);
+        }
+
+        .dd-completed-lease-term .dd-escalation-table.dd-lease-schedule tfoot th,
+        .dd-completed-lease-term .dd-escalation-table.dd-lease-schedule tfoot td {
+            display: block;
+            width: auto;
+            padding: 0;
+            border: 0;
         }
     }
 
@@ -3999,6 +4674,8 @@
     .dd-completed-chevron,
     .dd-completed-cell-actions,
     .dd-completed-col-actions,
+    .dd-doc-row-actions,
+    .dd-file-card-actions,
     .dd-completed-download-menu {
         display: none !important;
     }

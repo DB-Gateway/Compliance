@@ -35,11 +35,15 @@ final class CompletedDealerDossier
         $state = $this->persistence->toFormState($application);
         $site = $application->site;
         $filesById = $site->files->keyBy('id');
-        $companyId = (int) $site->company_id;
-        $companyDocs = $this->persistence->corporateDocumentsByCompany($companyId)[$companyId] ?? [];
+        $companyDocs = $this->persistence->corporateDocumentsBySite($site->id)[$site->id] ?? [];
 
-        $documentsRows = $this->buildDocumentRows($application, $state, $filesById, $companyDocs);
+        $documentsData = $this->buildDocumentsSection($application, $state, $filesById, $companyDocs);
+        $documentsRows = $documentsData['rows'];
         $approvedDocsCount = count(array_filter($documentsRows, fn (array $row): bool => $row['is_complete']));
+        $dealerApprovedCount = count(array_filter($documentsData['dealer_rows'], fn (array $row): bool => $row['is_complete']));
+        $dealerTotalCount = count($documentsData['dealer_rows']);
+        $corporateReadyCount = count(array_filter($documentsData['corporate_rows'], fn (array $row): bool => ! empty($row['can_access'])));
+        $corporateTotalCount = count($documentsData['corporate_rows']);
 
         $lease = $state['lease'];
         $leaseSchedule = $this->buildRentSchedule($lease);
@@ -49,6 +53,9 @@ final class CompletedDealerDossier
         $projectPlan = $state['project_plan'];
         $projectFiles = $this->buildProjectFileRows($application, $projectPlan, $filesById);
         $projectFileCount = array_sum(array_map(fn (array $row): int => count($row['files']), $projectFiles));
+        $today = CarbonImmutable::createFromFormat('!Y-m-d', now($timezone)->toDateString(), 'UTC');
+        $projectSoas = $this->buildProjectSoas($application, $filesById);
+        $projectContractors = $this->buildProjectContractors($application, $projectPlan, $filesById);
 
         $completedAt = $application->updated_at?->timezone($timezone);
 
@@ -71,15 +78,36 @@ final class CompletedDealerDossier
             ],
             'documents' => [
                 'rows' => $documentsRows,
+                'dealer_rows' => $documentsData['dealer_rows'],
+                'corporate_rows' => $documentsData['corporate_rows'],
+                'dispatched' => $documentsData['dispatched'],
+                'dispatch_label' => $documentsData['dispatch_label'],
                 'approved_count' => $approvedDocsCount,
                 'total_count' => count($documentsRows),
                 'badge_label' => "{$approvedDocsCount} / ".count($documentsRows).' Approved',
+                'dealer_badge_label' => "{$dealerApprovedCount} / {$dealerTotalCount} Approved",
+                'corporate_badge_label' => "{$corporateReadyCount} / {$corporateTotalCount} Files",
             ],
             'lease' => [
                 'site_address' => $lease['site_address'] ?: '—',
                 'lot_area_label' => $this->formatLotArea($lease['lot_area'] ?? ''),
                 'city_region_label' => $this->formatCityRegion($lease['city'] ?? '', $lease['region'] ?? ''),
                 'badge_label' => $this->buildLeaseBadgeLabel($leaseSchedule['term_short'], $leaseFileCount),
+                'start_date' => (string) ($lease['start_date'] ?? ''),
+                'end_date' => (string) ($lease['end_date'] ?? ''),
+                'monthly_rent' => (string) ($lease['monthly_rent'] ?? ''),
+                'annual_escalation' => (string) ($lease['annual_escalation'] ?? ''),
+                'escalation_start_date' => (string) ($lease['escalation_start_date'] ?? ''),
+                'start_date_label' => $this->formatSingleDate((string) ($lease['start_date'] ?? '')) ?: '—',
+                'end_date_label' => $this->formatSingleDate((string) ($lease['end_date'] ?? '')) ?: '—',
+                'monthly_rent_label' => is_numeric($lease['monthly_rent'] ?? null)
+                    ? $this->formatPeso((float) $lease['monthly_rent'])
+                    : '—',
+                'annual_escalation_label' => is_numeric($lease['annual_escalation'] ?? null)
+                    ? $this->formatPercent((float) $lease['annual_escalation']).'%'
+                    : '—',
+                'escalation_start_date_label' => $this->formatSingleDate((string) ($lease['escalation_start_date'] ?? '')) ?: '—',
+                'today_date' => now($timezone)->toDateString(),
                 'schedule_summary' => $leaseSchedule['summary'],
                 'schedule_rows' => $leaseSchedule['rows'],
                 'files' => $leaseFiles,
@@ -89,13 +117,16 @@ final class CompletedDealerDossier
                 'project_type_label' => DealerDevelopmentController::projectTypeOptions()[$projectPlan['project_type'] ?? ''] ?? '—',
                 'project_dates_label' => $this->formatDateRange(
                     $projectPlan['start_date'] ?? '',
-                    $projectPlan['actual_end_date'] ?: ($projectPlan['target_completion_date'] ?? ''),
+                    $projectPlan['actual_end_date'] ?: ($projectPlan['revised_target_date'] ?: ($projectPlan['target_completion_date'] ?? '')),
                 ),
+                'project_date_status' => $this->buildProjectDateStatus($projectPlan, $today),
                 'turnover_date_label' => $this->formatTurnoverDate(
                     $projectPlan['turnover_date'] ?? '',
                     (bool) ($projectPlan['punch_list_resolved'] ?? false),
                 ),
-                'awarded_contractor' => $this->awardedContractorName($projectPlan['contractors'] ?? []),
+                'punch_list_resolved' => (bool) ($projectPlan['punch_list_resolved'] ?? false),
+                'awarded_contractor' => $projectContractors['bid_award']['contractor_name'],
+                'award_reason' => $projectContractors['bid_award']['reason'],
                 'building_permit_label' => $this->formatPermitLabel(
                     $projectPlan['building_permit_number'] ?? '',
                     $projectPlan['building_permit_date'] ?? '',
@@ -106,8 +137,16 @@ final class CompletedDealerDossier
                 ),
                 'gateway_accepted' => ($projectPlan['gateway_acceptance_status'] ?? 'pending') === 'accepted',
                 'gateway_acceptance_label' => ($projectPlan['gateway_acceptance_status'] ?? 'pending') === 'accepted'
-                    ? 'Accepted'
-                    : 'Pending',
+                    ? 'Accepted by Gateway'
+                    : 'Pending Gateway Acceptance',
+                'permits' => $this->buildProjectPermitRows($application, $projectPlan, $filesById, $today),
+                'soas' => $projectSoas['rows'],
+                'soa_totals' => $projectSoas['totals'],
+                'contractors' => $projectContractors['rows'],
+                'bid_award' => $projectContractors['bid_award'],
+                'bid_comparison_file' => $projectContractors['bid_comparison_file'],
+                'engineering_plans' => $this->buildEngineeringPlanRows($application, $projectPlan, $filesById),
+                'completion_certificate' => $this->buildCompletionCertificateRow($application, $projectPlan, $filesById),
                 'files' => $projectFiles,
             ],
         ];
@@ -117,61 +156,98 @@ final class CompletedDealerDossier
      * @param  array<string, mixed>  $state
      * @param  Collection<int, SiteFile>  $filesById
      * @param  array<int, array<string, mixed>>  $companyDocs
-     * @return array<int, array<string, mixed>>
+     * @return array{
+     *     rows: array<int, array<string, mixed>>,
+     *     dealer_rows: array<int, array<string, mixed>>,
+     *     corporate_rows: array<int, array<string, mixed>>,
+     *     dispatched: bool,
+     *     dispatch_label: string
+     * }
      */
-    private function buildDocumentRows(
+    private function buildDocumentsSection(
         DealerApplication $application,
         array $state,
         $filesById,
         array $companyDocs,
     ): array {
         $docs = $state['documents'];
-        $rows = [];
+        $dealerRows = [];
+        $corporateRows = [];
 
-        // 1. Business Plan
+        // Part A. Business Plan
         $bpStatus = match ($docs['business_plan']['status'] ?? '') {
             'approved' => 'Approved',
             'submitted' => 'Submitted',
             'revise' => 'For Revision',
             default => 'Pending',
         };
-        $rows[] = $this->makeSingleFileDocumentRow(
+        $bpDate = $this->formatSingleDate($docs['business_plan']['date'] ?? '');
+        $dealerRows[] = $this->makeSingleFileDocumentRow(
             title: 'Business Plan',
             statusDate: $this->joinStatusAndDate($bpStatus, $docs['business_plan']['date'] ?? ''),
             fileMeta: $this->siteFileMeta($filesById->get($application->bp_file_id), 'Business Plan', $docs['business_plan']['final_plan_file'] ?? ''),
             isComplete: ($docs['business_plan']['status'] ?? '') === 'approved',
+            part: 'Part A',
+            statusLabel: $bpStatus,
+            dateLabel: $bpDate,
         );
 
-        // 2. Notice of Award
+        // Part B. Notice of Award
         $hasAward = filled($docs['notice_of_award']['award_file'] ?? '');
         $noaStatus = $hasAward ? 'Signed and Notarized' : 'Pending';
-        $rows[] = $this->makeSingleFileDocumentRow(
+        $noaDate = $this->formatSingleDate($docs['notice_of_award']['date'] ?? '');
+        $dealerRows[] = $this->makeSingleFileDocumentRow(
             title: 'Notice of Award',
             statusDate: $this->joinStatusAndDate($noaStatus, $docs['notice_of_award']['date'] ?? ''),
             fileMeta: $this->siteFileMeta($filesById->get($application->noa_file_id), 'Notice of Award', $docs['notice_of_award']['award_file'] ?? ''),
             isComplete: $hasAward,
+            part: 'Part B',
+            statusLabel: $noaStatus,
+            dateLabel: $noaDate,
         );
 
-        // 3. Secretary Certificate
+        // Part C. Secretary Certificate
         $scStatus = in_array($docs['secretary_certificate']['notarization_status'] ?? '', ['notarized', 'reused'], true)
-            ? 'Signed & notarized'
+            ? 'Signed & Notarized'
             : 'Pending';
+        $scDate = $this->formatSingleDate($docs['secretary_certificate']['date'] ?? '');
+        $scSignatory = trim((string) ($application->sec_cert_signatory ?? ''));
         $scStatusDate = $this->joinStatusAndDate($scStatus, $docs['secretary_certificate']['date'] ?? '');
-        if (filled($application->sec_cert_signatory)) {
-            $scStatusDate .= ' ('.$application->sec_cert_signatory.')';
+        if ($scSignatory !== '') {
+            $scStatusDate .= ' ('.$scSignatory.')';
         }
-        $rows[] = $this->makeSingleFileDocumentRow(
+        $dealerRows[] = $this->makeSingleFileDocumentRow(
             title: 'Secretary Certificate',
             statusDate: $scStatusDate,
             fileMeta: $this->siteFileMeta($filesById->get($application->sec_cert_file_id), 'Secretary Certificate', $docs['secretary_certificate']['notarized_file'] ?? ''),
             isComplete: in_array($docs['secretary_certificate']['notarization_status'] ?? '', ['notarized', 'reused'], true)
                 && filled($docs['secretary_certificate']['notarized_file'] ?? ''),
+            part: 'Part C',
+            statusLabel: $scStatus,
+            dateLabel: $scDate,
+            signatory: $scSignatory,
         );
 
-        // 4. Company Package Documents (SEC Registration, GIS, VAT 2303, Financial Statement)
+        // Part D. Dealer Agreement (follows Create Dealer form order: Parts A-D before Part E)
+        $daStatus = ($docs['dealer_agreement']['status'] ?? '') === 'executed' ? 'Signed and Notarized' : 'Pending';
+        $daDate = $this->formatSingleDate($docs['dealer_agreement']['date'] ?? '');
+        $dealerRows[] = $this->makeSingleFileDocumentRow(
+            title: 'Dealer Agreement',
+            statusDate: $this->joinStatusAndDate($daStatus, $docs['dealer_agreement']['date'] ?? ''),
+            fileMeta: $this->siteFileMeta($filesById->get($application->da_file_id), 'Dealer Agreement', $docs['dealer_agreement']['executed_file'] ?? ''),
+            isComplete: ($docs['dealer_agreement']['status'] ?? '') === 'executed' && filled($docs['dealer_agreement']['executed_file'] ?? ''),
+            part: 'Part D',
+            statusLabel: $daStatus,
+            dateLabel: $daDate,
+        );
+
+        // Part E. Company Package Documents & Distributor Dispatch
         $companyDocsByType = collect($companyDocs)->keyBy('type');
         $dispatched = ($docs['other_documents']['dispatched'] ?? '') === 'yes';
         $dispatchedDate = $docs['other_documents']['dispatched_date'] ?? '';
+        $dispatchLabel = $dispatched
+            ? $this->joinStatusAndDate('Dispatched to Distributor', $dispatchedDate)
+            : 'Pending Dispatch';
 
         $orderedCompanyTypes = [
             CorporateDocument::TYPE_SEC_REGISTRATION => 'SEC Registration',
@@ -203,36 +279,48 @@ final class CompletedDealerDossier
                 'download_url' => $hasCorpFile ? (string) ($corp['download_url'] ?? '') : '',
             ] : null;
 
-            $rows[] = $this->makeSingleFileDocumentRow(
+            $corporateRows[] = $this->makeSingleFileDocumentRow(
                 title: $label,
                 statusDate: $statusLabel,
                 fileMeta: $fileMeta,
                 isComplete: $dispatched && $hasCorpFile,
+                part: 'Part E',
+                statusLabel: $dispatched ? 'Dispatched' : ($hasCorpFile ? 'On File' : 'Pending'),
+                dateLabel: $this->formatSingleDate($dispatchedDate) ?: (string) ($corp['updated_at'] ?? ''),
             );
         }
 
-        // 5. Dealer Agreement
-        $daStatus = ($docs['dealer_agreement']['status'] ?? '') === 'executed' ? 'Executed' : 'Pending';
-        $rows[] = $this->makeSingleFileDocumentRow(
-            title: 'Dealer Agreement',
-            statusDate: $this->joinStatusAndDate($daStatus, $docs['dealer_agreement']['date'] ?? ''),
-            fileMeta: $this->siteFileMeta($filesById->get($application->da_file_id), 'Dealer Agreement', $docs['dealer_agreement']['executed_file'] ?? ''),
-            isComplete: ($docs['dealer_agreement']['status'] ?? '') === 'executed' && filled($docs['dealer_agreement']['executed_file'] ?? ''),
-        );
-
-        return $rows;
+        return [
+            'rows' => array_merge($dealerRows, $corporateRows),
+            'dealer_rows' => $dealerRows,
+            'corporate_rows' => $corporateRows,
+            'dispatched' => $dispatched,
+            'dispatch_label' => $dispatchLabel,
+        ];
     }
 
     /**
      * @param  array<string, mixed>|null  $fileMeta
      * @return array<string, mixed>
      */
-    private function makeSingleFileDocumentRow(string $title, string $statusDate, ?array $fileMeta, bool $isComplete): array
-    {
+    private function makeSingleFileDocumentRow(
+        string $title,
+        string $statusDate,
+        ?array $fileMeta,
+        bool $isComplete,
+        string $part = '',
+        string $statusLabel = '',
+        string $dateLabel = '',
+        string $signatory = '',
+    ): array {
         $files = ($fileMeta && filled($fileMeta['name'])) ? [$fileMeta] : [];
 
         return [
+            'part' => $part,
             'title' => $title,
+            'status_label' => $statusLabel !== '' ? $statusLabel : $statusDate,
+            'date_label' => $dateLabel,
+            'signatory' => $signatory,
             'status_date' => $statusDate,
             'display_file' => $fileMeta && filled($fileMeta['name']) ? $fileMeta['name'] : '—',
             'has_file' => $files !== [],
@@ -254,7 +342,6 @@ final class CompletedDealerDossier
             ['title' => 'Lease Contract', 'file_id' => $lease?->lease_contract_file_id],
             ['title' => 'Tax Declaration', 'file_id' => $lease?->tax_declaration_file_id],
             ['title' => 'Real Property Tax Receipt', 'file_id' => $lease?->rpt_file_id],
-            ['title' => 'Official Site Plan Blueprint', 'file_id' => $lease?->site_plan_file_id],
         ];
 
         $rows = [];
@@ -305,6 +392,9 @@ final class CompletedDealerDossier
             $contractorName = filled($contractor->name) ? $contractor->name : 'Contractor';
             if ($proposal = $this->siteFileMeta($filesById->get($contractor->proposal_file_id), "{$contractorName} — Bid Proposal")) {
                 $bidFiles[] = $proposal;
+            }
+            if ($comparison = $this->siteFileMeta($filesById->get($contractor->bid_comparison_file_id), "{$contractorName} — Bid Comparison")) {
+                $bidFiles[] = $comparison;
             }
             if ($inspection = $this->siteFileMeta($filesById->get($contractor->inspection_report_file_id), "{$contractorName} — Inspection Report")) {
                 $bidFiles[] = $inspection;
@@ -359,16 +449,9 @@ final class CompletedDealerDossier
             ])),
         );
 
-        foreach ($plan?->soas ?? [] as $index => $statement) {
-            $attachments = [];
-            foreach (['statement' => 'Statement of Account', 'voucher' => 'Payment Voucher'] as $slot => $label) {
-                $file = $filesById->get($statement[$slot.'_id'] ?? null);
-                if ($file) {
-                    $attachments[] = $this->siteFileMeta($file, $label);
-                }
-            }
-            if ($attachments) {
-                $rows[] = $this->makeProjectFileRow('Statement of Account '.($index + 1), $attachments);
+        foreach ($plan?->soas ?? [] as $index => $soa) {
+            if ($voucher = $this->siteFileMeta($filesById->get($soa['voucher_id'] ?? null), 'Payment Voucher')) {
+                $rows[] = $this->makeProjectFileRow('SOA '.($index + 1), [$voucher]);
             }
         }
 
@@ -617,6 +700,342 @@ final class CompletedDealerDossier
         return $parts !== [] ? implode(', ', $parts) : '—';
     }
 
+    /**
+     * @param  array<string, mixed>  $projectPlan
+     * @return array{label: string, tone: string}
+     */
+    private function buildProjectDateStatus(array $projectPlan, CarbonImmutable $today): array
+    {
+        if (filled($projectPlan['actual_end_date'] ?? '') || ($projectPlan['project_status'] ?? '') === 'completed') {
+            return ['label' => 'Completed', 'tone' => 'complete'];
+        }
+
+        $target = $this->parseDate((string) (($projectPlan['revised_target_date'] ?? '') ?: ($projectPlan['target_completion_date'] ?? '')));
+        if (! $target) {
+            return ['label' => 'Pending', 'tone' => 'pending'];
+        }
+
+        if ($target->lessThan($today)) {
+            return ['label' => 'Expired', 'tone' => 'expired'];
+        }
+
+        if ($target->lessThanOrEqualTo($today->addMonthsNoOverflow(2))) {
+            return ['label' => 'Expiring Soon', 'tone' => 'warning'];
+        }
+
+        return ['label' => 'Valid', 'tone' => 'complete'];
+    }
+
+    /**
+     * @return array{label: string, tone: string, remaining_label: string}
+     */
+    private function buildExpiryStatus(string $dateStr, CarbonImmutable $today): array
+    {
+        $expiry = $this->parseDate($dateStr);
+        if (! $expiry) {
+            return ['label' => 'Pending', 'tone' => 'pending', 'remaining_label' => ''];
+        }
+
+        if ($expiry->lessThan($today)) {
+            $daysPast = (int) $expiry->diffInDays($today);
+            $diff = $expiry->diff($today);
+            $ago = $diff->y > 0
+                ? $diff->y.' '.Str::plural('year', $diff->y).($diff->m > 0 ? ', '.$diff->m.' '.Str::plural('month', $diff->m) : '').' ago'
+                : ($diff->m > 0
+                    ? $diff->m.' '.Str::plural('month', $diff->m).($diff->d > 0 ? ', '.$diff->d.' '.Str::plural('day', $diff->d) : '').' ago'
+                    : $daysPast.' '.Str::plural('day', $daysPast).' ago');
+
+            return [
+                'label' => 'Expired',
+                'tone' => 'expired',
+                'remaining_label' => 'Expired '.$ago,
+            ];
+        }
+
+        $daysLeft = (int) $today->diffInDays($expiry);
+        $diff = $today->diff($expiry);
+        if ($daysLeft === 0) {
+            $remaining = 'Expires today';
+        } elseif ($diff->y > 0) {
+            $remaining = $diff->y.' '.Str::plural('year', $diff->y)
+                .($diff->m > 0 ? ', '.$diff->m.' '.Str::plural('month', $diff->m) : '')
+                .' left';
+        } elseif ($diff->m > 0) {
+            $remaining = $diff->m.' '.Str::plural('month', $diff->m)
+                .($diff->d > 0 ? ', '.$diff->d.' '.Str::plural('day', $diff->d) : '')
+                .' left';
+        } else {
+            $remaining = $daysLeft.' '.Str::plural('day', $daysLeft).' left';
+        }
+
+        if ($expiry->lessThanOrEqualTo($today->addMonthsNoOverflow(2))) {
+            return [
+                'label' => 'Expiring Soon',
+                'tone' => 'warning',
+                'remaining_label' => $remaining,
+            ];
+        }
+
+        return [
+            'label' => 'Valid',
+            'tone' => 'complete',
+            'remaining_label' => $remaining,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $projectPlan
+     * @param  Collection<int, SiteFile>  $filesById
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildProjectPermitRows(
+        DealerApplication $application,
+        array $projectPlan,
+        $filesById,
+        CarbonImmutable $today,
+    ): array {
+        $plan = $application->site->projectPlan;
+
+        $specs = [
+            [
+                'title' => 'Building Permit',
+                'number' => trim((string) ($projectPlan['building_permit_number'] ?? '')),
+                'date' => (string) ($projectPlan['building_permit_date'] ?? ''),
+                'file_id' => $plan?->building_permit_file_id,
+                'fallback_file' => (string) ($projectPlan['building_permit_file'] ?? ''),
+            ],
+            [
+                'title' => 'Occupancy Permit',
+                'number' => trim((string) ($projectPlan['occupancy_permit_number'] ?? '')),
+                'date' => (string) ($projectPlan['occupancy_permit_date'] ?? ''),
+                'file_id' => $plan?->occupancy_permit_file_id,
+                'fallback_file' => (string) ($projectPlan['occupancy_permit_file'] ?? ''),
+            ],
+        ];
+
+        $rows = [];
+        foreach ($specs as $spec) {
+            $meta = $this->siteFileMeta($filesById->get($spec['file_id']), $spec['title'], $spec['fallback_file']);
+            $files = $meta !== null ? [$meta] : [];
+            $rows[] = [
+                'title' => $spec['title'],
+                'display_file' => $meta && filled($meta['name']) ? $meta['name'] : '—',
+                'permit_number' => $spec['number'] !== '' ? $spec['number'] : '—',
+                'expiry_date_label' => $this->formatSingleDate($spec['date']) ?: '—',
+                'status' => $this->buildExpiryStatus($spec['date'], $today),
+                'has_file' => $files !== [],
+                'can_access' => $meta !== null && ! empty($meta['available']),
+                'files' => $files,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  Collection<int, SiteFile>  $filesById
+     * @return array{rows: array<int, array<string, mixed>>, totals: array{paid_label: string, outstanding_label: string}}
+     */
+    private function buildProjectSoas(DealerApplication $application, $filesById): array
+    {
+        $plan = $application->site->projectPlan;
+        $rows = [];
+        $totalPaid = 0.0;
+        $totalOutstanding = 0.0;
+
+        foreach ($plan?->soas ?? [] as $index => $soa) {
+            $amount = is_numeric($soa['amount'] ?? null) ? (float) $soa['amount'] : 0.0;
+            $paid = is_numeric($soa['paid'] ?? null) ? (float) $soa['paid'] : 0.0;
+            $outstanding = max(0.0, $amount - $paid);
+            $totalPaid += $paid;
+            $totalOutstanding += $outstanding;
+
+            $voucher = $this->siteFileMeta(
+                $filesById->get($soa['voucher_id'] ?? null),
+                'SOA '.($index + 1).' — Payment Voucher',
+                (string) ($soa['voucher_name'] ?? ''),
+            );
+
+            $rows[] = [
+                'label' => 'SOA '.($index + 1),
+                'date_label' => $this->formatSingleDate((string) ($soa['date'] ?? '')) ?: '—',
+                'amount_label' => $this->formatPeso($amount),
+                'paid_label' => $this->formatPeso($paid),
+                'outstanding_label' => $this->formatPeso($outstanding),
+                'voucher' => $voucher,
+                'can_access_voucher' => $voucher !== null && ! empty($voucher['available']),
+            ];
+        }
+
+        return [
+            'rows' => $rows,
+            'totals' => [
+                'paid_label' => $this->formatPeso($totalPaid),
+                'outstanding_label' => $this->formatPeso($totalOutstanding),
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $projectPlan
+     * @param  Collection<int, SiteFile>  $filesById
+     * @return array{
+     *     rows: array<int, array<string, mixed>>,
+     *     bid_award: array{contractor_name: string, reason: string},
+     *     bid_comparison_file: array<string, mixed>|null
+     * }
+     */
+    private function buildProjectContractors(DealerApplication $application, array $projectPlan, $filesById): array
+    {
+        $plan = $application->site->projectPlan;
+        $rows = [];
+        $awardedName = '—';
+        $awardReason = '—';
+
+        foreach ($plan?->contractors ?? [] as $contractor) {
+            $name = trim((string) ($contractor->name ?? ''));
+            $displayName = $name !== '' ? $name : 'Contractor';
+            $isAwarded = (bool) $contractor->awarded;
+
+            if ($isAwarded) {
+                $awardedName = $displayName;
+                $reason = trim((string) ($contractor->award_reason ?? ''));
+                $awardReason = $reason !== '' ? $reason : '—';
+            }
+
+            $rows[] = [
+                'name' => $displayName,
+                'awarded' => $isAwarded,
+                'inspection_file' => $this->siteFileMeta($filesById->get($contractor->inspection_report_file_id), "{$displayName} — Site Ocular Report"),
+                'proposal_file' => $this->siteFileMeta($filesById->get($contractor->proposal_file_id), "{$displayName} — Bid Proposal"),
+                'comparison_file' => $this->siteFileMeta($filesById->get($contractor->bid_comparison_file_id), "{$displayName} — Bid Comparison"),
+            ];
+        }
+
+        $bidComparisonFile = $this->siteFileMeta(
+            $filesById->get($plan?->bid_comparison_file_id),
+            'Bid Comparison Sheet',
+            (string) ($projectPlan['bid_comparison_file'] ?? ''),
+        );
+
+        return [
+            'rows' => $rows,
+            'bid_award' => [
+                'contractor_name' => $awardedName,
+                'reason' => $awardReason,
+            ],
+            'bid_comparison_file' => $bidComparisonFile,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $projectPlan
+     * @param  Collection<int, SiteFile>  $filesById
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildEngineeringPlanRows(DealerApplication $application, array $projectPlan, $filesById): array
+    {
+        $plan = $application->site->projectPlan;
+        $rows = [];
+
+        $ocularMeta = $this->siteFileMeta(
+            $filesById->get($plan?->ocular_inspection_report_file_id),
+            'Site Ocular by Gateway / Architect',
+            (string) ($projectPlan['ocular_inspection_report_file'] ?? ''),
+        );
+        $rows[] = $this->makePlanDocumentRow(
+            title: 'Site Ocular by Gateway / Architect',
+            fileMeta: $ocularMeta,
+            statusLabel: $ocularMeta !== null ? 'On File' : 'Pending',
+            isComplete: $ocularMeta !== null && ! empty($ocularMeta['available']),
+            isNa: false,
+        );
+
+        $archMeta = $this->siteFileMeta(
+            $filesById->get($plan?->final_architectural_plan_file_id),
+            'Architectural Plans',
+            (string) ($projectPlan['final_architectural_plan_file'] ?? ''),
+        );
+        $rows[] = $this->makePlanDocumentRow(
+            title: 'Architectural Plans',
+            fileMeta: $archMeta,
+            statusLabel: $archMeta !== null ? 'On File' : 'Pending',
+            isComplete: $archMeta !== null && ! empty($archMeta['available']),
+            isNa: false,
+        );
+
+        $disciplinesMap = $plan?->disciplines ?? [];
+        foreach (DealerDevelopmentController::engineeringDisciplines() as $key => $info) {
+            $discipline = $disciplinesMap[$key] ?? [];
+            $status = (string) ($discipline['status'] ?? ($projectPlan['disciplines'][$key]['status'] ?? ''));
+            $isNa = $status === 'not_applicable';
+            $meta = $this->siteFileMeta(
+                $filesById->get($discipline['plan_file_id'] ?? null),
+                $info['label'].' Plan',
+                (string) ($projectPlan['disciplines'][$key]['plan_file'] ?? ''),
+            );
+
+            $rows[] = $this->makePlanDocumentRow(
+                title: $info['label'].' Plan',
+                fileMeta: $meta,
+                statusLabel: $isNa ? 'Not Applicable' : ($meta !== null ? 'On File' : 'Pending'),
+                isComplete: $isNa || ($meta !== null && ! empty($meta['available'])),
+                isNa: $isNa,
+            );
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $fileMeta
+     * @return array<string, mixed>
+     */
+    private function makePlanDocumentRow(
+        string $title,
+        ?array $fileMeta,
+        string $statusLabel,
+        bool $isComplete,
+        bool $isNa,
+    ): array {
+        $files = ($fileMeta && filled($fileMeta['name'])) ? [$fileMeta] : [];
+
+        return [
+            'title' => $title,
+            'status_label' => $statusLabel,
+            'is_complete' => $isComplete,
+            'is_na' => $isNa,
+            'display_file' => $fileMeta && filled($fileMeta['name']) ? $fileMeta['name'] : ($isNa ? 'Not applicable' : '—'),
+            'has_file' => $files !== [],
+            'can_access' => $fileMeta !== null && ! empty($fileMeta['available']),
+            'files' => $files,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $projectPlan
+     * @param  Collection<int, SiteFile>  $filesById
+     * @return array<string, mixed>
+     */
+    private function buildCompletionCertificateRow(DealerApplication $application, array $projectPlan, $filesById): array
+    {
+        $plan = $application->site->projectPlan;
+        $meta = $this->siteFileMeta(
+            $filesById->get($plan?->certificate_of_completion_file_id),
+            'Certificate of Completion',
+            (string) ($projectPlan['certificate_of_completion_file'] ?? ''),
+        );
+        $files = $meta !== null ? [$meta] : [];
+
+        return [
+            'title' => 'Certificate of Completion',
+            'display_file' => $meta && filled($meta['name']) ? $meta['name'] : '—',
+            'has_file' => $files !== [],
+            'can_access' => $meta !== null && ! empty($meta['available']),
+            'files' => $files,
+        ];
+    }
+
     private function formatDateRange(string $startStr, string $endStr): string
     {
         $start = $this->parseDate($startStr);
@@ -658,6 +1077,13 @@ final class CompletedDealerDossier
         }
 
         return $trimmed !== '' ? $trimmed : $date->format('F j, Y');
+    }
+
+    private function formatSingleDate(string $dateStr): string
+    {
+        $date = $this->parseDate($dateStr);
+
+        return $date ? $date->format('F j, Y') : '';
     }
 
     private function joinStatusAndDate(string $status, string $dateStr): string

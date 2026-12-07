@@ -47,6 +47,44 @@ final class DealerDevelopmentPersistence
     /**
      * @return array<int, array<int, array<string, mixed>>>
      */
+    public function corporateDocumentsBySite(?int $siteId = null): array
+    {
+        if (! config('compliance.features.permits_licenses', true)) {
+            return [];
+        }
+
+        $packageTypes = array_keys(CorporateDocument::SHARED_TYPES + CorporateDocument::BIR_TYPES);
+
+        return CorporateDocument::query()
+            ->whereNotNull('site_id')
+            ->when($siteId !== null, fn ($query) => $query->where('site_id', $siteId))
+            ->where('is_current', true)
+            ->whereIn('document_type', $packageTypes)
+            ->orderBy('document_type')
+            ->get()
+            ->groupBy('site_id')
+            ->map(fn ($documents) => $documents->map(fn (CorporateDocument $doc) => [
+                'id' => (string) $doc->id,
+                'type' => $doc->document_type,
+                'title' => $doc->typeLabel(),
+                'subtitle' => $doc->downloadName(),
+                'file_name' => $doc->downloadName(),
+                'mime_type' => $doc->mime_type,
+                'size' => $doc->file_size,
+                'version_number' => $doc->version_number,
+                'uploaded_at' => $doc->created_at?->toDateString(),
+                'owner' => $doc->document_type === CorporateDocument::TYPE_FINANCIAL_STATEMENT ? 'BIR' : 'Permits & Licenses',
+                'updated_at' => $doc->updated_at?->format('M d, Y'),
+                'available' => Storage::disk('local')->exists($doc->file_path),
+                'preview_url' => route('corporate-documents.download', [$doc, 'preview' => 1]),
+                'download_url' => route('corporate-documents.download', $doc),
+            ])->all())
+            ->all();
+    }
+
+    /**
+     * @return array<int, array<int, array<string, mixed>>>
+     */
     public function corporateDocumentsByCompany(?int $companyId = null): array
     {
         if (! config('compliance.features.permits_licenses', true)) {
@@ -320,16 +358,19 @@ final class DealerDevelopmentPersistence
             $soas = [];
             foreach ($projectPlanData['soas'] ?? [] as $index => $row) {
                 $sourceIndex = array_key_exists('source_index', $row) ? $row['source_index'] : $index;
-                $statement = [
+                $existingSoa = $sourceIndex !== null ? ($existingPlan?->soas[$sourceIndex] ?? []) : [];
+                $soa = [
                     'date' => $row['date'] ?? '',
                     'amount' => (string) ($row['amount'] ?? ''),
                     'paid' => (string) ($row['paid'] ?? ''),
+                    'voucher_id' => $storedFiles["pp_soa_voucher_{$index}"]->id
+                        ?? (filled($row['voucher'] ?? null) ? ($existingSoa['voucher_id'] ?? null) : null),
                 ];
-                foreach (['statement', 'voucher'] as $slot) {
-                    $statement[$slot.'_id'] = $storedFiles["pp_soa_{$slot}_{$index}"]->id
-                        ?? ($sourceIndex !== null && filled($row[$slot] ?? null) ? ($existingPlan?->soas[$sourceIndex][$slot.'_id'] ?? null) : null);
+                // Preserve historical attachments when an existing SOA is edited.
+                if (isset($existingSoa['statement_id'])) {
+                    $soa['statement_id'] = $existingSoa['statement_id'];
                 }
-                $soas[] = $statement;
+                $soas[] = $soa;
             }
             $disciplines = [];
             foreach ($projectPlanData['disciplines'] ?? [] as $key => $row) {
@@ -381,7 +422,8 @@ final class DealerDevelopmentPersistence
                     'sort_order' => $idx,
                     'name' => $this->nullIfEmpty($row['name'] ?? ''),
                     'awarded' => ($row['awarded'] ?? 'no') === 'yes',
-                    'bid_comparison' => $this->nullIfEmpty((string) ($row['bid_comparison'] ?? '')),
+                    'bid_comparison_file_id' => $storedFiles["pp_contractor_comparison_{$idx}"]->id
+                        ?? (filled($row['bid_comparison_file']) ? $bidder->bid_comparison_file_id : null),
                     'award_reason' => $this->nullIfEmpty($row['award_reason'] ?? ''),
                     'proposal_file_id' => $this->resolveFileId($site, $user, $storedFiles, "pp_contractor_proposal_{$idx}", $row['proposal_file'] ?? '', $bidder->proposal_file_id),
                     'inspection_report_file_id' => $this->resolveFileId($site, $user, $storedFiles, "pp_contractor_inspection_{$idx}", $row['inspection_report_file'] ?? '', $bidder->inspection_report_file_id),
@@ -487,6 +529,7 @@ final class DealerDevelopmentPersistence
             'name' => (string) ($c->name ?? ''),
             'awarded' => $c->awarded ? 'yes' : 'no',
             'bid_comparison' => (string) ($c->bid_comparison ?? ''),
+            'bid_comparison_file' => $fileName($c->bid_comparison_file_id),
             'award_reason' => (string) ($c->award_reason ?? ''),
             'proposal_file' => $fileName($c->proposal_file_id),
             'inspection_report_file' => $fileName($c->inspection_report_file_id),
@@ -504,8 +547,7 @@ final class DealerDevelopmentPersistence
         $projectPlanState = array_replace(DealerDevelopmentController::defaultProjectPlanState(), $projectPlan ? [
             'soas' => array_map(fn (array $row) => [
                 'date' => $row['date'], 'amount' => $row['amount'], 'paid' => $row['paid'],
-                'statement' => $uploadedFileName($row['statement_id']),
-                'voucher' => $uploadedFileName($row['voucher_id']),
+                'voucher' => $uploadedFileName($row['voucher_id'] ?? null),
             ], $projectPlan->soas ?? []),
             'project_type' => (string) ($projectPlan->project_type ?? ''),
             'project_status' => (string) ($projectPlan->project_status ?? ''),
@@ -580,13 +622,12 @@ final class DealerDevelopmentPersistence
 
         foreach ($plan?->contractors ?? [] as $idx => $contractor) {
             $pairs["pp_contractor_proposal_{$idx}"] = $contractor->proposal_file_id;
+            $pairs["pp_contractor_comparison_{$idx}"] = $contractor->bid_comparison_file_id;
             $pairs["pp_contractor_inspection_{$idx}"] = $contractor->inspection_report_file_id;
         }
 
         foreach ($plan?->soas ?? [] as $index => $row) {
-            foreach (['statement', 'voucher'] as $slot) {
-                $pairs["pp_soa_{$slot}_{$index}"] = $row[$slot.'_id'];
-            }
+            $pairs["pp_soa_voucher_{$index}"] = $row['voucher_id'] ?? null;
         }
 
         foreach ($plan?->disciplines ?? [] as $key => $row) {
@@ -678,7 +719,7 @@ final class DealerDevelopmentPersistence
     {
         return match ($code) {
             '3S' => '3S (Sales, Service, Spare Parts)',
-            '4S' => '4S (Sales, Service, Spare Parts, Body & Paint)',
+            '4S' => Site::LEGACY_4S_CLASSIFICATION_LABEL,
             '2S' => '2S (Service & Spare Parts)',
             '1S' => '1S (Sales Showroom Only)',
             default => (string) ($code ?? ''),

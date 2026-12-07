@@ -47,6 +47,7 @@ class CorporateDocument extends Model
 
     protected $fillable = [
         'company_id',
+        'site_id',
         'document_type',
         'version_number',
         'document_label',
@@ -90,6 +91,11 @@ class CorporateDocument extends Model
     public function company(): BelongsTo
     {
         return $this->belongsTo(Company::class);
+    }
+
+    public function site(): BelongsTo
+    {
+        return $this->belongsTo(Site::class);
     }
 
     public function uploader(): BelongsTo

@@ -20,6 +20,7 @@ class DemoLoginAccounts
             'permits' => config('auth.permits_licenses_bootstrap_password'),
             'bir' => config('auth.bir_bootstrap_password'),
             'sales-support' => config('auth.sales_support_bootstrap_password'),
+            'inventory' => config('auth.inventory_bootstrap_password'),
         ], fn ($password) => is_string($password) && $password !== '');
 
         if ($credentials === []) {
@@ -90,6 +91,18 @@ class DemoLoginAccounts
                     'type' => $salesSupport->role_display_name,
                     'scope' => 'LTO Applications & Renewals',
                     'accent' => '#c4b5fd',
+                ];
+            }
+
+            $inventory = $users->get('inventory');
+            if ($inventory?->isInventory()) {
+                $groups['Inventory'][] = [
+                    'username' => $inventory->username,
+                    'password' => $credentials[$inventory->username],
+                    'name' => $inventory->name,
+                    'type' => $inventory->role_display_name,
+                    'scope' => 'Shared Renewal Unsold-Unit Queue',
+                    'accent' => '#67e8f9',
                 ];
             }
         } catch (QueryException $exception) {

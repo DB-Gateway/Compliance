@@ -236,8 +236,9 @@ class PermitsPrototypeRoutesTest extends TestCase
             $this->actingAs($permitsUser)
                 ->get($dashboardUrl)
                 ->assertOk()
-                ->assertSee('branch-summary-cols-3', false)
-                ->assertSeeInOrder(['All Activity', 'Permits', 'DND documents needed', 'Incomplete', 'Completed', 'Renewal', 'Expiring permits', 'Due permits', 'Recent Activity'])
+                ->assertSee('branch-summary-cols-4', false)
+                ->assertSeeInOrder(['All Activity', 'Permits', 'Incomplete', 'Completed', 'Renewal', 'Expiring permits', 'Due permits', 'Document Request', 'Dealer Development (Received)', 'Business Permit (Sent)', 'Recent Activity'])
+                ->assertDontSee('DND documents needed')
                 ->assertDontSee('Gateway MG Otis')
                 ->assertDontSee('Simulated reminders');
         }

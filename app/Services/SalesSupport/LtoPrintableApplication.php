@@ -22,6 +22,7 @@ class LtoPrintableApplication
         $fields = LtoDraftItem::capitalizeFormFields($fields);
         $pdf = new Fpdi('P', 'pt', [612, 1008]);
         $pdf->SetTitle('LTO New Application for Accreditation');
+        $pdf->SetKeywords('GWCMS-LTO-V1:'.base64_encode(json_encode($fields, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)));
         $pdf->AddFont('DejaVu', '', 'DejaVuSans.ttf', true);
         $pages = $pdf->setSourceFile(resource_path('pdf/lto-new-application.pdf'));
         if ($pages !== 2) {

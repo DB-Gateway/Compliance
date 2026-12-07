@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AuditLog;
 use App\Models\BusinessPermitApplication;
 use App\Models\BusinessPermitSubmission;
+use App\Models\LtoDraftItem;
 use App\Models\SitePermit;
 use App\Models\User;
 use Closure;
@@ -20,7 +21,7 @@ class DatabaseResetService
     public const OPTIONS = [
         'sites' => [
             'label' => 'Dealer sites and permits',
-            'description' => 'Dealer applications, leases, projects, site permits, Business Permit applications and their files.',
+            'description' => 'Dealer applications, leases, projects, site permits, Business Permit applications, LTO accreditations, and linked LTO drafts and files.',
         ],
         'company_documents' => [
             'label' => 'Company document uploads',
@@ -40,7 +41,7 @@ class DatabaseResetService
 
     private const STORAGE_DIRECTORIES = [
         'public' => ['compliance-attachments'],
-        'local' => ['compliance-records', 'compliance-exports', 'compliance-evidence', 'dnd-sites'],
+        'local' => ['compliance-records', 'compliance-exports', 'compliance-evidence', 'dnd-sites', 'sales-support/lto'],
     ];
 
     private const CATEGORY_DIRECTORIES = [
@@ -69,50 +70,111 @@ class DatabaseResetService
             }
 
             $resetId = (string) Str::uuid();
-            $files = DB::transaction(function () use ($local, $resetId, $actor, $categories, $ip, $userAgent): array {
-                $files = $this->selectedFiles($categories);
-                $hasFiles = $files['local'] !== [] || $files['public'] !== [];
-                if ($hasFiles && ! $local->put($this->manifest($resetId), json_encode($files, JSON_THROW_ON_ERROR))) {
-                    throw new RuntimeException('Could not save the database reset cleanup manifest.');
+            $manifestAttempted = false;
+            try {
+                $files = DB::transaction(function () use ($local, $resetId, $actor, $categories, $ip, $userAgent, &$manifestAttempted): array {
+                    $resetSites = in_array('sites', $categories, true);
+                    // Lock sites before dealers so LTO saves and dealer deletion serialize with reset.
+                    $siteIds = $resetSites ? DB::table('sites')->orderBy('id')->lockForUpdate()->pluck('id')->all() : [];
+                    $files = $this->selectedFiles($categories);
+                    if ($resetSites) {
+                        $files['local'] = array_values(array_unique([...$files['local'], ...$this->deleteLinkedLtoDrafts($siteIds)]));
+                        // Deleting these sites cascades to their dealer, lease, permit and accreditation records.
+                        DB::table('sites')->whereIntegerInRaw('id', $siteIds)->delete();
+                        DB::table('permit_reminder_dispatches')->whereIn('remindable_type', [SitePermit::class, BusinessPermitApplication::class])->delete();
+                    }
+                    if (in_array('company_documents', $categories, true)) {
+                        DB::table('corporate_documents')->delete();
+                    }
+                    if (in_array('notifications', $categories, true)) {
+                        DB::table('permit_reminder_dispatches')->delete();
+                        DB::table('notifications')->delete();
+                    }
+
+                    AuditLog::create([
+                        'user_id' => $actor->id,
+                        'action' => 'database_reset',
+                        'module' => 'System',
+                        'description' => 'Selected operational data reset by System Administrator.',
+                        'new_values' => [
+                            'reset_id' => $resetId,
+                            'scope' => 'operational',
+                            'categories' => $categories,
+                            'reset_at' => now()->toIso8601String(),
+                            'initiated_by' => $actor->username,
+                        ],
+                        'ip_address' => $ip,
+                        'user_agent' => $userAgent,
+                    ]);
+
+                    if ($files['local'] !== [] || $files['public'] !== []) {
+                        $manifestAttempted = true;
+                        if (! $local->put($this->manifest($resetId), json_encode($files, JSON_THROW_ON_ERROR))) {
+                            throw new RuntimeException('Could not save the database reset cleanup manifest.');
+                        }
+                    }
+
+                    return $files;
+                });
+            } catch (Throwable $exception) {
+                if ($manifestAttempted) {
+                    $this->discardUncommittedManifest($resetId);
                 }
 
-                if (in_array('sites', $categories, true)) {
-                    // Sites own their dealer, project, lease, permit and submission records.
-                    DB::table('sites')->delete();
-                    DB::table('permit_reminder_dispatches')->whereIn('remindable_type', [SitePermit::class, BusinessPermitApplication::class])->delete();
-                }
-                if (in_array('company_documents', $categories, true)) {
-                    DB::table('corporate_documents')->delete();
-                }
-                if (in_array('notifications', $categories, true)) {
-                    DB::table('permit_reminder_dispatches')->delete();
-                    DB::table('notifications')->delete();
-                }
-
-                AuditLog::create([
-                    'user_id' => $actor->id,
-                    'action' => 'database_reset',
-                    'module' => 'System',
-                    'description' => 'Selected operational data reset by System Administrator.',
-                    'new_values' => [
-                        'reset_id' => $resetId,
-                        'scope' => 'operational',
-                        'categories' => $categories,
-                        'reset_at' => now()->toIso8601String(),
-                        'initiated_by' => $actor->username,
-                    ],
-                    'ip_address' => $ip,
-                    'user_agent' => $userAgent,
-                ]);
-
-                return $files;
-            });
+                throw $exception;
+            }
 
             $hasFiles = $files['local'] !== [] || $files['public'] !== [];
             $pendingCleanup = $hasFiles && ! $this->cleanup($resetId, $files) ? $resetId : null;
 
             return ['applied' => true, 'pending_cleanup' => $pendingCleanup];
         });
+    }
+
+    /** @param list<int> $siteIds */
+    private function deleteLinkedLtoDrafts(array $siteIds): array
+    {
+        $references = DB::table('dealer_applications')->whereIntegerInRaw('site_id', $siteIds)
+            ->where('reference_code', '!=', LtoDraftItem::REFERENCE)
+            ->orderBy('id')->lockForUpdate()->pluck('reference_code');
+        $paths = [];
+        LtoDraftItem::whereIn('reference', $references)->lockForUpdate()->chunkById(500, function ($drafts) use (&$paths): void {
+            foreach ($drafts as $draft) {
+                foreach ($this->ltoAttachmentPaths($draft) as $path) {
+                    if (Str::startsWith($path, "sales-support/lto/{$draft->user_id}/") && $this->isResetPath('local', $path)) {
+                        $paths[] = $path;
+                    }
+                }
+            }
+            LtoDraftItem::whereKey($drafts->modelKeys())->delete();
+        });
+
+        return $paths;
+    }
+
+    /** @return list<string> */
+    private function ltoAttachmentPaths(LtoDraftItem $draft): array
+    {
+        return array_values(array_filter(array_column($draft->files ?? [], 'path'), 'is_string'));
+    }
+
+    private function discardUncommittedManifest(string $resetId): void
+    {
+        try {
+            // A commit can succeed even when the connection fails before acknowledging it.
+            if (AuditLog::where('action', 'database_reset')->where('new_values->reset_id', $resetId)->exists()
+                || Storage::disk('local')->delete($this->manifest($resetId))) {
+                return;
+            }
+        } catch (Throwable $exception) {
+            Log::warning('Could not verify or remove the reset cleanup manifest.', [
+                'reset_id' => $resetId, 'exception_type' => $exception::class,
+            ]);
+
+            return;
+        }
+
+        Log::warning('Could not remove the uncommitted reset cleanup manifest.', ['reset_id' => $resetId]);
     }
 
     private function selectedFiles(array $categories): array
@@ -191,7 +253,8 @@ class DatabaseResetService
             }
             foreach ($paths as $index => $path) {
                 // Older pending manifests can include evidence that now belongs to retained records.
-                if (! $operational && $disk === 'local' && is_string($path) && Str::startsWith($path, ['compliance-evidence/', 'dnd-sites/'])) {
+                if (! $operational && $disk === 'local' && is_string($path)
+                    && Str::startsWith($path, ['compliance-evidence/', 'dnd-sites/', 'sales-support/lto/'])) {
                     unset($files[$disk][$index]);
 
                     continue;
@@ -220,6 +283,16 @@ class DatabaseResetService
             if ($files['local'] !== []) {
                 // Sample evidence and older uploads can be shared across workspaces.
                 $files['local'] = array_diff($files['local'], $this->referencedLocalFiles(['sites', 'company_documents']));
+
+                if (array_any($files['local'], fn (string $path) => Str::startsWith($path, 'sales-support/lto/'))) {
+                    $remaining = array_fill_keys($files['local'], true);
+                    foreach (LtoDraftItem::select('id', 'files')->lazyById() as $draft) {
+                        foreach ($this->ltoAttachmentPaths($draft) as $path) {
+                            unset($remaining[$path]);
+                        }
+                    }
+                    $files['local'] = array_keys($remaining);
+                }
             }
             foreach ($files as $disk => $paths) {
                 if ($paths && ! Storage::disk($disk)->delete($paths)) {

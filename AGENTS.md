@@ -15,6 +15,11 @@ Laravel 12 Compliance Management System shell built on the GW-IRMS stack and Gat
 - Use spec-driven development (SDD) and test-driven development (TDD) for functional work under the existing specification and test conventions.
 - Use [Frontend Prototype Mode](docs/agent/frontend-prototype-mode.md) with `@Product Design` for UI-only exploration, mockups, and interactive prototypes. Return to SDD and TDD when implementing production behavior or integrating the backend.
 
+## Desktop Frontend
+
+- GW-CMS is a desktop web application. Design, implement, and verify the frontend at desktop browser widths. Mobile and tablet layouts, breakpoints, and previews require an explicit user request.
+- Apply the desktop scope when using Impeccable or any other frontend design skill. Use the existing desktop screens and Gateway design system as the reference, and capture verification screenshots at desktop widths.
+
 ## Implementation Rules
 
 - Enforce authentication, account-status checks, role authorization, and validation server-side.

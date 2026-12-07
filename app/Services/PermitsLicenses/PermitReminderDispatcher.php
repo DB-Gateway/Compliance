@@ -72,7 +72,7 @@ class PermitReminderDispatcher
                         $permit->site->operating_name,
                         $permit->permit_number ?: 'No permit number',
                         $permit->isExpired($today) ? 'expired' : 'expires',
-                        $permit->expiry_date->format('M d, Y')
+                        $permit->expiry_date->format('F j, Y')
                     ),
                     'site_id' => $permit->site_id,
                     'site_name' => $permit->site->operating_name,
@@ -116,7 +116,7 @@ class PermitReminderDispatcher
                         $pco->site->operating_name,
                         $pco->pco_name ?: 'assigned PCO',
                         $pco->permit_number ?: 'No number',
-                        $pco->expiry_date->format('M d, Y')
+                        $pco->expiry_date->format('F j, Y')
                     ),
                     'site_id' => $pco->site_id,
                     'site_name' => $pco->site->operating_name,
@@ -145,7 +145,7 @@ class PermitReminderDispatcher
                             $pco->site->operating_name,
                             $pco->pco_name ?: 'assigned PCO',
                             $pco->isExpired($today) ? 'expired' : 'expires',
-                            $pco->expiry_date->format('M d, Y')
+                            $pco->expiry_date->format('F j, Y')
                         ),
                         'site_id' => $pco->site_id,
                         'site_name' => $pco->site->operating_name,
@@ -194,7 +194,7 @@ class PermitReminderDispatcher
                         $bp->site->operating_name,
                         $bp->issued_permit_number ?: $bp->application_reference,
                         $bp->isExpired($today) ? 'expired' : 'expires',
-                        $bp->confirmed_expiry_date->format('M d, Y')
+                        $bp->confirmed_expiry_date->format('F j, Y')
                     ),
                     'site_id' => $bp->site_id,
                     'site_name' => $bp->site->operating_name,

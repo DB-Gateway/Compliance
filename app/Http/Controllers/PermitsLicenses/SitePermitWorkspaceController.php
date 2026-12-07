@@ -88,7 +88,8 @@ class SitePermitWorkspaceController extends Controller
         GreenPrerequisiteEvaluator $evaluator
     ): View {
         $site->load([
-            'company.currentCorporateDocuments',
+            'company',
+            'currentCorporateDocuments',
             'area:id,name,code',
             'dealerApplication',
             'currentPermits.uploader:id,name',
@@ -161,9 +162,11 @@ class SitePermitWorkspaceController extends Controller
         UpdateSiteRequest $request,
         Site $site,
         PermitAddressComparator $comparator,
+        GreenPrerequisiteEvaluator $evaluator,
         PermitsAuditLogger $audit
     ): RedirectResponse {
         $data = $request->validated();
+        $wasReadyForBusinessPermit = $this->isReadyForBusinessPermit($site, $evaluator);
 
         DB::transaction(function () use ($request, $site, $data, $comparator, $audit): void {
             $site = Site::query()->lockForUpdate()->findOrFail($site->id);
@@ -203,15 +206,19 @@ class SitePermitWorkspaceController extends Controller
             );
         });
 
+        $unlockedBusinessPermit = ! $wasReadyForBusinessPermit && $this->isReadyForBusinessPermit($site, $evaluator);
+
         return redirect()
             ->route('permits-licenses.sites.show', $site)
-            ->with('success', 'Site baseline details updated.');
+            ->with('success', 'Site baseline details updated.')
+            ->with('business_permit_unlocked', $unlockedBusinessPermit);
     }
 
     public function updateDecision(
         UpdatePrerequisiteDecisionRequest $request,
         Site $site,
         string $prerequisiteKey,
+        GreenPrerequisiteEvaluator $evaluator,
         PermitsAuditLogger $audit
     ): RedirectResponse {
         abort_unless(
@@ -220,6 +227,7 @@ class SitePermitWorkspaceController extends Controller
         );
 
         $data = $request->validated();
+        $wasReadyForBusinessPermit = $this->isReadyForBusinessPermit($site, $evaluator);
 
         DB::transaction(function () use ($request, $site, $prerequisiteKey, $data, $audit): void {
             $site = Site::query()->lockForUpdate()->findOrFail($site->id);
@@ -257,13 +265,16 @@ class SitePermitWorkspaceController extends Controller
             );
         });
 
+        $unlockedBusinessPermit = ! $wasReadyForBusinessPermit && $this->isReadyForBusinessPermit($site, $evaluator);
+
         return redirect()
             ->route('permits-licenses.sites.show', [
                 'site' => $site,
                 'tab' => 'permits',
                 'section' => $request->input('return_section') === 'business-permit' ? 'business-permit' : $this->sectionForPermitType($prerequisiteKey),
             ])
-            ->with('success', (SitePermit::TYPES[$prerequisiteKey] ?? $prerequisiteKey).' applicability updated.');
+            ->with('success', (SitePermit::TYPES[$prerequisiteKey] ?? $prerequisiteKey).' applicability updated.')
+            ->with('business_permit_unlocked', $unlockedBusinessPermit);
     }
 
     public function storePermit(
@@ -275,6 +286,7 @@ class SitePermitWorkspaceController extends Controller
         PermitsAuditLogger $audit
     ): RedirectResponse {
         $data = $request->validated();
+        $wasReadyForBusinessPermit = $this->isReadyForBusinessPermit($site, $evaluator);
         $permitType = $data['permit_type'];
         $requiresAddress = in_array($permitType, SitePermit::ADDRESS_CHECKED_TYPES, true);
         $isBir = $permitType === SitePermit::TYPE_BIR_REGISTRATION_OCN;
@@ -407,10 +419,12 @@ class SitePermitWorkspaceController extends Controller
 
         $flashType = $permit->address_check_status === SitePermit::ADDRESS_MATERIAL_MISMATCH ? 'warning' : 'success';
         $flashMessage = $permit->address_check_status === SitePermit::ADDRESS_MATERIAL_MISMATCH
-            ? "{$permit->typeLabel()} v{$permit->version_number} saved, but a material address discrepancy keeps it Pending until confirmed or replaced."
+            ? "{$permit->typeLabel()} saved, but a material address discrepancy keeps it Pending until confirmed or replaced."
             : ($storedNewFile
-                ? "{$permit->typeLabel()} v{$permit->version_number} uploaded successfully."
-                : "{$permit->typeLabel()} v{$permit->version_number} updated successfully.");
+                ? "{$permit->typeLabel()} uploaded successfully."
+                : "{$permit->typeLabel()} updated successfully.");
+
+        $unlockedBusinessPermit = ! $wasReadyForBusinessPermit && $this->isReadyForBusinessPermit($site, $evaluator);
 
         return redirect()
             ->route('permits-licenses.sites.show', [
@@ -418,7 +432,8 @@ class SitePermitWorkspaceController extends Controller
                 'tab' => 'permits',
                 'section' => $this->sectionForPermitType($permitType),
             ])
-            ->with($flashType, $flashMessage);
+            ->with($flashType, $flashMessage)
+            ->with('business_permit_unlocked', $unlockedBusinessPermit);
     }
 
     public function storeSupportingDocuments(
@@ -442,8 +457,8 @@ class SitePermitWorkspaceController extends Controller
             $uploads[] = ['file' => $file, 'data' => ['document_type' => $type]];
         }
 
-        $documents = $repository->uploadBatch($company, $uploads, $request);
-        $uploadedLabels = array_map(fn (CorporateDocument $document) => "{$document->typeLabel()} (v{$document->version_number})", $documents);
+        $documents = $repository->uploadBatch($company, $uploads, $request, $site);
+        $uploadedLabels = array_map(fn (CorporateDocument $document) => $document->typeLabel(), $documents);
 
         return redirect()
             ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents'])
@@ -487,6 +502,7 @@ class SitePermitWorkspaceController extends Controller
         ConfirmPermitAddressRequest $request,
         Site $site,
         SitePermit $sitePermit,
+        GreenPrerequisiteEvaluator $evaluator,
         PermitsAuditLogger $audit
     ): RedirectResponse {
         abort_unless((int) $sitePermit->site_id === (int) $site->id, 404);
@@ -498,6 +514,7 @@ class SitePermitWorkspaceController extends Controller
         }
 
         $reason = trim((string) $request->validated()['reason']);
+        $wasReadyForBusinessPermit = $this->isReadyForBusinessPermit($site, $evaluator);
 
         DB::transaction(function () use ($request, $site, $sitePermit, $reason, $audit): void {
             $originalReference = $sitePermit->compared_reference_address;
@@ -522,13 +539,29 @@ class SitePermitWorkspaceController extends Controller
             );
         });
 
+        $unlockedBusinessPermit = ! $wasReadyForBusinessPermit && $this->isReadyForBusinessPermit($site, $evaluator);
+
         return redirect()
             ->route('permits-licenses.sites.show', [
                 'site' => $site,
                 'tab' => 'permits',
                 'section' => $this->sectionForPermitType($sitePermit->permit_type),
             ])
-            ->with('success', "Confirmed same-site address for {$sitePermit->typeLabel()} with recorded reason.");
+            ->with('success', "Confirmed same-site address for {$sitePermit->typeLabel()} with recorded reason.")
+            ->with('business_permit_unlocked', $unlockedBusinessPermit);
+    }
+
+    private function isReadyForBusinessPermit(Site $site, GreenPrerequisiteEvaluator $evaluator): bool
+    {
+        $freshSite = $site->fresh([
+            'company',
+            'currentCorporateDocuments',
+            'dealerApplication',
+            'currentPermits',
+            'prerequisiteDecisions',
+        ]);
+
+        return $freshSite !== null && (bool) $evaluator->evaluate($freshSite)['ready_for_business_permit'];
     }
 
     public function downloadPermit(
@@ -575,9 +608,7 @@ class SitePermitWorkspaceController extends Controller
      */
     private function buildSupportingCorporateDocs(Site $site): array
     {
-        $currentByType = $site->company
-            ? $site->company->currentCorporateDocuments->keyBy('document_type')
-            : collect();
+        $currentByType = $site->currentCorporateDocuments->keyBy('document_type');
 
         $rows = [];
         foreach (CorporateDocument::SHARED_TYPES as $key => $label) {
@@ -589,8 +620,7 @@ class SitePermitWorkspaceController extends Controller
                 'key' => $key,
                 'label' => $label,
                 'available' => $available,
-                'file_name' => $doc?->downloadName(),
-                'version' => $doc?->version_number,
+                'file_name' => $doc?->original_file_name ?: $doc?->downloadName(),
                 'preview_url' => $available ? route('corporate-documents.download', [$doc, 'preview' => 1]) : null,
                 'download_url' => $available ? route('corporate-documents.download', $doc) : null,
             ];
@@ -629,8 +659,8 @@ class SitePermitWorkspaceController extends Controller
             $isNa = ($evalItem['status'] ?? null) === 'not_applicable';
 
             $fileName = $permit?->original_file_name ?: $dndFile?->original_file_name;
-            $uploadedAt = $permit?->created_at?->timezone($timezone)->format('M d, Y')
-                ?: $dndFile?->created_at?->timezone($timezone)->format('M d, Y');
+            $uploadedAt = $permit?->created_at?->timezone($timezone)->format('F j, Y')
+                ?: $dndFile?->created_at?->timezone($timezone)->format('F j, Y');
 
             $previewUrl = null;
             $downloadUrl = null;
@@ -874,7 +904,7 @@ class SitePermitWorkspaceController extends Controller
                     && filled($permit->file_path)
                     && Storage::disk('local')->exists($permit->file_path);
                 $uploadedAt = $permit?->updated_at ?? $permit?->created_at;
-                $uploadedAtLabel = $uploadedAt?->timezone($timezone)->format('M d, Y · g:i A');
+                $uploadedAtLabel = $uploadedAt?->timezone($timezone)->format('F j, Y · g:i A');
                 $fileSizeLabel = $this->formatFileSize($permit?->file_size);
 
                 $item['has_stored_file'] = $hasStoredFile;
@@ -907,7 +937,7 @@ class SitePermitWorkspaceController extends Controller
                         $summaryRows[] = ['label' => 'Branch TIN', 'value' => $permit?->bir_tin ?: 'Pending', 'tone' => $permit?->bir_tin ? 'default' : 'muted'];
                     } else {
                         $summaryRows[] = ['label' => 'Permit #', 'value' => $permit?->permit_number ?: 'Pending', 'tone' => $permit?->permit_number ? 'default' : 'muted'];
-                        $summaryRows[] = ['label' => 'Validity', 'value' => $permit?->expiry_date?->format('M d, Y') ?? ($item['has_expiry'] ? 'Not set' : 'No expiry'), 'tone' => $item['status'] === 'expired' ? 'danger' : 'default'];
+                        $summaryRows[] = ['label' => 'Validity', 'value' => $permit?->expiry_date?->format('F j, Y') ?? ($item['has_expiry'] ? 'Not set' : 'No expiry'), 'tone' => $item['status'] === 'expired' ? 'danger' : 'default'];
                     }
                     if (! empty($item['has_star_rating'])) {
                         $summaryRows[] = [
@@ -982,7 +1012,7 @@ class SitePermitWorkspaceController extends Controller
                 'anchor' => 'section-'.$section['id'],
                 'status' => $section['status'],
                 'optional' => $isOptional,
-                'completed_at' => $latestTimestamp?->timezone($timezone)->format('M d, Y · g:i A'),
+                'completed_at' => $latestTimestamp?->timezone($timezone)->format('F j, Y · g:i A'),
                 'progress_summary' => $progressSummary,
                 'summary_rows' => $summaryRows,
                 'documents' => $stepDocs,
@@ -1010,7 +1040,7 @@ class SitePermitWorkspaceController extends Controller
                         'title' => $docLabel,
                         'file_name' => filled($name) ? (string) $name : $docLabel,
                         'file_size_label' => $this->formatFileSize($sizeBytes),
-                        'uploaded_at' => $recordedAt?->timezone($timezone)->format('M d, Y · g:i A'),
+                        'uploaded_at' => $recordedAt?->timezone($timezone)->format('F j, Y · g:i A'),
                         'uploader_name' => $latestBp->issuer?->name ?? $latestBp->starter?->name,
                         'preview_url' => route('permits-licenses.sites.business-permits.download', [$site, $latestBp, $fileKey, 'preview' => 1]),
                         'download_url' => route('permits-licenses.sites.business-permits.download', [$site, $latestBp, $fileKey]),
@@ -1037,7 +1067,7 @@ class SitePermitWorkspaceController extends Controller
             'status_label' => $permitStatusLabel,
             'status' => $bpStatus,
             'optional' => false,
-            'completed_at' => ($latestBp?->issued_recorded_at ?? $latestBp?->updated_at)?->timezone($timezone)->format('M d, Y · g:i A'),
+            'completed_at' => ($latestBp?->issued_recorded_at ?? $latestBp?->updated_at)?->timezone($timezone)->format('F j, Y · g:i A'),
             'progress_summary' => $bpStatus === 'completed'
                 ? null
                 : ($evaluation['ready_for_business_permit']

@@ -42,6 +42,7 @@ return [
     'features' => [
         'permits_licenses' => filter_var(env('CMS_PERMITS_LICENSES_ENABLED', true), FILTER_VALIDATE_BOOL),
         'sales_support' => filter_var(env('CMS_SALES_SUPPORT_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'inventory' => filter_var(env('CMS_INVENTORY_ENABLED', true), FILTER_VALIDATE_BOOL),
         'compliance_audits' => filter_var(env('CMS_COMPLIANCE_AUDITS_ENABLED', false), FILTER_VALIDATE_BOOL),
         'dealer_checklists' => filter_var(env('CMS_DEALER_CHECKLISTS_ENABLED', false), FILTER_VALIDATE_BOOL),
         'corrective_actions' => filter_var(env('CMS_CORRECTIVE_ACTIONS_ENABLED', false), FILTER_VALIDATE_BOOL),
@@ -134,6 +135,19 @@ return [
                     'permissions' => [
                         'Save draft application requirements and supporting files',
                         'Review the LTO renewal requirements',
+                    ],
+                ],
+            ],
+        ],
+        User::ROLE_INVENTORY => [
+            'workspaces' => ['Inventory Dashboard', 'Compliance Hub'],
+            'permissions' => ['Review assigned LTO renewal unsold-unit tasks in the shared queue'],
+            'features' => [
+                'inventory' => [
+                    'workspaces' => ['Renewal Tasks'],
+                    'permissions' => [
+                        'View site, applicant company, and renewal unsold-unit task status',
+                        'Maintain unsold-unit lists and complete renewal tasks',
                     ],
                 ],
             ],

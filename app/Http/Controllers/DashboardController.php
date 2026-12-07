@@ -4,16 +4,23 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Bir\SupportingDocumentsController as BirSupportingDocumentsController;
 use App\Http\Controllers\Dnd\DealerDevelopmentController;
+use App\Http\Controllers\Inventory\InventoryWorkspaceController;
 use App\Http\Controllers\SalesSupport\LtoWorkspaceController;
 use App\Models\Area;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\BusinessPermitApplication;
 use App\Models\CorporateDocument;
+use App\Models\DealerApplication;
+use App\Models\LtoAccreditation;
+use App\Models\LtoDraftItem;
 use App\Models\Site;
+use App\Models\SitePermit;
 use App\Models\User;
+use App\Services\AdminDashboardActivity;
 use App\Services\ListFilters;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
+use App\Services\PermitsLicenses\PermitDocumentRequests;
 use App\Services\PermitsLicenses\PermitsDashboardActivity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,6 +34,7 @@ class DashboardController extends Controller
         DealerDevelopmentController $dealerDevelopment,
         BirSupportingDocumentsController $birSupportingDocuments,
         LtoWorkspaceController $ltoWorkspace,
+        InventoryWorkspaceController $inventoryWorkspace,
         PermitsDashboardActivity $activity
     ): View|RedirectResponse {
         $user = $request->user();
@@ -47,6 +55,10 @@ class DashboardController extends Controller
             return $ltoWorkspace->dashboard($request);
         }
 
+        if ($user->isInventory()) {
+            return $inventoryWorkspace->dashboard($request);
+        }
+
         if ($user->isDnd()) {
             return $dealerDevelopment->dashboard($request);
         }
@@ -54,21 +66,82 @@ class DashboardController extends Controller
         return view('dashboard', ['pageTitle' => 'DND Compliance Dashboard']);
     }
 
-    public function admin(): View
+    public function admin(Request $request, AdminDashboardActivity $activity): View
     {
         $timezone = ListFilters::timezone();
         $today = now($timezone)->startOfDay();
+        $accountCounts = User::query()->selectRaw('account_status, count(*) as total')
+            ->groupBy('account_status')->pluck('total', 'account_status');
+
+        $dealerCompleted = DealerApplication::query()->whereHas('site')->where('status', 'completed')->count();
+        $dealerPending = DealerApplication::query()->whereHas('site')->where('status', '!=', 'completed')->count();
+
+        $businessPermitCompleted = BusinessPermitApplication::query()
+            ->whereHas('site')
+            ->where('application_type', BusinessPermitApplication::TYPE_NEW)
+            ->where('status', BusinessPermitApplication::STATUS_ISSUED)
+            ->count();
+        $businessPermitPending = BusinessPermitApplication::query()
+            ->whereHas('site')
+            ->where('application_type', BusinessPermitApplication::TYPE_NEW)
+            ->where('status', '!=', BusinessPermitApplication::STATUS_ISSUED)
+            ->count();
+
+        $renewalAppsPending = BusinessPermitApplication::query()
+            ->whereHas('site')
+            ->where('application_type', BusinessPermitApplication::TYPE_RENEWAL)
+            ->where('status', '!=', BusinessPermitApplication::STATUS_ISSUED)
+            ->count();
+        $renewalAppsCompleted = BusinessPermitApplication::query()
+            ->whereHas('site')
+            ->where('application_type', BusinessPermitApplication::TYPE_RENEWAL)
+            ->where('status', BusinessPermitApplication::STATUS_ISSUED)
+            ->count();
+
+        $sitesForRenewals = Site::query()
+            ->with(['currentPermits', 'businessPermitApplications'])
+            ->get();
+        $duePermitsCount = 0;
+        foreach ($sitesForRenewals as $site) {
+            $duePermitsCount += $site->expiringPermits($today)->count();
+        }
+        $renewedSitePermitsCompleted = SitePermit::query()
+            ->whereHas('site')
+            ->where('is_current', true)
+            ->where('version_number', '>', 1)
+            ->count();
+
+        $ltoApplications = LtoDraftItem::query()->distinct('reference')->count('reference');
+        $ltoRenewals = LtoAccreditation::dueForRenewal($today)->count();
 
         return view('dashboard', [
             'pageTitle' => 'System Admin Dashboard',
-            'accountCounts' => User::query()->selectRaw('account_status, count(*) as total')
-                ->groupBy('account_status')->pluck('total', 'account_status'),
+            'accountCounts' => $accountCounts,
+            'userCount' => (int) $accountCounts->sum(),
             'roleCount' => count(config('compliance.roles', [])),
             'areaCount' => Area::count(),
             'branchCount' => Branch::count(),
             'todayEvents' => AuditLog::where('created_at', '>=', $today->copy()->utc())
                 ->where('created_at', '<', $today->copy()->addDay()->utc())->count(),
-            'recentEvents' => AuditLog::with('user:id,name')->latest()->orderByDesc('id')->limit(10)->get(),
+            'dashboardCards' => [
+                'dealer_development' => [
+                    'pending' => $dealerPending,
+                    'completed' => $dealerCompleted,
+                ],
+                'business_permit' => [
+                    'pending' => $businessPermitPending,
+                    'completed' => $businessPermitCompleted,
+                ],
+                'permits_renewal' => [
+                    'pending' => $renewalAppsPending + $duePermitsCount,
+                    'completed' => $renewalAppsCompleted + $renewedSitePermitsCompleted,
+                ],
+                'lto_accreditation' => [
+                    'application' => $ltoApplications,
+                    'renewal' => $ltoRenewals,
+                ],
+            ],
+            'recentActivity' => $activity->build($request),
             'auditTimezone' => $timezone,
         ]);
     }
@@ -86,9 +159,7 @@ class DashboardController extends Controller
         $sites = Site::query()
             ->with([
                 ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS),
-                'company:id,legal_name',
-                'company.currentCorporateDocuments:id,company_id,document_type',
-                'dealerApplication:id,site_id,updated_at',
+                ...PermitDocumentRequests::RELATIONS,
                 'currentPermits.uploader:id,name',
                 'currentPermits.addressReviewer:id,name',
                 'prerequisiteDecisions.decider:id,name',
@@ -98,6 +169,7 @@ class DashboardController extends Controller
             ->get();
 
         $evaluations = [];
+        $documentRequestCounts = array_fill_keys(array_keys(PermitDocumentRequests::TYPES), 0);
         $completedPackages = 0;
         $readyCount = 0;
         $blockedCount = 0;
@@ -106,11 +178,16 @@ class DashboardController extends Controller
         $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
 
         foreach ($sites as $site) {
-            $present = $site->company?->currentCorporateDocuments->pluck('document_type')->all() ?? [];
+            $present = $site->currentCorporateDocuments->pluck('document_type')->all();
             if (array_diff(array_keys(CorporateDocument::SHARED_TYPES), $present) === []) {
                 $completedPackages++;
             }
             $eval = $evaluations[$site->id] = $evaluator->evaluate($site, $today);
+            foreach (PermitDocumentRequests::forSite($site, $eval) as $type => $documentRequest) {
+                if ($documentRequest['count'] > 0) {
+                    $documentRequestCounts[$type]++;
+                }
+            }
             if ($eval['ready_for_business_permit']) {
                 $readyCount++;
             } else {
@@ -152,6 +229,7 @@ class DashboardController extends Controller
                 'issued_pending_post' => $pendingCtcOrReceiptCount,
             ],
             'activity' => $activity->build($request, $sites, $evaluations, $today),
+            'documentRequestCounts' => $documentRequestCounts,
         ]);
     }
 

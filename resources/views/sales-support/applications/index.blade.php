@@ -1,8 +1,12 @@
 @php
     $indexUrl = route('sales-support.applications.index');
-    $activeFilters = array_filter($filters, fn ($value) => $value !== '');
-    $createUrl = route('sales-support.applications.create', $activeFilters);
-    $hasFilters = $activeFilters !== [];
+    $hasFilters = array_filter($filters, fn ($value) => $value !== '') !== [];
+    $activeFilters = [
+        'Search' => $filters['search'],
+        'Company' => $options['company'][$filters['company']] ?? null,
+        'Stage' => $options['stage'][$filters['stage']] ?? null,
+        'Status' => $options['status'][$filters['status']] ?? null,
+    ];
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
@@ -17,7 +21,7 @@
             </x-ui.toast>
         @endif
         <div data-filter-region="lto-applications" class="grid min-w-0 gap-4">
-            <x-ui.panel>
+            <x-ui.panel footer-class="ui-panel-footer-compact">
                 <x-ui.filter-toolbar :action="$indexUrl" :reset-url="$indexUrl"
                     submit-label="Apply Filters" aria-label="Filter LTO applications">
                     <x-ui.filter-search id="lto-filter-search" label="Search Applications"
@@ -36,6 +40,26 @@
                         :options="$options['status']" :value="$filters['status']"
                         :highlighted="$filters['status'] !== ''" icon="filter" />
                 </x-ui.filter-toolbar>
+
+                @if ($hasFilters)
+                    <x-slot:footer>
+                        <div class="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <p class="shrink-0 text-xs font-medium text-[var(--ui-ink-subtle)]">
+                                Showing {{ number_format($applications->count()) }} of {{ number_format($total) }} {{ Str::plural('entry', $total) }}
+                            </p>
+                            <ul class="flex min-w-0 flex-wrap gap-1.5" aria-label="Active filters">
+                                @foreach ($activeFilters as $label => $value)
+                                    @continue($value === null || $value === '')
+                                    <li class="min-w-0 max-w-full">
+                                        <x-ui.badge variant="info" size="sm" class="max-w-full whitespace-normal [overflow-wrap:anywhere]">
+                                            <span class="font-normal">{{ $label }}</span> · {{ $value }}
+                                        </x-ui.badge>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    </x-slot:footer>
+                @endif
             </x-ui.panel>
 
             <x-ui.table caption="New LTO applications" class="dd-entries-table workflow-activity">
@@ -44,14 +68,12 @@
                         <div class="dd-table-header-title-wrap">
                             <h2 class="dd-table-header-title">Applications</h2>
                             <span class="dd-table-count-pill">
-                                {{ $applications->count() }} {{ Str::plural('record', $applications->count()) }}
+                                {{ number_format($applications->count()) }}
+                                @if ($hasFilters)
+                                    of {{ number_format($total) }}
+                                @endif
+                                {{ Str::plural('record', $applications->count()) }}
                             </span>
-                        </div>
-                        <div class="ml-auto">
-                            <x-ui.button :href="$createUrl" variant="primary" size="sm">
-                                <x-slot:icon><x-icons.plus width="14" height="14" /></x-slot:icon>
-                                Create LTO Application
-                            </x-ui.button>
                         </div>
                     </div>
                 </x-slot:toolbar>
@@ -59,53 +81,49 @@
                 <x-slot:head>
                     <tr>
                         <th scope="col">Reference</th>
-                        <th scope="col">Dealership &amp; Company</th>
-                        <th scope="col">Current Stage</th>
-                        <th scope="col">Status</th>
-                        <th scope="col">Requirements</th>
+                        <th scope="col">Dealer &amp; Company</th>
+                        <th scope="col">Document Request</th>
                         <th scope="col">Last Updated</th>
+                        <th scope="col" class="branch-progress-column">LTO Accreditation Progress</th>
                     </tr>
                 </x-slot:head>
 
                 @forelse ($applications as $application)
                     @php
-                        $percent = round(100 * $application['completed_sections'] / $application['total_sections']);
                         $draftUrl = route('sales-support.applications.create', ['dealer' => $application['reference_code']]);
                     @endphp
                     <tr class="dd-clickable-row" data-row-href="{{ $draftUrl }}">
                         <td data-label="Reference" class="dd-ref-col">
                             <a class="ui-table-ref" href="{{ $draftUrl }}">{{ $application['reference_code'] }}</a>
                         </td>
-                        <td data-label="Dealership &amp; Company">
+                        <td data-label="Dealer &amp; Company">
                             <div class="dd-dealer-cell">
                                 <span class="dd-dealer-name">{{ $application['operating_name'] }}</span>
                                 <span class="dd-dealer-company" title="{{ $application['legal_name'] }}">{{ $application['legal_name'] }}</span>
                             </div>
                         </td>
-                        <td data-label="Current Stage">{{ $options['stage'][$application['stage']] ?? 'Requirements complete' }}</td>
-                        <td data-label="Status">
-                            <x-ui.badge :variant="match ($application['status']) {
-                                'ready' => 'resolved',
-                                'not-started' => 'neutral',
-                                default => 'in-progress',
-                            }" size="sm" dot>
-                                {{ $options['status'][$application['status']] }}
-                            </x-ui.badge>
-                        </td>
-                        <td data-label="Requirements">
-                            <div class="dd-progress-cell">
-                                <div class="dd-progress-row">
-                                    <span class="dd-progress-pct">{{ $percent }}%</span>
-                                    <span class="dd-progress-frac">{{ $application['completed_sections'] }}/{{ $application['total_sections'] }} sections</span>
-                                </div>
-                                <div class="dd-progress-track" aria-hidden="true">
-                                    <div @class(['dd-progress-fill', 'is-complete' => $percent === 100, 'is-empty' => $percent === 0])
-                                        style="width: {{ $percent }}%"></div>
-                                </div>
+                        <td data-label="Document Request">
+                            <div class="flex flex-col items-start gap-1">
+                                <x-ui.document-request-preview
+                                    :id="'lto-business-permit-request-'.Str::slug($application['reference_code'])"
+                                    label="Business Permit"
+                                    :count="$application['document_request']['count']"
+                                    variant="in-progress"
+                                    :documents="$application['document_request']['documents']"
+                                    empty-message="No applicable Business Permit documents."
+                                />
                             </div>
                         </td>
                         <td data-label="Last Updated">
-                            <time datetime="{{ $application['updated_at']->toIso8601String() }}">{{ $application['updated_at']->format('M j, Y') }}</time>
+                            <div class="dd-updated-cell">
+                                <time datetime="{{ $application['updated_at']->toAtomString() }}">{{ $application['updated_at']->format('M j, Y, g:i A') }}</time>
+                            </div>
+                        </td>
+                        <td data-label="LTO Accreditation Progress" class="branch-progress-column">
+                            <x-ui.branch-progress
+                                :progress="$application['progress']"
+                                label="LTO Accreditation Progress"
+                            />
                         </td>
                     </tr>
                 @empty

@@ -60,13 +60,20 @@ class DndSupportingDocumentNotification extends Notification
             $action = implode(' and ', $changes);
         }
 
+        $documentTypes = array_values(array_unique(array_map(
+            fn (CorporateDocument $doc) => $doc->document_type,
+            $this->documents
+        )));
+
         return [
             'dealer_application_id' => $this->application->id,
+            'document_types' => $documentTypes,
             'title' => $title,
             'message' => Str::finish("{$team} {$action} for {$this->company->legal_name}", '.'),
             'action_url' => route('dnd.dealer-development.edit', [
                 'dealerApplication' => $this->application,
-                'section' => 'documents',
+                'section' => 'corporate-documents',
+                'highlight' => implode(',', $documentTypes),
             ]).'#part-d-other-documents',
         ];
     }

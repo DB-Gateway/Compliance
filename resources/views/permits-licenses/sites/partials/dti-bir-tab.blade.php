@@ -42,7 +42,7 @@
                     @if ($dtiPermit)
                         <p class="mt-2 text-xs text-[var(--ui-ink)]">
                             <strong>Permit #:</strong> {{ $dtiPermit->permit_number }} ·
-                            <strong>Expiry:</strong> {{ $dtiPermit->expiry_date?->format('M d, Y') ?? 'Not set' }}
+                            <strong>Expiry:</strong> {{ $dtiPermit->expiry_date?->format('F j, Y') ?? 'Not set' }}
                         </p>
                     @endif
 
@@ -68,7 +68,7 @@
                     @if ($cgliPermit)
                         <p class="mt-2 text-xs text-[var(--ui-ink)]">
                             <strong>Policy #:</strong> {{ $cgliPermit->permit_number }} ·
-                            <strong>Expiry:</strong> {{ $cgliPermit->expiry_date?->format('M d, Y') ?? 'Not set' }}
+                            <strong>Expiry:</strong> {{ $cgliPermit->expiry_date?->format('F j, Y') ?? 'Not set' }}
                         </p>
                     @endif
 
@@ -109,7 +109,7 @@
                     @if ($bondPermit)
                         <p class="mt-2 text-xs text-[var(--ui-ink)]">
                             <strong>Bond Policy #:</strong> {{ $bondPermit->permit_number }} ·
-                            <strong>Expiry:</strong> {{ $bondPermit->expiry_date?->format('M d, Y') ?? 'Not set' }}
+                            <strong>Expiry:</strong> {{ $bondPermit->expiry_date?->format('F j, Y') ?? 'Not set' }}
                         </p>
                     @endif
 

@@ -15,6 +15,7 @@ class SiteProjectContractor extends Model
         'sort_order',
         'name',
         'bid_comparison',
+        'bid_comparison_file_id',
         'awarded',
         'award_reason',
         'proposal_file_id',

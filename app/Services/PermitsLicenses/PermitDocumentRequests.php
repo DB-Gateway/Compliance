@@ -1,0 +1,55 @@
+<?php
+
+namespace App\Services\PermitsLicenses;
+
+use App\Models\CorporateDocument;
+use App\Models\Site;
+use App\Models\SitePermit;
+use Illuminate\Support\Facades\Storage;
+
+final class PermitDocumentRequests
+{
+    public const TYPES = [
+        'received' => 'Dealer Development (Received)',
+        'sent' => 'Business Permit (Sent)',
+    ];
+
+    public const RELATIONS = [
+        'dealerApplication:id,site_id,reference_code,updated_at,status,bp_status,bp_file_id,other_docs_dispatched',
+        'dealerApplication.bpFile:id,site_id,file_path',
+        'company:id,legal_name,is_active',
+        'currentCorporateDocuments:id,site_id,company_id,document_type,file_path',
+    ];
+
+    public static function forSite(Site $site, array $evaluation): array
+    {
+        $received = self::receivedDocuments($site);
+        $sent = $site->isDndProposal()
+            ? collect($evaluation['items'])->only(SitePermit::DND_HANDOFF_TYPES)
+                ->where('status', '!=', 'not_applicable')->values()->all()
+            : [];
+
+        return [
+            'received' => ['documents' => $received, 'count' => collect($received)->where('status', 'missing')->count()],
+            'sent' => ['documents' => $sent, 'count' => collect($sent)->where('status', 'missing')->count()],
+        ];
+    }
+
+    /** @return list<array{label: string, status: string, passes_gate: bool}> */
+    private static function receivedDocuments(Site $site): array
+    {
+        if (! config('compliance.features.dnd_document_notifications')
+            || ! $site->company?->is_active || ! $site->dealerApplication?->canRequestCompanyDocuments()) {
+            return [];
+        }
+
+        $current = $site->currentCorporateDocuments->keyBy('document_type');
+
+        return collect(CorporateDocument::SHARED_TYPES)->map(function (string $label, string $type) use ($current): array {
+            $path = $current->get($type)?->file_path;
+            $available = filled($path) && Storage::disk('local')->exists($path);
+
+            return ['label' => $label, 'status' => $available ? 'valid' : 'missing', 'passes_gate' => $available];
+        })->values()->all();
+    }
+}

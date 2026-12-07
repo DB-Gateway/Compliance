@@ -2,6 +2,7 @@
     'id',
     'indexed' => false,
     'multiple' => false,
+    'rows' => null,
     'replaceable' => false,
     'inlineIconActions' => false,
     'title',
@@ -64,13 +65,17 @@
             </span>
         </div>
     @endunless
-    <div @class(['dd-dropzone-file-row', 'is-compact' => $compact || $replaceable, 'dd-attached-file' => $replaceable, 'dd-attached-file-inline-actions' => $inlineIconActions && ! $readonly]) x-show="Boolean({{ $model }})" x-cloak>
+    @php($rowName = $rows ? 'row.name' : $model)
+    @if ($rows)
+        <template x-for="row in {{ $rows }}" :key="row.index">
+    @endif
+    <div @class(['dd-dropzone-file-row', 'is-compact' => $compact || $replaceable, 'dd-attached-file' => $replaceable, 'dd-attached-file-inline-actions' => $inlineIconActions && ! $readonly]) @unless ($rows) x-show="Boolean({{ $model }})" @endunless x-cloak>
         @if ($preview)
             <button
                 type="button"
                 class="dd-dropzone-file-trigger"
                 @if ($onPreview)
-                    :aria-label="'Preview ' + {{ $model }}"
+                    :aria-label="'Preview ' + {{ $rowName }}"
                     @click="{{ $onPreview }}"
                 @else
                     aria-label="View uploaded file for {{ $attachedTitle }}"
@@ -86,32 +91,40 @@
                         @endisset
                     </span>
                     <span class="dd-dropzone-title">{{ $attachedTitle }}</span>
-                    <span class="dd-dropzone-sub dd-dropzone-filename" x-text="{{ $model }}" :title="{{ $model }}"></span>
+                    <span class="dd-dropzone-sub dd-dropzone-filename" x-text="{{ $rowName }}" :title="{{ $rowName }}"></span>
                 @else
                     <x-icons.paperclip width="15" height="15" />
-                    <span class="dd-dropzone-filename" x-text="{{ $model }}" :title="{{ $model }}"></span>
+                    <span class="dd-dropzone-filename" x-text="{{ $rowName }}" :title="{{ $rowName }}"></span>
                 @endif
             </button>
         @else
             <span class="flex min-w-0 items-center gap-2">
                 <x-icons.paperclip width="15" height="15" />
-                <span class="dd-dropzone-filename" x-text="{{ $model }}" :title="{{ $model }}"></span>
+                <span class="dd-dropzone-filename" x-text="{{ $rowName }}" :title="{{ $rowName }}"></span>
             </span>
         @endif
         @unless ($readonly)
             @if ($replaceable)
-                <button type="button" class="dd-inline-action-link" aria-label="Replace {{ $attachedTitle }}" @if ($lockedWhen) x-show="!({{ $lockedWhen }})" x-cloak @endif
+                <button type="button" class="dd-inline-action-link"
+                        aria-label="{{ $rows ? 'Replace all files for '.$attachedTitle : 'Replace '.$attachedTitle }}"
+                        @if ($rows) x-show="row.index === {{ $rows }}[0]?.index && !({{ $lockedWhen ?? 'false' }})" x-cloak
+                        @elseif ($lockedWhen) x-show="!({{ $lockedWhen }})" x-cloak @endif
                         @click="document.getElementById({{ $inputId }}).click()">
                     <x-icons.upload width="16" height="16" />
-                    @unless ($inlineIconActions) Replace @endunless
+                    @unless ($inlineIconActions) {{ $rows ? 'Replace all' : 'Replace' }} @endunless
                 </button>
             @endif
-            <button type="button" class="dd-dropzone-remove" aria-label="Remove file for {{ $attachedTitle }}" @if ($lockedWhen) x-show="!({{ $lockedWhen }})" x-cloak @endif
+            <button type="button" class="dd-dropzone-remove"
+                    @if ($rows) :aria-label="'Remove ' + row.name" @else aria-label="Remove file for {{ $attachedTitle }}" @endif
+                    @if ($lockedWhen) x-show="!({{ $lockedWhen }})" x-cloak @endif
                     @click="if (typeof revokeUploadedFile === 'function') { revokeUploadedFile({{ $inputId }}); } {{ $removeHandler }}; @if ($replaceable) $nextTick(() => document.getElementById({{ $inputId }})?.focus()) @endif">
                 @if ($replaceable)<x-icons.x width="16" height="16" />@else Remove @endif
             </button>
         @endunless
     </div>
+    @if ($rows)
+        </template>
+    @endif
     @if ($fileError)
         <p id="{{ $id }}-error" class="ui-field-error" role="alert" x-show="{{ $fileError }}" x-text="{{ $fileError }}" x-cloak></p>
     @endif

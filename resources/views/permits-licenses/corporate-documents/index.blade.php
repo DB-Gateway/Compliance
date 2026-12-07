@@ -89,10 +89,10 @@
                                             <div><dt class="inline font-semibold">Ref #:</dt> <dd class="inline">{{ $current->document_number }}</dd></div>
                                         @endif
                                         @if ($current->filing_date)
-                                            <div><dt class="inline font-semibold">Filed:</dt> <dd class="inline">{{ $current->filing_date->format('M d, Y') }}</dd></div>
+                                            <div><dt class="inline font-semibold">Filed:</dt> <dd class="inline">{{ $current->filing_date->format('F j, Y') }}</dd></div>
                                         @endif
                                         <div><dt class="inline font-semibold">File:</dt> <dd class="inline break-all">{{ $current->downloadName() }}</dd></div>
-                                        <div><dt class="inline font-semibold">Uploaded:</dt> <dd class="inline">{{ $current->created_at->timezone('Asia/Manila')->format('M d, Y') }} by {{ $current->uploader?->name ?? 'System' }}</dd></div>
+                                        <div><dt class="inline font-semibold">Uploaded:</dt> <dd class="inline">{{ $current->created_at->timezone('Asia/Manila')->format('F j, Y') }} by {{ $current->uploader?->name ?? 'System' }}</dd></div>
                                     </dl>
                                 @else
                                     <p class="mt-2 text-xs text-[var(--ui-ink-muted)]">No version on file yet. Upload to make available for DND distributor packages.</p>

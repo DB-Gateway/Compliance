@@ -52,7 +52,7 @@
                     <p class="branch-subject">@if ($row['subject']){{ $row['subject'] }} · @endif{{ $row['site'] }}</p>
                     <p class="branch-meta">
                         @if ($row['region']){{ $row['region'] }} · @endif
-                        <time datetime="{{ $row['updated']->toAtomString() }}">{{ $row['updated']->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->format('M j, Y, g:i A') }}</time>
+                        <time datetime="{{ $row['updated']->toAtomString() }}">{{ $row['updated']->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->format('F j, Y, g:i A') }}</time>
                     </p>
                 </div>
             </td>

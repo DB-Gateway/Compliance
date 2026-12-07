@@ -74,8 +74,8 @@
                     <div class="rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-3 text-xs grid gap-2">
                         <div class="flex flex-wrap gap-x-5 gap-y-1 text-[var(--ui-ink)]">
                             <span><strong>Number:</strong> {{ $permit->permit_number ?: '—' }}</span>
-                            <span><strong>Issued:</strong> {{ $permit->issued_date?->format('M d, Y') ?? '—' }}</span>
-                            <span><strong>Expiry:</strong> {{ $permit->expiry_date?->format('M d, Y') ?? 'No expiry' }}</span>
+                            <span><strong>Issued:</strong> {{ $permit->issued_date?->format('F j, Y') ?? '—' }}</span>
+                            <span><strong>Expiry:</strong> {{ $permit->expiry_date?->format('F j, Y') ?? 'No expiry' }}</span>
                             @if ($key === \App\Models\SitePermit::TYPE_DTI_PERMIT)
                                 <span><strong>Star Rating:</strong> {{ $permit->dti_star_rating ? $permit->dti_star_rating.'-Star' : 'Rating needed' }}</span>
                             @endif
@@ -107,7 +107,7 @@
                                     @if ($permit->address_check_status === \App\Models\SitePermit::ADDRESS_CONFIRMED_SAME_SITE)
                                         <p class="mt-1 text-[var(--ui-ink)]">
                                             <strong>Same-site review:</strong> {{ $permit->address_review_reason }}
-                                            ({{ $permit->addressReviewer?->name ?? 'Reviewer' }} · {{ $permit->address_reviewed_at?->timezone('Asia/Manila')->format('M d, Y g:i A') }})
+                                            ({{ $permit->addressReviewer?->name ?? 'Reviewer' }} · {{ $permit->address_reviewed_at?->timezone('Asia/Manila')->format('F j, Y g:i A') }})
                                         </p>
                                     @endif
                                 </div>
@@ -178,7 +178,7 @@
                         <ul class="mt-1.5 space-y-1">
                             @foreach ($versions->where('is_current', false) as $oldVer)
                                 <li class="flex items-center justify-between gap-2 rounded bg-[var(--ui-surface-subtle)] px-2.5 py-1">
-                                    <span>v{{ $oldVer->version_number }} · {{ $oldVer->permit_number ?: 'No number' }} · {{ $oldVer->original_file_name }} (Expiry: {{ $oldVer->expiry_date?->format('M d, Y') ?? 'None' }})</span>
+                                    <span>v{{ $oldVer->version_number }} · {{ $oldVer->permit_number ?: 'No number' }} · {{ $oldVer->original_file_name }} (Expiry: {{ $oldVer->expiry_date?->format('F j, Y') ?? 'None' }})</span>
                                     <a class="font-semibold text-[var(--ui-cobalt-600)] hover:underline" href="{{ route('permits-licenses.sites.permits.download', [$site, $oldVer]) }}">Download</a>
                                 </li>
                             @endforeach

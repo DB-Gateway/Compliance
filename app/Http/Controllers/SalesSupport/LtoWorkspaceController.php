@@ -9,7 +9,9 @@ use App\Models\LtoAccreditation;
 use App\Models\LtoDraftItem;
 use App\Models\Site;
 use App\Services\AuditLogger;
+use App\Services\PermitsLicenses\PermitComplianceStorage;
 use App\Services\SalesSupport\LtoPrintableApplication;
+use App\Services\SalesSupport\LtoSignedFormReader;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -64,35 +66,50 @@ class LtoWorkspaceController extends Controller
 
     public function applications(Request $request): View
     {
-        $drafts = $this->drafts($request)->latest('updated_at')
-            ->get(['reference', 'item_key', 'updated_at'])->groupBy('reference');
-        $dealers = DealerApplication::with('site.company')->whereIn('reference_code', $drafts->keys())
+        $drafts = $this->drafts($request)
+            ->where('reference', 'not like', LtoDraftItem::RENEWAL_PREFIX.'%')
+            ->latest('updated_at')
+            ->get(['reference', 'item_key', 'files', 'updated_at'])->groupBy('reference');
+        $dealers = DealerApplication::with(['site.company', 'site.businessPermitApplications'])->whereIn('reference_code', $drafts->keys())
             ->get()->keyBy('reference_code');
         $sections = collect(LtoDraftItem::sections());
 
         $applications = $drafts->map(function ($saved, $reference) use ($dealers, $sections) {
-            $savedKeys = $saved->pluck('item_key');
+            $dealer = $dealers->get($reference);
+            $savedKeys = $saved->filter(fn ($row) => ! LtoDraftItem::allowsUpload($row->item_key) || ! empty($row->files))
+                ->pluck('item_key')
+                ->merge($this->businessPermitSavedKeys($dealer))
+                ->unique()
+                ->values();
             $pending = $sections->reject(
                 fn ($section) => collect($section['items'])->pluck('key')->diff($savedKeys)->isEmpty()
             );
 
             return [
-                ...$this->dealership($reference, $dealers->get($reference)),
+                ...$this->dealership($reference, $dealer),
                 'stage' => $pending->keys()->first(),
                 'status' => $pending->isEmpty() ? 'ready' : 'in-progress',
                 'completed_sections' => $sections->count() - $pending->count(),
                 'total_sections' => $sections->count(),
+                'progress' => $this->sectionProgress($sections, $savedKeys),
+                'document_request' => $this->businessPermitRequest($reference, $dealer, $savedKeys),
                 'updated_at' => $saved->first()->updated_at->timezone('Asia/Manila'),
             ];
         });
 
         foreach ($this->eligibleDealers($drafts->keys()) as $dealer) {
+            $permitKeys = $this->businessPermitSavedKeys($dealer);
+            $pending = $sections->reject(
+                fn ($section) => collect($section['items'])->pluck('key')->diff($permitKeys)->isEmpty()
+            );
             $applications->put($dealer->reference_code, [
                 ...$this->dealership($dealer->reference_code, $dealer),
-                'stage' => $sections->keys()->first(),
+                'stage' => $pending->keys()->first(),
                 'status' => 'not-started',
-                'completed_sections' => 0,
+                'completed_sections' => $sections->count() - $pending->count(),
                 'total_sections' => $sections->count(),
+                'progress' => $this->sectionProgress($sections, $permitKeys),
+                'document_request' => $this->businessPermitRequest($dealer->reference_code, $dealer, $permitKeys),
                 'updated_at' => $dealer->updated_at->timezone('Asia/Manila'),
             ]);
         }
@@ -114,6 +131,7 @@ class LtoWorkspaceController extends Controller
             'pageTitle' => 'New LTO Applications',
             'filters' => $filters,
             'options' => $options,
+            'total' => $applications->count(),
             'hasApplications' => $applications->isNotEmpty(),
             'applications' => $applications->filter(fn ($application) =>
                 ($filters['search'] === '' || Str::contains(implode(' ', [
@@ -143,16 +161,22 @@ class LtoWorkspaceController extends Controller
 
         $reference = $this->reference($request);
         $saved = $this->drafts($request)->where('reference', $reference)->get();
-        $dealer = DealerApplication::with(['site.company', 'bpFile'])->where('reference_code', $reference)->first();
+        $dealer = DealerApplication::with(['site.company', 'site.businessPermitApplications', 'bpFile'])->where('reference_code', $reference)->first();
         if ($saved->isEmpty()) {
             $this->ensureEligible($dealer);
         }
+        $businessPermitDocuments = $this->businessPermitDocuments($dealer?->site);
+        $savedPresentation = $this->mergeBusinessPermitSaved(
+            $saved->mapWithKeys(fn ($row) => [$row->item_key => $row->presentation()]),
+            $businessPermitDocuments,
+        );
 
         return view('sales-support.applications.create', [
             'pageTitle' => 'New LTO Application',
             'sections' => LtoDraftItem::sections(),
             'fields' => LtoDraftItem::FIELDS,
-            'saved' => $saved->mapWithKeys(fn ($row) => [$row->item_key => $row->presentation()]),
+            'saved' => $savedPresentation,
+            'businessPermitDocuments' => $businessPermitDocuments,
             'autoDate' => now('Asia/Manila')->toDateString(),
             'dealership' => $this->dealership($reference, $dealer),
         ]);
@@ -171,7 +195,7 @@ class LtoWorkspaceController extends Controller
             'company_code' => (string) $site?->company_id,
             'legal_name' => $site?->company?->legal_name ?? '',
             'facility_classification' => $site?->facility_classification,
-            'address' => $site?->lease_reference_address ?: $dealer?->proposed_location,
+            'address' => $site?->lease_reference_address ?: ($dealer?->proposed_location ?: $site?->company?->legal_address),
         ];
     }
 
@@ -179,8 +203,10 @@ class LtoWorkspaceController extends Controller
     {
         $reference = $request->query('dealer', LtoDraftItem::REFERENCE);
         abort_unless(is_string($reference) && $reference !== '' && strlen($reference) <= 40, 404);
+        $normalized = strtoupper($reference);
+        abort_if(str_starts_with($normalized, LtoDraftItem::RENEWAL_PREFIX), 404);
 
-        return strtoupper($reference);
+        return $normalized;
     }
 
     private function drafts(Request $request): Builder
@@ -188,9 +214,63 @@ class LtoWorkspaceController extends Controller
         return LtoDraftItem::where('user_id', $request->user()->id);
     }
 
+    private function sectionProgress(Collection $sections, Collection $savedKeys): array
+    {
+        return $sections->mapWithKeys(function (array $section) use ($savedKeys): array {
+            $itemKeys = collect($section['items'])->pluck('key');
+            $completed = $itemKeys->intersect($savedKeys)->count();
+
+            return [
+                $section['title'] => match (true) {
+                    $completed === 0 => 'Not Started',
+                    $completed === $itemKeys->count() => 'Completed',
+                    default => 'In Progress',
+                },
+            ];
+        })->all();
+    }
+
+    private function businessPermitSavedKeys(?DealerApplication $dealer): Collection
+    {
+        $businessPermit = $dealer?->site?->latestIssuedBusinessPermit() ?? $dealer?->site?->businessPermitApplications->first();
+
+        return collect()
+            ->when($businessPermit?->hasCtc(), fn (Collection $keys) => $keys->push('business_permit_ctc'))
+            ->when($businessPermit?->hasReceipt(), fn (Collection $keys) => $keys->push('business_permit_receipt'));
+    }
+
+    private function businessPermitRequest(string $reference, ?DealerApplication $dealer, Collection $savedKeys): array
+    {
+        $businessPermit = $dealer?->site?->latestIssuedBusinessPermit() ?? $dealer?->site?->businessPermitApplications->first();
+        $sectionUrl = route('sales-support.applications.create', ['dealer' => $reference]).'#section-business-permit';
+
+        $ctcComplete = $savedKeys->contains('business_permit_ctc') || (bool) $businessPermit?->hasCtc();
+        $receiptComplete = $savedKeys->contains('business_permit_receipt') || (bool) $businessPermit?->hasReceipt();
+
+        $documents = [
+            [
+                'label' => 'CTC Business Permit',
+                'status' => $ctcComplete ? 'valid' : 'missing',
+                'passes_gate' => $ctcComplete,
+                'url' => $sectionUrl,
+            ],
+            [
+                'label' => 'Business Permit Receipt',
+                'status' => $receiptComplete ? 'valid' : 'missing',
+                'passes_gate' => $receiptComplete,
+                'url' => $sectionUrl,
+            ],
+        ];
+
+        return [
+            'documents' => $documents,
+            'count' => collect($documents)->where('passes_gate', false)->count(),
+        ];
+    }
+
     private function eligibleDealers(Collection $started): Collection
     {
-        return DealerApplication::with(['site.company', 'bpFile'])
+        return DealerApplication::with(['site.company', 'site.businessPermitApplications', 'bpFile'])
             ->where('bp_status', 'approved')->whereNotNull('bp_file_id')
             ->whereNotIn('reference_code', $started)->get()
             ->filter(fn (DealerApplication $dealer) => $dealer->site && $dealer->hasApprovedBusinessPlan());
@@ -202,16 +282,32 @@ class LtoWorkspaceController extends Controller
             403, 'An approved Business Plan upload is required to start an LTO application.');
     }
 
+    private function dndSignedFormFields(string $reference, ?DealerApplication $dealer): array
+    {
+        $dealership = $this->dealership($reference, $dealer);
+
+        return [
+            'business-name' => (string) ($dealership['legal_name'] ?? ''),
+            'business-address' => (string) ($dealership['address'] ?? ''),
+        ];
+    }
+
     public function printableForm(Request $request, LtoPrintableApplication $pdf): Response
     {
         $reference = $this->reference($request);
         $started = $this->drafts($request)->where('reference', $reference)->exists();
         $dealer = $reference === LtoDraftItem::REFERENCE ? null
-            : DealerApplication::where('reference_code', $reference)->first();
+            : DealerApplication::with('site.company')->where('reference_code', $reference)->first();
         if (! $started) {
             $this->ensureEligible($dealer);
         } elseif ($reference !== LtoDraftItem::REFERENCE) {
             abort_unless($dealer, 403, 'The linked dealer is unavailable.');
+        }
+
+        if (is_array($request->input('fields'))) {
+            $request->merge([
+                'fields' => array_merge($request->input('fields'), $this->dndSignedFormFields($reference, $dealer)),
+            ]);
         }
 
         $details = $request->validate(LtoDraftItem::fieldRules('signed-form', forPrint: true))['fields'];
@@ -224,9 +320,13 @@ class LtoWorkspaceController extends Controller
         ]);
     }
 
-    public function save(Request $request, string $item): JsonResponse
+    public function save(Request $request, string $item, LtoSignedFormReader $signedFormReader): JsonResponse
     {
-        $section = collect(LtoDraftItem::sections())->search(fn ($section) => collect($section['items'])->contains('key', $item));
+        abort_if(in_array($item, ['business_permit_ctc', 'business_permit_receipt'], true), 403, 'Business Permit documents are managed by Permits & Licenses.');
+        $isAccreditation = $item === LtoDraftItem::ACCREDITATION_KEY;
+        $section = $isAccreditation
+            ? 'lto-accreditation'
+            : collect(LtoDraftItem::sections())->search(fn ($section) => collect($section['items'])->contains('key', $item));
         abort_if($section === false, 404);
         $reference = $this->reference($request);
         $draft = $this->drafts($request)->where('reference', $reference);
@@ -234,21 +334,76 @@ class LtoWorkspaceController extends Controller
             $this->ensureEligible(DealerApplication::where('reference_code', $reference)->first());
         }
         $allowsUpload = LtoDraftItem::allowsUpload($item);
-        if ($item === 'signed-form' && is_string($request->input('fields'))) {
+        $signedForm = $item === 'signed-form';
+        $dealerForForm = null;
+        if ($signedForm || $isAccreditation) {
+            $dealerForForm = $reference === LtoDraftItem::REFERENCE ? null
+                : DealerApplication::with(['site.company', 'site.businessPermitApplications'])->where('reference_code', $reference)->first();
+        }
+        if ($isAccreditation && ! (clone $draft)->where('item_key', LtoDraftItem::ACCREDITATION_KEY)->exists()) {
+            $this->ensureChecklistReadyForAccreditation($draft, $dealerForForm);
+        }
+        if ($signedForm && is_string($request->input('fields'))) {
             $request->merge(['fields' => json_decode($request->input('fields'), true)]);
         }
+        if ($signedForm && is_array($request->input('fields'))) {
+            $request->merge([
+                'fields' => array_merge($request->input('fields'), $this->dndSignedFormFields($reference, $dealerForForm)),
+            ]);
+        }
+        $signedRemove = $signedForm && $request->has('remove_indices');
+        $signedUpload = $signedForm && ! $signedRemove && ($request->has('attachments') || $request->missing('fields'));
+        $fieldRules = $signedForm && ($request->missing('fields') || $signedRemove) ? [] : LtoDraftItem::fieldRules($item);
         $rules = [
             'version' => 'required|integer|min:0',
             'attachments' => $allowsUpload
-                ? ['sometimes', 'array', 'list', 'min:1', $item === 'showroom' ? 'max:20' : 'max:1']
+                ? [$signedUpload ? 'required' : 'sometimes', 'array', 'list', 'min:1', $item === 'showroom' ? 'max:20' : 'max:1']
                 : ['prohibited'],
             'attachments.*' => ['required', 'file', 'max:10240', $section === 'photos' ? 'mimes:jpg,jpeg,png' : 'mimes:pdf,jpg,jpeg,png'],
-            ...LtoDraftItem::fieldRules($item),
+            'remove_indices' => $allowsUpload
+                ? ['sometimes', 'prohibits:attachments', 'array', 'list', 'min:1', $signedForm ? 'max:1' : 'max:20']
+                : ['prohibited'],
+            'remove_indices.*' => ['required', 'integer', 'distinct', 'min:0'],
+            ...$fieldRules,
         ];
-        $data = $request->validate($rules);
-        if ($item === 'signed-form') {
+        if ($signedUpload) {
+            $rules['signed_and_notarized'] = 'accepted';
+            $rules['manual_override'] = ['sometimes', 'boolean'];
+        }
+        $data = $request->validate($rules, [
+            'signed_and_notarized.accepted' => 'Confirm that the document is signed and notarized.',
+        ]);
+        if ($signedForm && isset($data['fields'])) {
             $data['fields'] = LtoDraftItem::capitalizeFormFields($data['fields']);
         }
+
+        $scanResult = null;
+        $manualOverride = false;
+        if ($signedUpload) {
+            $dndFields = $this->dndSignedFormFields($reference, $dealerForForm);
+            $uploadedFile = $request->file('attachments')[0];
+            $scanResult = $signedFormReader->read($uploadedFile, $dndFields);
+            $manualOverride = (bool) ($data['manual_override'] ?? false);
+
+            if (! $scanResult['matched'] && ! $manualOverride) {
+                return response()->json([
+                    'mismatch' => true,
+                    'message' => 'Uploaded document did not match the expected application form fields.',
+                    'mismatches' => $scanResult['mismatches'],
+                    'extracted_fields' => $scanResult['fields'],
+                ], 422);
+            }
+
+            if ($scanResult['matched']) {
+                $data['fields'] = LtoDraftItem::capitalizeFormFields(array_merge($scanResult['fields'], $dndFields));
+            } else {
+                $merged = array_merge($data['fields'] ?? [], $scanResult['fields']);
+                if ($merged !== []) {
+                    $data['fields'] = LtoDraftItem::capitalizeFormFields(array_merge($merged, $dndFields));
+                }
+            }
+        }
+
         $disk = Storage::disk('local');
         $uploaded = [];
         $replaced = [];
@@ -258,33 +413,57 @@ class LtoWorkspaceController extends Controller
                 abort_unless($path, 503, 'Upload storage is unavailable.');
                 $uploaded[] = ['path' => $path, 'name' => $file->getClientOriginalName()];
             }
-            $row = DB::transaction(function () use ($request, $reference, $draft, $item, $allowsUpload, $data, $uploaded, &$replaced) {
+            $row = DB::transaction(function () use ($request, $reference, $draft, $item, $allowsUpload, $signedForm, $isAccreditation, $manualOverride, $data, $uploaded, &$replaced) {
                 $request->user()->newQuery()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
                 // Existing dealer-linked drafts also need to serialize writes with dealer deletion.
                 $dealer = $reference === LtoDraftItem::REFERENCE ? null
-                    : DealerApplication::where('reference_code', $reference)->lockForUpdate()->first();
+                    : DealerApplication::with('site.businessPermitApplications')->where('reference_code', $reference)->lockForUpdate()->first();
                 if (! $draft->exists()) {
                     $this->ensureEligible($dealer);
                 } elseif ($reference !== LtoDraftItem::REFERENCE) {
                     abort_unless($dealer, 403, 'The linked dealer is unavailable.');
                 }
                 $row = (clone $draft)->firstOrNew(['item_key' => $item]);
+                if ($isAccreditation && ! $row->exists) {
+                    $this->ensureChecklistReadyForAccreditation($draft, $dealer);
+                }
                 abort_if((int) $row->version !== (int) $data['version'], 409, 'This item changed. Reload to see the saved version.');
-                if ($allowsUpload && ! $uploaded && ! $row->exists) {
+                $existing = $row->files ?? [];
+                $indices = $data['remove_indices'] ?? [];
+                if (array_diff($indices, array_keys($existing))) {
+                    throw ValidationException::withMessages(['remove_indices' => 'The selected attachment is unavailable. Reload the checklist.']);
+                }
+                if ($allowsUpload && ! $uploaded && ! $existing) {
                     throw ValidationException::withMessages(['attachments' => 'Choose a file before saving.']);
                 }
-                $replaced = $uploaded ? ($row->files ?? []) : [];
+                $replaced = $uploaded ? $existing : array_intersect_key($existing, array_flip($indices));
+                $files = $uploaded ?: array_values(array_diff_key($existing, $replaced));
+                $fields = $signedForm && $files === [] ? [] : ($data['fields'] ?? $row->fields ?? []);
                 $row->fill([
                     'user_id' => $request->user()->id, 'reference' => $reference,
-                    'fields' => $data['fields'] ?? [], 'files' => $uploaded ?: ($row->files ?? []),
+                    'fields' => $fields, 'files' => $files,
                     'version' => (int) $row->version + 1,
                 ])->save();
+                if ($isAccreditation && $dealer?->site_id && ! empty($fields['validity-date'])) {
+                    LtoAccreditation::updateOrCreate(
+                        ['site_id' => $dealer->site_id],
+                        [
+                            'accreditation_number' => $fields['accreditation-number'] ?? null,
+                            'expires_on' => $fields['validity-date'],
+                        ]
+                    );
+                }
                 app(AuditLogger::class)->record(
                     action: 'lto_item_saved',
                     module: AuditLog::MODULE_SALES_SUPPORT,
                     description: "Saved LTO application requirement ({$item}).",
                     subject: $row,
-                    newValues: ['item' => $item, 'version' => $row->version],
+                    newValues: [
+                        'item' => $item, 'version' => $row->version,
+                        ...($indices ? ['removed_attachments' => count($indices)] : []),
+                        ...(isset($data['signed_and_notarized']) ? ['signed_and_notarized' => true] : []),
+                        ...($manualOverride ? ['manual_override' => true] : []),
+                    ],
                     request: $request,
                 );
 
@@ -296,7 +475,16 @@ class LtoWorkspaceController extends Controller
         }
         $disk->delete(array_column($replaced, 'path'));
 
-        return response()->json($row->presentation());
+        $payload = $row->presentation();
+        if ($signedUpload && $scanResult !== null) {
+            $payload['matched'] = $scanResult['matched'];
+            $payload['manual_override'] = $manualOverride;
+            $payload['message'] = $scanResult['matched']
+                ? 'Signed and notarized form verified and fields filled from the document.'
+                : 'Signed and notarized form approved and uploaded after manual check.';
+        }
+
+        return response()->json($payload);
     }
 
     public function file(Request $request, string $item, int $index): StreamedResponse
@@ -329,6 +517,7 @@ class LtoWorkspaceController extends Controller
             ->when($filters['status'] === 'expiring', fn ($query) => $query->where('expires_on', '>=', $today->toDateString()))
             ->orderBy('expires_on')->orderBy('id')->get();
         $rows = $accreditations->map(fn (LtoAccreditation $accreditation) => [
+            'id' => $accreditation->id,
             'reference_code' => $accreditation->site->reference_code,
             'operating_name' => $accreditation->site->operating_name,
             'legal_name' => $accreditation->site->company?->legal_name,
@@ -378,5 +567,293 @@ class LtoWorkspaceController extends Controller
         }, 3);
 
         return redirect()->route('sales-support.renewals.index')->with('success', 'Accreditation recorded.');
+    }
+
+    public function showRenewal(Request $request, LtoAccreditation $accreditation): View
+    {
+        $accreditation->load(['site.company', 'site.businessPermitApplications']);
+        abort_unless($accreditation->site, 404);
+        $reference = LtoDraftItem::renewalReference($accreditation->site->reference_code);
+        $saved = $this->drafts($request)->where('reference', $reference)->get();
+        if ($saved->isEmpty()) {
+            $this->ensureRenewalEligible($accreditation);
+        }
+
+        $today = today(config('compliance.sla.timezone'));
+        $businessPermitDocuments = $this->businessPermitDocuments($accreditation->site);
+        $savedPresentation = $this->mergeBusinessPermitSaved(
+            $saved->mapWithKeys(fn (LtoDraftItem $row) => [$row->item_key => $this->renewalPresentation($accreditation, $row)]),
+            $businessPermitDocuments,
+        );
+
+        return view('sales-support.renewals.show', [
+            'pageTitle' => 'LTO Renewal Checklist',
+            'accreditation' => $accreditation,
+            'renewalStatus' => $accreditation->expires_on->toDateString() < $today->toDateString() ? 'expired' : 'expiring',
+            'sections' => LtoDraftItem::renewalSections(),
+            'fields' => LtoDraftItem::FIELDS,
+            'saved' => $savedPresentation,
+            'businessPermitDocuments' => $businessPermitDocuments,
+            'autoDate' => now('Asia/Manila')->toDateString(),
+            'dealership' => $this->renewalDealership($accreditation),
+        ]);
+    }
+
+    public function saveRenewalItem(Request $request, LtoAccreditation $accreditation, string $item): JsonResponse
+    {
+        abort_if(in_array($item, ['business_permit_ctc', 'business_permit_receipt'], true), 403, 'Business Permit documents are managed by Permits & Licenses.');
+        $section = collect(LtoDraftItem::renewalSections())
+            ->search(fn ($section) => collect($section['items'])->contains('key', $item));
+        abort_if($section === false, 404);
+        $accreditation->load('site.company');
+        abort_unless($accreditation->site, 404);
+
+        $reference = LtoDraftItem::renewalReference($accreditation->site->reference_code);
+        $draft = $this->drafts($request)->where('reference', $reference);
+        if (! $draft->exists()) {
+            $this->ensureRenewalEligible($accreditation);
+        }
+
+        $signedForm = $item === 'renewal-signed-form';
+        if ($signedForm && is_string($request->input('fields'))) {
+            $request->merge(['fields' => json_decode($request->input('fields'), true)]);
+        }
+        if ($signedForm && is_array($request->input('fields'))) {
+            $request->merge([
+                'fields' => array_merge($request->input('fields'), $this->renewalLockedFields($accreditation)),
+            ]);
+        }
+
+        $fieldRules = $signedForm && $request->missing('fields') ? [] : LtoDraftItem::fieldRules($item);
+        $signedUpload = $signedForm && ($request->has('attachments') || $request->missing('fields'));
+        $rules = [
+            'version' => 'required|integer|min:0',
+            'attachments' => [$signedUpload ? 'required' : 'sometimes', 'array', 'list', 'min:1', 'max:1'],
+            'attachments.*' => ['required', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png'],
+            'remove_indices' => ! $signedForm
+                ? ['sometimes', 'prohibits:attachments', 'array', 'list', 'min:1', 'max:1']
+                : ['prohibited'],
+            'remove_indices.*' => ['required', 'integer', 'distinct', 'min:0'],
+            ...$fieldRules,
+        ];
+        if ($signedUpload) {
+            $rules['signed_and_notarized'] = 'accepted';
+        }
+        $data = $request->validate($rules, [
+            'signed_and_notarized.accepted' => 'Confirm that the document is signed and notarized.',
+        ]);
+        if ($signedForm && isset($data['fields'])) {
+            $data['fields'] = LtoDraftItem::capitalizeFormFields($data['fields']);
+        }
+
+        $disk = Storage::disk('local');
+        $uploaded = [];
+        $replaced = [];
+        try {
+            foreach ($request->file('attachments', []) as $file) {
+                $path = $file->store('sales-support/lto/'.$request->user()->id, 'local');
+                abort_unless($path, 503, 'Upload storage is unavailable.');
+                $uploaded[] = ['path' => $path, 'name' => $file->getClientOriginalName()];
+            }
+            $row = DB::transaction(function () use ($request, $accreditation, $reference, $draft, $item, $data, $uploaded, &$replaced) {
+                $request->user()->newQuery()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+                $lockedAccreditation = LtoAccreditation::whereKey($accreditation->id)->lockForUpdate()->first();
+                abort_unless($lockedAccreditation && $lockedAccreditation->site, 404);
+                if (! $draft->exists()) {
+                    $this->ensureRenewalEligible($lockedAccreditation);
+                }
+                $row = (clone $draft)->firstOrNew(['item_key' => $item]);
+                abort_if((int) $row->version !== (int) $data['version'], 409, 'This item changed. Reload to see the saved version.');
+                $existing = $row->files ?? [];
+                $indices = $data['remove_indices'] ?? [];
+                if (array_diff($indices, array_keys($existing))) {
+                    throw ValidationException::withMessages(['remove_indices' => 'The selected attachment is unavailable. Reload the checklist.']);
+                }
+                if (! $uploaded && ! $existing) {
+                    throw ValidationException::withMessages(['attachments' => 'Choose a file before saving.']);
+                }
+                $replaced = $uploaded ? $existing : array_intersect_key($existing, array_flip($indices));
+                $files = $uploaded ?: array_values(array_diff_key($existing, $replaced));
+                $row->fill([
+                    'user_id' => $request->user()->id,
+                    'reference' => $reference,
+                    'fields' => $data['fields'] ?? $row->fields ?? [],
+                    'files' => $files,
+                    'version' => (int) $row->version + 1,
+                ])->save();
+                app(AuditLogger::class)->record(
+                    action: 'lto_item_saved',
+                    module: AuditLog::MODULE_SALES_SUPPORT,
+                    description: "Saved LTO renewal requirement ({$item}).",
+                    subject: $row,
+                    newValues: [
+                        'item' => $item,
+                        'version' => $row->version,
+                        'renewal' => true,
+                        ...($indices ? ['removed_attachments' => count($indices)] : []),
+                        ...(isset($data['signed_and_notarized']) ? ['signed_and_notarized' => true] : []),
+                    ],
+                    request: $request,
+                );
+
+                return $row;
+            });
+        } catch (\Throwable $error) {
+            $disk->delete(array_column($uploaded, 'path'));
+            throw $error;
+        }
+        $disk->delete(array_column($replaced, 'path'));
+
+        return response()->json($this->renewalPresentation($accreditation, $row));
+    }
+
+    public function renewalFile(Request $request, LtoAccreditation $accreditation, string $item, int $index): StreamedResponse
+    {
+        abort_unless($accreditation->site, 404);
+        $reference = LtoDraftItem::renewalReference($accreditation->site->reference_code);
+        $row = $this->drafts($request)->where('reference', $reference)->where('item_key', $item)->firstOrFail();
+        $file = $row->files[$index] ?? null;
+        abort_unless($file && $request->integer('version') === $row->version, 404);
+
+        $disk = Storage::disk('local');
+        abort_unless($disk->fileExists($file['path']), 404);
+
+        return $disk->response($file['path'], $file['name'], [
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ], $request->boolean('preview') ? 'inline' : 'attachment');
+    }
+
+    private function ensureRenewalEligible(LtoAccreditation $accreditation): void
+    {
+        $today = today(config('compliance.sla.timezone'));
+        $cutoff = $today->copy()->addDays(LtoAccreditation::RENEWAL_NOTICE_DAYS + 1)->toDateString();
+        abort_unless(
+            $accreditation->expires_on->toDateString() < $cutoff,
+            403,
+            'This accreditation is not yet within the renewal window.'
+        );
+    }
+
+    private function renewalDealership(LtoAccreditation $accreditation): array
+    {
+        $site = $accreditation->site;
+
+        return [
+            'reference_code' => $site->reference_code,
+            'operating_name' => $site->operating_name,
+            'company_code' => (string) $site->company_id,
+            'legal_name' => $site->company?->legal_name ?? '',
+            'facility_classification' => $site->facility_classification,
+            'address' => $site->lease_reference_address ?: $site->company?->legal_address,
+            'accreditation_number' => $accreditation->accreditation_number ?? '',
+            'expires_on' => $accreditation->expires_on->toDateString(),
+        ];
+    }
+
+    private function renewalLockedFields(LtoAccreditation $accreditation): array
+    {
+        $dealership = $this->renewalDealership($accreditation);
+
+        return [
+            'prior-accreditation-number' => (string) ($dealership['accreditation_number'] ?? ''),
+            'prior-expiry-date' => (string) ($dealership['expires_on'] ?? ''),
+            'business-name' => (string) ($dealership['legal_name'] ?? ''),
+            'business-address' => (string) ($dealership['address'] ?? ''),
+        ];
+    }
+
+    private function renewalPresentation(LtoAccreditation $accreditation, LtoDraftItem $row): array
+    {
+        return $row->presentation(fn (int $index) => route('sales-support.renewals.file', [
+            $accreditation, $row->item_key, $index, 'version' => $row->version,
+        ]));
+    }
+
+    public function businessPermitFile(
+        Request $request,
+        Site $site,
+        string $fileType,
+        PermitComplianceStorage $storage
+    ): StreamedResponse {
+        $permit = $site->latestIssuedBusinessPermit() ?? $site->businessPermitApplications()->first();
+        abort_unless($permit, 404);
+
+        [$available, $path, $name] = match ($fileType) {
+            'ctc' => [$permit->hasCtc(), $permit->ctc_file_path, $permit->ctc_original_file_name ?: basename((string) $permit->ctc_file_path)],
+            'receipt' => [$permit->hasReceipt(), $permit->receipt_file_path, $permit->receipt_original_file_name ?: basename((string) $permit->receipt_file_path)],
+            default => abort(404),
+        };
+
+        abort_unless($available && filled($path) && filled($name), 404);
+
+        return $request->boolean('preview')
+            ? $storage->inline((string) $path, (string) $name)
+            : $storage->download((string) $path, (string) $name);
+    }
+
+    private function ensureChecklistReadyForAccreditation(Builder $draft, ?DealerApplication $dealer): void
+    {
+        $savedKeys = (clone $draft)->get(['item_key', 'files'])
+            ->filter(fn ($row) => ! LtoDraftItem::allowsUpload($row->item_key) || ! empty($row->files))
+            ->pluck('item_key')
+            ->merge($this->businessPermitSavedKeys($dealer))
+            ->unique();
+
+        $allComplete = collect(LtoDraftItem::sections())->every(
+            fn ($section) => collect($section['items'])->pluck('key')->diff($savedKeys)->isEmpty()
+        );
+
+        abort_unless(
+            $allComplete,
+            403,
+            'Complete all LTO application checklist requirements before recording LTO Accreditation.'
+        );
+    }
+
+    private function businessPermitDocuments(?Site $site): array
+    {
+        $permit = $site?->latestIssuedBusinessPermit() ?? $site?->businessPermitApplications->first();
+        $ctcAvailable = (bool) $permit?->hasCtc();
+        $receiptAvailable = (bool) $permit?->hasReceipt();
+
+        return [
+            [
+                'key' => 'business_permit_ctc',
+                'title' => 'Business Permit CTC',
+                'available' => $ctcAvailable,
+                'file_name' => $ctcAvailable ? ($permit->ctc_original_file_name ?: basename((string) $permit->ctc_file_path)) : null,
+                'preview_url' => $ctcAvailable ? route('sales-support.business-permits.file', [$site, 'ctc', 'preview' => 1]) : null,
+                'download_url' => $ctcAvailable ? route('sales-support.business-permits.file', [$site, 'ctc']) : null,
+            ],
+            [
+                'key' => 'business_permit_receipt',
+                'title' => 'Business Permit Receipt',
+                'available' => $receiptAvailable,
+                'file_name' => $receiptAvailable ? ($permit->receipt_original_file_name ?: basename((string) $permit->receipt_file_path)) : null,
+                'preview_url' => $receiptAvailable ? route('sales-support.business-permits.file', [$site, 'receipt', 'preview' => 1]) : null,
+                'download_url' => $receiptAvailable ? route('sales-support.business-permits.file', [$site, 'receipt']) : null,
+            ],
+        ];
+    }
+
+    private function mergeBusinessPermitSaved(Collection $saved, array $documents): Collection
+    {
+        foreach ($documents as $doc) {
+            if ($doc['available']) {
+                $saved->put($doc['key'], [
+                    'version' => 1,
+                    'fields' => [],
+                    'files' => [
+                        [
+                            'name' => $doc['file_name'],
+                            'url' => $doc['download_url'],
+                        ],
+                    ],
+                ]);
+            }
+        }
+
+        return $saved;
     }
 }

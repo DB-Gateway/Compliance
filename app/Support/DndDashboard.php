@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\CorporateDocument;
+use App\Models\DealerApplication;
 use App\Models\SitePermit;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
@@ -13,8 +14,8 @@ final class DndDashboard
     public const DOCUMENT_REQUEST_TITLE = 'Document request';
 
     public const DOCUMENT_REQUEST_TYPES = [
-        'outgoing' => ['label' => 'Dealer development(Outgoing)', 'files' => 'company_document_needs', 'activity' => 'waiting_for_dealer_development'],
-        'incoming' => ['label' => 'Business Permit(Incoming)', 'files' => 'business_permit_document_needs', 'activity' => 'business'],
+        'outgoing' => ['label' => 'Dealer development (Sent)', 'files' => 'company_document_needs', 'activity' => 'waiting_for_dealer_development'],
+        'incoming' => ['label' => 'Business Permit (Received)', 'files' => 'business_permit_document_needs', 'activity' => 'business'],
     ];
 
     public const DOCUMENT_FILTERS = [
@@ -45,17 +46,10 @@ final class DndDashboard
         $documents = $state['documents'];
         $plan = $state['project_plan'];
         $hasValue = static fn ($value) => trim((string) $value) !== '';
-        $companyDocs = $entry['company_documents'] ?? [];
         $otherDocsDispatched = ($documents['other_documents']['dispatched'] ?? '') === 'yes';
-        $corporateComplete = $otherDocsDispatched
-            && ($companyDocs !== []
-                ? array_all($companyDocs, static fn (array $doc) => (bool) ($doc['passes_gate'] ?? false))
-                : ($entry['company_document_needs'] ?? []) === []);
-        $corporateStarted = $otherDocsDispatched
-            || array_any($companyDocs, static fn (array $doc) => (bool) ($doc['passes_gate'] ?? false));
         $started = [
             'dealer-information' => array_any(Arr::only($state, [
-                'company_id', 'dealer_name', 'proposed_location', 'facility_classification', 'facility_type',
+                'company_id', 'dealer_name', 'proposed_location', 'facility_classification', 'facility_type', 'remarks',
             ]), $hasValue),
             'documents' => filled($documents['business_plan']['status'])
                 || filled($documents['business_plan']['final_plan_file'])
@@ -65,22 +59,24 @@ final class DndDashboard
                 || $otherDocsDispatched
                 || $documents['dealer_agreement']['status'] !== 'pending'
                 || filled($documents['dealer_agreement']['executed_file']),
-            'corporate-documents' => $corporateStarted,
             'lease-details' => array_any(Arr::except($state['lease'], ['site_plan_file']), $hasValue),
             'project-plan-billing' => array_any(Arr::except($plan, ['contractors', 'disciplines', 'gateway_acceptance_status', 'soas']), $hasValue)
-                || array_any($plan['soas'] ?? [], static fn (array $row) => array_any($row, $hasValue))
+                || array_any($plan['soas'] ?? [], static fn (array $row) => array_any(Arr::only($row, ['date', 'amount', 'paid', 'voucher']), $hasValue))
                 || ($plan['gateway_acceptance_status'] ?? null) === 'accepted'
                 || array_any($plan['contractors'], static fn ($row) => $row['awarded'] === 'yes'
-                    || array_any(Arr::only($row, ['name', 'bid_comparison', 'award_reason', 'proposal_file', 'inspection_report_file']), $hasValue))
+                    || array_any(Arr::only($row, ['name', 'bid_comparison', 'bid_comparison_file', 'award_reason', 'proposal_file', 'inspection_report_file']), $hasValue))
                 || array_any($plan['disciplines'], static fn ($row) => $row['status'] !== 'pending' || filled($row['plan_file'])),
         ];
+        $completedSections = array_fill_keys($entry['completed_section_ids'], true);
+        if (isset($sections['corporate-documents'])) {
+            $completedSections['documents'] = $entry['dealer_documents_complete'];
+        }
+
         $progress = [];
         foreach ($sections as $id => $label) {
-            $isComplete = $id === 'corporate-documents'
-                ? $corporateComplete
-                : in_array($id, $entry['completed_section_ids'], true);
             $progress[$label] = match (true) {
-                $isComplete => 'Completed',
+                $id === 'corporate-documents' => $entry['corporate_documents_progress'],
+                $completedSections[$id] ?? false => 'Completed',
                 $started[$id] ?? false => 'Pending',
                 default => 'Not Started',
             };
@@ -101,6 +97,7 @@ final class DndDashboard
         $rows = collect();
         $missingCounts = ['business' => 0, 'lease' => 0, 'project' => 0, 'missing' => 0];
         $sections = collect($steps)->where('implemented', true)->pluck('label', 'id')->all();
+        $progressSections = $forDnd ? DealerApplication::LIFECYCLE_SECTIONS : $sections;
 
         foreach ($entries as $entry) {
             $state = $entry['state'];
@@ -134,8 +131,7 @@ final class DndDashboard
                 $tags = [...$tags, 'missing', 'business'];
                 if ($filter === 'missing' || $filter === 'business') {
                     foreach ($permitNeeds as $key => $label) {
-                        $section = self::businessPermitSection($key);
-                        $visiblePermitNeeds[] = ['label' => $label, 'url' => self::sectionUrl($entry, $section, 'section-'.$section)];
+                        $visiblePermitNeeds[] = ['label' => $label, 'url' => self::businessPermitDocumentUrl($entry, $key)];
                     }
                     $entryUrl = $visiblePermitNeeds[0]['url'];
                 }
@@ -147,7 +143,7 @@ final class DndDashboard
             $visibleCompanyNeeds = in_array($filter, ['missing', 'waiting_for_dealer_development'], true)
                 ? $companyNeeds : Arr::only($companyNeeds, [$filter]);
             if ($visibleCompanyNeeds !== []) {
-                $entryUrl = self::sectionUrl($entry, 'documents', 'part-d-other-documents');
+                $entryUrl = self::outgoingDocumentRequestUrl($entry);
             }
 
             $projectDeadline = $forDnd ? self::projectDeadline($state['project_plan'], $today) : null;
@@ -176,7 +172,7 @@ final class DndDashboard
             $stamp = filled($updated) ? CarbonImmutable::parse($updated, $today->timezone)->setTimezone($today->timezone) : null;
             $rows->push(['url' => $entryUrl] + $dealer + [
                 'type' => 'Dealer Application', 'subject' => $entry['company_name'], 'updated' => $stamp,
-                'progress' => self::dealerProgress($entry, $sections), 'prerequisites' => [], 'validity' => null, 'tags' => $tags,
+                'progress' => self::dealerProgress($entry, $progressSections), 'prerequisites' => [], 'validity' => null, 'tags' => $tags,
                 'missing_files' => array_map(self::fileLabel(...), array_unique($visibleMissing)),
                 'company_document_needs' => $visibleCompanyNeeds,
                 'business_permit_document_needs' => $visiblePermitNeeds,
@@ -197,8 +193,9 @@ final class DndDashboard
                 ], $today);
                 if ($forDnd && $decision !== 'end') {
                     $renewal['tags'] = [...$renewal['tags'], 'attention', 'lease_end'];
+                    $renewal['lease_end_url'] = self::sectionUrl($entry, 'lease-details', 'lease-renewal-decision');
                     if (in_array($filter, ['attention', 'lease_end'], true)) {
-                        $renewal['url'] = self::sectionUrl($entry, 'lease-details', 'lease-renewal-decision');
+                        $renewal['url'] = $renewal['lease_end_url'];
                     }
                 }
                 $rows->push($renewal);
@@ -230,9 +227,16 @@ final class DndDashboard
             ? $filteredRows->sortBy(fn ($row) => ($row['project_deadline']['date'] ?? $row['validity']['date'])->timestamp)
             : $filteredRows->sortByDesc(fn ($row) => $row['updated']?->timestamp ?? 0);
 
+        $leaseEndUrl = $forDnd
+            ? (self::matching($countedRows, 'lease_end')
+                ->sortBy(fn ($row) => $row['validity']['date']->timestamp)
+                ->first()['lease_end_url'] ?? null)
+            : null;
+
         return [
             'regions' => $regions, 'region' => $region, 'search' => $search, 'typeCounts' => $typeCounts,
             'counts' => $counts, 'filter' => $filter,
+            'leaseEndUrl' => $leaseEndUrl,
             'rows' => $filteredRows->values(),
         ];
     }

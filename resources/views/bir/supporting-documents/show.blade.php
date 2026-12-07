@@ -138,6 +138,9 @@
                         <label for="bir_ro_facility_classification" class="ui-field-label">Facility Classification</label>
                         <x-ui.select id="bir_ro_facility_classification" disabled>
                             <option value="">Not recorded</option>
+                            @if ($formState['facility_classification'] === \App\Models\Site::LEGACY_4S_CLASSIFICATION_LABEL)
+                                <option selected>4S</option>
+                            @endif
                             @foreach ($facilityClassificationOptions as $value => $label)
                                 <option value="{{ $value }}" @selected($formState['facility_classification'] === $value)>
                                     {{ $label }}

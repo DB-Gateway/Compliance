@@ -42,7 +42,7 @@
 
         <x-ui.panel variant="dossier"
             :title="$application->application_reference.' — '.(\App\Models\BusinessPermitApplication::TYPES[$application->application_type] ?? $application->application_type).' ('.$application->permit_year.')'"
-            :subtitle="'Started '.($application->started_at?->timezone('Asia/Manila')->format('M d, Y g:i A') ?? '').' by '.($application->starter?->name ?? 'System')"
+            :subtitle="'Started '.($application->started_at?->timezone('Asia/Manila')->format('F j, Y g:i A') ?? '').' by '.($application->starter?->name ?? 'System')"
         >
             <x-slot:icon><x-icons.scroll-text width="17" height="17" /></x-slot:icon>
             <x-slot:actions>
@@ -107,7 +107,7 @@
 
                             </div>
 
-                            <x-ui.field label="Printed Expiry Date (Defaults to Dec 31, {{ $application->permit_year }})" for="issue_exp_{{ $application->id }}">
+                            <x-ui.field label="Printed Expiry Date (Defaults to December 31, {{ $application->permit_year }})" for="issue_exp_{{ $application->id }}">
                                 <x-ui.input id="issue_exp_{{ $application->id }}" type="date" name="printed_expiry_date" x-model="printedExpiry" />
                             </x-ui.field>
 
@@ -154,9 +154,9 @@
                             <dl class="flex flex-wrap gap-x-6 gap-y-2 text-xs">
                                 <div><dt class="font-bold text-[var(--ui-ink-subtle)]">Permit #</dt><dd class="font-semibold text-[var(--ui-ink-strong)]">{{ $application->issued_permit_number }}</dd></div>
                                 @if ($application->issued_date)
-                                    <div><dt class="font-bold text-[var(--ui-ink-subtle)]">Issued</dt><dd>{{ $application->issued_date?->format('M d, Y') }}</dd></div>
+                                    <div><dt class="font-bold text-[var(--ui-ink-subtle)]">Issued</dt><dd>{{ $application->issued_date?->format('F j, Y') }}</dd></div>
                                 @endif
-                                <div><dt class="font-bold text-[var(--ui-ink-subtle)]">Confirmed Validity</dt><dd class="font-semibold">{{ $application->confirmed_expiry_date?->format('M d, Y') }}{{ $application->expiry_override_confirmed ? ' (Custom date confirmed)' : '' }}</dd></div>
+                                <div><dt class="font-bold text-[var(--ui-ink-subtle)]">Confirmed Validity</dt><dd class="font-semibold">{{ $application->confirmed_expiry_date?->format('F j, Y') }}{{ $application->expiry_override_confirmed ? ' (Custom date confirmed)' : '' }}</dd></div>
                             </dl>
 
                             @if ($application->permit_file_path)
@@ -278,7 +278,7 @@
                             @foreach ($application->submissions as $sub)
                                 <div class="rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-3 text-xs">
                                     <h5 class="font-semibold text-[var(--ui-ink-strong)]">
-                                        Submission #{{ $sub->submission_number }} · {{ $sub->submitted_at->timezone('Asia/Manila')->format('M d, Y g:i A') }}
+                                        Submission #{{ $sub->submission_number }} · {{ $sub->submitted_at->timezone('Asia/Manila')->format('F j, Y g:i A') }}
                                         by {{ $sub->submitter?->name ?? 'System' }}
                                         @if ($sub->lgu_reference_number)
                                             · LGU Ref: {{ $sub->lgu_reference_number }}
@@ -292,7 +292,7 @@
                                         @if ($sub->lgu_correction_notes)
                                             <p class="text-[var(--ui-crimson-600)]">
                                                 <strong>LGU Correction Requested:</strong> {{ $sub->lgu_correction_notes }}
-                                                ({{ $sub->correctionFlagger?->name }} · {{ $sub->lgu_correction_flagged_at?->timezone('Asia/Manila')->format('M d, Y g:i A') }})
+                                                ({{ $sub->correctionFlagger?->name }} · {{ $sub->lgu_correction_flagged_at?->timezone('Asia/Manila')->format('F j, Y g:i A') }})
                                             </p>
                                         @endif
                                         <p class="font-bold text-[var(--ui-ink-subtle)]">Preserved Checklist Snapshot:</p>

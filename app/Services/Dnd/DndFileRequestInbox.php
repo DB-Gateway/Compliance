@@ -40,13 +40,12 @@ final class DndFileRequestInbox
                     'bpFile:id,site_id,file_path',
                     'site:id,company_id,operating_name',
                     'site.company:id,legal_name',
-                    'site.company.currentCorporateDocuments' => fn ($query) => $query
-                        ->select('company_id', 'document_type', 'file_path')
+                    'site.currentCorporateDocuments' => fn ($query) => $query
+                        ->select('site_id', 'company_id', 'document_type', 'file_path')
                         ->whereIn('document_type', array_keys($requiredTypes)),
                 ])
                 ->get(['id', 'site_id', 'status', 'bp_status', 'bp_file_id', 'other_docs_dispatched']);
 
-            $missingByCompany = [];
             foreach ($entries as $entry) {
                 if (! $entry->canRequestCompanyDocuments()) {
                     continue;
@@ -54,9 +53,9 @@ final class DndFileRequestInbox
 
                 $site = $entry->site;
                 $company = $site->company;
-                $missing = $missingByCompany[$company->id] ??= array_diff_key(
+                $missing = array_diff_key(
                     $requiredTypes,
-                    $company->currentCorporateDocuments
+                    $site->currentCorporateDocuments
                         ->filter(fn ($doc) => filled($doc->file_path) && Storage::disk('local')->exists($doc->file_path))
                         ->keyBy('document_type')->all()
                 );

@@ -305,6 +305,7 @@ class DealerDevelopmentController extends Controller
                     'awarded' => 'no',
                     'award_reason' => '',
                     'bid_comparison' => '',
+                    'bid_comparison_file' => '',
                     'proposal_file' => '',
                     'inspection_report_file' => '',
                 ],
@@ -334,7 +335,7 @@ class DealerDevelopmentController extends Controller
     public static function statusLabels(): array
     {
         return [
-            'incomplete' => 'Incomplete',
+            'incomplete' => 'Pending',
             'completed' => 'Completed',
         ];
     }
@@ -345,7 +346,6 @@ class DealerDevelopmentController extends Controller
     public static function facilityClassificationOptions(): array
     {
         return [
-            '4S (Sales, Service, Spare Parts, Body & Paint)' => '4s',
             '3S (Sales, Service, Spare Parts)' => '3s',
             '2S (Service & Spare Parts)' => '2s',
             '1S (Sales Showroom Only)' => '1s',
@@ -393,8 +393,8 @@ class DealerDevelopmentController extends Controller
             $draft['documents'] = array_replace_recursive(self::defaultDocumentsState(), $this->normalizeDocumentStatuses($draft['documents'] ?? []));
             $draft['lease'] = array_replace(self::defaultLeaseState(), $draft['lease'] ?? []);
             $draft['project_plan'] = $this->normalizeProjectPlanState([], $draft['project_plan'] ?? []);
-            $companyDocs = $this->persistence->corporateDocumentsByCompany((int) $company?->id);
-            $completedList = $this->completedSectionIds($draft, $companyDocs[$draft['company_id']] ?? []);
+            $companyDocuments = [];
+            $completedList = $this->completedSectionIds($draft, $companyDocuments);
             $isDealerInfoDone = in_array('dealer-information', $completedList, true);
             $isDocumentsDone = in_array('documents', $completedList, true);
             $isLeaseDone = in_array('lease-details', $completedList, true);
@@ -414,6 +414,8 @@ class DealerDevelopmentController extends Controller
             array_unshift($entries, [
                 'id' => 'dd-session-draft',
                 'completed_section_ids' => $completedList,
+                'dealer_documents_complete' => $this->persistence->isApplicationDocumentsComplete($draft['documents']),
+                'corporate_documents_progress' => $this->corporateDocumentsProgress($draft['documents'], $companyDocuments),
                 'company_document_needs' => [],
                 'company_documents' => [],
                 'business_permit_document_needs' => [],
@@ -470,11 +472,11 @@ class DealerDevelopmentController extends Controller
         $timezone = config('compliance.sla.timezone', 'Asia/Manila');
         $totalSteps = count(self::availableSteps());
 
-        $companyDocs = $this->persistence->corporateDocumentsByCompany();
-        return $dbApplications->map(function (DealerApplication $application) use ($timezone, $totalSteps, $urlResolver, $companyDocs, $businessPermitDate): array {
+        $siteDocs = $this->persistence->corporateDocumentsBySite();
+        return $dbApplications->map(function (DealerApplication $application) use ($timezone, $totalSteps, $urlResolver, $siteDocs, $businessPermitDate): array {
             $state = $this->persistence->toFormState($application);
             $state['documents'] = $this->normalizeDocumentStatuses($state['documents']);
-            $companyDocuments = $companyDocs[$state['company_id']] ?? [];
+            $companyDocuments = $siteDocs[$application->site_id] ?? [];
             $completedList = $this->completedSectionIds($state, $companyDocuments);
             $dealerInfoComplete = in_array('dealer-information', $completedList, true);
             $documentsComplete = in_array('documents', $completedList, true);
@@ -509,6 +511,8 @@ class DealerDevelopmentController extends Controller
                 'updated_iso' => $application->updated_at?->toIso8601String(),
                 'dealer_application_id' => $application->id,
                 'completed_section_ids' => $completedList,
+                'dealer_documents_complete' => $this->persistence->isApplicationDocumentsComplete($state['documents']),
+                'corporate_documents_progress' => $this->corporateDocumentsProgress($state['documents'], $companyDocuments),
                 'company_document_needs' => $needsCompanyDocuments ? $this->persistence->missingCompanyDocuments($companyDocuments) : [],
                 'company_documents' => $needsCompanyDocuments
                     ? collect(\App\Models\CorporateDocument::BIR_TYPES + \App\Models\CorporateDocument::SHARED_TYPES)
@@ -660,13 +664,7 @@ class DealerDevelopmentController extends Controller
         return view('dnd.dealer-development.index', [
             'pageTitle' => 'Dealer Development',
             'entries' => $filteredEntries,
-            'progressSections' => [
-                'dealer-information' => 'Dealer Information',
-                'documents' => 'Dealer Documents',
-                'corporate-documents' => 'Documents from Other Dept.',
-                'lease-details' => 'Lease Details',
-                'project-plan-billing' => 'Project Plan',
-            ],
+            'progressSections' => DealerApplication::LIFECYCLE_SECTIONS,
             'totalCount' => $allEntries->count(),
             'companyOptions' => $companyOptions,
             'stageOptions' => $stageOptions,
@@ -739,22 +737,31 @@ class DealerDevelopmentController extends Controller
             }
         }
 
-        $state['soas'] = $incoming['soas'] ?? $base['soas'] ?? [];
+        $state['soas'] = array_map(
+            static fn (array $row) => Arr::only($row, ['date', 'amount', 'paid', 'voucher', 'source_index']),
+            $incoming['soas'] ?? $base['soas'] ?? [],
+        );
         $rawContractors = array_key_exists('contractors', $incoming) && is_array($incoming['contractors'])
             ? $incoming['contractors']
             : (is_array($base['contractors'] ?? null) ? $base['contractors'] : $defaults['contractors']);
 
+        $savedContractors = collect($base['contractors'] ?? [])->whereNotNull('id')->keyBy('id');
         $contractors = [];
         foreach ($rawContractors as $row) {
             if (! is_array($row)) {
                 continue;
             }
+            $saved = $savedContractors->get($row['id'] ?? 0, []);
+            $index = count($contractors);
             $contractors[] = [
                 ...Arr::only($row, ['id']),
                 'name' => trim((string) ($row['name'] ?? '')),
                 'awarded' => ($row['awarded'] ?? 'no') === 'yes' ? 'yes' : 'no',
                 'award_reason' => trim((string) ($row['award_reason'] ?? '')),
-                'bid_comparison' => $row['bid_comparison'] ?? '',
+                'bid_comparison' => $saved['bid_comparison'] ?? '',
+                'bid_comparison_file' => $this->projectEvidenceName(
+                    $row, 'bid_comparison_file', $saved['bid_comparison_file'] ?? '', $uploadedFiles["pp_contractor_comparison_{$index}"] ?? null,
+                ),
                 'proposal_file' => trim((string) ($row['proposal_file'] ?? '')),
                 'inspection_report_file' => trim((string) ($row['inspection_report_file'] ?? '')),
             ];
@@ -817,7 +824,7 @@ class DealerDevelopmentController extends Controller
     private function hasBidComparison(array $namedContractors, array $projectPlan): bool
     {
         return count($namedContractors) <= 1 || filled($projectPlan['bid_comparison_file'] ?? '')
-            || collect($namedContractors)->every(fn ($row) => filled($row['bid_comparison'] ?? null));
+            || collect($namedContractors)->every(fn ($row) => filled($row['bid_comparison_file'] ?? null) || filled($row['bid_comparison'] ?? null));
     }
 
     /**
@@ -872,6 +879,16 @@ class DealerDevelopmentController extends Controller
         ]));
     }
 
+    private function corporateDocumentsProgress(array $documents, array $companyDocuments): string
+    {
+        return match (true) {
+            $this->persistence->isCorporateDocumentsComplete($documents, $companyDocuments) => 'Completed',
+            ($documents['other_documents']['dispatched'] ?? '') === 'yes',
+            array_any($companyDocuments, static fn (array $document) => $document['available']) => 'Pending',
+            default => 'Not Started',
+        };
+    }
+
     private function completedSectionIds(array $state, array $companyDocuments): array
     {
         $hasDealerInformation = filled($state['company_name'] ?? '')
@@ -901,7 +918,7 @@ class DealerDevelopmentController extends Controller
             $site->load(['company', 'lease', 'projectPlan.contractors', 'files']);
             $dealerApplication->setRelation('site', $site);
             $state = $this->persistence->toFormState($dealerApplication);
-            $companyDocuments = $this->persistence->corporateDocumentsByCompany($site->company_id)[$site->company_id] ?? [];
+            $companyDocuments = $this->persistence->corporateDocumentsBySite($site->id)[$site->id] ?? [];
             if (count($this->completedSectionIds($state, $companyDocuments)) !== count(self::availableSteps())) {
                 throw ValidationException::withMessages(['completion' => 'Finish saving all four sections before completing this dealer entry.']);
             }
@@ -978,6 +995,10 @@ class DealerDevelopmentController extends Controller
         $companyName = (string) $selectedCompany?->legal_name;
         $proposedLocation = (string) old('proposed_location', $draft['proposed_location'] ?? '');
         $facilityClassification = (string) old('facility_classification', $draft['facility_classification'] ?? '');
+        $hasLegacy4sClassification = $dealerApplication?->site?->facility_classification === '4S';
+        if (! $hasLegacy4sClassification && $facilityClassification === Site::LEGACY_4S_CLASSIFICATION_LABEL) {
+            $facilityClassification = '';
+        }
         $facilityType = (string) old('facility_type', $draft['facility_type'] ?? '');
         $remarks = (string) old('remarks', $draft['remarks'] ?? '');
 
@@ -1002,9 +1023,12 @@ class DealerDevelopmentController extends Controller
             && trim($facilityClassification) !== ''
             && trim($facilityType) !== ''
             && trim($remarks) !== '';
-        $companyDocs = $this->persistence->corporateDocumentsByCompany();
+        $siteCompanyDocs = $dealerApplication?->site_id
+            ? ($this->persistence->corporateDocumentsBySite($dealerApplication->site_id)[$dealerApplication->site_id] ?? [])
+            : [];
+        $companyDocs = $companyId !== '' ? [$companyId => $siteCompanyDocs] : [];
         $applicationDocsComplete = $this->persistence->isApplicationDocumentsComplete($documentsState);
-        $corporateDocsComplete = $this->persistence->isCorporateDocumentsComplete($documentsState, $companyDocs[$companyId] ?? []);
+        $corporateDocsComplete = $this->persistence->isCorporateDocumentsComplete($documentsState, $siteCompanyDocs);
         $documentsComplete = $applicationDocsComplete && $corporateDocsComplete;
         $leaseComplete = $this->isLeaseDetailsComplete($leaseState);
         $projectPlanComplete = $this->isProjectPlanComplete($projectPlanState);
@@ -1056,6 +1080,7 @@ class DealerDevelopmentController extends Controller
             'distributors' => self::distributorOptions(),
             'companyDocumentsByCompany' => $companyDocs,
             'facilityClassificationOptions' => self::facilityClassificationOptions(),
+            'hasLegacy4sClassification' => $hasLegacy4sClassification,
             'facilityTypeOptions' => self::facilityTypeOptions(),
             'regionOptions' => self::regionOptions(),
             'projectTypeOptions' => self::projectTypeOptions(),
@@ -1121,7 +1146,11 @@ class DealerDevelopmentController extends Controller
             $section = 'dealer-information';
         }
 
-        $classificationRule = Rule::in(array_keys(self::facilityClassificationOptions()));
+        $allowedClassifications = array_keys(self::facilityClassificationOptions());
+        if ($dealerApplication?->site?->facility_classification === '4S') {
+            $allowedClassifications[] = Site::LEGACY_4S_CLASSIFICATION_LABEL;
+        }
+        $classificationRule = Rule::in($allowedClassifications);
         $facilityTypeRule = Rule::in(array_keys(self::facilityTypeOptions()));
         $regionRule = Rule::in(array_keys(self::regionOptions()));
         $projectTypeRule = Rule::in(array_keys(self::projectTypeOptions()));
@@ -1156,12 +1185,11 @@ class DealerDevelopmentController extends Controller
             'files' => ['nullable', 'array'],
             'files.sc_notarized_file_input' => ['nullable', 'file', 'max:10240', 'mimes:pdf,png,jpg,jpeg'],
             'files.pp_certificate_of_completion_input' => ['nullable', 'file', 'max:10240', 'mimes:pdf,png,jpg,jpeg'],
-            'files.pp_soa_statement_*' => ['file', 'max:10240', 'mimes:pdf,png,jpg,jpeg'],
+            'files.pp_contractor_comparison_*' => ['nullable', 'file', 'max:10240', 'mimes:pdf,xls,xlsx,doc,docx'],
             'files.pp_soa_voucher_*' => ['file', 'max:10240', 'mimes:pdf,png,jpg,jpeg'],
-            'files.*' => Rule::forEach(fn ($file, string $attribute) => [
-                'nullable', 'file', 'max:10240',
-                'mimes:'.$uploadMimes.($attribute === 'files.bp_final_file_input' ? ',ppt,pptx' : ''),
-            ]),
+            'files.*' => Rule::forEach(fn ($file, string $attribute) => str_starts_with($attribute, 'files.pp_soa_statement_')
+                ? ['missing']
+                : ['nullable', 'file', 'max:10240', 'mimes:'.$uploadMimes.($attribute === 'files.bp_final_file_input' ? ',ppt,pptx' : '')]),
         ];
         foreach (array_keys(self::engineeringDisciplines()) as $key) {
             $rules["files.pp_discipline_{$key}_file"] = ['nullable', 'file', 'max:10240', 'mimes:pdf,dwg,dxf,png,jpg,jpeg'];
@@ -1214,13 +1242,14 @@ class DealerDevelopmentController extends Controller
 
         $validated = $request->validate($rules, $messages);
         validator($validated, [
+            'project_plan.contractors.*.id' => ['nullable', 'integer', 'min:1', 'distinct'],
+            'project_plan.contractors.*.bid_comparison_file' => ['nullable', 'string', 'max:255'],
             'project_plan.soas' => ['sometimes', 'array', 'list'],
-            'project_plan.soas.*' => ['array:date,amount,paid,statement,voucher,source_index'],
+            'project_plan.soas.*' => ['array:date,amount,paid,voucher,source_index'],
             'project_plan.soas.*.source_index' => ['nullable', 'integer', 'min:0'],
             'project_plan.soas.*.date' => ['nullable', 'date_format:Y-m-d'],
             'project_plan.soas.*.amount' => ['nullable', 'numeric', 'regex:/^\d{1,12}(?:\.\d{1,2})?$/'],
             'project_plan.soas.*.paid' => ['nullable', 'numeric', 'regex:/^\d{1,12}(?:\.\d{1,2})?$/', 'lte:project_plan.soas.*.amount'],
-            'project_plan.soas.*.statement' => ['nullable', 'string', 'max:255'],
             'project_plan.soas.*.voucher' => ['nullable', 'string', 'max:255'],
         ], $messages)->validate();
 
@@ -1318,7 +1347,7 @@ class DealerDevelopmentController extends Controller
             $hasDealerIdentity ? ($validated['project_plan'] ?? []) : [],
             $uploadedFiles,
         );
-        // Comparison sheets belong to older entries. New comparisons are entered per bidder.
+        // The shared comparison sheet is legacy evidence, separate from contractor uploads.
         $projectPlanState['bid_comparison_file'] = $existingDraft['project_plan']['bid_comparison_file'] ?? '';
 
         $sectionValidator = validator([
@@ -1382,8 +1411,6 @@ class DealerDevelopmentController extends Controller
             'project_plan.occupancy_permit_file' => ['nullable', 'string', 'max:255'],
             'project_plan.gateway_acceptance_status' => ['required', Rule::in(['pending', 'accepted'])],
             'project_plan.certificate_of_completion_file' => ['nullable', 'string', 'max:255'],
-            'project_plan.contractors.*.id' => ['nullable', 'integer', 'min:1', 'distinct'],
-            'project_plan.contractors.*.bid_comparison' => ['nullable', 'numeric', 'regex:/^\d{1,12}(?:\.\d{1,2})?$/'],
         ], $messages);
 
         if (filled($incomingLease['renewal_intent'] ?? null)) {
@@ -1448,7 +1475,7 @@ class DealerDevelopmentController extends Controller
                     $v->errors()->add('project_plan.contractors', 'Record the award reason (and single-bid circumstance if applicable).');
                 }
                 if (! $this->hasBidComparison($namedContractors, $projectPlanState)) {
-                    $v->errors()->add('project_plan.contractors', 'Enter a bid comparison for each participating contractor.');
+                    $v->errors()->add('project_plan.contractors', 'Upload a bid comparison file for each participating contractor.');
                 }
             }
 
@@ -1504,7 +1531,8 @@ class DealerDevelopmentController extends Controller
             && $facilityClassification !== ''
             && $facilityType !== ''
             && trim($remarks) !== '';
-        $companyDocs = $company ? ($this->persistence->corporateDocumentsByCompany($company->id)[$company->id] ?? []) : [];
+        $siteId = $dealerApplication?->site_id;
+        $companyDocs = $siteId ? ($this->persistence->corporateDocumentsBySite($siteId)[$siteId] ?? []) : [];
         $documentsComplete = $this->persistence->isDocumentsSectionComplete($documentsState, $companyDocs);
         $leaseComplete = $this->isLeaseDetailsComplete($leaseState);
         $projectPlanComplete = $this->isProjectPlanComplete($projectPlanState);

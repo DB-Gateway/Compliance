@@ -139,7 +139,7 @@ export function registerSitePermitsWorkspace(Alpine) {
                 } else if (serverWarning) {
                     this.showToast('Saved with notice', serverWarning.textContent.trim(), 'warning');
                 } else if (justUnlocked) {
-                    this.showToast('Business Permit is now open', 'All checklist requirements are complete. You can now fill out and upload the Business Permit.', 'success');
+                    this.showToast('Business Permit unlocked', 'All checklist requirements are complete. You can now fill out and upload the Business Permit.', 'success');
                 } else {
                     this.showToast('Saved', serverSuccess ? serverSuccess.textContent.trim() : 'Permit changes saved.', 'success');
                 }
@@ -268,7 +268,7 @@ export function registerSitePermitsWorkspace(Alpine) {
                     this.$nextTick(() => document.getElementById(row.id)?.querySelector('button[type="submit"]')?.focus({ preventScroll: true }));
                 }
                 if (justUnlocked) {
-                    this.showToast('Business Permit is now open', 'All checklist requirements are complete. You can now fill out and upload the Business Permit.', 'success');
+                    this.showToast('Business Permit unlocked', 'All checklist requirements are complete. You can now fill out and upload the Business Permit.', 'success');
                 } else {
                     this.showToast('Checklist updated', 'Business Permit requirements synced.', 'success');
                 }

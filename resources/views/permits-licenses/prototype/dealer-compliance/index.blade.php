@@ -1,3 +1,5 @@
+@use('App\Services\PermitsLicenses\PermitDocumentRequests')
+
 @php
     $filterQuery = array_filter($filters, fn ($value) => $value !== '');
     $activeFilters = [
@@ -5,7 +7,8 @@
         'Company' => $companies->get($filters['company']),
         'Stage' => $stageOptions[$filters['stage']] ?? null,
         'Status' => $statusOptions[$filters['status']] ?? null,
-        ...collect($filterQuery)->except(['search', 'company', 'stage', 'status'])
+        'Document Request' => $requestOptions[$filters['document_request']] ?? null,
+        ...collect($filterQuery)->except(['search', 'company', 'stage', 'status', 'document_request'])
             ->mapWithKeys(fn ($value, $key) => [Str::headline($key) => Str::headline($value)])->all(),
     ];
 @endphp
@@ -25,7 +28,7 @@
                     submit-label="Apply Filters"
                     aria-label="Filter permit records"
                 >
-                    @foreach (['queue', 'readiness', 'origin', 'classification', 'brand', 'region', 'permit_type'] as $key)
+                    @foreach (['queue', 'readiness', 'origin', 'classification', 'brand', 'region', 'permit_type', 'document_request'] as $key)
                         @if ($filters[$key] !== '')
                             <input type="hidden" name="{{ $key }}" value="{{ $filters[$key] }}">
                         @endif
@@ -115,7 +118,7 @@
                     <tr>
                         <th scope="col">Reference</th>
                         <th scope="col">Dealer &amp; Company</th>
-                        <th scope="col">Completion</th>
+                        <th scope="col">Document Request</th>
                         <th scope="col">Last Updated</th>
                         <th scope="col" class="branch-progress-column">Permits Progress</th>
                     </tr>
@@ -126,7 +129,6 @@
                         $site = $row['site'];
                         $entry = $row['entry'];
                         $rowUrl = route('permits-licenses.sites.show', $site);
-                        $percent = $row['totalStages'] ? round(100 * $row['completed'] / $row['totalStages']) : 0;
                     @endphp
                     <tr class="dd-clickable-row" data-row-href="{{ $rowUrl }}">
                         <td data-label="Reference" class="dd-ref-col">
@@ -140,24 +142,31 @@
                             </div>
                         </td>
 
-                        <td data-label="Completion">
-                            <div class="dd-progress-cell">
-                                <div class="dd-progress-row">
-                                    <span class="dd-progress-pct">{{ $percent }}%</span>
-                                    <span class="dd-progress-frac">{{ $row['completed'] }}/{{ $row['totalStages'] }}</span>
-                                </div>
-                                <div class="dd-progress-track" aria-hidden="true">
-                                    <div
-                                        class="dd-progress-fill {{ $percent >= 100 ? 'is-complete' : ($percent === 0 ? 'is-empty' : '') }}"
-                                        style="width: {{ $percent }}%;"
-                                    ></div>
-                                </div>
+                        <td data-label="Document Request">
+                            <div class="flex flex-col items-start gap-1">
+                                <x-ui.document-request-preview
+                                    :id="'permits-received-request-'.$site->id"
+                                    :label="PermitDocumentRequests::TYPES['received']"
+                                    :count="$row['documentRequests']['received']['count']"
+                                    variant="info"
+                                    :href="route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']).'#supporting-other-docs-upload'"
+                                    :documents="$row['documentRequests']['received']['documents']"
+                                    empty-message="No applicable Dealer Development documents."
+                                />
+                                <x-ui.document-request-preview
+                                    :id="'permits-sent-request-'.$site->id"
+                                    :label="PermitDocumentRequests::TYPES['sent']"
+                                    :count="$row['documentRequests']['sent']['count']"
+                                    variant="in-progress"
+                                    :documents="array_map(fn ($item) => $item + ['url' => route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']).'#rail-doc-'.$item['key']], $row['documentRequests']['sent']['documents'])"
+                                    empty-message="No applicable Business Permit documents."
+                                />
                             </div>
                         </td>
 
                         <td data-label="Last Updated">
                             <div class="dd-updated-cell">
-                                <time datetime="{{ $entry['updated']->toAtomString() }}">{{ $entry['updated']->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->format('M j, Y, g:i A') }}</time>
+                                <time datetime="{{ $entry['updated']->toAtomString() }}">{{ $entry['updated']->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->format('F j, Y, g:i A') }}</time>
                             </div>
                         </td>
 

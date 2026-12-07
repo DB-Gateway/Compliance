@@ -272,6 +272,38 @@
         user-select: none;
     }
 
+    .pl-lockable-input {
+        position: relative;
+        min-width: 0;
+    }
+
+    .pl-lockable-input.is-locked .ui-input {
+        border: 1.5px dashed var(--ui-border-strong);
+        background-color: var(--ui-surface-subtle);
+        color: var(--ui-ink-muted);
+        padding-right: 34px;
+        cursor: not-allowed;
+        user-select: none;
+        opacity: 1;
+    }
+
+    .pl-lockable-input.is-locked .ui-input[type="date"]::-webkit-calendar-picker-indicator {
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .pl-input-lock-icon {
+        position: absolute;
+        top: 50%;
+        right: 11px;
+        transform: translateY(-50%);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--ui-ink-muted);
+        pointer-events: none;
+    }
+
     .pl-lockable-dropzone {
         position: relative;
         min-width: 0;
@@ -348,7 +380,7 @@
     }
 
     /* Exact two-state replaceable upload strip (matches Dealer Development mint/blush design, identical height) */
-    .pl-permits-workspace .dd-replaceable-upload .dd-dropzone {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload .dd-dropzone {
         display: grid;
         grid-template-areas: "icon title" "icon hint";
         grid-template-columns: 34px minmax(0, 1fr);
@@ -363,17 +395,17 @@
         background-color: color-mix(in srgb, var(--ui-crimson-soft) 48%, var(--ui-surface));
     }
 
-    .pl-permits-workspace .dd-replaceable-upload .dd-dropzone:hover:not(:focus-within) {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload .dd-dropzone:hover:not(:focus-within) {
         border-color: color-mix(in srgb, var(--ui-crimson-500) 60%, var(--ui-input-border));
         box-shadow: 0 0 8px color-mix(in srgb, var(--ui-crimson-500) 12%, transparent);
     }
 
-    .pl-permits-workspace .dd-replaceable-upload .dd-dropzone:focus-within {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload .dd-dropzone:focus-within {
         border-color: var(--ui-cobalt-600);
         box-shadow: 0 0 0 3px var(--ui-focus-ring);
     }
 
-    .pl-permits-workspace .dd-replaceable-upload .dd-attached-file {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload .dd-attached-file {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto auto;
         align-items: center;
@@ -385,38 +417,38 @@
         background-color: color-mix(in srgb, var(--ui-status-done-bg) 42%, var(--ui-surface));
     }
 
-    .pl-permits-workspace .dd-replaceable-upload .dd-attached-file:hover {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload .dd-attached-file:hover {
         box-shadow: 0 0 8px color-mix(in srgb, var(--ui-status-done-accent) 16%, transparent);
     }
 
-    .pl-permits-workspace .dd-replaceable-upload .dd-attached-file .dd-dropzone-file-trigger {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload .dd-attached-file .dd-dropzone-file-trigger {
         grid-template-columns: 34px minmax(0, 1fr);
         gap: 2px 12px;
         align-items: center;
     }
 
-    .pl-permits-workspace .dd-replaceable-upload .dd-dropzone-icon {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload .dd-dropzone-icon {
         width: 34px;
         height: 34px;
         background: transparent;
     }
 
-    .pl-permits-workspace .dd-replaceable-upload .dd-dropzone .dd-dropzone-icon {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload .dd-dropzone .dd-dropzone-icon {
         color: var(--ui-crimson-500);
     }
 
-    .pl-permits-workspace .dd-replaceable-upload .dd-attached-file .dd-dropzone-icon {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload .dd-attached-file .dd-dropzone-icon {
         color: var(--ui-status-done);
     }
 
-    .pl-permits-workspace .dd-replaceable-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-title {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-title {
         font-size: 0.875rem;
         font-weight: 700;
         line-height: 1.3;
         color: var(--ui-ink-strong);
     }
 
-    .pl-permits-workspace .dd-replaceable-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-sub {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-sub {
         font-size: 0.78125rem;
         line-height: 1.35;
         color: var(--ui-ink-muted);
@@ -426,7 +458,7 @@
         font-size: 0.71875rem;
     }
 
-    .pl-permits-workspace .dd-replaceable-upload .dd-inline-action-link {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload .dd-inline-action-link {
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -438,7 +470,7 @@
         border-radius: var(--ui-radius-sm);
     }
 
-    .pl-permits-workspace .dd-replaceable-upload .dd-dropzone-remove {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload .dd-dropzone-remove {
         display: inline-grid;
         place-items: center;
         width: 28px;
@@ -448,11 +480,11 @@
         color: var(--ui-crimson-600);
     }
 
-    .pl-permits-workspace .dd-replaceable-upload .dd-dropzone-remove:hover {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload .dd-dropzone-remove:hover {
         background: var(--ui-crimson-soft);
     }
 
-    .pl-permit-page:not(.lto-app-page) .pl-permits-workspace
+    .pl-permit-page:not(.lto-app-page) :is(.pl-permits-workspace, .pl-supporting-docs)
         :is(.dd-replaceable-upload, .pl-dropzone-lock-overlay)
         :is(.dd-dropzone-title, .dd-dropzone-sub, .dd-dropzone-filename, .dd-inline-action-link) {
         font-weight: 400;
@@ -739,7 +771,7 @@
         box-shadow: 0 0 0 4px var(--ui-status-current-bg);
     }
 
-    #permits-lifecycle-rail .pl-lifecycle-node.is-locked {
+    .pl-lifecycle-rail .pl-lifecycle-node.is-locked {
         background: #374151;
         color: #ffffff;
     }

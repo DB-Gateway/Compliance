@@ -70,8 +70,8 @@ class DndSupportingDocumentNotificationsTest extends TestCase
             ->json('notifications');
 
         $this->actingAs($otherOwner)->getJson(route('notifications.count'))
-            ->assertJsonPath('unread', 1)
-            ->assertJsonPath('notifications.0.action_url', $this->documentsUrl($otherEntry));
+            ->assertJsonPath('unread', 0)
+            ->assertJsonCount(0, 'notifications');
         $this->post(route('notifications.item-read', $items[0]['id']))->assertNotFound();
 
         $this->actingAs($owner)->get($this->documentsUrl($newest))
@@ -89,7 +89,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
             ->assertSee('Financial Statement updated')
             ->assertSee('BIR uploaded a new version for Test Motor Company Inc.');
         $this->assertSame(1, $owner->unreadNotifications()->count());
-        $this->assertSame(2, $otherOwner->unreadNotifications()->count());
+        $this->assertSame(0, $otherOwner->unreadNotifications()->count());
         foreach ([$unrelated, $suspended, $formerOwner, $bir] as $user) {
             $this->assertFalse($user->notifications()->exists());
         }
@@ -115,7 +115,11 @@ class DndSupportingDocumentNotificationsTest extends TestCase
             ->assertJsonPath('unread', 1)->assertJsonCount(1, 'notifications')
             ->assertJsonPath('notifications.0.title', '2 company documents available')
             ->assertJsonPath('notifications.0.message', 'Permits & Licenses added VAT Form 2303 and SEC Registration for Test Motor Company.')
-            ->assertJsonPath('notifications.0.action_url', $this->documentsUrl($entry));
+            ->assertJsonPath('notifications.0.action_url', route('dnd.dealer-development.edit', [
+                'dealerApplication' => $entry,
+                'section' => 'corporate-documents',
+                'highlight' => 'vat_2303,sec_registration',
+            ]).'#part-d-other-documents');
 
         $this->actingAs($permits)->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
             'files' => [
@@ -148,7 +152,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
             ->assertJsonPath('unread', 4)->assertJsonCount(4, 'notifications')->json('notifications'))->keyBy('title');
         $this->assertSame('Permits & Licenses added GIS and updated VAT Form 2303 for Test Motor Company.', $items['2 company documents uploaded']['message']);
         $this->assertSame('Permits & Licenses updated VAT Form 2303, SEC Registration and GIS for Test Motor Company.', $items['3 company documents updated']['message']);
-        $this->assertSame('Permits & Licenses uploaded a new version for Test Motor Company.', $items['GIS updated']['message']);
+        $this->assertSame('Permits & Licenses added this file for Test Motor Company.', $items['GIS available']['message']);
     }
 
     public function test_permits_batch_failure_rolls_back_documents_and_sends_no_notification(): void
@@ -199,8 +203,11 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->actingAs(User::factory()->admin()->create())->post(route('permits-licenses.company-documents.store', $company), [
             'document_type' => CorporateDocument::TYPE_FINANCIAL_STATEMENT, 'document_file' => $this->pdf('corrected.pdf'),
         ])->assertSessionHasNoErrors();
-        $this->assertSame(2, $company->currentCorporateDocuments()->sole()->version_number);
-        $this->assertStringContainsString('System Administrator', $owner->notifications()->get()->firstWhere('data.title', 'Financial Statement updated')->data['message']);
+        $this->assertSame(1, $company->currentCorporateDocuments()->whereNull('site_id')->sole()->version_number);
+        $this->assertTrue($owner->notifications()->get()->contains(
+            fn ($n) => ($n->data['title'] ?? null) === 'Financial Statement available'
+                && str_contains((string) ($n->data['message'] ?? ''), 'System Administrator')
+        ));
     }
 
     public function test_rejected_uploads_and_disabled_document_notifications_do_not_alert_dnd(): void
@@ -315,6 +322,13 @@ class DndSupportingDocumentNotificationsTest extends TestCase
 
         $this->post(route('bir.supporting-documents.store', $otherEntry), [
             'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('statement.pdf')],
+        ])->assertSessionHasNoErrors();
+
+        $this->getJson($feed)->assertJsonPath('unread', 1)->assertJsonCount(1, 'notifications');
+        $this->actingAs($bir)->getJson($feed)->assertJsonPath('unread', 0)->assertJsonCount(1, 'notifications');
+
+        $this->actingAs($otherBir)->post(route('bir.supporting-documents.store', $entry), [
+            'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('statement-2.pdf')],
         ])->assertSessionHasNoErrors();
 
         $this->getJson($feed)->assertJsonPath('unread', 0)->assertJsonCount(0, 'notifications');

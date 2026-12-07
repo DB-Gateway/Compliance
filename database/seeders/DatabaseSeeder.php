@@ -30,5 +30,9 @@ class DatabaseSeeder extends Seeder
         if (filled(config('auth.sales_support_bootstrap_password'))) {
             $this->call(SalesSupportUserSeeder::class);
         }
+
+        if (filled(config('auth.inventory_bootstrap_password'))) {
+            $this->call(InventoryUserSeeder::class);
+        }
     }
 }

@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\BusinessPermitApplication;
 use App\Models\Company;
 use App\Models\DealerApplication;
 use App\Models\LtoDraftItem;
 use App\Models\Site;
 use App\Models\SiteFile;
 use App\Models\User;
+use App\Notifications\SalesSupportBusinessPermitNotification;
 use Database\Seeders\SalesSupportUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -69,8 +71,7 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->actingAs($salesSupport)->get($applications)
             ->assertOk()
             ->assertSee('No LTO applications yet.')
-            ->assertSee('Create LTO Application')
-            ->assertSee($create)
+            ->assertDontSee('Create LTO Application')
             ->assertDontSee('MAIRDOE account number');
         $this->get($create)->assertRedirect($applications)->assertSessionHas('lto_create_blocked');
         $this->get($applications)->assertOk()
@@ -144,6 +145,8 @@ class SalesSupportWorkspaceTest extends TestCase
         $response = $this->postJson($url, [
             'version' => 0,
             'fields' => $fields,
+            'signed_and_notarized' => true,
+            'manual_override' => true,
             'attachments' => [\Illuminate\Http\UploadedFile::fake()->create('form.pdf', 4, 'application/pdf')],
         ])->assertOk()->assertJsonPath('version', 1);
         $file = $response->json('files.0.url');
@@ -151,8 +154,51 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->get($file.'&preview=1')->assertOk()->assertHeader('Content-Disposition', 'inline; filename=form.pdf');
         $this->postJson($url, ['version' => 1, 'fields' => [...$fields, 'designation' => 'Director']])
             ->assertOk()->assertJsonPath('files.0.name', 'form.pdf');
+        $this->postJson($url, [
+            'version' => 2,
+            'signed_and_notarized' => true,
+            'manual_override' => true,
+            'attachments' => [UploadedFile::fake()->create('replacement.pdf', 4, 'application/pdf')],
+        ])->assertOk()->assertJsonPath('files.0.name', 'replacement.pdf')
+            ->assertJsonPath('fields.designation', 'DIRECTOR');
         $this->actingAs(User::factory()->create(['system_role' => 'sales_support']))->get($file)->assertNotFound();
         $this->actingAs(User::factory()->dnd()->create())->postJson($url)->assertForbidden();
+    }
+
+    public function test_attachment_removal_checks_version_keeps_other_files_and_updates_saved_progress(): void
+    {
+        $disk = Storage::fake('local');
+        $dealer = $this->dealerWithBusinessPlan();
+        $this->actingAs(User::factory()->create(['system_role' => 'sales_support']));
+        $url = route('sales-support.applications.save', ['item' => 'showroom', 'dealer' => $dealer->reference_code]);
+        $response = $this->postJson($url, ['version' => 0, 'attachments' => [
+            UploadedFile::fake()->image('front.jpg'), UploadedFile::fake()->image('rear.jpg'),
+        ]])->assertOk();
+        $originalUrl = $response->json('files.0.url');
+        $paths = array_column(LtoDraftItem::where('item_key', 'showroom')->firstOrFail()->files, 'path');
+
+        $this->postJson($url, ['version' => 1, 'remove_indices' => [0, 2]])
+            ->assertUnprocessable()->assertJsonValidationErrors('remove_indices');
+        $this->postJson($url, [
+            'version' => 1, 'remove_indices' => [0], 'attachments' => [UploadedFile::fake()->image('new.jpg')],
+        ])->assertUnprocessable()->assertJsonValidationErrors('remove_indices');
+        $this->get($originalUrl)->assertOk();
+        $this->postJson($url, ['version' => 1, 'remove_indices' => [0]])
+            ->assertOk()->assertJsonPath('version', 2)->assertJsonCount(1, 'files')->assertJsonPath('files.0.name', 'rear.jpg');
+        $disk->assertMissing($paths[0]);
+        $disk->assertExists($paths[1]);
+        $this->get($originalUrl)->assertNotFound();
+        $this->postJson($url, ['version' => 1, 'remove_indices' => [0]])->assertConflict();
+        $disk->assertExists($paths[1]);
+        $this->postJson($url, ['version' => 2, 'remove_indices' => [0]])
+            ->assertOk()->assertJsonPath('version', 3)->assertJsonPath('files', []);
+        $disk->assertMissing($paths[1]);
+        $this->get(route('sales-support.applications.index'))->assertOk()
+            ->assertViewHas('applications', fn ($rows) =>
+                $rows[$dealer->reference_code]['progress']['Photos'] === 'Not Started');
+        $this->postJson($url, ['version' => 3])->assertUnprocessable()->assertJsonValidationErrors('attachments');
+        $this->postJson($url, ['version' => 3, 'attachments' => [UploadedFile::fake()->image('new.jpg')]])
+            ->assertOk()->assertJsonPath('version', 4);
     }
 
     public function test_multi_document_panels_render_one_shared_upload_action(): void
@@ -167,12 +213,244 @@ class SalesSupportWorkspaceTest extends TestCase
         $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new \DOMXPath($document);
 
-        foreach (['secretary-certificate' => 3, 'business-permit' => 2, 'photos' => 4] as $section => $fileCount) {
+        foreach (['secretary-certificate' => 3, 'photos' => 4] as $section => $fileCount) {
             $panel = "//*[@id='section-{$section}']";
             $this->assertSame($fileCount, $xpath->query("{$panel}//input[@type='file']")->length);
             $this->assertSame(0, $xpath->query("{$panel}//button[@type='submit']")->length);
             $this->assertSame(1, $xpath->query("{$panel}//button[normalize-space(.)='Save & Upload']")->length);
+            $this->assertSame(1, $xpath->query("{$panel}//button[normalize-space(.)='Edit']")->length);
         }
+
+        $permitPanel = "//*[@id='section-business-permit']";
+        $this->assertSame(0, $xpath->query("{$permitPanel}//input[@type='file']")->length);
+        $this->assertSame(0, $xpath->query("{$permitPanel}//button[normalize-space(.)='Save & Upload']")->length);
+        $this->assertSame(0, $xpath->query("{$permitPanel}//button[normalize-space(.)='Edit']")->length);
+        $this->assertSame(1, $xpath->query("{$permitPanel}//*[contains(@class, 'dd-corporate-docs-table')]//table")->length);
+        $this->assertSame(2, $xpath->query("{$permitPanel}//tr[@data-business-permit-doc]")->length);
+    }
+
+    public function test_business_permit_section_auto_reflects_permits_uploads_and_blocks_direct_upload(): void
+    {
+        Storage::fake('local');
+        $dealer = $this->dealerWithBusinessPlan();
+        $user = User::factory()->create(['system_role' => 'sales_support']);
+        $createUrl = route('sales-support.applications.create', ['dealer' => $dealer->reference_code]);
+
+        $this->actingAs($user)->get($createUrl)
+            ->assertOk()
+            ->assertSeeInOrder(['Documents', 'Status', 'Actions'])
+            ->assertSeeInOrder(['Business Permit CTC', 'Pending', 'Business Permit Receipt', 'Pending']);
+
+        Storage::disk('local')->put('compliance-evidence/business-permits/ctc.pdf', "%PDF-1.4\nCTC\n%%EOF");
+        Storage::disk('local')->put('compliance-evidence/business-permits/receipt.pdf', "%PDF-1.4\nReceipt\n%%EOF");
+
+        BusinessPermitApplication::create([
+            'site_id' => $dealer->site_id,
+            'application_reference' => 'BP-2026-0099',
+            'permit_year' => 2026,
+            'application_type' => BusinessPermitApplication::TYPE_NEW,
+            'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'receipt_number' => 'OR-2026-0099',
+            'receipt_file_path' => 'compliance-evidence/business-permits/receipt.pdf',
+            'receipt_original_file_name' => 'official-receipt.pdf',
+            'ctc_status' => BusinessPermitApplication::CTC_OBTAINED,
+            'ctc_file_path' => 'compliance-evidence/business-permits/ctc.pdf',
+            'ctc_original_file_name' => 'business-permit-ctc.pdf',
+        ]);
+
+        $ctcDownload = route('sales-support.business-permits.file', [$dealer->site_id, 'ctc']);
+        $receiptDownload = route('sales-support.business-permits.file', [$dealer->site_id, 'receipt']);
+
+        $this->get($createUrl)
+            ->assertOk()
+            ->assertSeeInOrder(['Business Permit CTC', 'Completed', 'PDF', 'Business Permit Receipt', 'Completed', 'PDF'])
+            ->assertSee($ctcDownload, false)
+            ->assertSee($receiptDownload, false);
+
+        $this->get($ctcDownload)->assertOk()->assertDownload('business-permit-ctc.pdf');
+        $this->get($ctcDownload.'?preview=1')->assertOk()->assertHeader('Content-Disposition', 'inline; filename="business-permit-ctc.pdf"');
+        $this->get($receiptDownload)->assertOk()->assertDownload('official-receipt.pdf');
+
+        $this->postJson(route('sales-support.applications.save', ['item' => 'business_permit_ctc', 'dealer' => $dealer->reference_code]), [
+            'version' => 0,
+            'attachments' => [UploadedFile::fake()->create('ctc.pdf', 4, 'application/pdf')],
+        ])->assertForbidden();
+    }
+
+    public function test_permits_uploading_business_permit_ctc_and_receipt_notifies_active_sales_support(): void
+    {
+        Storage::fake('local');
+        $dealer = $this->dealerWithBusinessPlan();
+        $permitsUser = User::factory()->permitsLicenses()->create();
+        $activeSalesSupport = User::factory()->create(['system_role' => 'sales_support']);
+        $inactiveSalesSupport = User::factory()->inactive()->create(['system_role' => 'sales_support']);
+        $dndUser = User::factory()->dnd()->create();
+
+        $application = BusinessPermitApplication::create([
+            'site_id' => $dealer->site_id,
+            'application_reference' => 'BP-2026-0201',
+            'permit_year' => 2026,
+            'application_type' => BusinessPermitApplication::TYPE_NEW,
+            'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'issued_permit_number' => 'BP-ISSUED-201',
+        ]);
+
+        $this->actingAs($permitsUser)
+            ->post(route('permits-licenses.sites.business-permits.receipt', [$dealer->site_id, $application]), [
+                'receipt_number' => 'OR-2026-0201',
+                'receipt_file' => UploadedFile::fake()->createWithContent('receipt.pdf', "%PDF-1.4\nReceipt\n%%EOF"),
+            ])->assertRedirect();
+
+        $this->actingAs($permitsUser)
+            ->post(route('permits-licenses.sites.business-permits.ctc', [$dealer->site_id, $application]), [
+                'ctc_status' => BusinessPermitApplication::CTC_OBTAINED,
+                'ctc_file' => UploadedFile::fake()->createWithContent('ctc.pdf', "%PDF-1.4\nCTC\n%%EOF"),
+            ])->assertRedirect();
+
+        $notifications = $activeSalesSupport->fresh()->notifications;
+        $this->assertCount(2, $notifications);
+        $this->assertTrue($notifications->every(fn ($n) => $n->type === SalesSupportBusinessPermitNotification::class));
+
+        $titles = $notifications->pluck('data.title')->all();
+        $this->assertContains('Business Permit Receipt available', $titles);
+        $this->assertContains('Business Permit CTC available', $titles);
+
+        $expectedUrl = route('sales-support.applications.create', ['dealer' => $dealer->reference_code]).'#section-business-permit';
+        $this->assertSame($expectedUrl, $notifications->first()->data['action_url']);
+
+        $this->assertCount(0, $inactiveSalesSupport->fresh()->notifications);
+        $this->assertCount(0, $dndUser->fresh()->notifications);
+
+        $this->actingAs($activeSalesSupport)->get(route('notifications.index'))
+            ->assertOk()
+            ->assertSee('Business Permit CTC available')
+            ->assertSee('Business Permit Receipt available');
+    }
+
+    public function test_lto_accreditation_section_is_locked_until_checklist_is_complete_and_syncs_record(): void
+    {
+        Storage::fake('local');
+        $dealer = $this->dealerWithBusinessPlan();
+        $user = User::factory()->create(['system_role' => 'sales_support']);
+        $createUrl = route('sales-support.applications.create', ['dealer' => $dealer->reference_code]);
+        $accUrl = route('sales-support.applications.save', ['item' => LtoDraftItem::ACCREDITATION_KEY, 'dealer' => $dealer->reference_code]);
+
+        // Initially locked on both the top panel and the lifecycle rail.
+        $this->actingAs($user)->get($createUrl)
+            ->assertOk()
+            ->assertSeeInOrder(['section-lto-accreditation', 'section-mairdoe'], false)
+            ->assertSee('data-lto-accreditation-locked="true"', false)
+            ->assertSee('data-lifecycle-step="lto-accreditation"', false)
+            ->assertSee('pl-lockable-input is-locked', false)
+            ->assertDontSee('data-lto-accreditation-locked-info', false)
+            ->assertSee('LTO Accreditation Number')
+            ->assertSee('Validity Date')
+            ->assertSee('Upload LTO Accreditation Certificate');
+
+        // Server rejects saving accreditation while checklist is incomplete.
+        $this->postJson($accUrl, [
+            'version' => 0,
+            'fields' => [
+                'accreditation-number' => 'LTO-ACC-2026-0099',
+                'validity-date' => '2027-12-31',
+            ],
+            'attachments' => [UploadedFile::fake()->create('accreditation.pdf', 4, 'application/pdf')],
+        ])->assertForbidden();
+
+        // Complete all 7 checklist sections (5 Sales Support sections + Business Permit from Permits & Licenses).
+        BusinessPermitApplication::create([
+            'site_id' => $dealer->site_id,
+            'application_reference' => 'BP-2026-0300',
+            'permit_year' => 2026,
+            'application_type' => BusinessPermitApplication::TYPE_NEW,
+            'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'receipt_number' => 'OR-2026-0300',
+            'receipt_file_path' => 'compliance-evidence/bp/receipt.pdf',
+            'ctc_status' => BusinessPermitApplication::CTC_OBTAINED,
+            'ctc_file_path' => 'compliance-evidence/bp/ctc.pdf',
+        ]);
+        $items = collect(LtoDraftItem::sections())
+            ->except('business-permit')
+            ->flatMap(fn ($section) => collect($section['items'])->pluck('key'));
+        foreach ($items as $itemKey) {
+            LtoDraftItem::create([
+                'user_id' => $user->id,
+                'reference' => $dealer->reference_code,
+                'item_key' => $itemKey,
+                'fields' => [],
+                'files' => $itemKey === 'confirmation' ? [] : [['name' => $itemKey.'.pdf', 'path' => 'sales-support/lto/'.$itemKey.'.pdf']],
+                'version' => 1,
+            ]);
+        }
+
+        // Now unlocked on the page and accepted by the server.
+        $this->get($createUrl)
+            ->assertOk()
+            ->assertSee('data-lto-accreditation-locked="false"', false);
+
+        $this->postJson($accUrl, [
+            'version' => 0,
+            'fields' => [
+                'accreditation-number' => 'LTO-ACC-2026-0099',
+                'validity-date' => '2027-12-31',
+            ],
+            'attachments' => [UploadedFile::fake()->create('accreditation.pdf', 4, 'application/pdf')],
+        ])->assertOk()
+            ->assertJsonPath('version', 1)
+            ->assertJsonPath('fields.accreditation-number', 'LTO-ACC-2026-0099')
+            ->assertJsonPath('fields.validity-date', '2027-12-31')
+            ->assertJsonPath('files.0.name', 'accreditation.pdf');
+
+        $this->assertDatabaseHas('lto_accreditations', [
+            'site_id' => $dealer->site_id,
+            'accreditation_number' => 'LTO-ACC-2026-0099',
+            'expires_on' => '2027-12-31 00:00:00',
+        ]);
+    }
+
+    public function test_signed_form_upload_requires_confirmation_and_a_file_but_no_printable_fields(): void
+    {
+        Storage::fake('local');
+        $dealer = $this->dealerWithBusinessPlan();
+        $this->actingAs(User::factory()->create(['system_role' => 'sales_support']));
+        $this->get(route('sales-support.applications.create', ['dealer' => $dealer->reference_code]))
+            ->assertOk()
+            ->assertSee('data-dialog-open="ltoSignedFormDialog"', false)
+            ->assertSee('I confirm that this document is signed and notarized.');
+
+        $url = route('sales-support.applications.save', ['item' => 'signed-form', 'dealer' => $dealer->reference_code]);
+        $this->postJson($url, ['version' => 0, 'signed_and_notarized' => true])
+            ->assertUnprocessable()->assertJsonValidationErrors('attachments');
+        $this->postJson($url, [
+            'version' => 0,
+            'attachments' => [UploadedFile::fake()->create('signed.pdf', 4, 'application/pdf')],
+        ])->assertUnprocessable()->assertJsonValidationErrors('signed_and_notarized');
+        $this->assertDatabaseMissing('lto_draft_items', ['item_key' => 'signed-form']);
+
+        // Unreadable/mismatched file returns 422 mismatch until manually approved.
+        $this->postJson($url, [
+            'version' => 0,
+            'signed_and_notarized' => '1',
+            'attachments' => [UploadedFile::fake()->create('signed.pdf', 4, 'application/pdf')],
+        ])->assertUnprocessable()->assertJsonPath('mismatch', true);
+
+        // Manual override approves the file anyway.
+        $this->postJson($url, [
+            'version' => 0,
+            'signed_and_notarized' => '1',
+            'manual_override' => '1',
+            'attachments' => [UploadedFile::fake()->create('signed.pdf', 4, 'application/pdf')],
+        ])->assertOk()
+            ->assertJsonPath('files.0.name', 'signed.pdf')
+            ->assertJsonPath('manual_override', true)
+            ->assertJsonPath('fields', []);
+
+        // Removing the signed form file clears files and saved fields so the form resets.
+        $this->postJson($url, ['version' => 1, 'remove_indices' => [0]])
+            ->assertOk()
+            ->assertJsonPath('version', 2)
+            ->assertJsonPath('files', [])
+            ->assertJsonPath('fields', []);
     }
 
     public function test_printable_form_validates_and_leaves_the_signed_requirement_pending_until_upload(): void
@@ -185,7 +463,10 @@ class SalesSupportWorkspaceTest extends TestCase
         $export = route('sales-support.applications.printable-form', $reference);
         $this->get($create)->assertOk()->assertSeeInOrder([
             'Affiant Residential Address', 'Export Printable PDF', 'Upload Signed &amp; Notarized Form',
-        ], false)->assertDontSee('Dealer Vehicle Types')->assertDontSee('Documentary Requirements to Mark')
+        ], false)->assertSee('id="signed-form-business-name"', false)
+            ->assertSee('id="signed-form-business-address"', false)
+            ->assertSee('Auto-filled from DND.')
+            ->assertDontSee('Dealer Vehicle Types')->assertDontSee('Documentary Requirements to Mark')
             ->assertDontSee('I confirm that the representative can sign');
         $fields = [
             'date' => '2026-12-05',
@@ -208,13 +489,21 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->assertSame(2, preg_match_all('~/Type /Page\b~', $response->getContent()));
         $this->assertDatabaseMissing('lto_draft_items', ['item_key' => 'signed-form']);
 
+        // Uploading the generated PDF automatically reads and fills all fields from date to residential-address.
         $this->postJson(route('sales-support.applications.save', ['item' => 'signed-form', ...$reference]), [
             'version' => 0,
-            'fields' => json_encode($fields, JSON_THROW_ON_ERROR),
-            'attachments' => [UploadedFile::fake()->create('signed-form.pdf', 4, 'application/pdf')],
-        ])->assertOk()->assertJsonPath('files.0.name', 'signed-form.pdf')
+            'signed_and_notarized' => true,
+            'attachments' => [UploadedFile::fake()->createWithContent('signed-form.pdf', $response->getContent())],
+        ])->assertOk()
+            ->assertJsonPath('matched', true)
+            ->assertJsonPath('files.0.name', 'signed-form.pdf')
+            ->assertJsonPath('fields.date', '2026-12-05')
+            ->assertJsonPath('fields.business-name', 'GATEWAY LTO DEALER CORP.')
+            ->assertJsonPath('fields.business-address', 'CEBU CITY')
+            ->assertJsonPath('fields.contact-number', '09170000000')
             ->assertJsonPath('fields.residential-address', '18 RESIDENTIAL LANE, CEBU CITY')
             ->assertJsonPath('fields.representative', 'RENÉ PEÑA')
+            ->assertJsonPath('fields.designation', 'PRESIDENT')
             ->assertJsonPath('fields.email', 'Dealer@example.test');
         $this->assertDatabaseHas('lto_draft_items', ['item_key' => 'signed-form', 'reference' => $dealer->reference_code]);
 
@@ -242,9 +531,54 @@ class SalesSupportWorkspaceTest extends TestCase
 
         $this->get(route('sales-support.applications.index', [
             'search' => 'cebu south', 'company' => 'legacy', 'stage' => 'application-form', 'status' => 'in-progress',
-        ]))->assertOk()->assertSeeInOrder([
-            LtoDraftItem::REFERENCE, 'Gateway Motors Cebu South', 'Application Form', 'In progress', '1/7',
-        ])->assertSee(route('sales-support.applications.create', ['dealer' => LtoDraftItem::REFERENCE]));
+        ]))->assertOk()
+            ->assertSeeInOrder([
+                'Reference',
+                'Dealer &amp; Company',
+                'Document Request',
+                'Last Updated',
+                'LTO Accreditation Progress',
+            ], false)
+            ->assertSeeInOrder([
+                LtoDraftItem::REFERENCE,
+                'Gateway Motors Cebu South',
+                'Business Permit',
+                '2 files',
+                'CTC Business Permit',
+                'Pending',
+                'Business Permit Receipt',
+                'Pending',
+                'MAIRDOE Account',
+                'Completed',
+                'Application Form',
+                'Not Started',
+                'Secretary’s Certificate &amp; IDs',
+                'Not Started',
+                'Business Permit',
+                'Not Started',
+                'Invoice',
+                'Not Started',
+                'Inspection Certificate',
+                'Not Started',
+                'Photos',
+                'Not Started',
+            ], false)
+            ->assertSee(route('sales-support.applications.create', ['dealer' => LtoDraftItem::REFERENCE]))
+            ->assertSee(route('sales-support.applications.create', ['dealer' => LtoDraftItem::REFERENCE]).'#section-business-permit', false);
+
+        LtoDraftItem::create($record + ['item_key' => 'business_permit_ctc']);
+        $this->get(route('sales-support.applications.index'))
+            ->assertOk()
+            ->assertSeeInOrder([
+                'Business Permit',
+                '1 file',
+                'CTC Business Permit',
+                'Complete',
+                'Business Permit Receipt',
+                'Pending',
+                'Business Permit',
+                'In Progress',
+            ]);
 
         foreach (['search' => 'missing dealer', 'stage' => 'invoice', 'status' => 'ready'] as $filter => $value) {
             $this->get(route('sales-support.applications.index', [$filter => $value]))
@@ -252,12 +586,26 @@ class SalesSupportWorkspaceTest extends TestCase
         }
 
         $remaining = collect(LtoDraftItem::sections())
-            ->flatMap(fn ($section) => collect($section['items'])->pluck('key'))->reject(fn ($key) => $key === 'confirmation');
+            ->flatMap(fn ($section) => collect($section['items'])->pluck('key'))
+            ->reject(fn ($key) => in_array($key, ['confirmation', 'business_permit_ctc'], true));
         foreach ($remaining as $key) {
             LtoDraftItem::create($record + ['item_key' => $key]);
         }
         $this->get(route('sales-support.applications.index', ['status' => 'ready']))
-            ->assertOk()->assertSeeInOrder([LtoDraftItem::REFERENCE, 'Requirements complete', 'Ready', '7/7']);
+            ->assertOk()
+            ->assertSeeInOrder([
+                LtoDraftItem::REFERENCE,
+                'Business Permit',
+                '0 files',
+                'CTC Business Permit',
+                'Complete',
+                'Business Permit Receipt',
+                'Complete',
+                'MAIRDOE Account',
+                'Completed',
+                'Photos',
+                'Completed',
+            ]);
         $this->get(route('sales-support.applications.index', ['search' => ['invalid'], 'status' => 'unknown']))
             ->assertOk()->assertSee(LtoDraftItem::REFERENCE);
 
@@ -321,9 +669,46 @@ class SalesSupportWorkspaceTest extends TestCase
         Storage::disk('local')->put($plan->file_path, $planContents);
         $this->get(route('sales-support.applications.index', ['status' => 'not-started']))
             ->assertOk()
-            ->assertSeeInOrder([$dealer->reference_code, 'Gateway LTO Integration Dealer', 'Not started', '0/7 sections'])
+            ->assertSeeInOrder([
+                $dealer->reference_code,
+                'Gateway LTO Integration Dealer',
+                'Business Permit',
+                '2 files',
+                'CTC Business Permit',
+                'Business Permit Receipt',
+                'MAIRDOE Account',
+                'Not Started',
+                'Photos',
+                'Not Started',
+            ])
+            ->assertDontSee('Create LTO Application')
             ->assertDontSee('<th scope="col">Application</th>', false)
             ->assertSee('href="'.e($create).'">'.e($dealer->reference_code).'</a>', false);
+
+        BusinessPermitApplication::create([
+            'site_id' => $dealer->site_id,
+            'application_reference' => 'BP-2026-0001',
+            'permit_year' => 2026,
+            'application_type' => BusinessPermitApplication::TYPE_NEW,
+            'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'receipt_number' => 'OR-2026-0001',
+            'receipt_file_path' => 'permits/receipt.pdf',
+            'ctc_status' => BusinessPermitApplication::CTC_OBTAINED,
+            'ctc_file_path' => 'permits/ctc.pdf',
+        ]);
+        $this->get(route('sales-support.applications.index', ['status' => 'not-started']))
+            ->assertOk()
+            ->assertSeeInOrder([
+                $dealer->reference_code,
+                'Business Permit',
+                '0 files',
+                'CTC Business Permit',
+                'Complete',
+                'Business Permit Receipt',
+                'Complete',
+                'Business Permit',
+                'Completed',
+            ]);
         $this->get(route('sales-support.applications.create'))->assertSee($dealer->reference_code);
         $this->get($create)->assertOk()->assertSee('Gateway LTO Integration Dealer')->assertSee('Cebu LTO Integration Address');
         $reopened = $this->postJson($save, $payload())->assertOk();

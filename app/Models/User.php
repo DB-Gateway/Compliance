@@ -28,6 +28,8 @@ class User extends Authenticatable
 
     public const ROLE_SALES_SUPPORT = 'sales_support';
 
+    public const ROLE_INVENTORY = 'inventory';
+
     /**
      * Active roles currently supported by GW-CMS.
      * Additional compliance roles can be added here as business rules are defined.
@@ -38,6 +40,7 @@ class User extends Authenticatable
         self::ROLE_PERMITS_LICENSES => 'Permits & Licenses',
         self::ROLE_BIR => 'BIR Team',
         self::ROLE_SALES_SUPPORT => 'Sales Support',
+        self::ROLE_INVENTORY => 'Inventory',
     ];
 
     public static function defaultDepartmentForRole(string $role): string
@@ -47,6 +50,7 @@ class User extends Authenticatable
             self::ROLE_PERMITS_LICENSES => 'Permits And Licenses',
             self::ROLE_BIR => 'Financial Reporting And Bir Compliance Department',
             self::ROLE_SALES_SUPPORT => 'Sales Support',
+            self::ROLE_INVENTORY => 'Inventory Division',
             default => 'Information Technology Department',
         };
     }
@@ -203,6 +207,11 @@ class User extends Authenticatable
         return $this->hasRole(self::ROLE_SALES_SUPPORT);
     }
 
+    public function isInventory(): bool
+    {
+        return $this->hasRole(self::ROLE_INVENTORY);
+    }
+
     public function isActive(): bool
     {
         return $this->account_status === self::STATUS_ACTIVE;
@@ -230,6 +239,10 @@ class User extends Authenticatable
 
         if ($this->isSalesSupport()) {
             return 'Sales Support — LTO Workspace';
+        }
+
+        if ($this->isInventory()) {
+            return 'Inventory — Renewal Queue';
         }
 
         if ($this->isDnd()) {

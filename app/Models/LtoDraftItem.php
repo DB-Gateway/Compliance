@@ -8,11 +8,20 @@ class LtoDraftItem extends Model
 {
     public const REFERENCE = 'LTO-2026-0042'; // Standalone drafts created before the DND handoff.
 
+    public const RENEWAL_PREFIX = 'RENEWAL:';
+
+    public const ACCREDITATION_KEY = 'lto_accreditation';
+
     protected $guarded = [];
 
     protected function casts(): array
     {
         return ['fields' => 'array', 'files' => 'array', 'version' => 'integer'];
+    }
+
+    public static function renewalReference(string $siteReference): string
+    {
+        return self::RENEWAL_PREFIX.strtoupper($siteReference);
     }
 
     public static function sections(): array
@@ -92,6 +101,34 @@ class LtoDraftItem extends Model
         ];
     }
 
+    public static function renewalSections(): array
+    {
+        $sections = self::sections();
+
+        return [
+            'renewal-form' => [
+                'title' => 'Renewal Application Form',
+                'icon' => 'file-text',
+                'items' => [
+                    ['key' => 'renewal-signed-form', 'label' => 'Signed Renewal Form', 'hint' => 'PDF, JPG or PNG'],
+                ],
+            ],
+            'secretary-certificate' => $sections['secretary-certificate'],
+            'business-permit' => $sections['business-permit'],
+            'unsold-units' => [
+                'title' => 'Unsold Units (Inventory)',
+                'icon' => 'clipboard-list',
+                'items' => [
+                    [
+                        'key' => 'unsold_units',
+                        'label' => 'Unsold-Unit List or Confirmation',
+                        'hint' => 'Signed unsold-unit list or confirmation of no unsold units · PDF, JPG or PNG',
+                    ],
+                ],
+            ],
+        ];
+    }
+
     public const FIELDS = [
         'confirmation' => [
             'account-number' => ['MAIRDOE account number', 'required|string|max:120', 'text'],
@@ -106,6 +143,22 @@ class LtoDraftItem extends Model
             'representative' => ['Authorized Representative', 'required|string|max:255', 'text'],
             'designation' => ['Designation', 'required|string|max:255', 'text'],
             'residential-address' => ['Affiant Residential Address', 'nullable|string|max:300', 'text'],
+        ],
+        'renewal-signed-form' => [
+            'prior-accreditation-number' => ['Prior Accreditation Number', 'nullable|string|max:120', 'text'],
+            'prior-expiry-date' => ['Prior Expiry Date', 'nullable|date_format:Y-m-d', 'date'],
+            'date' => ['Date', 'required|date_format:Y-m-d', 'date'],
+            'business-name' => ['Business Name', 'required|string|max:255', 'text'],
+            'business-address' => ['Business Address', 'required|string|max:1000', 'text'],
+            'contact-number' => ['Contact Number', 'required|string|max:50', 'tel'],
+            'email' => ['Email Address', 'required|email|max:255', 'email'],
+            'representative' => ['Authorized Representative', 'required|string|max:255', 'text'],
+            'designation' => ['Designation', 'required|string|max:255', 'text'],
+            'residential-address' => ['Affiant Residential Address', 'nullable|string|max:300', 'text'],
+        ],
+        self::ACCREDITATION_KEY => [
+            'accreditation-number' => ['LTO Accreditation Number', 'required|string|max:120', 'text'],
+            'validity-date' => ['Validity Date', 'required|date_format:Y-m-d', 'date'],
         ],
     ];
 
@@ -130,7 +183,7 @@ class LtoDraftItem extends Model
     public static function capitalizeFormFields(array $fields): array
     {
         foreach ($fields as $name => $value) {
-            if (is_string($value) && $name !== 'email' && $name !== 'date') {
+            if (is_string($value) && ! in_array($name, ['email', 'date', 'prior-expiry-date'], true)) {
                 $fields[$name] = mb_strtoupper($value, 'UTF-8');
             }
         }
@@ -138,16 +191,18 @@ class LtoDraftItem extends Model
         return $fields;
     }
 
-    public function presentation(): array
+    public function presentation(?callable $urlResolver = null): array
     {
         $files = [];
         foreach ($this->files ?? [] as $index => $file) {
             $files[] = [
                 'name' => $file['name'],
-                'url' => route('sales-support.applications.file', [
-                    $this->item_key, $index, 'version' => $this->version,
-                    ...($this->reference === self::REFERENCE ? [] : ['dealer' => $this->reference]),
-                ]),
+                'url' => $urlResolver
+                    ? $urlResolver($index)
+                    : route('sales-support.applications.file', [
+                        $this->item_key, $index, 'version' => $this->version,
+                        ...($this->reference === self::REFERENCE ? [] : ['dealer' => $this->reference]),
+                    ]),
             ];
         }
 

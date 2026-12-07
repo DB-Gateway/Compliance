@@ -410,7 +410,7 @@ class GreenPrerequisiteEvaluator
                 'not_applicable_reason' => null,
                 'status' => 'expired',
                 'passes_gate' => false,
-                'blocking_reason' => 'Expired on '.$permit->expiry_date->format('M d, Y').'. Upload a renewed document.',
+                'blocking_reason' => 'Expired on '.$permit->expiry_date->format('F j, Y').'. Upload a renewed document.',
                 'permit' => $permit,
                 'decision' => $decision,
                 'requires_address_check' => $requiresAddressCheck,

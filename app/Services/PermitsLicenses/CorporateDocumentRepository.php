@@ -5,6 +5,7 @@ namespace App\Services\PermitsLicenses;
 use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
+use App\Models\Site;
 use App\Models\User;
 use App\Notifications\DndSupportingDocumentNotification;
 use Illuminate\Http\Request;
@@ -20,20 +21,20 @@ class CorporateDocumentRepository
 {
     public function __construct(private PermitsAuditLogger $audit) {}
 
-    public function upload(Company $company, UploadedFile $file, array $data, Request $request): CorporateDocument
+    public function upload(Company $company, UploadedFile $file, array $data, Request $request, ?Site $site = null): CorporateDocument
     {
-        return $this->uploadBatch($company, [['file' => $file, 'data' => $data]], $request)[0];
+        return $this->uploadBatch($company, [['file' => $file, 'data' => $data]], $request, $site)[0];
     }
 
     /**
      * @param  list<array{file: UploadedFile, data: array<string, mixed>}>  $uploads
      * @return list<CorporateDocument>
      */
-    public function uploadBatch(Company $company, array $uploads, Request $request): array
+    public function uploadBatch(Company $company, array $uploads, Request $request, ?Site $site = null): array
     {
         $writtenPaths = [];
         try {
-            return DB::transaction(function () use ($company, $uploads, $request, &$writtenPaths) {
+            return DB::transaction(function () use ($company, $uploads, $request, $site, &$writtenPaths) {
                 $company = Company::query()->lockForUpdate()->findOrFail($company->id);
                 if (! $company->is_active) {
                     throw ValidationException::withMessages(['company_id' => 'Archived companies are read-only.'])->errorBag('uploadCorporateDocument');
@@ -41,10 +42,10 @@ class CorporateDocumentRepository
 
                 $documents = [];
                 foreach ($uploads as ['file' => $file, 'data' => $data]) {
-                    $documents[] = $this->storeDocument($company, $file, $data, $request, $writtenPaths);
+                    $documents[] = $this->storeDocument($company, $file, $data, $request, $writtenPaths, $site);
                 }
 
-                $this->notifyDndOwners($company, $documents);
+                $this->notifyDndOwners($company, $documents, $site);
 
                 return $documents;
             });
@@ -57,7 +58,7 @@ class CorporateDocumentRepository
         }
     }
 
-    private function storeDocument(Company $company, UploadedFile $file, array $data, Request $request, array &$writtenPaths): CorporateDocument
+    private function storeDocument(Company $company, UploadedFile $file, array $data, Request $request, array &$writtenPaths, ?Site $site = null): CorporateDocument
     {
         $type = $data['document_type'];
         $shortName = match ($type) {
@@ -75,7 +76,13 @@ class CorporateDocumentRepository
             'image/png' => 'png',
             default => throw ValidationException::withMessages(['document_file' => 'Choose a PDF, JPEG or PNG file.'])->errorBag('uploadCorporateDocument'),
         };
-        $series = $company->corporateDocuments()->where('document_type', $type);
+        $series = $company->corporateDocuments()
+            ->where('document_type', $type)
+            ->when(
+                $site !== null,
+                fn ($query) => $query->where('site_id', $site->id),
+                fn ($query) => $query->whereNull('site_id')
+            );
         $version = (int) (clone $series)->max('version_number') + 1;
         $previous = (clone $series)->where('is_current', true)->get();
         CorporateDocument::whereKey($previous->modelKeys())->update([
@@ -94,7 +101,11 @@ class CorporateDocumentRepository
         if ($hash === false) {
             throw new RuntimeException('Unable to verify company document.');
         }
+        $currentKey = $site !== null
+            ? $company->id.':site:'.$site->id.':'.$type
+            : $company->id.':'.$type;
         $document = $company->corporateDocuments()->create([
+            'site_id' => $site?->id,
             'document_type' => $type,
             'version_number' => $version,
             'document_label' => $data['document_label'] ?? CorporateDocument::TYPES[$type],
@@ -109,19 +120,19 @@ class CorporateDocumentRepository
             'file_size' => $file->getSize(),
             'file_sha256' => $hash,
             'is_current' => true,
-            'current_key' => $company->id.':'.$type,
+            'current_key' => $currentKey,
             'uploaded_by' => $request->user()?->id,
         ]);
         CorporateDocument::whereKey($previous->modelKeys())->update(['superseded_by_id' => $document->id]);
         $this->audit->log($request, $document, 'corporate_document_uploaded', "Filed {$name} for {$company->legal_name}.",
             $previous->first()?->only(['id', 'version_number', 'file_sha256']),
-            $document->only(['company_id', 'document_type', 'version_number', 'stored_file_name', 'original_file_name', 'file_sha256']));
+            $document->only(['company_id', 'site_id', 'document_type', 'version_number', 'stored_file_name', 'original_file_name', 'file_sha256']));
 
         return $document;
     }
 
     /** @param list<CorporateDocument> $documents */
-    private function notifyDndOwners(Company $company, array $documents): void
+    private function notifyDndOwners(Company $company, array $documents, ?Site $site = null): void
     {
         if (! config('compliance.features.dnd_document_notifications', true)
             || ! config('compliance.features.permits_licenses', true)) {
@@ -135,7 +146,11 @@ class CorporateDocumentRepository
         }
 
         $applications = DealerApplication::query()
-            ->whereHas('site', fn ($query) => $query->where('company_id', $company->id))
+            ->when(
+                $site !== null,
+                fn ($query) => $query->where('site_id', $site->id),
+                fn ($query) => $query->whereHas('site', fn ($q) => $q->where('company_id', $company->id))
+            )
             ->withWhereHas('creator', fn ($query) => $query
                 ->where('system_role', User::ROLE_DND)
                 ->where('account_status', User::STATUS_ACTIVE))

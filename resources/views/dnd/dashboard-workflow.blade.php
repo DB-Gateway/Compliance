@@ -21,6 +21,13 @@
         'business' => 'Lacking documents for business permit', 'lease' => 'Lacking lease documents', 'project' => 'Lacking project documents',
         'expiring' => 'Expiring documents', 'expired' => 'Expired documents'];
     if (! $isBirDashboard) {
+        $dealerDevelopmentUrl = fn (?string $status = null) => route('dnd.dealer-development.index', array_filter([
+            'status' => $status, 'search' => $search, 'region' => $region,
+        ], fn ($value) => $value !== '' && $value !== null));
+        $dealerSubstats = [
+            ['label' => 'Pending', 'count' => $counts['in_progress'], 'href' => $dealerDevelopmentUrl('incomplete'), 'state' => 'pending'],
+            ['label' => 'Completed', 'count' => $counts['completed'], 'href' => $dealerDevelopmentUrl('completed'), 'state' => 'completed'],
+        ];
         $documentRequestUrl = fn (string $type) => route('dnd.dealer-development.index', array_filter([
             'document_request' => $type, 'search' => $search, 'region' => $region,
         ], fn ($value) => $value !== ''));
@@ -39,10 +46,11 @@
         <x-ui.dashboard-card title="All Activity" icon="inbox" tone="all" :value="$counts['all']" :href="$cardUrl('all')"
             :active="! $isBirDashboard && $filter === 'all'" />
         <x-ui.dashboard-card title="Dealer Development" icon="building-2" tone="review"
-            :href="$cardUrl('applications')" :active="$filter === 'applications'"
+            :href="$isBirDashboard ? $cardUrl('applications') : $dealerDevelopmentUrl()"
+            :active="$isBirDashboard && $filter === 'applications'"
             :substats="$isBirDashboard
                 ? $substats(['incomplete' => 'Incomplete', 'completed' => 'Completed'], ['incomplete' => 'pending', 'completed' => 'completed'])
-                : $substats($dealerFilters, ['in_progress' => 'pending', 'completed' => 'completed'])" />
+                : $dealerSubstats" />
         @if ($isBirDashboard)
             <x-ui.dashboard-card title="Lacking Documents" icon="clipboard-list" tone="neutral"
                 :substats="$substats(['business' => 'For Business Permit', 'lease' => 'Lease Details', 'project' => 'Project Plan'])"
@@ -55,7 +63,10 @@
             </x-ui.dashboard-card-stack>
         @else
             <x-ui.dashboard-card title="Needs Attention" icon="clock" tone="warning"
-                :substats="$substats($attentionFilters, ['lease_end' => 'in_progress', 'project_end' => 'in_progress'])"
+                :substats="[
+                    ['label' => 'Lease End Date', 'count' => $counts['lease_end'], 'href' => $leaseEndUrl ?? $cardUrl('lease_end'), 'active' => $filter === 'lease_end', 'state' => 'in_progress'],
+                    ['label' => 'Project End Date', 'count' => $counts['project_end'], 'href' => $cardUrl('project_end'), 'active' => $filter === 'project_end', 'state' => 'in_progress'],
+                ]"
                 :href="$cardUrl('attention')" :active="$filter === 'attention'" />
             <x-ui.dashboard-card :title="DndDashboard::DOCUMENT_REQUEST_TITLE" icon="clipboard-list" tone="neutral"
                 :substats="$documentSubstats" :href="$documentRequestUrl('all')" />
@@ -99,7 +110,7 @@
             <tr><th scope="col">Activity</th><th scope="col">Type</th><th scope="col" class="branch-progress-column">Activity Progress</th></tr>
         </x-slot:head>
         @foreach ($rows as $row)
-            @php($deadline = $isAttention ? ($row['project_deadline'] ?? $row['validity']) : null)
+            @php($deadline = $isAttention ? ($row['project_deadline'] ?? null) : null)
             <tr class="cursor-pointer" data-row-href="{{ $row['url'] }}">
                 <td data-label="Activity"><div>
                     <a class="ui-table-ref" href="{{ $row['url'] }}">{{ $row['reference'] }}</a>
@@ -111,7 +122,7 @@
                     <x-ui.branch-progress :progress="$row['progress']" label="Activity progress" :pending-is-current="$row['type'] === 'Dealer Application'" />
                     @if ($deadline)
                         <p class="branch-meta mt-2">
-                            {{ $row['type'] === 'Renewal' ? 'Lease End Date' : 'Project Target Date' }} ·
+                            Project Target Date ·
                             <time datetime="{{ $deadline['date']->toDateString() }}">{{ $deadline['date']->format('M j, Y') }}</time> ·
                             {{ $deadline['status'] }}
                         </p>
@@ -130,15 +141,10 @@
                             @endforeach
                         </ul>
                     @endif
-                    @if ($row['validity'] || !empty($row['missing_files']))
+                    @if (! empty($row['missing_files']))
                         <details class="mt-2 text-xs">
-                            <summary class="cursor-pointer">{{ $row['validity'] ? 'Renewal details' : 'Missing documents' }}</summary>
-                            @if ($row['validity'])
-                                @unless ($deadline)<p>{{ $row['validity']['status'] }} · {{ $row['validity']['date']->format('M j, Y') }}</p>@endunless
-                                @foreach ($row['prerequisites'] as $label => $done)<p>{{ $label }} · {{ $done ? 'Recorded' : 'Pending' }}</p>@endforeach
-                            @else
-                                {{ implode(', ', $row['missing_files']) }}
-                            @endif
+                            <summary class="cursor-pointer">Missing documents</summary>
+                            {{ implode(', ', $row['missing_files']) }}
                         </details>
                     @endif
                 </td>

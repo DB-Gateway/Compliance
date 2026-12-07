@@ -106,7 +106,7 @@ Turnover follows the actual project end date and requires all punch-list items r
 
 #### Billing
 
-DND records each contractor Statement of Account (SOA), its date, newly billed amount and document. Progress billing can occur during construction. For a cumulative statement enter only the increment. Track paid and outstanding amounts per SOA and across the project. An SOA can receive instalments. Record payment evidence. One voucher can cover several SOAs of the same contractor on the same project, allocating the payment across them and counting the payment once. After certificate acceptance, the final statement may have zero newly billed. Outstanding amounts remain on their original SOAs.
+DND records each contractor Statement of Account (SOA) with its date, newly billed amount, amount paid and payment voucher when available. Progress billing can occur during construction. For a cumulative statement enter only the increment. Track paid and outstanding amounts per SOA and across the project. An SOA can receive instalments. Record payment evidence. One voucher can cover several SOAs of the same contractor on the same project, allocating the payment across them and counting the payment once. After certificate acceptance, the final statement may have zero newly billed. Outstanding amounts remain on their original SOAs.
 
 ## Review (site overview)
 

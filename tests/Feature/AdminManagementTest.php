@@ -7,6 +7,8 @@ use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Brand;
 use App\Models\Company;
+use App\Models\DealerApplication;
+use App\Models\LtoDraftItem;
 use App\Models\SitePermit;
 use App\Models\User;
 use App\Services\DatabaseResetService;
@@ -169,6 +171,23 @@ class AdminManagementTest extends TestCase
         $this->actingAs($dnd)->postJson(route('dnd.dealer-development.store'), [
             'submit_action' => 'progress', 'dealer_name' => 'Test dealer', 'company_id' => (string) $company->id,
         ])->assertOk();
+        $owner = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
+        $linkedPath = "sales-support/lto/{$owner->id}/linked.pdf";
+        $sharedLtoPath = "sales-support/lto/{$owner->id}/shared.pdf";
+        $standalonePath = "sales-support/lto/{$owner->id}/standalone.pdf";
+        foreach ([$linkedPath, $sharedLtoPath, $standalonePath] as $draftPath) {
+            Storage::disk('local')->put($draftPath, 'LTO attachment');
+        }
+        $linked = LtoDraftItem::create([
+            'user_id' => $owner->id, 'reference' => DealerApplication::sole()->reference_code,
+            'item_key' => 'showroom', 'version' => 1, 'fields' => [],
+            'files' => [['path' => $linkedPath], ['path' => $sharedLtoPath]],
+        ]);
+        $standalone = LtoDraftItem::create([
+            'user_id' => $owner->id, 'reference' => LtoDraftItem::REFERENCE,
+            'item_key' => 'showroom', 'version' => 1, 'fields' => [],
+            'files' => [['path' => $standalonePath], ['path' => $sharedLtoPath]],
+        ]);
         Storage::disk('local')->put('dnd-sites/1/proposal.pdf', 'proposal');
         $permitPath = 'compliance-evidence/site-permits/test/permit.pdf';
         $sharedPath = 'compliance-evidence/samples/shared.pdf';
@@ -225,6 +244,10 @@ class AdminManagementTest extends TestCase
         $clearedLegacyFiles = in_array('legacy_files', $categories, true);
         $this->assertDatabaseCount('sites', $clearedSites ? 0 : 1);
         $this->assertDatabaseCount('dealer_applications', $clearedSites ? 0 : 1);
+        $this->assertSame(! $clearedSites, LtoDraftItem::whereKey($linked->id)->exists());
+        $this->assertSame(! $clearedSites, Storage::disk('local')->fileExists($linkedPath));
+        $this->assertDatabaseHas('lto_draft_items', ['id' => $standalone->id]);
+        Storage::disk('local')->assertExists([$standalonePath, $sharedLtoPath]);
         $this->assertDatabaseCount('site_permits', $clearedSites ? 0 : 2);
         $this->assertDatabaseCount('corporate_documents', $clearedDocuments ? 0 : 2);
         $this->assertDatabaseCount('notifications', $clearedNotifications ? 0 : $notificationCount);
@@ -241,6 +264,43 @@ class AdminManagementTest extends TestCase
         foreach ($folders as $companyFolder) {
             $this->assertSame(array_keys(CompanyDocumentDirectory::CATEGORIES), array_column($companyFolder['categories'], 'key'));
         }
+    }
+
+    public function test_site_reset_rolls_back_without_leaving_a_manifest_when_auditing_fails(): void
+    {
+        $local = Storage::fake('local');
+        Storage::fake('public');
+        $admin = User::factory()->admin()->create();
+        $company = Company::create(['legal_name' => 'Reset rollback dealer', 'legal_address' => 'Manila']);
+        $this->actingAs(User::factory()->dnd()->create())->postJson(route('dnd.dealer-development.store'), [
+            'submit_action' => 'progress', 'dealer_name' => 'Rollback Site', 'company_id' => (string) $company->id,
+        ])->assertOk();
+        $dealer = DealerApplication::sole();
+        $owner = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
+        $path = "sales-support/lto/{$owner->id}/retained.pdf";
+        $local->put($path, 'LTO attachment');
+        $draft = LtoDraftItem::create([
+            'user_id' => $owner->id, 'reference' => $dealer->reference_code,
+            'item_key' => 'invoice', 'version' => 1, 'fields' => [], 'files' => [['path' => $path]],
+        ]);
+        $local->put("dnd-sites/{$dealer->site_id}/proposal.pdf", 'site evidence');
+        AuditLog::creating(function (AuditLog $log): void {
+            if ($log->action === 'database_reset') {
+                throw new \RuntimeException('Simulated reset audit failure.');
+            }
+        });
+
+        $this->actingAs($admin)->post(route('admin.database.verify'), ['password' => 'password', 'categories' => ['sites']])
+            ->assertSessionHas('reset_confirmation');
+        $this->post(route('admin.database.reset'), ['confirmation' => session('verified_reset.token')])
+            ->assertSessionHas('database_reset_error');
+
+        $this->assertDatabaseHas('sites', ['id' => $dealer->site_id]);
+        $this->assertDatabaseHas('dealer_applications', ['id' => $dealer->id]);
+        $this->assertDatabaseHas('lto_draft_items', ['id' => $draft->id]);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'database_reset']);
+        $local->assertExists([$path, "dnd-sites/{$dealer->site_id}/proposal.pdf"]);
+        $this->assertSame([], array_values(array_filter($local->files('database-reset'), fn (string $file) => str_ends_with($file, '.json'))));
     }
 
     public function test_reset_retries_pending_file_cleanup_without_replacing_audit_history(): void
@@ -269,6 +329,38 @@ class AdminManagementTest extends TestCase
         $this->assertDatabaseCount('audit_logs', 1);
         Storage::disk('local')->assertMissing([$path, $manifest]);
         Storage::disk('local')->assertExists($evidence);
+    }
+
+    public function test_site_reset_cleanup_retry_preserves_attachments_still_used_by_standalone_drafts(): void
+    {
+        $local = Storage::fake('local');
+        $admin = User::factory()->admin()->create();
+        $owner = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
+        $resetId = (string) Str::uuid();
+        $manifest = "database-reset/{$resetId}.json";
+        $linkedPath = "sales-support/lto/{$owner->id}/linked.pdf";
+        $sharedPath = "sales-support/lto/{$owner->id}/shared.pdf";
+
+        AuditLog::create([
+            'user_id' => $admin->id,
+            'action' => 'database_reset',
+            'module' => 'System',
+            'description' => 'Site cleanup pending.',
+            'new_values' => ['reset_id' => $resetId, 'scope' => 'operational', 'categories' => ['sites']],
+        ]);
+        $draft = LtoDraftItem::create([
+            'user_id' => $owner->id, 'reference' => LtoDraftItem::REFERENCE,
+            'item_key' => 'invoice', 'version' => 1, 'fields' => [], 'files' => [['path' => $sharedPath]],
+        ]);
+        $local->put($linkedPath, 'removed draft attachment');
+        $local->put($sharedPath, 'retained attachment');
+        $local->put($manifest, json_encode(['public' => [], 'local' => [$linkedPath, $sharedPath]], JSON_THROW_ON_ERROR));
+
+        $this->assertTrue(app(DatabaseResetService::class)->retryCleanup($resetId));
+
+        $this->assertDatabaseHas('lto_draft_items', ['id' => $draft->id]);
+        $local->assertMissing([$linkedPath, $manifest]);
+        $local->assertExists($sharedPath);
     }
 
     public function test_audit_display_agrees_with_the_operational_month_boundary(): void

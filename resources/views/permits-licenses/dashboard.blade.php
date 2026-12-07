@@ -1,3 +1,14 @@
+@use('App\Services\PermitsLicenses\PermitDocumentRequests')
+
+@php
+    $documentRequestUrl = fn (string $type) => route('permits-licenses.dealer-compliance.index', ['document_request' => $type]);
+    $documentSubstats = collect(PermitDocumentRequests::TYPES)->map(fn (string $label, string $type) => [
+        'label' => $label,
+        'count' => $documentRequestCounts[$type],
+        'href' => $documentRequestUrl($type),
+    ])->values()->all();
+@endphp
+
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header>
         <h1 class="gateway-topbar-title">Permits &amp; Licenses Dashboard</h1>
@@ -13,10 +24,10 @@
             <x-ui.alert variant="success" :dismissible="true">{{ session('success') }}</x-ui.alert>
         @endif
 
-        <x-ui.dashboard-cards :columns="3" aria-label="Permits and Licenses summary">
+        <x-ui.dashboard-cards :columns="4" aria-label="Permits and Licenses summary">
             <x-ui.dashboard-card title="All Activity" icon="clipboard-list" tone="all"
                 :value="$activity['total']" :href="route('permits-licenses.dashboard').'#recent-activity'" />
-            <x-ui.dashboard-card title="Permits" icon="clipboard-check" tone="review" hint="DND documents needed"
+            <x-ui.dashboard-card title="Permits" icon="clipboard-check" tone="review"
                 :href="route('permits-licenses.dealer-compliance.index')"
                 :pending="['label' => 'Incomplete', 'count' => $metrics['incomplete_packages']]"
                 :completed="['label' => 'Completed', 'count' => $metrics['completed_packages']]" />
@@ -26,6 +37,8 @@
                     ['label' => 'Expiring permits', 'count' => $metrics['expiring_total'] - $metrics['expired_total'], 'href' => route('permits-licenses.renewals.index', ['window' => 'expiring'])],
                     ['label' => 'Due permits', 'count' => $metrics['expired_total'], 'href' => route('permits-licenses.renewals.index', ['window' => 'expired'])],
                 ]" />
+            <x-ui.dashboard-card title="Document Request" icon="clipboard-list" tone="neutral"
+                :substats="$documentSubstats" :href="$documentRequestUrl('all')" />
         </x-ui.dashboard-cards>
 
         @include('permits-licenses.dashboard-activity')

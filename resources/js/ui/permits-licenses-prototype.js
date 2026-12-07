@@ -90,7 +90,7 @@ function formatDisplayDate(dateStr) {
     const dt = parseIsoDate(dateStr);
     if (!dt) return 'Not recorded';
     return dt.toLocaleDateString('en-US', {
-        month: 'short',
+        month: 'long',
         day: '2-digit',
         year: 'numeric',
         timeZone: 'UTC',
@@ -2565,7 +2565,7 @@ export function registerPermitsLicensesPrototype(Alpine) {
 
         displayTime(value) {
             return new Date(value).toLocaleString('en-US', {
-                timeZone: this.state.meta.timezone, month: 'short', day: 'numeric', year: 'numeric',
+                timeZone: this.state.meta.timezone, month: 'long', day: 'numeric', year: 'numeric',
                 hour: 'numeric', minute: '2-digit',
             });
         },

@@ -48,7 +48,9 @@
 
             @forelse ($rows as $row)
                 <tr>
-                    <td data-label="Site Reference" class="dd-ref-col">{{ $row['reference_code'] }}</td>
+                    <td data-label="Site Reference" class="dd-ref-col">
+                        <a class="dd-ref-link" href="{{ route('sales-support.renewals.show', $row['id']) }}">{{ $row['reference_code'] }}</a>
+                    </td>
                     <td data-label="Dealership &amp; Company">
                         <div class="dd-dealer-cell">
                             <span class="dd-dealer-name">{{ $row['operating_name'] }}</span>

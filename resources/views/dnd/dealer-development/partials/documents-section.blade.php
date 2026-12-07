@@ -42,7 +42,7 @@
                             id="bp_status"
                             required
                             :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                            aria-describedby="bp-status-help"
+                            x-bind:aria-describedby="{{ $readOnlyDnd ? 'null' : 'businessPlanStatusError ? \'bp-status-error\' : null' }}"
                             x-bind:aria-invalid="businessPlanStatusError ? 'true' : null"
                             x-model="documents.business_plan.status"
                             x-on:change="businessPlanStatusError = ''; updateStatusDate('business_plan', $event.target.value)"
@@ -53,8 +53,7 @@
                             <option value="approved">Approved</option>
                         </x-ui.select>
                         @unless ($readOnlyDnd)
-                            <p id="bp-status-help" class="ui-field-hint" :class="{ 'ui-field-error': businessPlanStatusError }" aria-live="polite"
-                               x-text="businessPlanStatusError || 'Uploading the final Business Plan sets the status to Approved.'"></p>
+                            <p id="bp-status-error" class="ui-field-error" role="alert" x-show="businessPlanStatusError" x-text="businessPlanStatusError" x-cloak></p>
                         @endunless
                     </div>
 
@@ -151,16 +150,13 @@
                             :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                             x-model="documents.secretary_certificate.notarization_status"
                             x-bind:aria-invalid="secretaryCertificateError ? 'true' : null"
-                            x-bind:aria-describedby="{{ $readOnlyDnd ? 'null' : 'secretaryCertificateError ? \'sc-status-error\' : (!hasSecretaryCertFile ? \'sc-status-help\' : null)' }}"
+                            x-bind:aria-describedby="{{ $readOnlyDnd ? 'null' : 'secretaryCertificateError ? \'sc-status-error\' : null' }}"
                             x-on:change="secretaryCertificateError = ''; updateStatusDate('secretary_certificate', $event.target.value)"
                         >
                             <option value="pending_notarization" selected>Pending</option>
                             <option value="notarized">Signed and Notarized</option>
                         </x-ui.select>
                         @unless ($readOnlyDnd)
-                            <p id="sc-status-help" class="ui-field-hint" x-show="!hasSecretaryCertFile && !secretaryCertificateError" x-cloak>
-                                Signed and Notarized requires a certificate before saving.
-                            </p>
                             <p id="sc-status-error" class="ui-field-error" role="alert" x-show="secretaryCertificateError" x-text="secretaryCertificateError" x-cloak></p>
                         @endunless
                     </div>

@@ -317,11 +317,24 @@
                                         </x-ui.file-dropzone>
                                     </td>
                                     <td data-label="Bid Comparison">
-                                        <input type="number" min="0" step="0.01" class="ui-input" :id="'pp_bid_' + index"
-                                            placeholder="e.g., 12312.00"
-                                            :aria-label="'Bid comparison for contractor ' + (index + 1)" :value="contractor.bid_comparison"
-                                            @input="contractor.bid_comparison = $event.target.value; onProjectPlanFieldChange('contractors', contractor.bid_comparison)"
-                                            @disabled($readOnlyDnd) x-bind:disabled="sectionLocked">
+                                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                                            replaceable
+                                            inline-icon-actions
+                                            class="dd-bid-upload"
+                                            id="pp_contractor_comparison_"
+                                            indexed
+                                            title="Bid Comparison"
+                                            model="contractor.bid_comparison_file"
+                                            accept=".pdf,.xls,.xlsx,.doc,.docx"
+                                            formats="PDF, Excel or Word"
+                                            :compact="true"
+                                            :full="false"
+                                            :readonly="$readOnlyDnd"
+                                            on-change="onContractorFileSelected(index, 'bid_comparison_file', $event)"
+                                            on-remove="clearContractorFile(index, 'bid_comparison_file', 'pp_contractor_comparison_' + index)"
+                                        >
+                                            <x-slot:icon><x-icons.upload width="20" height="20" /></x-slot:icon>
+                                        </x-ui.file-dropzone>
                                     </td>
                                     <td data-label="Awarded">
                                         <input type="checkbox" :checked="contractor.awarded === 'yes'"

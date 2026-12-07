@@ -8,6 +8,7 @@ use App\Http\Controllers\Bir\SupportingDocumentsController as BirSupportingDocum
 use App\Http\Controllers\ComplianceShellController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Dnd\DealerDevelopmentController;
+use App\Http\Controllers\Inventory\InventoryWorkspaceController;
 use App\Http\Controllers\NotificationsController;
 use App\Http\Controllers\PermitsLicenses\BusinessPermitController;
 use App\Http\Controllers\PermitsLicenses\CorporateDocumentController;
@@ -279,6 +280,22 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('renewals.index');
             Route::post('/lto-renewal', [LtoWorkspaceController::class, 'storeAccreditation'])
                 ->name('renewals.store');
+            Route::get('/lto-renewal/{accreditation}', [LtoWorkspaceController::class, 'showRenewal'])
+                ->whereNumber('accreditation')->name('renewals.show');
+            Route::post('/lto-renewal/{accreditation}/items/{item}', [LtoWorkspaceController::class, 'saveRenewalItem'])
+                ->whereNumber('accreditation')->name('renewals.save');
+            Route::get('/lto-renewal/{accreditation}/items/{item}/files/{index}', [LtoWorkspaceController::class, 'renewalFile'])
+                ->whereNumber('accreditation')->whereNumber('index')->name('renewals.file');
+            Route::get('/business-permits/{site}/{fileType}', [LtoWorkspaceController::class, 'businessPermitFile'])
+                ->whereNumber('site')->whereIn('fileType', ['ctc', 'receipt'])->name('business-permits.file');
+        });
+
+    Route::middleware(['feature:inventory', 'role:inventory'])
+        ->prefix('inventory')
+        ->name('inventory.')
+        ->group(function () {
+            Route::get('/renewal-tasks', [InventoryWorkspaceController::class, 'tasks'])
+                ->name('tasks.index');
         });
 
     /*

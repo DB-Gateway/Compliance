@@ -1,10 +1,10 @@
-<div class="pl-permit-actions-row mt-4" data-dd-section-actions="{{ $section }}">
+<div class="pl-permit-actions-row mt-4" data-dd-section-actions="{{ $section }}" x-show="!isCompletedEntry">
     <div class="pl-permit-actions-end">
-        <x-ui.button type="button" size="sm" variant="secondary" x-cloak
+        <x-ui.button type="button" size="md" variant="secondary" x-cloak
             x-show="editingSection !== '{{ $section }}' && isSectionLocked('{{ $section }}')"
             x-bind:disabled="isSubmitting && !autosaveRequest"
             @click="requestSectionEdit('{{ $section }}')">
-            <x-icons.pencil width="13" height="13" /> Edit
+            <x-icons.pencil width="15" height="15" /> Edit
         </x-ui.button>
         <x-ui.button type="button" size="sm" variant="secondary" x-cloak
             x-show="editingSection === '{{ $section }}' && editSnapshot && dealerApplicationId"

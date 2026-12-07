@@ -44,4 +44,6 @@ return [
 
     'sales_support_bootstrap_password' => env('CMS_SALES_SUPPORT_BOOTSTRAP_PASSWORD'),
 
+    'inventory_bootstrap_password' => env('CMS_INVENTORY_BOOTSTRAP_PASSWORD'),
+
 ];

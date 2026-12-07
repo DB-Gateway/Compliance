@@ -139,7 +139,8 @@ class SupportingDocumentsController extends Controller
     public function show(DealerApplication $dealerApplication): View
     {
         $dealerApplication->load([
-            'site.company.currentCorporateDocuments.uploader:id,name',
+            'site.company',
+            'site.currentCorporateDocuments.uploader:id,name',
             'site.lease',
             'site.projectPlan.contractors',
             'site.files',
@@ -172,8 +173,9 @@ class SupportingDocumentsController extends Controller
             && trim((string) ($state['remarks'] ?? '')) !== '';
 
         $docs = $state['documents'] ?? DealerDevelopmentController::defaultDocumentsState();
-        $companyDocs = $this->persistence->corporateDocumentsByCompany();
-        $documentsComplete = $this->persistence->isDocumentsSectionComplete($docs, $companyDocs[$state['company_id']] ?? []);
+        $siteDocs = $this->persistence->corporateDocumentsBySite($dealerApplication->site_id)[$dealerApplication->site_id] ?? [];
+        $companyDocs = $state['company_id'] !== '' ? [$state['company_id'] => $siteDocs] : [];
+        $documentsComplete = $this->persistence->isDocumentsSectionComplete($docs, $siteDocs);
 
         $lease = $state['lease'] ?? DealerDevelopmentController::defaultLeaseState();
         $leaseComplete = filled($lease['lease_contract_file'] ?? '')
@@ -281,7 +283,8 @@ class SupportingDocumentsController extends Controller
             $company,
             $file,
             ['document_type' => CorporateDocument::TYPE_FINANCIAL_STATEMENT],
-            $request
+            $request,
+            $dealerApplication->site
         );
 
         return redirect()
@@ -297,9 +300,7 @@ class SupportingDocumentsController extends Controller
      */
     private function buildSupportingCorporateDocs(Site $site, string $timezone): array
     {
-        $currentByType = $site->company
-            ? $site->company->currentCorporateDocuments->keyBy('document_type')
-            : collect();
+        $currentByType = $site->currentCorporateDocuments->keyBy('document_type');
 
         $rows = [];
         foreach (CorporateDocument::BIR_TYPES as $key => $label) {

@@ -17,7 +17,7 @@
         <table class="dd-escalation-table dd-bidding-table dd-soa-table" aria-labelledby="pp-soas-heading">
             <thead>
                 <tr>
-                    @foreach (['SOA', 'Date', 'Amount', 'Paid', 'Outstanding', 'Statement', 'Check Voucher / Payment'] as $label)
+                    @foreach (['SOA', 'Date', 'Amount', 'Paid', 'Outstanding', 'Check Voucher / Payment'] as $label)
                         <th scope="col">{{ $label }}</th>
                     @endforeach
                 </tr>
@@ -42,17 +42,15 @@
                                 @endif
                             </td>
                         @endforeach
-                        <td data-label="Outstanding" class="whitespace-nowrap tabular-nums">
-                            <span x-text="formatPhpCurrency(soaOutstanding(row))"></span>
+                        <td data-label="Outstanding">
+                            <span class="ui-input" x-text="formatPhpCurrency(soaOutstanding(row))"></span>
                         </td>
-                        @foreach (['statement' => 'Statement', 'voucher' => 'Check Voucher / Payment'] as $slot => $label)
-                            <td data-label="{{ $label }}">
-                                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'" indexed replaceable inline-icon-actions class="dd-bid-upload"
-                                    id="pp_soa_{{ $slot }}_" :title="$label" model="row.{{ $slot }}"
-                                    accept=".pdf,.png,.jpg,.jpeg" formats="PDF, PNG or JPEG"
-                                    :compact="true" :full="false" :readonly="$readOnlyDnd" />
-                            </td>
-                        @endforeach
+                        <td data-label="Check Voucher / Payment">
+                            <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'" indexed replaceable inline-icon-actions class="dd-bid-upload"
+                                id="pp_soa_voucher_" title="Check Voucher / Payment" model="row.voucher"
+                                accept=".pdf,.png,.jpg,.jpeg" formats="PDF, PNG or JPEG"
+                                :compact="true" :full="false" :readonly="$readOnlyDnd" />
+                        </td>
                     </tr>
                 </template>
             </tbody>
@@ -63,11 +61,11 @@
                         <span>Total paid</span>
                         <strong x-text="formatPhpCurrency(soaTotals.paid)"></strong>
                     </td>
-                    <td class="dd-soa-total-outstanding">
+                    <td>
                         <span>Total outstanding</span>
                         <strong x-text="formatPhpCurrency(soaTotals.outstanding)"></strong>
                     </td>
-                    <td colspan="2"></td>
+                    <td></td>
                 </tr>
             </tfoot>
         </table>

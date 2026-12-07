@@ -252,7 +252,7 @@ class DocumentRenewalService
             'current_file' => [
                 'exists' => filled($filePath) && filled($fileName),
                 'name' => $fileName,
-                'uploaded_label' => $uploadedAt ? $uploadedAt->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->format('M j, Y') : null,
+                'uploaded_label' => $uploadedAt ? $uploadedAt->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->format('F j, Y') : null,
                 'size_label' => $this->formatBytes($fileSize),
                 'extension_badge' => strtoupper(pathinfo((string) $fileName, PATHINFO_EXTENSION) ?: 'PDF'),
                 'is_pdf' => str_ends_with(strtolower((string) $fileName), '.pdf') || $mimeType === 'application/pdf',
@@ -435,7 +435,7 @@ class DocumentRenewalService
 
         if ($item['passes_gate']) {
             $note = $permit?->expiry_date
-                ? 'Valid until '.$permit->expiry_date->format('M j, Y')
+                ? 'Valid until '.$permit->expiry_date->format('F j, Y')
                 : 'On file and ready';
 
             return [
@@ -499,7 +499,7 @@ class DocumentRenewalService
 
         if ($permit !== null && ! $permit->isExpired($today)) {
             $note = $permit->expiry_date
-                ? 'Valid until '.$permit->expiry_date->format('M j, Y')
+                ? 'Valid until '.$permit->expiry_date->format('F j, Y')
                 : 'On file and ready';
 
             return [
@@ -575,7 +575,7 @@ class DocumentRenewalService
         $reminderThreshold = $today->addMonthsNoOverflow($this->reminderMonths($documentType));
         if ($expiryDate !== null && $expiryDate->lte($reminderThreshold)) {
             $daysLeft = (int) $today->diffInDays($expiryDate);
-            $dateText = $expiryDate->format('M j, Y');
+            $dateText = $expiryDate->format('F j, Y');
             $lead = $daysLeft === 0
                 ? "Expires today ({$dateText})."
                 : ($daysLeft === 1 ? "Expires tomorrow ({$dateText})." : "Expires in {$daysLeft} days ({$dateText}).");
@@ -593,7 +593,7 @@ class DocumentRenewalService
         }
 
         $validText = $expiryDate
-            ? 'This document is up to date until '.$expiryDate->format('M j, Y').'.'
+            ? 'This document is up to date until '.$expiryDate->format('F j, Y').'.'
             : 'This document is on file and up to date.';
 
         return [
@@ -653,7 +653,7 @@ class DocumentRenewalService
             'document_type' => $documentType,
             'document_label' => $this->documentLabel($documentType),
             'permit_number' => $permitNumber ?: 'Not recorded',
-            'expiry_date' => $expiry?->format('M j, Y') ?? 'No expiry',
+            'expiry_date' => $expiry?->format('F j, Y') ?? 'No expiry',
             'renewal_timing' => $timing,
             'expiry_sort' => $expiry?->toDateString() ?? '9999-12-31',
             'file_name' => $fileName,

@@ -12,8 +12,11 @@ use App\Http\Requests\PermitsLicenses\RecordPermitReceiptRequest;
 use App\Http\Requests\PermitsLicenses\StartBusinessPermitRequest;
 use App\Models\BusinessPermitApplication;
 use App\Models\BusinessPermitSubmission;
+use App\Models\LtoAccreditation;
 use App\Models\Site;
 use App\Models\SitePermit;
+use App\Models\User;
+use App\Notifications\SalesSupportBusinessPermitNotification;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use App\Services\PermitsLicenses\PermitAddressComparator;
 use App\Services\PermitsLicenses\PermitComplianceStorage;
@@ -22,6 +25,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -401,6 +405,15 @@ class BusinessPermitController extends Controller
             throw $error;
         }
 
+        $notifiedDocuments = [];
+        if ($request->hasFile('ctc_file') && $application->hasCtc()) {
+            $notifiedDocuments[] = 'ctc';
+        }
+        if ($request->hasFile('receipt_file') && $application->hasReceipt()) {
+            $notifiedDocuments[] = 'receipt';
+        }
+        $this->notifySalesSupport($site, $notifiedDocuments);
+
         return redirect($destination)->with('success', $application->isIssued() ? "Business Permit {$application->issued_permit_number} recorded." : 'Business Permit progress saved.');
     }
 
@@ -501,6 +514,10 @@ class BusinessPermitController extends Controller
             );
         });
 
+        if ($application->hasReceipt()) {
+            $this->notifySalesSupport($site, ['receipt']);
+        }
+
         return redirect()
             ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
             ->with('success', "Official receipt {$application->receipt_number} recorded.");
@@ -558,6 +575,10 @@ class BusinessPermitController extends Controller
             );
         });
 
+        if ($storedFile !== null && $application->hasCtc()) {
+            $this->notifySalesSupport($site, ['ctc']);
+        }
+
         return redirect()
             ->route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'business-permits'])
             ->with('success', 'Certified True Copy (CTC) status updated.');
@@ -589,5 +610,36 @@ class BusinessPermitController extends Controller
         return $request->boolean('preview')
             ? $storage->inline((string) $path, (string) $name)
             : $storage->download((string) $path, (string) $name);
+    }
+
+    /** @param list<'ctc'|'receipt'> $documentTypes */
+    private function notifySalesSupport(Site $site, array $documentTypes): void
+    {
+        if ($documentTypes === [] || ! config('compliance.features.sales_support')) {
+            return;
+        }
+
+        $recipients = User::query()
+            ->where('system_role', User::ROLE_SALES_SUPPORT)
+            ->where('account_status', User::STATUS_ACTIVE)
+            ->get();
+
+        if ($recipients->isEmpty()) {
+            return;
+        }
+
+        $accreditation = LtoAccreditation::dueForRenewal(today(config('compliance.sla.timezone')))
+            ->where('site_id', $site->id)
+            ->first();
+
+        if ($accreditation) {
+            $actionUrl = route('sales-support.renewals.show', $accreditation).'#section-business-permit';
+        } elseif ($site->dealerApplication?->hasApprovedBusinessPlan()) {
+            $actionUrl = route('sales-support.applications.create', ['dealer' => $site->dealerApplication->reference_code]).'#section-business-permit';
+        } else {
+            $actionUrl = route('sales-support.applications.index');
+        }
+
+        Notification::send($recipients, new SalesSupportBusinessPermitNotification($site, $documentTypes, $actionUrl));
     }
 }

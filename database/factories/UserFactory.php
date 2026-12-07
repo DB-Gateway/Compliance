@@ -66,6 +66,14 @@ class UserFactory extends Factory
         ]);
     }
 
+    public function inventory(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'system_role' => User::ROLE_INVENTORY,
+            'department' => User::defaultDepartmentForRole(User::ROLE_INVENTORY),
+        ]);
+    }
+
     public function mustChangePassword(): static
     {
         return $this->state(fn (array $attributes) => [

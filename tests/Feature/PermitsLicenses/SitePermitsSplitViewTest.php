@@ -82,6 +82,67 @@ class SitePermitsSplitViewTest extends TestCase
         return [$application, $application->site, $pdfBytes];
     }
 
+    public function test_permits_directory_shows_received_and_sent_document_requests(): void
+    {
+        Storage::fake('local');
+        config(['compliance.features.dnd_document_notifications' => true]);
+        $dnd = User::factory()->dnd()->create();
+        $permits = User::factory()->permitsLicenses()->create();
+        $company = Company::create(['legal_name' => 'Document Request Company', 'legal_address' => 'Lipa']);
+        [$dealer, $site, $pdfBytes] = $this->createDndSiteWithFiles($dnd, $company);
+        $directory = route('permits-licenses.dealer-compliance.index');
+        $upload = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']).'#supporting-other-docs-upload';
+        $checklist = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']).'#rail-doc-tax_declaration';
+
+        $response = $this->actingAs($permits)->get($directory)->assertOk()
+            ->assertSeeInOrder(['Document Request', 'Dealer Development (Received)', '3 files', 'Business Permit (Sent)', '4 files'])
+            ->assertSee($upload, false)
+            ->assertSee($checklist, false)
+            ->assertDontSee('data-label="Completion"', false)
+            ->assertDontSee('Financial Statement');
+
+        $page = new \DOMDocument;
+        $page->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
+        $xpath = new \DOMXPath($page);
+        $cell = $xpath->query('//td[@data-label="Document Request"]')->item(0);
+        $this->assertNotNull($cell);
+        $this->assertSame(2.0, $xpath->evaluate('count(.//div[@popover="auto" and @data-permit-request-preview])', $cell));
+        $this->assertSame(1.0, $xpath->evaluate('count(.//li[contains(., "Lease Contract") and contains(., "Complete")])', $cell));
+        $this->assertSame(1.0, $xpath->evaluate('count(.//li[contains(., "Tax Declaration") and contains(., "Pending")])', $cell));
+
+        $dashboard = route('permits-licenses.dashboard');
+        $received = route('permits-licenses.dealer-compliance.index', ['document_request' => 'received']);
+        $sent = route('permits-licenses.dealer-compliance.index', ['document_request' => 'sent']);
+        $this->get($dashboard)->assertOk()
+            ->assertViewHas('documentRequestCounts', ['received' => 1, 'sent' => 1])
+            ->assertSee($received, false)
+            ->assertSee($sent, false);
+        $this->get($received)->assertOk()->assertSee($site->operating_name);
+
+        $this->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+            'files' => [CorporateDocument::TYPE_GIS => UploadedFile::fake()->createWithContent('gis.pdf', $pdfBytes)],
+        ])->assertSessionHasNoErrors();
+        $this->get($directory)->assertOk()
+            ->assertSeeInOrder(['Dealer Development (Received)', '2 files', 'Business Permit (Sent)', '4 files']);
+
+        $dealer->update(['other_docs_dispatched' => 'yes']);
+        $this->get($dashboard)->assertOk()
+            ->assertViewHas('documentRequestCounts', ['received' => 0, 'sent' => 1]);
+        $this->get($received)->assertOk()->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
+        $this->get($sent)->assertOk()->assertSee($site->operating_name);
+        $this->get($directory)->assertOk()
+            ->assertSeeInOrder(['Dealer Development (Received)', '0 files', 'Business Permit (Sent)', '4 files']);
+
+        $this->actingAs($dnd)->post(route('dnd.dealer-development.update', $dealer), [
+            'submit_action' => 'draft',
+            'files' => [
+                'pp_building_permit_file_input' => UploadedFile::fake()->createWithContent('building.pdf', $pdfBytes),
+            ],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->actingAs($permits)->get($directory)->assertOk()
+            ->assertSeeInOrder(['Dealer Development (Received)', '0 files', 'Business Permit (Sent)', '3 files']);
+    }
+
     public function test_dnd_handoff_counts_real_files_and_preserves_the_submitted_version(): void
     {
         Storage::fake('local');
@@ -253,12 +314,18 @@ class SitePermitsSplitViewTest extends TestCase
         // Uploading only VAT 2303 leaves only SEC Registration and GIS marked lacking
         $vatBytes = "%PDF-1.4\nVAT 2303\n%%EOF";
         $this->actingAs($permits)
+            ->followingRedirects()
             ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
                 'files' => [
                     'vat_2303' => UploadedFile::fake()->createWithContent('vat2303.pdf', $vatBytes),
                 ],
             ])
-            ->assertSessionHasNoErrors();
+            ->assertOk()
+            ->assertSee('data-ui-toast', false)
+            ->assertSee('data-toast-variant="success"', false)
+            ->assertSee('Uploaded VAT Registration (Form 2303) for Gateway South Luzon Motors Corp.')
+            ->assertDontSee('(v1)')
+            ->assertDontSee('On File · v1');
 
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', $site))
@@ -266,9 +333,27 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertViewHas('activeTab', 'supporting-documents')
             ->assertViewHas('lackingSupportingDocKeys', ['sec_registration', 'gis'])
             ->assertSee('1/3')
-            ->assertSee('On File · v1')
-            ->assertSee('Preview VAT Registration (Form 2303)')
-            ->assertSee('Replace VAT Registration (Form 2303)');
+            ->assertSee('On File')
+            ->assertDontSee('On File · v1')
+            ->assertSee('dd-replaceable-upload', false)
+            ->assertSee('dd-attached-file', false)
+            ->assertSee('vat2303.pdf')
+            ->assertSee('aria-label="Replace VAT Registration (Form 2303)"', false);
+
+        // Re-uploading VAT 2303 does not display v2 versioning anywhere
+        $this->actingAs($permits)
+            ->followingRedirects()
+            ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+                'files' => [
+                    'vat_2303' => UploadedFile::fake()->createWithContent('vat2303-updated.pdf', $vatBytes),
+                ],
+            ])
+            ->assertOk()
+            ->assertSee('data-ui-toast', false)
+            ->assertSee('data-toast-variant="success"', false)
+            ->assertSee('vat2303-updated.pdf')
+            ->assertDontSee('(v2)')
+            ->assertDontSee('On File · v2');
 
         // Upload remaining 2 supporting docs -> all 3 complete
         $secBytes = "%PDF-1.4\nSEC Reg\n%%EOF";
@@ -286,14 +371,30 @@ class SitePermitsSplitViewTest extends TestCase
 
         $this->assertSame(3, CorporateDocument::where('company_id', $company->id)->where('is_current', true)->count());
 
-        // Reloading Supporting Documents shows all 3 as On File (3/3) and none marked lacking
+        // Reloading Supporting Documents shows all 3 as On File (3/3) without version labels and none marked lacking
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']))
             ->assertOk()
-            ->assertSee('On File · v1')
+            ->assertSee('On File')
+            ->assertDontSee('On File · v1')
+            ->assertDontSee('On File · v2')
             ->assertSee('3/3')
             ->assertViewHas('lackingSupportingDocKeys', [])
             ->assertDontSee('data-lacking-upload=', false);
+
+        // Validation errors on supporting documents render the existing error toast for Permits accounts
+        $this->actingAs($permits)
+            ->from(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']))
+            ->followingRedirects()
+            ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+                'files' => [
+                    'vat_2303' => UploadedFile::fake()->create('notes.txt', 10, 'text/plain'),
+                ],
+            ])
+            ->assertOk()
+            ->assertSee('data-ui-toast', false)
+            ->assertSee('data-toast-variant="error"', false)
+            ->assertSee('Upload could not be completed');
 
         // Clicking dealer now that supporting docs are complete auto-opens Permits tab on the Business Permit checklist
         $this->actingAs($permits)

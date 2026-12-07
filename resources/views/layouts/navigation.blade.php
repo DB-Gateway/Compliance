@@ -85,6 +85,19 @@
             </a>
         @endif
 
+        @if (config('compliance.features.inventory') && $user->isInventory())
+            @php
+                $inventoryTasksActive = request()->routeIs('inventory.tasks.*');
+            @endphp
+
+            <a class="gateway-menu-link {{ $inventoryTasksActive ? 'is-active' : '' }}"
+                href="{{ route('inventory.tasks.index') }}"
+                @if ($inventoryTasksActive) aria-current="page" @endif>
+                <span class="gateway-menu-icon"><x-icons.clipboard-list /></span>
+                <span>Renewal Tasks</span>
+            </a>
+        @endif
+
         @if (config('compliance.features.permits_licenses', true) && $user->hasRole(\App\Models\User::ROLE_PERMITS_LICENSES, \App\Models\User::ROLE_SYSTEM_ADMIN))
             @php
                 $dealerComplianceActive = request()->routeIs('permits-licenses.dealer-compliance.*', 'permits-licenses.sites.*');

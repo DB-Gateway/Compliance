@@ -7,7 +7,9 @@
         <h1 class="gateway-topbar-title">{{ $pageTitle }}</h1>
     </x-slot:topbar-header>
 
-    <div class="pl-permit-page grid w-full max-w-none gap-4" x-data="salesSupportLtoApplication(@js($sectionKeys), @js((object) $saved->all()))">
+    <div class="pl-permit-page grid w-full max-w-none gap-4" x-data="salesSupportLtoApplication(@js($sectionKeys), @js((object) $saved->all()))"
+        @click.window="guardExitLink($event)" @submit.window="guardExitForm($event)"
+        @beforeunload.window="warnBeforeUnload($event)">
         <header class="dr-overview pl-dealer-overview">
             <div class="flex min-w-0 flex-wrap items-center gap-2">
                 <h1>{{ $dealership['operating_name'] }}</h1>
@@ -24,19 +26,19 @@
             @endif
         </header>
 
-        <div role="status" aria-live="polite" x-show="notice" x-cloak>
-            <x-ui.alert variant="success"><span x-text="notice"></span></x-ui.alert>
-        </div>
+        @include('sales-support.applications.partials.feedback-toast', ['toastSource' => 'pageToast'])
         <div class="pl-permits-workspace">
             <div class="pl-permits-main">
+                @include('sales-support.applications.partials.accreditation-panel')
                 @foreach ($sections as $id => $section)
-                    <x-ui.panel variant="dossier" id="section-{{ $id }}" class="dd-section-panel" x-bind:class="{
+                    @php($incompleteExpr = $id === 'business-permit' ? "status('{$id}') !== 'Completed'" : "status('{$id}') === 'In progress' || status('{$id}') === 'Pending'")
+                    <x-ui.panel variant="dossier" id="section-{{ $id }}" class="dd-section-anchor dd-section-panel" x-bind:class="{
                             'is-selected': activeSection === '{{ $id }}',
                             'is-completed-section': status('{{ $id }}') === 'Completed',
-                            'is-incomplete-section': status('{{ $id }}') === 'In progress'
+                            'is-incomplete-section': {{ $incompleteExpr }}
                         }"
-                        @click="activeSection = '{{ $id }}'"
-                        @focusin="activeSection = '{{ $id }}'"
+                        @pointerdown.capture="activateSection('{{ $id }}')"
+                        @focusin="activateSection('{{ $id }}')"
                         :title="$section['title']" title-id="{{ $id }}-heading" tabindex="-1">
                         <x-slot:icon>
                             <x-dynamic-component :component="'icons.'.$section['icon']" width="18" height="18" />
@@ -45,7 +47,7 @@
                             <div class="pl-permit-panel-badges">
                                 <span class="ui-badge ui-badge-sm" :class="{
                                     'ui-badge-resolved': status('{{ $id }}') === 'Completed',
-                                    'ui-badge-in-progress': status('{{ $id }}') === 'In progress',
+                                    'ui-badge-in-progress': status('{{ $id }}') === 'In progress' || status('{{ $id }}') === 'Pending',
                                     'ui-badge-pending': status('{{ $id }}') === 'Not started'
                                 }">
                                     <span class="ui-badge-dot" aria-hidden="true"></span>
@@ -54,37 +56,68 @@
                             </div>
                         </x-slot:actions>
 
-                        @php($sharedSave = count($section['items']) > 1)
-                        <div class="dd-parts-stack" @if ($sharedSave) x-data="ltoDocumentGroup" :aria-busy="savingGroup" @endif>
-                            @foreach ($section['items'] as $item)
-                                @include('sales-support.applications.partials.draft-item', ['sharedSave' => $sharedSave])
-                            @endforeach
-                            @if ($sharedSave)
-                                <div class="pl-permit-actions-row">
-                                    <p role="status" class="text-sm" x-text="groupMessage" x-show="groupMessage" x-cloak></p>
-                                    <div class="pl-permit-actions-end">
-                                        <x-ui.button type="button" variant="primary" size="sm"
-                                            @click="saveSelectedDocuments($root)" x-bind:disabled="savingGroup">
-                                            <x-icons.upload width="13" height="13" />
-                                            <span x-text="savingGroup ? 'Saving…' : 'Save &amp; Upload'">Save &amp; Upload</span>
-                                        </x-ui.button>
+                        @if ($id === 'business-permit')
+                            @include('sales-support.applications.partials.business-permit-panel')
+                        @else
+                            <div class="dd-parts-stack" :aria-busy="Boolean(savingPanels['{{ $id }}'])">
+                                @foreach ($section['items'] as $item)
+                                    @include('sales-support.applications.partials.draft-item')
+                                @endforeach
+                                @if ($id !== 'application-form')
+                                    <div class="pl-permit-actions-row mt-4">
+                                        <div class="pl-permit-actions-end">
+                                            <x-ui.button type="button" variant="secondary" size="sm" x-cloak
+                                                x-show="!panelEditing('{{ $id }}')" @click="beginPanelEdit('{{ $id }}')">
+                                                <x-icons.pencil width="15" height="15" /> Edit
+                                            </x-ui.button>
+                                            <x-ui.button type="button" variant="primary" size="sm" x-cloak
+                                                x-show="panelEditing('{{ $id }}')" @click="savePanel('{{ $id }}')"
+                                                x-bind:disabled="Boolean(savingPanels['{{ $id }}']) || !panelDirty('{{ $id }}')">
+                                                @if ($id !== 'mairdoe')
+                                                    <x-icons.upload width="13" height="13" />
+                                                @endif
+                                                <span x-text="savingPanels['{{ $id }}'] ? 'Saving…' : @js($id === 'mairdoe' ? 'Save' : 'Save & Upload')">{{ $id === 'mairdoe' ? 'Save' : 'Save & Upload' }}</span>
+                                            </x-ui.button>
+                                        </div>
                                     </div>
-                                </div>
-                            @endif
-                        </div>
-                        @unless ($loop->last)
-                            @php($nextId = array_keys($sections)[$loop->index + 1])
-                            <div class="pl-permit-actions-end" x-show="status('{{ $id }}') === 'Completed'" x-cloak>
-                                <x-ui.button type="button" variant="secondary" size="sm" @click.stop="focusSection('{{ $nextId }}')">
-                                    Next <x-icons.arrow-right width="13" height="13" />
-                                </x-ui.button>
+                                @endif
                             </div>
-                        @endunless
+                        @endif
                     </x-ui.panel>
                 @endforeach
             </div>
-            @include('sales-support.applications.partials.lifecycle-rail')
+            @include('sales-support.applications.partials.lifecycle-rail', ['showAccreditationStep' => true])
         </div>
+        <x-ui.dialog
+            id="cancelEntryDialog"
+            x-ref="cancelEntryDialog"
+            title="Save changes before leaving?"
+            description="You have unsaved changes to this application."
+            size="sm"
+            variant="danger"
+            :dismissible="false"
+            @cancel.prevent="cancelPageExit()"
+        >
+            <x-slot:icon>
+                <x-icons.triangle-alert width="19" height="19" />
+            </x-slot:icon>
+            <x-slot:close>
+                <button type="button" class="ui-dialog-close dd-exit-close" aria-label="Close and keep editing" autofocus
+                    x-bind:disabled="savingBeforeExit" @click="cancelPageExit()">
+                    <x-icons.x width="24" height="24" aria-hidden="true" />
+                </button>
+            </x-slot:close>
+            <p class="ui-field-error dd-exit-error" role="alert" x-show="exitError" x-text="exitError" x-cloak></p>
+
+            <x-slot:footer>
+                <x-ui.button type="button" variant="secondary"
+                    x-bind:disabled="savingBeforeExit || isSubmitting" @click="confirmPageExit(false)">Discard Changes</x-ui.button>
+                <x-ui.button type="button"
+                    x-bind:disabled="savingBeforeExit" @click="confirmPageExit(true)">
+                    <span x-text="savingBeforeExit ? 'Saving…' : 'Save Changes'">Save Changes</span>
+                </x-ui.button>
+            </x-slot:footer>
+        </x-ui.dialog>
     </div>
     @include('permits-licenses.corporate-documents.preview')
 </x-app-layout>

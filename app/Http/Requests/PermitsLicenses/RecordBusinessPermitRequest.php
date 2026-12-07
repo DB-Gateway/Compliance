@@ -9,6 +9,15 @@ class RecordBusinessPermitRequest extends IssueBusinessPermitRequest
 {
     protected $errorBag = 'recordBusinessPermit';
 
+    protected function prepareForValidation(): void
+    {
+        parent::prepareForValidation();
+
+        if ($this->filled('printed_expiry_date')) {
+            $this->merge(['expiry_override_confirmed' => true]);
+        }
+    }
+
     protected function getRedirectUrl(): string
     {
         return route('permits-licenses.sites.show', ['site' => $this->route('site'), 'tab' => 'business-permits']);

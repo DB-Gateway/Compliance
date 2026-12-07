@@ -1,14 +1,23 @@
 @php
     $key = $item['key'];
+    $isRenewal = $isRenewal ?? false;
+    $isSignedForm = in_array($key, ['signed-form', 'renewal-signed-form'], true);
     $printable = $key === 'signed-form';
     $allowsUpload = \App\Models\LtoDraftItem::allowsUpload($key);
+    $editing = $isSignedForm ? 'editing' : "panelEditing('{$id}')";
+    $locked = $isSignedForm ? '!editing || busy' : "panelLocked('{$id}')";
     $inputs = $fields[$key] ?? [];
     $defaults = collect($inputs)->map(fn ($field, $name) => match ($name) {
+        'prior-accreditation-number' => $dealership['accreditation_number'] ?? '',
+        'prior-expiry-date' => $dealership['expires_on'] ?? '',
         'date' => $autoDate,
         'business-name' => $dealership['legal_name'],
         'business-address' => $dealership['address'] ?? '',
         default => '',
     });
+    $saveAction = $isRenewal
+        ? route('sales-support.renewals.save', [$accreditation, $key])
+        : route('sales-support.applications.save', ['item' => $key, 'dealer' => $dealership['reference_code']]);
 @endphp
 <section class="pl-permit-subpart" aria-label="{{ $item['label'] }}"
     x-data="ltoItem(@js($key), @js($saved->get($key)), @js($defaults))">
@@ -18,81 +27,188 @@
         </div>
     @endif
     <form class="pl-permit-form" method="post" enctype="multipart/form-data"
-        action="{{ route('sales-support.applications.save', ['item' => $key, 'dealer' => $dealership['reference_code']]) }}" @submit.prevent="save($el)"
-        @if ($sharedSave)
-            data-shared-save-item
+        action="{{ $saveAction }}"
+        @if ($isSignedForm)
+            @submit.prevent
+        @else
+            data-lto-item="{{ $key }}"
+            @submit.prevent="savePanel('{{ $id }}')"
             @lto-save-document="$event.detail.push(save($el, false))"
-            @change="groupMessage = ''"
         @endif
-        :class="{ 'is-readonly': !editing }"
-        @input="capitalizeField($event); dirty['{{ $key }}'] = true; notice = ''" :aria-busy="busy">
+        :class="{ 'is-readonly': !({{ $editing }}) }"
+        @invalid.capture="showValidationToast($event)"
+        @input="trackFieldInput($event)" :aria-busy="busy">
         @csrf
         @if ($inputs)
             <div class="pl-permit-grid-2">
                 @foreach ($inputs as $name => [$label, $rule, $type])
-                    @php($fieldId = $key.'-'.$name)
+                    @php
+                        $fieldId = $key.'-'.$name;
+                        $lockedFromDnd = $isSignedForm && in_array($name, ['business-name', 'business-address', 'prior-accreditation-number', 'prior-expiry-date'], true);
+                        $fieldHint = match (true) {
+                            $printable && $name === 'residential-address' => 'Required for the printable affidavit.',
+                            in_array($name, ['prior-accreditation-number', 'prior-expiry-date'], true) => 'From prior accreditation record.',
+                            $lockedFromDnd => 'Auto-filled from DND.',
+                            default => null,
+                        };
+                    @endphp
                     <x-ui.field :label="$label" :for="$fieldId" :required="str_starts_with($rule, 'required')"
-                        :hint="$name === 'residential-address' ? 'Required for the printable affidavit.' : null"
+                        :hint="$fieldHint"
                         :class="in_array($name, ['business-address', 'residential-address'], true) ? 'md:col-span-2' : ''">
                         <x-ui.input :id="$fieldId" :type="$type" name="fields[{{ $name }}]"
                             :required="str_starts_with($rule, 'required')" :placeholder="$label"
-                            :data-uppercase-field="$printable && in_array($type, ['text', 'tel'], true) ? $name : null"
+                            :readonly="$lockedFromDnd"
+                            :data-uppercase-field="$isSignedForm && ! $lockedFromDnd && in_array($type, ['text', 'tel'], true) ? $name : null"
                             :maxlength="$name === 'residential-address' ? 300 : null"
-                            x-model="values['{{ $name }}']" x-bind:disabled="!editing || busy" />
+                            x-model="values['{{ $name }}']" x-bind:disabled="{{ $locked }}" />
                     </x-ui.field>
                 @endforeach
             </div>
         @endif
-        <template x-for="file in saved['{{ $key }}']?.files ?? []" :key="file.url">
-            <button type="button" class="dd-dropzone-file-row is-compact" :aria-label="'Preview ' + file.name"
-                @click="$dispatch('company-document-preview', { title: @js($item['label']), file_name: file.name, preview_url: file.url + '&amp;preview=1', download_url: file.url })">
-                <x-icons.eye width="15" height="15" aria-hidden="true" />
-                <span class="dd-dropzone-filename" x-text="file.name"></span>
-            </button>
-        </template>
-        @if ($printable)
-            <input type="file" id="lto-signed-form" name="attachments[]" accept=".pdf,.jpg,.jpeg,.png" hidden
-                @change="if ($el.files.length) { picked = $el.files[0].name; save($el.form) }" :disabled="busy">
-        @elseif ($allowsUpload)
-            <fieldset x-show="editing" :disabled="busy || !editing" class="min-w-0">
-                <x-ui.file-dropzone id="lto-{{ $key }}" name="attachments[]" model="picked"
-                    :title="'Upload '.$item['label']" :formats="$item['hint']"
-                    :multiple="$key === 'showroom'" :accept="$id === 'photos' ? '.jpg,.jpeg,.png' : '.pdf,.jpg,.jpeg,.png'"
-                    class="permit-document-upload" :replaceable="true" :preview="false"
-                    on-change="picked = Array.from($event.target.files, file => file.name).join(', '); dirty['{{ $key }}'] = true"
-                    :on-remove="'clearAttachment('.($sharedSave ? 'true' : 'false').')'" />
-            </fieldset>
+        @if ($allowsUpload && ! $isSignedForm)
+            <x-ui.file-dropzone id="lto-{{ $key }}" name="attachments[]" model="attachmentName"
+                :title="'Upload '.$item['label']" :formats="$item['hint']"
+                :multiple="$key === 'showroom'" :accept="$id === 'photos' ? '.jpg,.jpeg,.png' : '.pdf,.jpg,.jpeg,.png'"
+                class="permit-document-upload" :replaceable="true" :locked-when="$locked"
+                :rows="$key === 'showroom' ? 'attachmentRows' : null" file-error="error"
+                on-change="selectAttachment($event.target)"
+                :on-preview="'previewAttachment('.Illuminate\Support\Js::from($item['label']).($key === 'showroom' ? ', row)' : ')')"
+                :on-remove="$key === 'showroom' ? 'removeAttachment(row)' : 'removeAttachment()'" />
+        @elseif (! $isSignedForm)
+            <p class="ui-field-error" role="alert" x-show="error" x-text="error" x-cloak></p>
         @endif
-        <p role="alert" x-show="error" x-text="error" class="ui-field-error" x-cloak></p>
-        <div class="pl-permit-actions-row">
-            <div class="pl-permit-actions-end">
-                <x-ui.button type="button" variant="secondary" size="sm" x-show="!editing"
-                    @click="editing = true; notice = ''" x-cloak>
-                    <x-icons.pencil width="13" height="13" /> Edit
-                </x-ui.button>
-                <x-ui.button type="button" variant="secondary" size="sm" x-show="editing && (saved['{{ $key }}'] || dirty['{{ $key }}'])"
-                    x-bind:disabled="busy" @click="cancel($el.form)" x-cloak>Cancel</x-ui.button>
-                @if ($printable)
-                    <x-ui.button type="button" variant="secondary" size="sm" x-bind:disabled="busy"
-                        :data-print-url="route('sales-support.applications.printable-form', ['dealer' => $dealership['reference_code']])"
-                        @click="exportPrintable($el.form, $el.dataset.printUrl)">
-                        <x-slot:icon><x-icons.printer width="14" height="14" /></x-slot:icon>
-                        Export Printable PDF
+        @if ($isSignedForm)
+            <template x-for="file in saved['{{ $key }}']?.files ?? []" :key="file.url">
+                <div class="ui-field ui-field-full dd-replaceable-upload">
+                    <div class="dd-dropzone-file-row is-compact dd-attached-file">
+                        <button type="button" class="dd-dropzone-file-trigger"
+                            :aria-label="'Preview ' + file.name"
+                            @click="previewAttachment(@js($item['label']), file)">
+                            <span class="dd-dropzone-icon" aria-hidden="true">
+                                <x-icons.paperclip width="20" height="20" />
+                            </span>
+                            <span class="dd-dropzone-title">{{ $item['label'] }}</span>
+                            <span class="dd-dropzone-sub dd-dropzone-filename" x-text="file.name" :title="file.name"></span>
+                        </button>
+                        <button type="button" class="dd-inline-action-link" aria-label="Replace {{ $item['label'] }}"
+                            x-show="editing && !busy" x-cloak
+                            data-dialog-open="ltoSignedFormDialog" aria-controls="ltoSignedFormDialog" aria-haspopup="dialog">
+                            <x-icons.upload width="16" height="16" />
+                            Replace
+                        </button>
+                        @if ($printable)
+                            <button type="button" class="dd-dropzone-remove" aria-label="Remove file for {{ $item['label'] }}"
+                                x-show="editing && !busy" x-cloak
+                                @click="removeSignedFormFile($el.closest('form'))">
+                                <x-icons.x width="16" height="16" />
+                            </button>
+                        @endif
+                    </div>
+                </div>
+            </template>
+            <div class="pl-permit-actions-row">
+                <div class="pl-permit-actions-end">
+                    <x-ui.button type="button" variant="secondary" size="sm" x-show="hasSignedFile && !editing"
+                        @click="editing = true" x-cloak>
+                        <x-icons.pencil width="13" height="13" /> Edit
                     </x-ui.button>
-                    <x-ui.button type="button" variant="primary" size="sm" x-bind:disabled="busy"
-                        @click="if ($el.form.reportValidity()) { const input = $el.form.querySelector('input[type=file]'); input.value = ''; input.click() }">
+                    <x-ui.button type="button" variant="secondary" size="sm" x-show="hasSignedFile && editing"
+                        @click="editing = false" x-bind:disabled="busy" x-cloak>
+                        Done
+                    </x-ui.button>
+                    @if ($printable)
+                        <x-ui.button type="button" variant="secondary" size="sm" x-show="!hasSignedFile" x-bind:disabled="busy"
+                            :data-print-url="route('sales-support.applications.printable-form', ['dealer' => $dealership['reference_code']])"
+                            @click="exportPrintable($el.form, $el.dataset.printUrl)">
+                            <x-slot:icon><x-icons.printer width="14" height="14" /></x-slot:icon>
+                            Export Printable PDF
+                        </x-ui.button>
+                    @endif
+                    <x-ui.button type="button" variant="primary" size="sm" x-show="!hasSignedFile" x-bind:disabled="busy"
+                        data-dialog-open="ltoSignedFormDialog" aria-controls="ltoSignedFormDialog" aria-haspopup="dialog">
                         <x-slot:icon><x-icons.upload width="14" height="14" /></x-slot:icon>
                         Upload Signed &amp; Notarized Form
                     </x-ui.button>
-                @elseif (! $sharedSave)
-                    <x-ui.button type="submit" variant="primary" size="sm" x-show="editing" x-bind:disabled="busy">
-                        @if ($allowsUpload)
-                            <x-icons.upload width="13" height="13" />
-                        @endif
-                        <span x-text="busy ? 'Saving…' : (saved['{{ $key }}'] ? 'Save Changes' : @js($allowsUpload ? 'Save & Upload' : 'Save'))"></span>
-                    </x-ui.button>
-                @endif
+                </div>
             </div>
-        </div>
+        @endif
     </form>
+    @if ($isSignedForm)
+        <x-ui.dialog id="ltoSignedFormDialog" title="Upload Signed & Notarized Form" size="lg" :dismissible="false"
+            :description="$isRenewal ? 'Upload the signed and notarized copy of the LTO renewal form.' : 'Upload the signed and notarized copy of the LTO application form.'"
+            @cancel="if (busy) $event.preventDefault()"
+            @close="if (!busy) { $refs.signedUpload.reset(); clearAttachment(); notarizedConfirmed = false; resetMismatch(); signedUploadToast = null }">
+            @include('sales-support.applications.partials.feedback-toast', ['toastSource' => 'signedUploadToast'])
+            <form id="lto-signed-upload" x-ref="signedUpload" class="grid gap-4" method="post" enctype="multipart/form-data"
+                action="{{ $saveAction }}"
+                @submit.prevent="save($el)" @invalid.capture="showValidationToast($event, true)" :aria-busy="busy">
+                @csrf
+                <fieldset :disabled="busy" class="min-w-0">
+                    <x-ui.file-dropzone id="lto-{{ $key }}" name="attachments[]" model="picked"
+                        title="Upload Signed & Notarized Form" :formats="$item['hint']"
+                        accept=".pdf,.jpg,.jpeg,.png" class="[&_.dd-dropzone]:min-h-40 [&_.dd-dropzone]:py-8"
+                        :replaceable="true" :required="true" file-error="error"
+                        :on-preview="'previewAttachment('.Illuminate\Support\Js::from($item['label']).')'"
+                        on-change="selectAttachment($event.target)"
+                        on-remove="clearAttachment()" />
+                </fieldset>
+                <label for="lto-signed-and-notarized"
+                    class="flex cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 transition-colors"
+                    :class="notarizedConfirmed
+                        ? 'border-[var(--ui-status-done)] bg-[var(--ui-status-done-bg)]'
+                        : 'border-[var(--ui-divider)] bg-[var(--ui-surface-subtle)] hover:border-[var(--ui-border-strong)]'">
+                    <span class="relative flex h-5 w-5 shrink-0 items-center justify-center">
+                        <input type="checkbox" id="lto-signed-and-notarized" name="signed_and_notarized" value="1"
+                            x-model="notarizedConfirmed" required :disabled="busy"
+                            class="peer h-5 w-5 cursor-pointer appearance-none rounded-md border border-[var(--ui-border-strong)] bg-[var(--ui-surface)] transition-colors checked:border-[var(--ui-status-done)] checked:bg-[var(--ui-status-done)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-focus-outline)] disabled:cursor-not-allowed disabled:opacity-60">
+                        <x-icons.check width="13" height="13"
+                            class="pointer-events-none absolute text-white opacity-0 transition-opacity peer-checked:opacity-100" />
+                    </span>
+                    <span class="text-sm font-medium text-[var(--ui-ink)]">
+                        I confirm that this document is signed and notarized.
+                        <span class="ui-field-required" aria-hidden="true">*</span>
+                    </span>
+                </label>
+                @if ($printable)
+                    <div x-show="hasMismatch" x-cloak class="grid gap-3 rounded-lg border border-[var(--ui-status-danger)] bg-[var(--ui-status-danger-bg)] p-3.5 text-sm">
+                        <div class="flex items-start gap-2 text-[var(--ui-status-danger)]">
+                            <x-icons.triangle-alert width="16" height="16" class="mt-0.5 shrink-0" aria-hidden="true" />
+                            <div class="grid gap-1">
+                                <p class="font-semibold">Document fields mismatched or could not be verified</p>
+                                <ul class="list-disc pl-4 text-xs">
+                                    <template x-for="reason in mismatchReasons" :key="reason">
+                                        <li x-text="reason"></li>
+                                    </template>
+                                </ul>
+                            </div>
+                        </div>
+                        <label for="lto-manual-override"
+                            class="flex cursor-pointer items-center gap-3 rounded-lg border px-3.5 py-2.5 transition-colors"
+                            :class="manualOverride
+                                ? 'border-[var(--ui-status-done)] bg-[var(--ui-status-done-bg)]'
+                                : 'border-[var(--ui-divider)] bg-[var(--ui-surface)] hover:border-[var(--ui-border-strong)]'">
+                            <span class="relative flex h-5 w-5 shrink-0 items-center justify-center">
+                                <input type="checkbox" id="lto-manual-override" name="manual_override" value="1"
+                                    x-model="manualOverride" :required="hasMismatch" :disabled="busy"
+                                    class="peer h-5 w-5 cursor-pointer appearance-none rounded-md border border-[var(--ui-border-strong)] bg-[var(--ui-surface)] transition-colors checked:border-[var(--ui-status-done)] checked:bg-[var(--ui-status-done)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-focus-outline)] disabled:cursor-not-allowed disabled:opacity-60">
+                                <x-icons.check width="13" height="13"
+                                    class="pointer-events-none absolute text-white opacity-0 transition-opacity peer-checked:opacity-100" />
+                            </span>
+                            <span class="text-sm font-medium text-[var(--ui-ink)]">
+                                I have manually checked this document and approve uploading it anyway.
+                                <span class="ui-field-required" aria-hidden="true">*</span>
+                            </span>
+                        </label>
+                    </div>
+                @endif
+            </form>
+            <x-slot:footer>
+                <x-ui.button type="button" variant="secondary" size="sm" data-dialog-close x-bind:disabled="busy">Cancel</x-ui.button>
+                <x-ui.button type="submit" form="lto-signed-upload" variant="primary" size="sm" x-bind:disabled="busy">
+                    <x-slot:icon><x-icons.upload width="14" height="14" /></x-slot:icon>
+                    <span x-text="busy ? 'Uploading…' : 'Upload Document'">Upload Document</span>
+                </x-ui.button>
+            </x-slot:footer>
+        </x-ui.dialog>
+    @endif
 </section>

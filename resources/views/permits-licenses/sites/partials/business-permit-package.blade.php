@@ -72,10 +72,6 @@
 
                         <x-ui.field label="Validity Date" for="bp-package-validity">
                             <x-ui.input id="bp-package-validity" name="printed_expiry_date" x-bind:disabled="!editing" type="date" :value="$validUntil" x-model="validity" />
-                            <label x-show="validity && validity !== validity.slice(0, 4) + '-12-31'" x-cloak class="mt-1.5 flex items-center gap-2 text-xs">
-                                <input name="expiry_override_confirmed" x-bind:disabled="!editing" type="checkbox" value="1" @checked($previous('expiry_override_confirmed'))>
-                                I confirm this date matches the printed permit.
-                            </label>
                         </x-ui.field>
                     </div>
 

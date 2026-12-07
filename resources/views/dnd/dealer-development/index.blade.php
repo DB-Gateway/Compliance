@@ -170,79 +170,24 @@
 
                         <td data-label="{{ DndDashboard::DOCUMENT_REQUEST_TITLE }}"
                             class="max-sm:flex-col max-sm:!items-stretch max-sm:!text-left max-sm:before:!basis-auto">
-                            @php
-                                $outgoingCount = count($entry['company_document_needs']);
-                                $incomingCount = count($entry['business_permit_document_needs']);
-                                $outgoingPreviewId = 'outgoing-request-'.$entry['id'];
-                                $permitPreviewId = 'permit-request-'.$entry['id'];
-                                $requestRowClass = 'inline-flex w-fit cursor-pointer items-center rounded border px-1.5 py-0.5 text-left text-[11px] leading-tight font-medium transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-[var(--ui-focus-outline)]';
-                                $outgoingRowClass = $requestRowClass.' '.($outgoingCount > 0 ? 'ui-badge-info' : 'ui-badge-neutral');
-                                $incomingRowClass = $requestRowClass.' '.($incomingCount > 0 ? 'ui-badge-in-progress' : 'ui-badge-neutral');
-                                $popoverClass = 'fixed inset-auto m-0 max-h-[calc(100dvh-1rem)] w-64 max-w-[calc(100vw-1rem)] overflow-auto rounded-md border border-[var(--ui-divider)] bg-[var(--ui-surface)] p-1.5 text-left text-[11px] leading-tight text-[var(--ui-ink)] shadow-md';
-                                $previewStatusLabel = fn (string $status): string => match ($status) {
-                                    'valid' => 'Complete',
-                                    'expired' => 'Expired',
-                                    'address_pending' => 'Address review',
-                                    'undecided' => 'Decision needed',
-                                    default => 'Pending',
-                                };
-                                $previewIconClass = fn (array $item): string => match (true) {
-                                    $item['passes_gate'] => 'size-3 shrink-0 text-[var(--ui-status-done)]',
-                                    $item['status'] === 'expired' => 'size-3 shrink-0 text-[var(--ui-status-danger)]',
-                                    default => 'size-3 shrink-0 text-[var(--ui-status-current-accent,#d97706)]',
-                                };
-                            @endphp
                             <div class="flex flex-col items-start gap-1">
-                                <a href="{{ DndDashboard::outgoingDocumentRequestUrl($entry) }}"
-                                    id="{{ $outgoingPreviewId }}-trigger"
-                                    data-request-preview-target="{{ $outgoingPreviewId }}"
-                                    data-permit-request-trigger
-                                    class="{{ $outgoingRowClass }}">
-                                    <span>{{ DndDashboard::DOCUMENT_REQUEST_TYPES['outgoing']['label'] }} - <span class="font-semibold tabular-nums">{{ $outgoingCount }} {{ Str::plural('file', $outgoingCount) }}</span></span>
-                                </a>
-                                <div id="{{ $outgoingPreviewId }}" popover="auto" data-permit-request-preview
-                                    role="group" aria-labelledby="{{ $outgoingPreviewId }}-trigger"
-                                    class="{{ $popoverClass }}">
-                                    @if (($entry['company_documents'] ?? []) !== [])
-                                        <ul class="grid gap-0.5">
-                                            @foreach ($entry['company_documents'] as $item)
-                                                <li class="flex items-center gap-1.5 px-1 py-1">
-                                                    <x-dynamic-component :component="$item['passes_gate'] ? 'icons.check' : 'icons.clock'"
-                                                        width="12" height="12" :class="$previewIconClass($item)" />
-                                                    <span class="min-w-0 flex-1 font-medium">{{ $item['label'] }}</span>
-                                                    <span class="shrink-0 text-[var(--ui-ink-muted)]">{{ $previewStatusLabel($item['status']) }}</span>
-                                                </li>
-                                            @endforeach
-                                        </ul>
-                                    @else
-                                        <p class="p-1 text-[var(--ui-ink-muted)]">No applicable Dealer Development documents.</p>
-                                    @endif
-                                </div>
-                                <button type="button" id="{{ $permitPreviewId }}-trigger" popovertarget="{{ $permitPreviewId }}"
-                                    data-permit-request-trigger class="{{ $incomingRowClass }}">
-                                    <span>{{ DndDashboard::DOCUMENT_REQUEST_TYPES['incoming']['label'] }} - <span class="font-semibold tabular-nums">{{ $incomingCount }} {{ Str::plural('file', $incomingCount) }}</span></span>
-                                </button>
-                                <div id="{{ $permitPreviewId }}" popover="auto" data-permit-request-preview
-                                    role="group" aria-labelledby="{{ $permitPreviewId }}-trigger"
-                                    class="{{ $popoverClass }}">
-                                    @if ($entry['business_permit_documents'] !== [])
-                                        <ul class="grid gap-0.5">
-                                            @foreach ($entry['business_permit_documents'] as $item)
-                                                <li>
-                                                    <a href="{{ DndDashboard::businessPermitDocumentUrl($entry, $item['key']) }}"
-                                                        class="flex items-center gap-1.5 rounded px-1 py-1 text-inherit no-underline transition-colors hover:bg-[var(--ui-surface-subtle)] focus-visible:outline-2 focus-visible:outline-[var(--ui-focus-outline)]">
-                                                        <x-dynamic-component :component="$item['passes_gate'] ? 'icons.check' : 'icons.clock'"
-                                                            width="12" height="12" :class="$previewIconClass($item)" />
-                                                        <span class="min-w-0 flex-1 font-medium">{{ $item['label'] }}</span>
-                                                        <span class="shrink-0 text-[var(--ui-ink-muted)]">{{ $previewStatusLabel($item['status']) }}</span>
-                                                    </a>
-                                                </li>
-                                            @endforeach
-                                        </ul>
-                                    @else
-                                        <p class="p-1 text-[var(--ui-ink-muted)]">No applicable Business Permit documents.</p>
-                                    @endif
-                                </div>
+                                <x-ui.document-request-preview
+                                    :id="'outgoing-request-'.$entry['id']"
+                                    :label="DndDashboard::DOCUMENT_REQUEST_TYPES['outgoing']['label']"
+                                    :count="count($entry['company_document_needs'])"
+                                    variant="info"
+                                    :href="DndDashboard::outgoingDocumentRequestUrl($entry)"
+                                    :documents="$entry['company_documents'] ?? []"
+                                    empty-message="No applicable Dealer Development documents."
+                                />
+                                <x-ui.document-request-preview
+                                    :id="'permit-request-'.$entry['id']"
+                                    :label="DndDashboard::DOCUMENT_REQUEST_TYPES['incoming']['label']"
+                                    :count="count($entry['business_permit_document_needs'])"
+                                    variant="in-progress"
+                                    :documents="array_map(fn ($item) => $item + ['url' => DndDashboard::businessPermitDocumentUrl($entry, $item['key'])], $entry['business_permit_documents'])"
+                                    empty-message="No applicable Business Permit documents."
+                                />
                             </div>
                         </td>
 

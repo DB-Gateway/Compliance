@@ -26,7 +26,7 @@
                     <h2 class="pl-proto-doc-title">{{ $label }}</h2>
                     @if ($current)
                         <p class="pl-proto-filename">{{ $current->downloadName() }}</p>
-                        <p class="pl-doc-caption">Current version {{ $current->version_number }} · {{ $current->created_at->timezone('Asia/Manila')->format('M j, Y') }}</p>
+                        <p class="pl-doc-caption">Current version {{ $current->version_number }} · {{ $current->created_at->timezone('Asia/Manila')->format('F j, Y') }}</p>
                     @else
                         <p class="pl-doc-body">No current document on file.</p>
                     @endif

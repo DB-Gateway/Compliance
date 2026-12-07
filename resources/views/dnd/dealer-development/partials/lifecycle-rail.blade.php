@@ -45,4 +45,15 @@
             </li>
         @endforeach
     </ul>
+    <div class="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--ui-divider)] pt-4"
+        x-show="isCompletedEntry" x-cloak>
+        <x-ui.button type="button" size="sm" variant="secondary"
+            x-bind:disabled="isSubmitting"
+            @click="if (completedUrl) window.location.href = completedUrl">Cancel</x-ui.button>
+        <x-ui.button type="button" size="sm"
+            x-bind:disabled="isSubmitting"
+            @click="saveCompletedEntryChanges()">
+            <span x-text="isSubmitting ? 'Saving…' : 'Save Changes'">Save Changes</span>
+        </x-ui.button>
+    </div>
 </aside>

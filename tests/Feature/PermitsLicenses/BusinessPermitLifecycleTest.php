@@ -118,8 +118,7 @@ class BusinessPermitLifecycleTest extends TestCase
             'permit_file' => UploadedFile::fake()->createWithContent('permit.pdf', "%PDF-1.4\nPermit\n%%EOF"),
             'ctc_status' => 'pending',
         ];
-        $this->actingAs($user)->post($record, $data)->assertSessionHasErrors('expiry_override_confirmed', null, 'recordBusinessPermit');
-        $this->post($record, [...$data, 'expiry_override_confirmed' => '1'])->assertSessionHasNoErrors();
+        $this->actingAs($user)->post($record, $data)->assertSessionHasNoErrors();
         $application = $site->businessPermitApplications()->sole();
         $this->assertSame('2027-03-14', $application->confirmed_expiry_date->toDateString());
         $this->assertNull($application->issued_date);

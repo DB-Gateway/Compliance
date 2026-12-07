@@ -6,8 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Area;
 use App\Models\Company;
 use App\Models\Site;
-use App\Services\PermitsLicenses\PermitsDashboardActivity;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
+use App\Services\PermitsLicenses\PermitDocumentRequests;
+use App\Services\PermitsLicenses\PermitsDashboardActivity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -31,9 +32,13 @@ class DealerComplianceDirectoryController extends Controller
         foreach (['search', 'company', 'brand', 'region', 'classification', 'permit_type', 'queue', 'origin', 'readiness', 'stage', 'status'] as $key) {
             $filters[$key] = trim($request->string($key)->toString());
         }
+        $requestOptions = ['all' => 'All open requests'] + PermitDocumentRequests::TYPES;
+        $requestType = $request->query('document_request');
+        $requestType = is_string($requestType) && isset($requestOptions[$requestType]) ? $requestType : '';
+        $filters['document_request'] = $requestType;
 
         $sites = Site::query()
-            ->with(['dealerApplication:id,site_id,reference_code,updated_at', 'company:id,legal_name', 'branch.brands',
+            ->with([...PermitDocumentRequests::RELATIONS, 'branch.brands',
                 'currentPermits.uploader', 'currentPermits.addressReviewer', 'prerequisiteDecisions.decider',
                 'businessPermitApplications', ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS)])
             ->latest('id')->get();
@@ -100,7 +105,15 @@ class DealerComplianceDirectoryController extends Controller
                 continue;
             }
 
-            $rows->push(compact('site', 'entry', 'completed', 'totalStages', 'expired', 'expiring', 'evaluation'));
+            $documentRequests = PermitDocumentRequests::forSite($site, $evaluation);
+            $openRequests = match ($requestType) {
+                '' => true,
+                'all' => $documentRequests['received']['count'] > 0 || $documentRequests['sent']['count'] > 0,
+                default => $documentRequests[$requestType]['count'] > 0,
+            };
+            if ($openRequests) {
+                $rows->push(compact('site', 'entry', 'documentRequests', 'expired', 'expiring', 'evaluation'));
+            }
         }
 
         return view('permits-licenses.prototype.dealer-compliance.index', [
@@ -111,6 +124,7 @@ class DealerComplianceDirectoryController extends Controller
             'companies' => $companies,
             'stageOptions' => $stages,
             'statusOptions' => $statuses,
+            'requestOptions' => $requestOptions,
             'onboardingCompanies' => Company::orderBy('legal_name')->get(['id', 'legal_name']),
             'onboardingAreas' => Area::where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]);

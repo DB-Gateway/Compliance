@@ -70,14 +70,16 @@
                 </div>
         </header>
 
-        @if (session('success'))
-            <x-ui.alert variant="success" :dismissible="true">{{ session('success') }}</x-ui.alert>
+        @if (session('business_permit_unlocked'))
+            <x-ui.toast variant="success" title="Business Permit unlocked">All checklist requirements are complete. You can now fill out and upload the Business Permit.</x-ui.toast>
+        @elseif (session('success'))
+            <x-ui.toast variant="success">{{ session('success') }}</x-ui.toast>
         @endif
         @if (session('warning'))
-            <x-ui.alert variant="warning" :dismissible="true">{{ session('warning') }}</x-ui.alert>
+            <x-ui.toast variant="warning">{{ session('warning') }}</x-ui.toast>
         @endif
         @if ($errors->getBag('default')->any())
-            <x-ui.alert variant="error" title="Action Could Not Be Completed" :messages="$errors->getBag('default')->all()" />
+            <x-ui.toast variant="error" title="Action Could Not Be Completed" :messages="$errors->getBag('default')->all()" :duration="0" />
         @endif
 
         {{-- Active Split Content --}}

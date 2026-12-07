@@ -108,10 +108,6 @@
                                 <x-ui.badge variant="pending" size="sm" :dot="true">Pending</x-ui.badge>
                             @endif
 
-                            @if ($singleItem && ! ($singleItem['has_expiry'] ?? true))
-                                <x-ui.badge variant="neutral" size="sm">No Expiry</x-ui.badge>
-                            @endif
-
                             @if ($singlePermit && $singlePermit->requiresAddressCheck() && filled($singlePermit->printed_address))
                                 @if ($singlePermit->isAddressCleared())
                                     <x-ui.badge variant="resolved" size="sm">Address Matched</x-ui.badge>
@@ -163,18 +159,20 @@
                                     <div class="pl-permit-subpart-head">
                                         <h3 class="pl-permit-subpart-title">{{ $item['title'] }}</h3>
                                         <div class="pl-permit-panel-badges">
-                                            <x-ui.badge
-                                                :variant="$itemBadge['variant']"
-                                                size="sm"
-                                                :dot="! $isNotApplicable && $item['status'] !== 'locked'"
-                                                class="{{ $section['id'] === 'denr' && $item['status'] === 'missing' ? '!hidden' : '' }}"
-                                                data-permit-item-status="{{ $reqKey }}"
-                                            >
-                                                @if ($isNotApplicable)
-                                                    <x-icons.circle-minus width="13" height="13" class="inline-block align-middle text-[var(--ui-ink-muted)]" aria-hidden="true" />
-                                                @endif
-                                                {{ $itemBadge['label'] }}
-                                            </x-ui.badge>
+                                            @unless ($reqKey === \App\Models\SitePermit::TYPE_CGLI_INSURANCE && $item['status'] === 'missing')
+                                                <x-ui.badge
+                                                    :variant="$itemBadge['variant']"
+                                                    size="sm"
+                                                    :dot="! $isNotApplicable && $item['status'] !== 'locked'"
+                                                    class="{{ $section['id'] === 'denr' && $item['status'] === 'missing' ? '!hidden' : '' }}"
+                                                    data-permit-item-status="{{ $reqKey }}"
+                                                >
+                                                    @if ($isNotApplicable)
+                                                        <x-icons.circle-minus width="13" height="13" class="inline-block align-middle text-[var(--ui-ink-muted)]" aria-hidden="true" />
+                                                    @endif
+                                                    {{ $itemBadge['label'] }}
+                                                </x-ui.badge>
+                                            @endunless
                                             @if (($evalItem['expiring_soon'] ?? false) || ($dtiSub['expiring_soon'] ?? false))
                                                 <x-ui.badge variant="in-progress" size="sm">Expiring Soon</x-ui.badge>
                                             @endif

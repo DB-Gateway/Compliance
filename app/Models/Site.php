@@ -56,6 +56,8 @@ class Site extends Model
         'Stock Yard' => 'Stock Yard',
     ];
 
+    public const LEGACY_4S_CLASSIFICATION_LABEL = '4S (Sales, Service, Spare Parts, Body & Paint)';
+
     public const REGIONS = [
         'NCR District 1' => 'NCR District 1',
         'NCR District 2' => 'NCR District 2',
@@ -127,6 +129,16 @@ class Site extends Model
     public function company(): BelongsTo
     {
         return $this->belongsTo(Company::class);
+    }
+
+    public function corporateDocuments(): HasMany
+    {
+        return $this->hasMany(CorporateDocument::class);
+    }
+
+    public function currentCorporateDocuments(): HasMany
+    {
+        return $this->hasMany(CorporateDocument::class)->where('is_current', true);
     }
 
     public function area(): BelongsTo

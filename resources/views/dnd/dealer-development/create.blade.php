@@ -5,21 +5,16 @@
         ? $requestedSection : 'dealer-information';
     $readOnlyDnd = false;
     $sectionPanelVariant = 'dossier';
-    $lifecycleSteps = collect($steps)->map(function ($step) {
-        $step['label'] = match ($step['id']) {
-            'documents' => 'Dealer Documents',
-            'project-plan-billing' => 'Project Plan',
-            default => $step['label'],
-        };
-        return $step;
-    })->all();
-    array_splice($lifecycleSteps, 2, 0, [[
-        'id' => 'corporate-documents',
-        'label' => 'Documents from Other Dept.',
-        'anchor' => 'section-corporate-documents',
-    ]]);
+    $stepsById = array_column($steps, null, 'id');
+    $lifecycleSteps = [];
+    foreach (\App\Models\DealerApplication::LIFECYCLE_SECTIONS as $id => $label) {
+        $step = $stepsById[$id] ?? ['id' => $id, 'anchor' => 'section-'.$id];
+        $lifecycleSteps[] = array_replace($step, ['label' => $label]);
+    }
     $alpineConfig = [
         'isNewEntry' => $isNewEntry,
+        'isCompletedEntry' => ($formState['status'] ?? 'incomplete') === 'completed' && $dealerApplicationId !== null,
+        'completedUrl' => $dealerApplicationId ? route('dnd.dealer-development.completed', $dealerApplicationId) : null,
         'initialActiveId' => $initialActiveId,
         'steps' => $lifecycleSteps,
         'savedCompleteSections' => $savedCompleteSections,
@@ -365,6 +360,9 @@
                                 required
                             >
                                 <option value="">Select facility classification</option>
+                                @if ($hasLegacy4sClassification)
+                                    <option value="{{ \App\Models\Site::LEGACY_4S_CLASSIFICATION_LABEL }}" disabled @selected($formState['facility_classification'] === \App\Models\Site::LEGACY_4S_CLASSIFICATION_LABEL)>4S</option>
+                                @endif
                                 @foreach ($facilityClassificationOptions as $value => $label)
                                     <option value="{{ $value }}" @selected($formState['facility_classification'] === $value)>
                                         {{ $label }}
@@ -465,7 +463,48 @@
                     </div>
                 </x-slot:actions>
                 <div id="part-d-other-documents" class="grid gap-4">
-                    @include('dnd.dealer-development.partials.corporate-file-rows')
+                    <x-ui.table caption="Documents from Other Dept." class="dd-corporate-docs-table">
+                        <x-slot:head>
+                            <tr>
+                                <th scope="col">Document</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Actions</th>
+                            </tr>
+                        </x-slot:head>
+                        <template x-for="doc in corporateDocumentsList" :key="doc.type">
+                            <tr :data-corporate-doc="doc.type"
+                                :class="{ 'cursor-pointer': doc.available }"
+                                @click="if (doc.available) openCorporateDocPreview(doc)">
+                                <td data-label="Document">
+                                    <div class="dd-corporate-doc-cell">
+                                        <span class="dd-repo-check" :class="{ 'is-pending': !doc.available }" aria-hidden="true">
+                                            <x-icons.clock width="15" height="15" x-show="!doc.available" />
+                                            <x-icons.circle-check width="15" height="15" x-show="doc.available" x-cloak />
+                                        </span>
+                                        <span x-show="!doc.available" class="dd-corporate-doc-title" x-text="doc.title"></span>
+                                        <button type="button" x-show="doc.available" x-cloak
+                                            class="dd-corporate-doc-title text-left underline underline-offset-2 hover:text-[var(--ui-cobalt-700)]"
+                                            @click.stop="openCorporateDocPreview(doc)" :aria-label="'Preview ' + doc.title" x-text="doc.title"></button>
+                                    </div>
+                                </td>
+                                <td data-label="Status">
+                                    <span class="ui-badge ui-badge-sm"
+                                        :class="doc.available ? 'ui-badge-resolved' : 'ui-badge-pending'"
+                                        x-text="doc.available ? 'Completed' : 'Pending'"></span>
+                                </td>
+                                <td data-label="Actions">
+                                    <div class="dd-corporate-doc-actions">
+                                        <a class="dd-view-pdf-btn" x-show="doc.available" x-cloak
+                                            :href="doc.download_url" @click.stop :aria-label="'Download ' + doc.title">
+                                            <x-icons.download width="13" height="13" class="text-[var(--ui-crimson-600)]" aria-hidden="true" />
+                                            <span x-text="doc.file_name?.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Download'"></span>
+                                        </a>
+                                        <span x-show="!doc.available" class="text-[var(--ui-ink-subtle)]">—</span>
+                                    </div>
+                                </td>
+                            </tr>
+                        </template>
+                    </x-ui.table>
                     <div>
                         <x-ui.button href="#part-e-dispatch" variant="secondary" size="sm">
                             Go to dispatch

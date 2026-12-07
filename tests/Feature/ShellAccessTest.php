@@ -70,7 +70,7 @@ class ShellAccessTest extends TestCase
             ->assertDontSee('class="ui-alert ui-alert-error"', false);
     }
 
-    public function test_admin_dashboard_shows_live_account_status_and_recent_audit_activity(): void
+    public function test_admin_dashboard_shows_live_account_status_and_recent_user_activity(): void
     {
         $admin = User::factory()->admin()->create(['name' => 'System Administrator']);
 
@@ -92,11 +92,14 @@ class ShellAccessTest extends TestCase
             ->assertSeeInOrder(['<span>Dashboard</span>', '<span>Notifications</span>', '<span>My Profile</span>', '<span>Log Out</span>'], false)
             ->assertSee('<span>Areas &amp; Branches</span>', false)
             ->assertDontSee(['href="'.route('permits-licenses.dashboard').'"', 'href="'.route('bir.supporting-documents.index').'"'], false)
-            ->assertSee('Recent Audit Activity')->assertSee('Suspended the test account.')
+            ->assertSee('Recent Activity')
+            ->assertDontSee('Recent Audit Activity')
+            ->assertDontSee('Suspended the test account.')
             ->assertSee(route('admin.users.index'))->assertSee(route('admin.roles.index'))
             ->assertSee(route('admin.areas-branches.index'))->assertSee(route('admin.audit-logs.index'))
             ->assertSee(route('admin.settings.index'));
         $this->assertEquals(1, $response->viewData('accountCounts')[User::STATUS_SUSPENDED]);
+        $this->assertEquals(1, $response->viewData('todayEvents'));
 
         $this->get(route('compliance.index'))->assertOk()
             ->assertSee(route('admin.areas-branches.index'))

@@ -26,22 +26,6 @@ class DealerDevelopmentCompletedTest extends TestCase
             'is_active' => true,
         ]);
 
-        foreach (CorporateDocument::SHARED_TYPES + CorporateDocument::BIR_TYPES as $type => $label) {
-            $name = "{$type}_2026.pdf";
-            $path = "{$company->id}/{$name}";
-            Storage::disk('local')->put($path, "%PDF-1.4\n{$label}\n%%EOF");
-            $company->corporateDocuments()->create([
-                'document_type' => $type,
-                'document_label' => $label,
-                'file_path' => $path,
-                'original_file_name' => $name,
-                'mime_type' => 'application/pdf',
-                'file_size' => 1024,
-                'file_sha256' => hash('sha256', $label),
-                'is_current' => true,
-            ]);
-        }
-
         $pdf = fn (string $name): UploadedFile => UploadedFile::fake()->createWithContent($name, "%PDF-1.4\n{$name}\n%%EOF");
 
         $storeResponse = $this->actingAs($dnd)->post(route('dnd.dealer-development.store'), [
@@ -60,6 +44,23 @@ class DealerDevelopmentCompletedTest extends TestCase
 
         $updateUrl = $storeResponse->json('update_url');
         $application = DealerApplication::findOrFail($storeResponse->json('dealer_application_id'));
+
+        foreach (CorporateDocument::SHARED_TYPES + CorporateDocument::BIR_TYPES as $type => $label) {
+            $name = "{$type}_2026.pdf";
+            $path = "{$company->id}/{$name}";
+            Storage::disk('local')->put($path, "%PDF-1.4\n{$label}\n%%EOF");
+            $company->corporateDocuments()->create([
+                'site_id' => $application->site_id,
+                'document_type' => $type,
+                'document_label' => $label,
+                'file_path' => $path,
+                'original_file_name' => $name,
+                'mime_type' => 'application/pdf',
+                'file_size' => 1024,
+                'file_sha256' => hash('sha256', $label),
+                'is_current' => true,
+            ]);
+        }
 
         $this->post($updateUrl, [
             'payload' => json_encode([
@@ -167,7 +168,6 @@ class DealerDevelopmentCompletedTest extends TestCase
                 'pp_final_architectural_plan_input' => $pdf('Final_Architectural_Plans.pdf'),
                 'pp_contractor_proposal_0' => $pdf('Apex_Bid_Proposal.pdf'),
                 'pp_contractor_inspection_0' => $pdf('Apex_Inspection.pdf'),
-                'pp_soa_statement_0' => $pdf('Contractor_Statement.pdf'),
                 'pp_soa_voucher_0' => $pdf('Payment_Voucher.pdf'),
                 'pp_building_permit_file_input' => $pdf('Building_Permit.pdf'),
                 'pp_occupancy_permit_file_input' => $pdf('Occupancy_Permit.pdf'),
@@ -240,9 +240,10 @@ class DealerDevelopmentCompletedTest extends TestCase
             ->assertSee('Main Dealership')
             ->assertSee('Ready for commercial operations.');
 
-        // Section 2: Documents (including synced corporate package documents)
+        // Section 2 & 3: Dealer Documents + Corporate Documents
         $response
-            ->assertSee('8 / 8 Approved')
+            ->assertSee('4 / 4 Approved')
+            ->assertSee('4 / 4 Files')
             ->assertSee('Final_Business_Plan_Fairview.pdf')
             ->assertSee('Notice_of_Award_Fairview.pdf')
             ->assertSee('Secretary_Certificate_Fairview.pdf')
@@ -269,22 +270,41 @@ class DealerDevelopmentCompletedTest extends TestCase
             ->assertSee('Real_Property_Tax_Receipt_2026.pdf')
             ->assertSee('Official_Site_Plan_Blueprint.pdf');
 
-        // Section 4: Project Plan & Billing metadata and files
+        // Section 5: Project Plan & Billing grouped subsections
         $response
-            ->assertSee('Accepted · 14 Files')
+            ->assertSee('Accepted · 13 Files')
             ->assertSee('Ground-Up Construction')
             ->assertSee('November 10, 2026 – November 22, 2026')
+            ->assertSee('Completed')
             ->assertSee('November 26, 2026 (Punch list resolved)')
-            ->assertSee('Apex Builders Corp.')
-            ->assertSee('BP-2026-09112 (November 12, 2026)')
-            ->assertSee('OP-2026-01155 (November 25, 2026)')
-            ->assertSee('Ocular_Inspection_Report.pdf')
-            ->assertSee('Final_Architectural_Plans.pdf')
-            ->assertSee('Apex_Bid_Proposal.pdf, Apex_Inspection.pdf')
+            ->assertSee('Identification Number')
+            ->assertSee('Expiry Date')
+            ->assertSee('BP-2026-09112')
+            ->assertSee('November 12, 2026')
+            ->assertSee('OP-2026-01155')
+            ->assertSee('November 25, 2026')
             ->assertSee('Building_Permit.pdf')
             ->assertSee('Occupancy_Permit.pdf')
-            ->assertSee('Engineering Disciplines (5 Plans)')
-            ->assertSee('Mechanical, Electrical, Structural, Plumbing, Electronics')
+            ->assertSee('SOA')
+            ->assertSee('Contractors &amp; Bidding', false)
+            ->assertSee('Bid Award')
+            ->assertSee('Reason for Award')
+            ->assertSee('Apex Builders Corp.')
+            ->assertSee('Apex_Bid_Proposal.pdf')
+            ->assertSee('Apex_Inspection.pdf')
+            ->assertSee('Engineering Plans')
+            ->assertSee('Site Ocular by Gateway / Architect')
+            ->assertSee('Ocular_Inspection_Report.pdf')
+            ->assertSee('Architectural Plans')
+            ->assertSee('Final_Architectural_Plans.pdf')
+            ->assertSee('Mechanical Plan')
+            ->assertSee('Electrical Plan')
+            ->assertSee('Structural Plan')
+            ->assertSee('Plumbing Plan')
+            ->assertSee('Electronics Plan')
+            ->assertSee('Certificate of Completion')
+            ->assertSee('Accepted by Gateway')
+            ->assertSee('Punch List Resolved')
             ->assertSee('Certificate_of_Completion.pdf')
             ->assertSee('id="uploadedFilePreviewDialog"', false);
 
@@ -340,7 +360,7 @@ class DealerDevelopmentCompletedTest extends TestCase
         $this->get(route('permits-licenses.company-documents.dealer', $folderParams + ['section' => 'lease-details']))
             ->assertOk()->assertSee('Lease_Contract_Fairview.pdf')->assertDontSee('Mechanical_Plan.pdf');
         $this->get(route('permits-licenses.company-documents.dealer', $folderParams + ['section' => 'project-plan-billing']))
-            ->assertOk()->assertSee('Contractor_Statement.pdf')->assertSee('Payment_Voucher.pdf')
+            ->assertOk()->assertSee('Payment_Voucher.pdf')
             ->assertSee('Mechanical_Plan.pdf')->assertSee('Certificate_of_Completion.pdf')
             ->assertDontSee('Final_Business_Plan_Fairview.pdf');
 
@@ -374,5 +394,88 @@ class DealerDevelopmentCompletedTest extends TestCase
 
         $this->get(route('dnd.dealer-development.completed', $application))
             ->assertNotFound();
+    }
+
+    public function test_completed_project_plan_groups_sections_and_expiry_badges(): void
+    {
+        Storage::fake('local');
+        \Carbon\CarbonImmutable::setTestNow('2026-12-07 10:00:00 Asia/Manila');
+
+        try {
+            $dnd = User::factory()->dnd()->create();
+            $company = Company::create([
+                'legal_name' => 'Gateway Motors Corp.',
+                'legal_address' => 'Quezon City',
+                'is_active' => true,
+            ]);
+            $store = $this->actingAs($dnd)->postJson(route('dnd.dealer-development.store'), [
+                'submit_action' => 'draft',
+                'section' => 'dealer-information',
+                'company_id' => (string) $company->id,
+                'company_name' => $company->legal_name,
+                'dealer_name' => 'Gateway North',
+            ])->assertOk();
+
+            $application = DealerApplication::findOrFail($store->json('dealer_application_id'));
+            $site = $application->site;
+            $application->update(['status' => 'completed']);
+
+            $plan = $site->projectPlan()->updateOrCreate([], [
+                'project_type' => 'ground_up',
+                'start_date' => '2026-01-10',
+                'target_completion_date' => '2027-01-15',
+                'actual_end_date' => null,
+                'turnover_date' => '2026-12-01',
+                'punch_list_resolved' => true,
+                'building_permit_number' => 'BP-2026-777',
+                'building_permit_date' => '2027-01-20', // <= 2 months -> Expiring Soon
+                'occupancy_permit_number' => 'OP-2026-888',
+                'occupancy_permit_date' => '2026-11-30', // past -> Expired
+                'gateway_acceptance_status' => 'accepted',
+                'soas' => [
+                    ['date' => '2026-10-01', 'amount' => 100000, 'paid' => 60000],
+                ],
+            ]);
+            $plan->contractors()->create([
+                'name' => 'Apex Builders',
+                'awarded' => true,
+                'award_reason' => 'Lowest compliant bid',
+                'sort_order' => 0,
+            ]);
+
+            $this->actingAs($dnd)
+                ->get(route('dnd.dealer-development.completed', $application))
+                ->assertOk()
+                ->assertSee('Building Permit')
+                ->assertSee('Occupancy Permit')
+                ->assertSee('Identification Number')
+                ->assertSee('Expiry Date')
+                ->assertSee('BP-2026-777')
+                ->assertSee('Expiring Soon')
+                ->assertSee('OP-2026-888')
+                ->assertSee('Expired')
+                ->assertSee('SOA 1')
+                ->assertSee('₱100,000.00')
+                ->assertSee('₱60,000.00')
+                ->assertSee('₱40,000.00')
+                ->assertSee('Contractors &amp; Bidding', false)
+                ->assertSee('Bid Award')
+                ->assertSee('Reason for Award')
+                ->assertSee('Apex Builders')
+                ->assertSee('Lowest compliant bid')
+                ->assertSee('Engineering Plans')
+                ->assertSee('Site Ocular by Gateway / Architect')
+                ->assertSee('Architectural Plans')
+                ->assertSee('Mechanical Plan')
+                ->assertSee('Electrical Plan')
+                ->assertSee('Structural Plan')
+                ->assertSee('Plumbing Plan')
+                ->assertSee('Electronics Plan')
+                ->assertSee('Certificate of Completion')
+                ->assertSee('Accepted by Gateway')
+                ->assertSee('Punch List Resolved');
+        } finally {
+            \Carbon\CarbonImmutable::setTestNow();
+        }
     }
 }
