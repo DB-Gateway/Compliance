@@ -2425,6 +2425,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return this.autosaveRequest;
         },
 
+        saveChangesBeforeExit() {
+            if (this.isCompletedEntry) return this.submitSection('autosave', 'project-plan-billing');
+            return this.autosaveChanges();
+        },
+
         async requestSectionEdit(section, target = null) {
             if (this.readOnlyDnd || (this.isSubmitting && !this.autosaveRequest)) return;
             if (this.requiresDealerIdentity(section)) {

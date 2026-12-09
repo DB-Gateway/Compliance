@@ -10,7 +10,6 @@ use App\Models\Area;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\BusinessPermitApplication;
-use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\LtoAccreditation;
 use App\Models\LtoDraftItem;
@@ -21,6 +20,7 @@ use App\Services\AdminDashboardActivity;
 use App\Services\ListFilters;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use App\Services\PermitsLicenses\PermitDocumentRequests;
+use App\Services\PermitsLicenses\PermitLifecycle;
 use App\Services\PermitsLicenses\PermitsDashboardActivity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -170,7 +170,7 @@ class DashboardController extends Controller
 
         $evaluations = [];
         $documentRequestCounts = array_fill_keys(array_keys(PermitDocumentRequests::TYPES), 0);
-        $completedPackages = 0;
+        $permitStatusCounts = ['not_started' => 0, 'completed' => 0];
         $readyCount = 0;
         $blockedCount = 0;
         $expiringCount = 0;
@@ -178,11 +178,11 @@ class DashboardController extends Controller
         $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
 
         foreach ($sites as $site) {
-            $present = $site->currentCorporateDocuments->pluck('document_type')->all();
-            if (array_diff(array_keys(CorporateDocument::SHARED_TYPES), $present) === []) {
-                $completedPackages++;
-            }
             $eval = $evaluations[$site->id] = $evaluator->evaluate($site, $today);
+            $permitStatus = PermitLifecycle::overallStatus($site, $eval);
+            if (isset($permitStatusCounts[$permitStatus])) {
+                $permitStatusCounts[$permitStatus]++;
+            }
             foreach (PermitDocumentRequests::forSite($site, $eval) as $type => $documentRequest) {
                 if ($documentRequest['count'] > 0) {
                     $documentRequestCounts[$type]++;
@@ -221,8 +221,6 @@ class DashboardController extends Controller
                 'sites_total' => $sites->count(),
                 'sites_ready' => $readyCount,
                 'sites_blocked' => $blockedCount,
-                'completed_packages' => $completedPackages,
-                'incomplete_packages' => $sites->count() - $completedPackages,
                 'expiring_total' => $expiringCount,
                 'expired_total' => $expiredCount,
                 'active_applications' => $pendingAppsCount,
@@ -230,6 +228,7 @@ class DashboardController extends Controller
             ],
             'activity' => $activity->build($request, $sites, $evaluations, $today),
             'documentRequestCounts' => $documentRequestCounts,
+            'permitStatusCounts' => $permitStatusCounts,
         ]);
     }
 

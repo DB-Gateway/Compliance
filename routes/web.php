@@ -16,6 +16,7 @@ use App\Http\Controllers\PermitsLicenses\DealerComplianceDirectoryController;
 use App\Http\Controllers\PermitsLicenses\DocumentRenewalController;
 use App\Http\Controllers\PermitsLicenses\SitePermitWorkspaceController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SalesSupport\DocumentsController as SalesSupportDocumentsController;
 use App\Http\Controllers\SalesSupport\LtoWorkspaceController;
 use Illuminate\Support\Facades\Route;
 
@@ -266,6 +267,10 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->prefix('sales-support')
         ->name('sales-support.')
         ->group(function () {
+            Route::get('/documents', SalesSupportDocumentsController::class)->name('documents.index');
+            Route::get('/documents/{company}', SalesSupportDocumentsController::class)
+                ->whereNumber('company')->name('documents.show');
+
             Route::get('/lto-application', [LtoWorkspaceController::class, 'applications'])
                 ->name('applications.index');
             Route::get('/lto-application/create', [LtoWorkspaceController::class, 'createApplication'])
@@ -282,6 +287,12 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('renewals.store');
             Route::get('/lto-renewal/{accreditation}', [LtoWorkspaceController::class, 'showRenewal'])
                 ->whereNumber('accreditation')->name('renewals.show');
+            Route::post('/lto-renewal/{accreditation}/printable-form', [LtoWorkspaceController::class, 'printableRenewalForm'])
+                ->whereNumber('accreditation')->name('renewals.printable-form');
+            Route::post('/lto-renewal/{accreditation}/notify-inventory', [LtoWorkspaceController::class, 'notifyInventory'])
+                ->middleware('feature:inventory')->whereNumber('accreditation')->name('renewals.notify-inventory');
+            Route::get('/lto-renewal/{accreditation}/unsold-units/file', [LtoWorkspaceController::class, 'inventoryFile'])
+                ->whereNumber('accreditation')->name('renewals.inventory-file');
             Route::post('/lto-renewal/{accreditation}/items/{item}', [LtoWorkspaceController::class, 'saveRenewalItem'])
                 ->whereNumber('accreditation')->name('renewals.save');
             Route::get('/lto-renewal/{accreditation}/items/{item}/files/{index}', [LtoWorkspaceController::class, 'renewalFile'])
@@ -296,6 +307,14 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->group(function () {
             Route::get('/renewal-tasks', [InventoryWorkspaceController::class, 'tasks'])
                 ->name('tasks.index');
+            Route::prefix('/renewal-tasks/{accreditation}')->whereNumber('accreditation')->name('tasks.')->group(function () {
+                Route::get('/', [InventoryWorkspaceController::class, 'show'])->name('show');
+                Route::post('/', [InventoryWorkspaceController::class, 'save'])->name('save');
+                Route::post('/import', [InventoryWorkspaceController::class, 'import'])->name('import');
+                Route::post('/export', [InventoryWorkspaceController::class, 'export'])->name('export');
+                Route::post('/signed', [InventoryWorkspaceController::class, 'upload'])->name('upload');
+                Route::get('/signed', [InventoryWorkspaceController::class, 'file'])->name('file');
+            });
         });
 
     /*

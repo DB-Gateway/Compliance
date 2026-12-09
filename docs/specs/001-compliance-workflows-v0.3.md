@@ -156,11 +156,11 @@ Sales Support enters and reviews the application details. GW-CMS fills the corre
 
 ### Shared Inventory task for renewals
 
-1. Opening a renewal creates a pending task for that site and company. Sales Support chooses when to send **Notify Inventory**. The whole Inventory team receives the in-app notice.
+1. Renewals in the notice window appear as pending tasks in the shared Inventory queue. Sales Support can also send **Notify Inventory** from any renewal checklist. The whole Inventory team receives the in-app notice.
 2. Any active Inventory user can enter one vehicle per chassis number or VIN manually or import an Excel `.xlsx` list. Combine both methods in the same list. Flag duplicates within that renewal. Import valid rows and identify skipped row numbers and reasons, including missing or duplicate identifiers.
 3. **Nonempty list:** Add the authorized person’s name and designation. Export a print-ready PDF with the site, company, vehicle identifiers and signature line. Changes to vehicles or signatory details after export require a fresh PDF. Inventory obtains the signature externally and uploads the signed form. That upload completes the task.
-4. **Empty list:** Keep Pending until Inventory explicitly selects **No unsold units**. Offer this action only when the list is empty. It completes the task immediately without a signed form.
-5. Both completion paths update the same checklist item for Sales Support, record the completing Inventory user and notify the requesting Sales Support user in-app. There is no separate Inventory confirmation or Sales Support return-for-correction stage.
+4. **Empty list:** Export the same form with a no-unsold-vehicles declaration and collect the signature. Only the signed PDF upload completes the task.
+5. The signed PDF upload updates the checklist item for Sales Support, records the completing Inventory user and notifies the requesting Sales Support user in-app.
 
 ## 6. Deferred scope and decisions
 

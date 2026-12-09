@@ -75,10 +75,14 @@ class DatabaseResetService
                 $files = DB::transaction(function () use ($local, $resetId, $actor, $categories, $ip, $userAgent, &$manifestAttempted): array {
                     $resetSites = in_array('sites', $categories, true);
                     // Lock sites before dealers so LTO saves and dealer deletion serialize with reset.
-                    $siteIds = $resetSites ? DB::table('sites')->orderBy('id')->lockForUpdate()->pluck('id')->all() : [];
+                    $sites = $resetSites ? DB::table('sites')->orderBy('id')->lockForUpdate()->pluck('reference_code', 'id') : collect();
+                    $siteIds = $sites->keys()->all();
                     $files = $this->selectedFiles($categories);
                     if ($resetSites) {
-                        $files['local'] = array_values(array_unique([...$files['local'], ...$this->deleteLinkedLtoDrafts($siteIds)]));
+                        $renewalReferences = $sites->map(LtoDraftItem::renewalReference(...))->values()->all();
+                        $files['local'] = array_values(array_unique([
+                            ...$files['local'], ...$this->deleteLinkedLtoDrafts($siteIds, $renewalReferences),
+                        ]));
                         // Deleting these sites cascades to their dealer, lease, permit and accreditation records.
                         DB::table('sites')->whereIntegerInRaw('id', $siteIds)->delete();
                         DB::table('permit_reminder_dispatches')->whereIn('remindable_type', [SitePermit::class, BusinessPermitApplication::class])->delete();
@@ -131,14 +135,22 @@ class DatabaseResetService
         });
     }
 
-    /** @param list<int> $siteIds */
-    private function deleteLinkedLtoDrafts(array $siteIds): array
+    /** @param list<int> $siteIds
+     *  @param list<string> $renewalReferences
+     */
+    private function deleteLinkedLtoDrafts(array $siteIds, array $renewalReferences): array
     {
         $references = DB::table('dealer_applications')->whereIntegerInRaw('site_id', $siteIds)
             ->where('reference_code', '!=', LtoDraftItem::REFERENCE)
             ->orderBy('id')->lockForUpdate()->pluck('reference_code');
-        $paths = [];
-        LtoDraftItem::whereIn('reference', $references)->lockForUpdate()->chunkById(500, function ($drafts) use (&$paths): void {
+        // Renewal saves lock the accreditation before writing a draft.
+        $accreditationIds = DB::table('lto_accreditations')->whereIntegerInRaw('site_id', $siteIds)
+            ->orderBy('id')->lockForUpdate()->pluck('id');
+        $paths = DB::table('lto_inventory_tasks')->whereIn('lto_accreditation_id', $accreditationIds)
+            ->whereNotNull('signed_path')->get(['lto_accreditation_id', 'signed_path'])
+            ->filter(fn ($row) => Str::startsWith($row->signed_path, "compliance-evidence/lto-inventory/{$row->lto_accreditation_id}/"))
+            ->pluck('signed_path')->all();
+        LtoDraftItem::whereIn('reference', $references->concat($renewalReferences))->lockForUpdate()->chunkById(500, function ($drafts) use (&$paths): void {
             foreach ($drafts as $draft) {
                 foreach ($this->ltoAttachmentPaths($draft) as $path) {
                     if (Str::startsWith($path, "sales-support/lto/{$draft->user_id}/") && $this->isResetPath('local', $path)) {
@@ -202,6 +214,8 @@ class DatabaseResetService
         $files = [];
         if (in_array('company_documents', $categories, true)) {
             $files = DB::table('corporate_documents')->pluck('file_path')->all();
+        } elseif (in_array('sites', $categories, true)) {
+            $files = DB::table('corporate_documents')->whereNotNull('site_id')->pluck('file_path')->all();
         }
 
         if (in_array('sites', $categories, true)) {

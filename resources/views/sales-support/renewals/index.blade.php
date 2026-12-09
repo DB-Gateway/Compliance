@@ -1,7 +1,6 @@
 @php
     $indexUrl = route('sales-support.renewals.index');
-    $statuses = ['active' => 'Active', 'expiring' => 'Expiring', 'expired' => 'Expired'];
-    $hasFilters = $filters['search'] !== '' || $filters['company'] !== '' || $filters['status'] !== '';
+    $hasFilters = array_filter($filters, fn ($value) => $value !== '') !== [];
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
@@ -20,14 +19,18 @@
                 <x-ui.filter-search id="lto-renewal-search" label="Search Renewals" icon="search"
                     :value="$filters['search']" placeholder="Search dealership, company, or accreditation"
                     :class="$filters['search'] !== '' ? 'ui-filter-control-active' : null" />
+                <x-ui.filter-select id="lto-renewal-dealer" name="dealer" label="Dealer" all-label="All dealers"
+                    :options="$dealers" :value="$filters['dealer']" :highlighted="$filters['dealer'] !== ''" icon="building-2" />
                 <x-ui.filter-select id="lto-renewal-company" name="company" label="Company" all-label="All companies"
                     :options="$companies" :value="$filters['company']" :highlighted="$filters['company'] !== ''" icon="building-2" />
                 <x-ui.filter-select id="lto-renewal-status" name="status" label="Status" all-label="All statuses"
                     :options="$statuses" :value="$filters['status']" :highlighted="$filters['status'] !== ''" icon="filter" />
+                <x-ui.filter-select id="lto-renewal-progress" name="progress" label="Progress" all-label="All progress"
+                    :options="$progressOptions" :value="$filters['progress']" :highlighted="$filters['progress'] !== ''" icon="filter" />
             </x-ui.filter-toolbar>
         </x-ui.panel>
 
-        <x-ui.table caption="LTO accreditations due for renewal" class="dd-entries-table">
+        <x-ui.table caption="LTO accreditations" class="dd-entries-table workflow-activity">
             <x-slot:toolbar>
                 <div class="dd-table-header-bar">
                     <p class="shrink-0 text-xs font-medium text-[var(--ui-ink-subtle)]">
@@ -49,13 +52,9 @@
 
             @forelse ($rows as $row)
                 @php($renewalUrl = route('sales-support.renewals.show', $row['id']))
-                <tr @if ($row['can_renew']) class="dd-clickable-row" data-row-href="{{ $renewalUrl }}" @endif>
+                <tr class="dd-clickable-row" data-row-href="{{ $renewalUrl }}">
                     <td data-label="Site Reference" class="dd-ref-col">
-                        @if ($row['can_renew'])
-                            <a class="ui-table-ref" href="{{ $renewalUrl }}">{{ $row['reference_code'] }}</a>
-                        @else
-                            <span class="text-[var(--ui-ink-subtle)]">{{ $row['reference_code'] }}</span>
-                        @endif
+                        <a class="ui-table-ref" href="{{ $renewalUrl }}">{{ $row['reference_code'] }}</a>
                     </td>
                     <td data-label="Dealership &amp; Company">
                         <div class="dd-dealer-cell">
@@ -82,7 +81,7 @@
             @empty
                 <x-slot:empty>
                     <div class="dd-empty-state">
-                        <p class="dd-empty-title">{{ $hasFilters ? 'No renewals match your filters.' : 'No LTO accreditations are due for renewal.' }}</p>
+                        <p class="dd-empty-title">{{ $hasFilters ? 'No renewals match your filters.' : 'No LTO accreditations are recorded.' }}</p>
                     </div>
                 </x-slot:empty>
             @endforelse

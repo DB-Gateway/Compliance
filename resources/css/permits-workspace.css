@@ -76,6 +76,14 @@
         max-width: 100%;
     }
 
+    .pl-permit-header-badges {
+        flex-shrink: 0;
+    }
+
+    .ui-panel:not(:has(.pl-permit-form.is-readonly)) .pl-permit-panel-edit {
+        display: none;
+    }
+
     .pl-permits-main .dd-completed-section-icon {
         width: 34px;
         height: 34px;
@@ -738,6 +746,20 @@
         background: #10b981;
         color: #ffffff;
         box-shadow: 0 0 0 4px #d1fae5;
+    }
+
+    #permits-lifecycle-rail .pl-lifecycle-node.is-completed {
+        background: var(--ui-status-done-accent);
+        box-shadow: 0 0 0 4px var(--ui-status-done-bg);
+    }
+
+    .pl-permit-header-badges [data-lifecycle-status-badge="completed"] .ui-badge-dot,
+    .pl-permit-header-badges [data-lifecycle-status-badge="issued"] .ui-badge-dot {
+        background: var(--ui-status-done-accent);
+    }
+
+    .pl-permit-header-badges [data-lifecycle-status-badge="pending"] .ui-badge-dot {
+        background: var(--ui-status-current-accent);
     }
 
     #permits-lifecycle-rail .pl-lifecycle-node svg {

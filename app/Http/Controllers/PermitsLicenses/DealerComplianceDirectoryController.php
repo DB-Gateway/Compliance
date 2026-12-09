@@ -8,6 +8,7 @@ use App\Models\Company;
 use App\Models\Site;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use App\Services\PermitsLicenses\PermitDocumentRequests;
+use App\Services\PermitsLicenses\PermitLifecycle;
 use App\Services\PermitsLicenses\PermitsDashboardActivity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,7 +19,7 @@ class DealerComplianceDirectoryController extends Controller
 {
     public function redirectLegacyIndex(Request $request): RedirectResponse
     {
-        $filters = $request->only(['search', 'origin', 'readiness']);
+        $filters = $request->only(['search', 'origin', 'readiness', 'dealer', 'document_request', 'stage', 'status']);
         if ($request->filled('company_id')) {
             $filters['company'] = $request->query('company_id');
         }
@@ -29,13 +30,21 @@ class DealerComplianceDirectoryController extends Controller
     public function __invoke(Request $request, GreenPrerequisiteEvaluator $evaluator, PermitsDashboardActivity $activity): View|RedirectResponse
     {
         $filters = [];
-        foreach (['search', 'company', 'brand', 'region', 'classification', 'permit_type', 'queue', 'origin', 'readiness', 'stage', 'status'] as $key) {
+        foreach (['search', 'dealer', 'company', 'brand', 'region', 'classification', 'permit_type', 'queue', 'origin', 'readiness', 'stage', 'status'] as $key) {
             $filters[$key] = trim($request->string($key)->toString());
         }
-        $requestOptions = ['all' => 'All open requests'] + PermitDocumentRequests::TYPES;
-        $requestType = $request->query('document_request');
-        $requestType = is_string($requestType) && isset($requestOptions[$requestType]) ? $requestType : '';
+        $requestType = PermitDocumentRequests::filterType($request->query('document_request'));
         $filters['document_request'] = $requestType;
+        $filters['stage'] = match ($filters['stage']) {
+            'dnd_documents' => 'dnd-requirements',
+            'business_permits' => 'business-permit',
+            'bfp_permit' => 'bfp',
+            'bir_permit' => 'bir',
+            default => $filters['stage'],
+        };
+        if ($filters['status'] === 'in_progress') {
+            $filters['status'] = 'pending';
+        }
 
         $sites = Site::query()
             ->with([...PermitDocumentRequests::RELATIONS, 'branch.brands',
@@ -49,15 +58,17 @@ class DealerComplianceDirectoryController extends Controller
 
         $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
         $companies = Company::query()->orderBy('legal_name')->pluck('legal_name', 'id');
-        $stages = ['dnd_documents' => 'DND Documents', 'business_permits' => 'Business Permits', 'bfp_permit' => 'BFP Permit',
-            'bir_permit' => 'BIR Permit', 'other_permits' => 'Other Permits'];
-        $statuses = ['not_started' => 'Not Started', 'in_progress' => 'In Progress', 'completed' => 'Completed'];
+        $stages = PermitLifecycle::STAGES;
+        $statuses = ['not_started' => 'Not Started', 'pending' => 'Pending', 'completed' => 'Completed'];
+        $selectedStage = isset($stages[$filters['stage']]) ? $filters['stage'] : null;
+        $selectedStatus = isset($statuses[$filters['status']]) ? $filters['status'] : null;
         $rows = collect();
         foreach ($sites as $site) {
             $siteBrands = collect($site->branch?->brands)->pluck('name')->push($site->branch?->brand)->filter()->unique();
             $searchText = implode(' ', [$site->operating_name, $site->reference_code, $site->dealerApplication?->reference_code,
                 $site->company?->legal_name ?? 'Company not yet selected', $site->city, $site->lease_reference_address, $siteBrands->implode(' ')]);
             if (($filters['search'] !== '' && ! Str::contains($searchText, $filters['search'], ignoreCase: true))
+                || ($filters['dealer'] !== '' && (string) $site->id !== $filters['dealer'])
                 || ($filters['company'] !== '' && (string) $site->company_id !== $filters['company'])
                 || (isset(Site::ORIGINS[$filters['origin']]) && $site->origin_type !== $filters['origin'])
                 || ($filters['brand'] !== '' && ! $siteBrands->contains($filters['brand']))
@@ -90,28 +101,14 @@ class DealerComplianceDirectoryController extends Controller
                 || ($filters['queue'] === 'expiring' && ! $expiring)) {
                 continue;
             }
-            $entry = $activity->siteRow($site, $evaluation, $site->businessPermitApplications->first(), $today);
-            $applicable = collect($entry['progress'])->reject(fn ($state) => $state === 'Not Applicable');
-            $completed = $applicable->filter(fn ($state) => $state === 'Completed')->count();
-            $totalStages = $applicable->count();
-            $currentStage = $applicable->reject(fn ($state) => $state === 'Completed')->keys()->first();
-            $workflowStatus = match (true) {
-                $completed === $totalStages => 'completed',
-                $completed > 0 || $applicable->contains('In Progress') => 'in_progress',
-                default => 'not_started',
-            };
-            if ((isset($stages[$filters['stage']]) && $currentStage !== $stages[$filters['stage']])
-                || (isset($statuses[$filters['status']]) && $workflowStatus !== $filters['status'])) {
+            if (($selectedStage !== null || $selectedStatus !== null)
+                && ! $this->matchesLifecycleFilters($site, $evaluation, $selectedStage, $selectedStatus)) {
                 continue;
             }
 
             $documentRequests = PermitDocumentRequests::forSite($site, $evaluation);
-            $openRequests = match ($requestType) {
-                '' => true,
-                'all' => $documentRequests['received']['count'] > 0 || $documentRequests['sent']['count'] > 0,
-                default => $documentRequests[$requestType]['count'] > 0,
-            };
-            if ($openRequests) {
+            if (PermitDocumentRequests::matchesFilter($documentRequests, $requestType)) {
+                $entry = $activity->siteRow($site, $evaluation, $site->businessPermitApplications->first(), $today);
                 $rows->push(compact('site', 'entry', 'documentRequests', 'expired', 'expiring', 'evaluation'));
             }
         }
@@ -124,9 +121,21 @@ class DealerComplianceDirectoryController extends Controller
             'companies' => $companies,
             'stageOptions' => $stages,
             'statusOptions' => $statuses,
-            'requestOptions' => $requestOptions,
+            'dealerOptions' => $sites->sortBy('operating_name', SORT_NATURAL | SORT_FLAG_CASE)->pluck('operating_name', 'id'),
+            'requestOptions' => PermitDocumentRequests::FILTER_OPTIONS,
             'onboardingCompanies' => Company::orderBy('legal_name')->get(['id', 'legal_name']),
             'onboardingAreas' => Area::where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]);
+    }
+
+    private function matchesLifecycleFilters(Site $site, array $evaluation, ?string $stage, ?string $status): bool
+    {
+        if ($stage === null) {
+            return $status === PermitLifecycle::overallStatus($site, $evaluation);
+        }
+
+        $stageStatus = PermitLifecycle::filterStatuses($site, $evaluation)->get($stage);
+
+        return $stageStatus !== null && ($status === null || $stageStatus === $status);
     }
 }

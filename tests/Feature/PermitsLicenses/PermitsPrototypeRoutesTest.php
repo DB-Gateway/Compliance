@@ -237,7 +237,10 @@ class PermitsPrototypeRoutesTest extends TestCase
                 ->get($dashboardUrl)
                 ->assertOk()
                 ->assertSee('branch-summary-cols-4', false)
-                ->assertSeeInOrder(['All Activity', 'Permits', 'Incomplete', 'Completed', 'Renewal', 'Expiring permits', 'Due permits', 'Document Request', 'Dealer Development (Received)', 'Business Permit (Sent)', 'Recent Activity'])
+                ->assertSeeInOrder(['All Activity', 'Permits', 'Pending', 'Completed', 'Renewal', 'Expiring permits', 'Due permits', 'Document Request', 'Dealer Development (Received)', 'Business Permit (Sent)', 'Recent Activity'])
+                ->assertDontSee('Incomplete')
+                ->assertSee(route('permits-licenses.dealer-compliance.index', ['status' => 'not_started']), false)
+                ->assertSee(route('permits-licenses.dealer-compliance.index', ['status' => 'completed']), false)
                 ->assertDontSee('DND documents needed')
                 ->assertDontSee('Gateway MG Otis')
                 ->assertDontSee('Simulated reminders');

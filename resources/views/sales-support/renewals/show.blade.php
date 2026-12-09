@@ -1,15 +1,11 @@
 @php
     $sectionKeys = collect($sections)->map(fn ($section) => collect($section['items'])->pluck('key')->values());
-    $statusLabel = match ($renewalStatus) {
-        'expired' => 'Expired',
-        'expiring' => 'Expiring',
-        default => 'Active',
-    };
-    $statusVariant = match ($renewalStatus) {
+    $statusVariant = match ($renewalOverview['status']) {
         'expired' => 'overdue',
         'expiring' => 'in-progress',
         default => 'resolved',
     };
+    $overviewData = '{ get currentExpiry() { return saved.lto_accreditation?.renewal_overview ?? '.Illuminate\Support\Js::from($renewalOverview).' } }';
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
@@ -17,7 +13,11 @@
         <h1 class="gateway-topbar-title">{{ $pageTitle }}</h1>
     </x-slot:topbar-header>
 
-    <div class="pl-permit-page grid w-full max-w-none gap-4" x-data="salesSupportLtoApplication(@js($sectionKeys), @js((object) $saved->all()))"
+    @if (session('success'))
+        <x-ui.alert variant="success" dismissible>{{ session('success') }}</x-ui.alert>
+    @endif
+
+    <div class="pl-permit-page grid w-full max-w-none gap-4" x-data="salesSupportLtoApplication(@js($sectionKeys), @js((object) $saved->all()), true)"
         @click.window="guardExitLink($event)" @submit.window="guardExitForm($event)"
         @beforeunload.window="warnBeforeUnload($event)">
         <header class="dr-overview pl-dealer-overview">
@@ -28,8 +28,14 @@
                     @if ($dealership['facility_classification'])
                         <span class="dr-site-chip">{{ $dealership['facility_classification'] }}</span>
                     @endif
-                    <x-ui.badge :variant="$statusVariant" size="sm" dot>
-                        {{ $statusLabel }} · {{ $accreditation->expires_on->format('M j, Y') }}
+                    <x-ui.badge :variant="$statusVariant" size="sm" dot
+                        :x-data="$overviewData"
+                        x-bind:class="{
+                            'ui-badge-denied': currentExpiry.status === 'expired',
+                            'ui-badge-in-progress': currentExpiry.status === 'expiring',
+                            'ui-badge-resolved': currentExpiry.status === 'active'
+                        }">
+                        <span x-text="currentExpiry.label">{{ $renewalOverview['label'] }}</span>
                     </x-ui.badge>
                     @if ($accreditation->accreditation_number)
                         <span class="dr-site-chip">Accreditation # {{ $accreditation->accreditation_number }}</span>
@@ -81,6 +87,8 @@
 
                         @if ($id === 'business-permit')
                             @include('sales-support.applications.partials.business-permit-panel')
+                        @elseif ($id === 'unsold-units')
+                            @include('sales-support.renewals.partials.unsold-units')
                         @else
                             <div class="dd-parts-stack" :aria-busy="Boolean(savingPanels['{{ $id }}'])">
                                 @foreach ($section['items'] as $item)
@@ -106,10 +114,13 @@
                         @endif
                     </x-ui.panel>
                 @endforeach
+                @include('sales-support.applications.partials.accreditation-panel', ['isRenewal' => true])
             </div>
             @include('sales-support.applications.partials.lifecycle-rail', [
                 'railTitle' => 'LTO renewal lifecycle',
                 'progressLabel' => 'LTO renewal progress',
+                'showAccreditationStep' => true,
+                'accreditationStepLast' => true,
             ])
         </div>
         <x-ui.dialog

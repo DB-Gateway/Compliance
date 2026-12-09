@@ -3,8 +3,25 @@
 namespace App\Http\Controllers\Inventory;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
+use App\Models\LtoAccreditation;
+use App\Models\LtoInventoryTask;
+use App\Notifications\LtoInventoryNotification;
+use App\Services\AuditLogger;
+use App\Services\Inventory\UnsoldUnitPdf;
+use App\Services\Inventory\UnsoldUnitWorkbook;
+use Closure;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class InventoryWorkspaceController extends Controller
 {
@@ -18,11 +35,16 @@ class InventoryWorkspaceController extends Controller
     {
         $status = $request->query('status');
         $filter = is_string($status) && isset(self::EMPTY_MESSAGES[$status]) ? $status : 'all';
+        $enabled = (bool) config('compliance.features.inventory');
+        $rows = $enabled ? $this->queue() : collect();
+        $counts = ['all' => $rows->count(), 'pending' => $rows->where('status', 'pending')->count(), 'completed' => $rows->where('status', 'completed')->count()];
 
         return view('inventory.dashboard', [
             'pageTitle' => 'Inventory Dashboard',
-            'workspaceEnabled' => (bool) config('compliance.features.inventory', true),
+            'workspaceEnabled' => $enabled,
             'filter' => $filter,
+            'counts' => $counts,
+            'rows' => $filter === 'all' ? $rows : $rows->where('status', $filter),
             'emptyMessage' => self::EMPTY_MESSAGES[$filter],
         ]);
     }
@@ -35,11 +57,227 @@ class InventoryWorkspaceController extends Controller
             'search' => is_string($search) ? trim($search) : '',
             'status' => in_array($status, ['pending', 'completed'], true) ? $status : '',
         ];
+        $rows = $this->queue()->filter(fn (array $row) => (
+            $filters['search'] === '' || Str::contains(
+                implode(' ', [$row['reference_code'], $row['operating_name'], $row['legal_name']]),
+                $filters['search'],
+                ignoreCase: true,
+            )
+        ) && ($filters['status'] === '' || $row['status'] === $filters['status']));
 
         return view('inventory.tasks.index', [
-            'pageTitle' => 'Renewal Unsold-Unit Tasks',
+            'pageTitle' => 'Unsold Units',
             'filters' => $filters,
-            'rows' => collect(),
+            'rows' => $rows,
         ]);
+    }
+
+    private function queue(): Collection
+    {
+        $today = today(config('compliance.sla.timezone'));
+
+        return LtoAccreditation::with(['site.company', 'inventoryTask'])->whereHas('site')
+            ->where(fn ($query) => $query->dueForRenewal($today)->orWhereHas('inventoryTask'))
+            ->orderBy('expires_on')->orderBy('id')->get()
+            ->map(fn (LtoAccreditation $record) => [
+                'id' => $record->id,
+                'reference_code' => $record->site->reference_code,
+                'operating_name' => $record->site->operating_name,
+                'legal_name' => $record->site->company?->legal_name,
+                'unit_count' => count($record->inventoryTask?->units ?? []),
+                'status' => $record->inventoryTask?->completed_at ? 'completed' : 'pending',
+            ]);
+    }
+
+    public function show(LtoAccreditation $accreditation): View
+    {
+        $task = $this->availableTask($accreditation);
+
+        return view('inventory.tasks.show', [
+            'accreditation' => $accreditation->load('site.company'),
+            'task' => $task,
+            'headers' => UnsoldUnitWorkbook::HEADERS,
+            'maxUnits' => UnsoldUnitWorkbook::MAX_UNITS,
+        ]);
+    }
+
+    public function save(Request $request, LtoAccreditation $accreditation): RedirectResponse
+    {
+        $data = $request->validate([
+            'version' => ['required', 'integer', 'min:0'],
+            'submitter_name' => ['nullable', 'string', 'max:120', 'not_regex:/[\x00-\x1F\x7F]/'],
+            'designation' => ['nullable', 'string', 'max:120', 'not_regex:/[\x00-\x1F\x7F]/'],
+            'units' => ['sometimes', 'array', 'max:'.UnsoldUnitWorkbook::MAX_UNITS],
+            'units.*' => ['array:'.implode(',', array_keys(UnsoldUnitWorkbook::HEADERS))],
+            'units.*.*' => ['nullable', 'string', 'max:60', 'not_regex:/[\x00-\x1F\x7F]/'],
+        ]);
+        $units = [];
+        $seen = [];
+        foreach ($data['units'] ?? [] as $index => $row) {
+            $unit = array_replace(array_fill_keys(array_keys(UnsoldUnitWorkbook::HEADERS), ''), array_map(fn ($value) => trim($value ?? ''), $row));
+            if (! array_filter($unit, fn ($value) => $value !== '')) {
+                continue;
+            }
+            $key = strtoupper($unit['chassis_number']);
+            if ($key === '' || isset($seen[$key])) {
+                throw ValidationException::withMessages(["units.{$index}.chassis_number" => $key === ''
+                    ? 'Enter a chassis number for row '.($index + 1).'.'
+                    : 'Row '.($index + 1).' repeats a chassis number.']);
+            }
+            $units[] = $unit;
+            $seen[$key] = true;
+        }
+
+        $this->update($accreditation, $data['version'], function (LtoInventoryTask $task) use ($units, $data): void {
+            $task->fill([
+                'units' => $units,
+                'submitter_name' => $data['submitter_name'] ?? null,
+                'designation' => $data['designation'] ?? null,
+            ]);
+            if ($task->isDirty()) {
+                $task->version++;
+                $task->save();
+                $this->audit('lto_inventory_saved', 'Saved the unsold-unit worksheet.', $task);
+            }
+        });
+
+        return to_route('inventory.tasks.show', $accreditation)->with('success', 'Unsold-unit worksheet saved.');
+    }
+
+    public function import(Request $request, LtoAccreditation $accreditation, UnsoldUnitWorkbook $workbook): RedirectResponse
+    {
+        $this->availableTask($accreditation);
+        $data = $request->validate([
+            'version' => ['required', 'integer', 'min:0'],
+            'workbook' => ['required', 'file', 'extensions:xlsx', 'mimes:xlsx', 'max:5120'],
+        ]);
+        [$rows, $skipped] = $workbook->read($data['workbook']->getPathname());
+
+        $imported = $this->update($accreditation, $data['version'], function (LtoInventoryTask $task) use ($rows, &$skipped): int {
+            $units = $task->units ?? [];
+            $seen = array_fill_keys(array_map(fn ($unit) => strtoupper($unit['chassis_number']), $units), true);
+            $imported = 0;
+            foreach ($rows as $number => $unit) {
+                $key = strtoupper($unit['chassis_number']);
+                if (isset($seen[$key])) {
+                    $skipped[$number] = 'Chassis number already listed.';
+                } elseif (count($units) >= UnsoldUnitWorkbook::MAX_UNITS) {
+                    $skipped[$number] = 'The worksheet has reached its vehicle limit.';
+                } else {
+                    $units[] = $unit;
+                    $seen[$key] = true;
+                    $imported++;
+                }
+            }
+            if ($imported > 0) {
+                $task->update(['units' => $units, 'version' => $task->version + 1]);
+                $this->audit('lto_inventory_imported', "Imported {$imported} unsold-unit rows.", $task);
+            }
+
+            return $imported;
+        });
+        ksort($skipped);
+
+        return to_route('inventory.tasks.show', $accreditation)->with('success', "{$imported} vehicle rows imported.")
+            ->with('skippedRows', $skipped);
+    }
+
+    public function export(Request $request, LtoAccreditation $accreditation, UnsoldUnitPdf $pdf): Response
+    {
+        $version = $request->validate(['version' => ['required', 'integer', 'min:0']])['version'];
+        $contents = $this->update($accreditation, $version, function (LtoInventoryTask $task) use ($pdf): string {
+            $signerErrors = array_filter([
+                'submitter_name' => blank($task->submitter_name) ? 'Enter the submitter name before exporting.' : null,
+                'designation' => blank($task->designation) ? 'Enter the designation before exporting.' : null,
+            ]);
+            if ($signerErrors !== []) {
+                throw ValidationException::withMessages($signerErrors);
+            }
+            $contents = $pdf->generate($task);
+            $task->update(['exported_version' => $task->version]);
+
+            return $contents;
+        });
+
+        return response($contents, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="Unsold-Units-'.Str::slug($accreditation->site->reference_code).'.pdf"',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function upload(Request $request, LtoAccreditation $accreditation): RedirectResponse
+    {
+        $data = $request->validate([
+            'version' => ['required', 'integer', 'min:0'],
+            'signed_pdf' => ['required', 'file', 'extensions:pdf', 'mimes:pdf', 'max:10240'],
+            'signed_confirmation' => ['accepted'],
+        ]);
+        $disk = Storage::disk('local');
+        $path = null;
+        try {
+            $this->update($accreditation, $data['version'], function (LtoInventoryTask $task) use ($request, $accreditation, $data, $disk, &$path): void {
+                if ($task->exported_version !== $task->version) {
+                    throw ValidationException::withMessages(['signed_pdf' => 'Export the current worksheet before uploading the signed PDF.']);
+                }
+                $file = $data['signed_pdf'];
+                $path = $disk->putFile("compliance-evidence/lto-inventory/{$accreditation->id}", $file);
+                if (! $path) {
+                    throw ValidationException::withMessages(['signed_pdf' => 'The file could not be stored. Please try again.']);
+                }
+                $task->update([
+                    'signed_path' => $path,
+                    'signed_name' => Str::limit(basename(str_replace('\\', '/', $file->getClientOriginalName())), 240, ''),
+                    'completed_by' => $request->user()->id,
+                    'completed_at' => now(),
+                ]);
+                $this->audit('lto_inventory_completed', 'Uploaded the signed unsold-unit PDF.', $task);
+                $requester = $task->requester;
+                if ($requester?->isSalesSupport() && $requester->isActive()) {
+                    $requester->notify(new LtoInventoryNotification($accreditation, completed: true));
+                }
+            });
+        } catch (Throwable $error) {
+            if ($path) {
+                $disk->delete($path);
+            }
+            throw $error;
+        }
+
+        return to_route('inventory.tasks.show', $accreditation)->with('success', 'Signed PDF uploaded. Sales Support can now view the completed document.');
+    }
+
+    public function file(Request $request, LtoAccreditation $accreditation): StreamedResponse
+    {
+        return $this->availableTask($accreditation)->signedResponse($request->boolean('preview'));
+    }
+
+    private function availableTask(LtoAccreditation $accreditation): LtoInventoryTask
+    {
+        abort_unless($accreditation->site, 404);
+        $task = $accreditation->inventoryTask;
+        $today = today(config('compliance.sla.timezone'));
+        abort_unless($task || $accreditation->expires_on->toDateString() <= $today->addDays(LtoAccreditation::RENEWAL_NOTICE_DAYS)->toDateString(), 404);
+
+        return $task ?? $accreditation->inventoryTask()->make();
+    }
+
+    private function update(LtoAccreditation $accreditation, int $version, Closure $change): mixed
+    {
+        return DB::transaction(function () use ($accreditation, $version, $change) {
+            $locked = LtoAccreditation::whereKey($accreditation->id)->lockForUpdate()->firstOrFail();
+            $task = $this->availableTask($locked);
+            $task->version ??= 0;
+            abort_if($task->completed_at, 409, 'This task is already completed.');
+            abort_if($task->version !== $version, 409, 'This worksheet has changed. Reload to see the latest version.');
+
+            return $change($task);
+        });
+    }
+
+    private function audit(string $action, string $description, LtoInventoryTask $task): void
+    {
+        app(AuditLogger::class)->record($action, AuditLog::MODULE_SALES_SUPPORT, $description, $task);
     }
 }

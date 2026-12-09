@@ -6,6 +6,7 @@
 @import './permits-licenses-prototype.css';
 @import './document-renewal.css';
 @import './permits-workspace.css';
+@import './inventory-worksheet.css';
 
 @tailwind base;
 @tailwind components;

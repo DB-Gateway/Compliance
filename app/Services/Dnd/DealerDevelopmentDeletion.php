@@ -43,11 +43,21 @@ final class DealerDevelopmentDeletion
             }
 
             $siteIds = $sites->modelKeys();
-            $references = $applications->pluck('reference_code');
+            $references = $applications->pluck('reference_code')
+                ->reject(fn (string $reference) => $reference === LtoDraftItem::REFERENCE)
+                ->concat($sites->pluck('reference_code')->map(LtoDraftItem::renewalReference(...)));
+            // Renewal saves lock the accreditation before writing a draft.
+            $accreditationIds = DB::table('lto_accreditations')->whereIn('site_id', $siteIds)->orderBy('id')->lockForUpdate()->pluck('id');
             $ltoItems = LtoDraftItem::whereIn('reference', $references)->lockForUpdate()->get();
             $permitIds = SitePermit::whereIn('site_id', $siteIds)->pluck('id');
             $businessIds = BusinessPermitApplication::whereIn('site_id', $siteIds)->pluck('id');
             $paths = $this->sitePaths($siteIds, $businessIds->all());
+            foreach (DB::table('lto_inventory_tasks')->whereIn('lto_accreditation_id', $accreditationIds)
+                ->whereNotNull('signed_path')->get(['lto_accreditation_id', 'signed_path']) as $task) {
+                if (Str::startsWith($task->signed_path, "compliance-evidence/lto-inventory/{$task->lto_accreditation_id}/")) {
+                    $paths[] = $task->signed_path;
+                }
+            }
             foreach ($ltoItems as $item) {
                 foreach ($this->ltoPaths($item) as $path) {
                     if (str_starts_with($path, "sales-support/lto/{$item->user_id}/")) {
@@ -113,7 +123,14 @@ final class DealerDevelopmentDeletion
             array_push($paths, ...$this->submissionPaths($submission));
         }
 
-        return array_values(array_filter($paths, fn (string $path) => Str::startsWith($path, $prefixes)));
+        $paths = array_values(array_filter($paths, fn (string $path) => Str::startsWith($path, $prefixes)));
+        foreach (DB::table('corporate_documents')->whereIn('site_id', $siteIds)->select('company_id', 'file_path')->get() as $document) {
+            if (Str::startsWith($document->file_path, "compliance-evidence/corporate-documents/company-{$document->company_id}/")) {
+                $paths[] = $document->file_path;
+            }
+        }
+
+        return $paths;
     }
 
     private function removeUnreferencedFiles(array $paths): bool

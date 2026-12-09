@@ -10,7 +10,7 @@
                 :reset-url="route('permits-licenses.renewals.index')"
                 submit-label="Apply"
                 aria-label="Filter renewals"
-                class="[&_.ui-field-label]:sr-only"
+                class="!flex-nowrap"
             >
                 <x-ui.filter-search
                     id="dr-filter-search"
@@ -18,8 +18,12 @@
                     :value="$filters['search']"
                     icon="search"
                     :class="$filters['search'] !== '' ? 'ui-filter-control-active' : null"
-                    placeholder="Branch, permit, or number"
+                    placeholder="Dealer, permit, or number"
                 />
+
+                <x-ui.filter-select id="dr-filter-dealer" name="dealer" label="Dealer"
+                    all-label="All dealers" :options="$dealerOptions" :value="$filters['dealer']"
+                    :highlighted="$filters['dealer'] !== ''" />
 
                 <x-ui.filter-select
                     id="dr-filter-type"
@@ -42,32 +46,31 @@
                     :highlighted="$filters['window'] !== ''"
                     icon="clock"
                 />
+                <x-ui.filter-select id="dr-filter-document-request" name="document_request" label="Document Request"
+                    all-label="Any status" :options="$requestOptions" :value="$filters['document_request']"
+                    :highlighted="$filters['document_request'] !== ''" />
             </x-ui.filter-toolbar>
         </x-ui.panel>
 
         <x-ui.table caption="Documents due for renewal">
             <x-slot:head>
                 <tr>
-                    <th scope="col">Branch / Site</th>
+                    <th scope="col">Dealer</th>
                     <th scope="col">Document</th>
                     <th scope="col">Status</th>
                     <th scope="col">Renewal Timing</th>
                     <th scope="col">Expiry Date</th>
-                    <th scope="col">Action</th>
                 </tr>
             </x-slot:head>
 
             @foreach ($rows as $row)
                 <tr class="cursor-pointer" data-row-href="{{ $row['url'] }}">
-                    <td data-label="Branch / Site">
-                        <div class="font-bold text-[var(--ui-ink-strong)]">{{ $row['site_name'] }}</div>
-                        @if ($row['region'] !== '')
-                            <div class="text-xs text-[var(--ui-ink-muted)]">{{ $row['region'] }}</div>
-                        @endif
+                    <td data-label="Dealer">
+                        <span class="dd-dealer-name">{{ $row['site_name'] }}</span>
                     </td>
 
                     <td data-label="Document">
-                        <div class="font-semibold text-[var(--ui-ink-strong)]">{{ $row['document_label'] }}</div>
+                        <a href="{{ $row['url'] }}" class="font-semibold text-[var(--ui-ink-strong)] no-underline">{{ $row['document_label'] }}</a>
                         <div class="text-xs text-[var(--ui-ink-muted)]">{{ $row['permit_number'] }}</div>
                     </td>
 
@@ -83,16 +86,6 @@
 
                     <td data-label="Expiry Date">
                         <span class="text-sm font-semibold text-[var(--ui-ink)]">{{ $row['expiry_date'] }}</span>
-                    </td>
-
-                    <td data-label="Action">
-                        <x-ui.button
-                            :href="$row['url']"
-                            :variant="$row['state'] === 'valid' ? 'secondary' : 'primary'"
-                            size="sm"
-                        >
-                            {{ $row['state'] === 'valid' ? 'View' : 'Renew' }}
-                        </x-ui.button>
                     </td>
                 </tr>
             @endforeach

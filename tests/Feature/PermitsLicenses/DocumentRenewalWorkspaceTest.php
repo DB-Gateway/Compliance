@@ -101,32 +101,50 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->assertSee('Document Renewals')
             ->assertSeeInOrder(['>Status</th>', '>Renewal Timing</th>', '>Expiry Date</th>'], false)
             ->assertSee('data-label="Renewal Timing"', false)
+            ->assertDontSee('>Action</th>', false)
+            ->assertDontSee('data-label="Action"', false)
             ->assertSee('5 days overdue')
             ->assertDontSee('Documents Needing Renewal')
             ->assertDontSee('Click any document below to view its current file and submit a renewal.')
             ->assertDontSee('ui-panel-header', false)
-            ->assertSee('Gateway Fairview Motors (Quezon City)')
+            ->assertSeeInOrder(['>Dealer</th>', 'data-label="Dealer"', 'Gateway Fairview Motors (Quezon City)'], false)
+            ->assertDontSee('Gateway Fairview Motors Corp.')
             ->assertSee('Gateway Cebu North')
             ->assertSee('data-row-href="'.e($renewalUrl).'"', false)
+            ->assertSeeInOrder(['data-label="Document"', 'href="'.e($renewalUrl).'"', 'no-underline', 'Business Permit</a>'], false)
             ->assertSee('BP-2025-04821')
             ->assertSee('SP-2025-01904');
+
+        $this->get(route('permits-licenses.renewals.index', ['dealer' => $fairviewSite->id]))
+            ->assertOk()
+            ->assertSee('id="dr-filter-dealer"', false)
+            ->assertSee('id="dr-filter-document-request"', false)
+            ->assertSee('BP-2025-04821')
+            ->assertViewHas('rows', fn ($rows) => $rows->pluck('site_id')->unique()->values()->all() === [$fairviewSite->id]);
+        $openRequestsUrl = route('permits-licenses.renewals.index', ['document_request' => 'sent']);
+        $this->get($openRequestsUrl)->assertOk()->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
+        $fairviewSite->update(['origin_type' => Site::ORIGIN_DND_PROPOSAL]);
+        $this->get($openRequestsUrl)->assertOk()->assertSee('BP-2025-04821')
+            ->assertViewHas('rows', fn ($rows) => $rows->pluck('site_id')->unique()->values()->all() === [$fairviewSite->id]);
+        $fairviewSite->update(['origin_type' => Site::ORIGIN_EXISTING_OPERATING]);
 
         // Expired Business Permit page uses existing alert banner, compact Prerequisites list inside Current Document, and Renew Document form panel
         $this->actingAs($user)
             ->get($renewalUrl)
             ->assertOk()
             ->assertSee('ui-alert ui-alert-error', false)
-            ->assertSee('setTimeout(() => visible = false, 5000)')
+            ->assertSee('x-init="setTimeout(() => visible = false, 5000)"', false)
+            ->assertSee('x-transition:leave="dr-toast-leaving"', false)
             ->assertSee('<title>Renew Business Permit', false)
             ->assertDontSee('Back to Renewals')
             ->assertSeeInOrder([
                 '<span class="gateway-topbar-title">Renewals</span>',
-                '<header class="dr-overview">',
+                '<header class="dr-overview pl-dealer-overview">',
                 '<h1>Gateway Fairview Motors (Quezon City)</h1>',
-                '<p>Gateway Fairview Motors Corp.</p>',
                 'TEST-2026-001',
                 '1S Dealership',
                 'Quezon City, NCR District 2',
+                '<p>Gateway Fairview Motors Corp.</p>',
                 'Lease Reference Address',
                 'Neopolitan Business Center Blk 4 Lot 4, Regalado Avenue, Lagro, Novaliches, Quezon City',
                 'ui-alert ui-alert-error',
@@ -170,15 +188,16 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ]))
             ->assertOk()
             ->assertSee('ui-alert ui-alert-warning', false)
-            ->assertDontSee('setTimeout(() => visible = false, 5000)')
+            ->assertSee('x-init="setTimeout(() => visible = false, 5000)"', false)
+            ->assertSee('x-transition:leave="dr-toast-leaving"', false)
             ->assertSee('<title>Renew Sanitary Permit', false)
             ->assertSeeInOrder([
-                '<header class="dr-overview">',
+                '<header class="dr-overview pl-dealer-overview">',
                 '<h1>Gateway Cebu North</h1>',
-                '<p>Gateway Fairview Motors Corp.</p>',
                 'TEST-2026-002',
                 '1S Dealership',
                 'Cebu City, Visayas',
+                '<p>Gateway Fairview Motors Corp.</p>',
                 'Lease Reference Address',
                 'North Reclamation Area, Subangdaku, Mandaue City, Cebu',
             ], false)

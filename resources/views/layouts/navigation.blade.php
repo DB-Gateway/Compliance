@@ -67,6 +67,7 @@
             @php
                 $ltoApplicationActive = request()->routeIs('sales-support.applications.*');
                 $ltoRenewalActive = request()->routeIs('sales-support.renewals.*');
+                $salesDocumentsActive = request()->routeIs('sales-support.documents.*');
             @endphp
           
 
@@ -74,7 +75,7 @@
                 href="{{ route('sales-support.applications.index') }}"
                 @if ($ltoApplicationActive) aria-current="page" @endif>
                 <span class="gateway-menu-icon"><x-icons.file-text /></span>
-                <span>LTO Accreditation</span>
+                <span>LTO Application</span>
             </a>
 
             <a class="gateway-menu-link {{ $ltoRenewalActive ? 'is-active' : '' }}"
@@ -82,6 +83,13 @@
                 @if ($ltoRenewalActive) aria-current="page" @endif>
                 <span class="gateway-menu-icon"><x-icons.clock /></span>
                 <span>LTO Renewal</span>
+            </a>
+
+            <a class="gateway-menu-link {{ $salesDocumentsActive ? 'is-active' : '' }}"
+                href="{{ route('sales-support.documents.index') }}"
+                @if ($salesDocumentsActive) aria-current="page" @endif>
+                <span class="gateway-menu-icon"><x-icons.folder /></span>
+                <span>Documents</span>
             </a>
         @endif
 
@@ -94,7 +102,7 @@
                 href="{{ route('inventory.tasks.index') }}"
                 @if ($inventoryTasksActive) aria-current="page" @endif>
                 <span class="gateway-menu-icon"><x-icons.clipboard-list /></span>
-                <span>Renewal Tasks</span>
+                <span>Unsold Units</span>
             </a>
         @endif
 

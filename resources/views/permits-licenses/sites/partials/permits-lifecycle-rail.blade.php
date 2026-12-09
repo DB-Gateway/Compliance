@@ -28,7 +28,7 @@
         @foreach ($cards as $card)
             @php
                 $id = $card['id'];
-                $title = $id === 'business-permit' ? 'Business Permit' : $card['title'];
+                $title = \App\Services\PermitsLicenses\PermitLifecycle::STAGES[$id] ?? $card['title'];
                 $items = collect($sectionsById->get($id)['items'] ?? []);
                 $isLocked = $id === 'business-permit' && $recordingLocked;
                 $cgliKey = $id === 'insurance' ? \App\Models\SitePermit::TYPE_CGLI_INSURANCE : null;
@@ -42,34 +42,26 @@
                 $headerDecision = $cgli && $cgli['required']
                     ? ['key' => $cgliKey, 'label' => \App\Models\SitePermit::TYPES[$cgliKey], 'is_not_applicable' => $cgli['optional']]
                     : (($singleDocument['eval']['can_decide'] ?? false) && $singleDocument['eval']['can_mark_na'] ? $singleDocument : null);
-                $nodeStatus = match (true) {
-                    $isLocked => 'locked',
-                    $cgli !== null => match ($cgli['status']) {
-                        'not_applicable' => 'optional',
-                        'valid' => 'completed',
-                        'missing' => 'not-started',
-                        default => 'pending',
-                    },
-                    $card['optional'] ?? false => 'optional',
-                    $card['status'] === 'completed' => 'completed',
-                    $id === 'business-permit' => $recordedBusinessPermitStatus === 'not-started' ? 'not-started' : 'pending',
-                    $card['status'] === 'incomplete' => 'pending',
+                $nodeStatus = $lifecycleStatuses[$id] ?? match ($card['status']) {
+                    'completed' => 'completed',
+                    'incomplete' => 'pending',
                     default => 'not-started',
                 };
             @endphp
             <li class="pl-lifecycle-item" data-lifecycle-step="{{ $id }}"
                 @if ($headerDecision) id="rail-decision-{{ $id }}" data-section="{{ $id }}" @endif
-                x-data="{ get nodeStatus() { return this.checklistStatus(@js($nodeStatus), @js($id), @js($cgliKey)) } }">
-                <span class="pl-lifecycle-node is-{{ $nodeStatus }}"
-                    :class="{ 'is-not-started': nodeStatus === 'not-started', 'is-pending': nodeStatus === 'pending' }" aria-hidden="true">
-                    @if ($isLocked)
-                        <x-icons.lock-keyhole width="15" height="15" data-bp-locked-node />
-                    @elseif ($nodeStatus === 'completed')
+                x-data="{ get nodeStatus() { return {{ $lifecycleStatusExpression($id, $nodeStatus) }} } }">
+                <span data-lifecycle-status="{{ $nodeStatus }}" :data-lifecycle-status="nodeStatus" class="pl-lifecycle-node is-{{ $nodeStatus === 'issued' ? 'completed' : $nodeStatus }}"
+                    :class="{ 'is-not-started': nodeStatus === 'not-started', 'is-pending': nodeStatus === 'pending', 'is-locked': nodeStatus === 'locked' }" aria-hidden="true">
+                    @if (in_array($nodeStatus, ['completed', 'issued'], true))
                         <x-icons.check width="15" height="15" />
                     @elseif ($nodeStatus === 'optional')
                         <x-icons.circle-minus width="15" height="15" />
                     @else
-                        <span x-show="nodeStatus === 'pending'" @if ($nodeStatus === 'not-started') x-cloak @endif>
+                        @if ($isLocked)
+                            <span x-show="nodeStatus === 'locked'"><x-icons.lock-keyhole width="15" height="15" data-bp-locked-node /></span>
+                        @endif
+                        <span x-show="nodeStatus === 'pending'" @if ($nodeStatus !== 'pending') x-cloak @endif>
                             <x-icons.clock width="15" height="15" />
                         </span>
                     @endif
@@ -94,8 +86,8 @@
                     @if ($id === 'business-permit')
                         <span class="inline-flex items-center gap-1.5 text-xs text-[var(--ui-ink-muted)]">
                             @if ($isLocked)
-                                <x-icons.lock-keyhole width="13" height="13" aria-hidden="true" data-bp-locked-card />
-                                Locked
+                                <span x-show="nodeStatus === 'locked'"><x-icons.lock-keyhole width="13" height="13" aria-hidden="true" data-bp-locked-card /></span>
+                                <span x-text="nodeStatus === 'locked' ? 'Locked' : (nodeStatus === 'pending' ? 'Pending' : 'Not Started')">Locked</span>
                             @elseif ($businessPermitPackage?->isIssued())
                                 Issued
                             @else

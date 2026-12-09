@@ -5,6 +5,7 @@ namespace App\Services\Dnd;
 use App\Http\Controllers\Dnd\DealerDevelopmentController;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
+use App\Models\Site;
 use App\Models\SiteFile;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -18,7 +19,7 @@ final class CompletedDealerDossier
     ) {}
 
     /**
-     * Build the read-only dossier view model synced from a completed dealer application.
+     * Build the read-only dossier from the saved dealer application.
      *
      * @return array<string, mixed>
      */
@@ -150,6 +151,36 @@ final class CompletedDealerDossier
                 'files' => $projectFiles,
             ],
         ];
+    }
+
+    /** @return array<string, mixed> */
+    public function forPermits(Site $site, DealerApplication $application): array
+    {
+        $application->setRelation('site', $site);
+
+        return $this->permitDossierValues($this->build($application), $site);
+    }
+
+    private function permitDossierValues(array $values, Site $site): array
+    {
+        foreach ($values as $key => $value) {
+            if (is_array($value)) {
+                $values[$key] = $this->permitDossierValues($value, $site);
+            } elseif ($value === '—') {
+                $values[$key] = 'Pending';
+            }
+        }
+
+        if (isset($values['site_file_id']) && ($values['available'] ?? false)) {
+            $parameters = [$site, $values['site_file_id']];
+            $values['preview_url'] = route('permits-licenses.sites.files.download', $parameters + ['preview' => 1]);
+            $values['download_url'] = route('permits-licenses.sites.files.download', $parameters);
+        }
+        if (isset($values['display_file']) && ($values['can_access'] ?? true) === false && ! ($values['is_na'] ?? false)) {
+            $values['display_file'] = 'Pending';
+        }
+
+        return $values;
     }
 
     /**

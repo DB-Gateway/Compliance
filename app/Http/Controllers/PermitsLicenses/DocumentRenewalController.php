@@ -12,6 +12,7 @@ use App\Services\PermitsLicenses\DocumentRenewalService;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use App\Services\PermitsLicenses\PermitAddressComparator;
 use App\Services\PermitsLicenses\PermitComplianceStorage;
+use App\Services\PermitsLicenses\PermitDocumentRequests;
 use App\Services\PermitsLicenses\PermitsAuditLogger;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -32,6 +33,8 @@ class DocumentRenewalController extends Controller
             'search' => trim((string) $request->query('search', '')),
             'permit_type' => trim((string) $request->query('permit_type', '')),
             'window' => trim((string) $request->query('window', '')),
+            'dealer' => trim($request->string('dealer')->toString()),
+            'document_request' => PermitDocumentRequests::filterType($request->query('document_request')),
         ];
 
         $rows = $service->listQueue($filters);
@@ -48,6 +51,8 @@ class DocumentRenewalController extends Controller
             'rows' => $rows,
             'filters' => $filters,
             'permitTypeOptions' => $permitTypeOptions,
+            'dealerOptions' => Site::query()->orderBy('operating_name')->pluck('operating_name', 'id'),
+            'requestOptions' => PermitDocumentRequests::FILTER_OPTIONS,
             'windowOptions' => [
                 'expired' => 'Expired',
                 'expiring' => 'Expiring Soon',

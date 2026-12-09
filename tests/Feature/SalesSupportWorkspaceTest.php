@@ -31,11 +31,12 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->get(route('dashboard'))
             ->assertOk()
             ->assertSee('Sales Support Dashboard')
-            ->assertSeeInOrder(['All Activity', 'New LTO Application', 'LTO Renewal', 'Recent Activity'])
+            ->assertDontSee('All Activity')
+            ->assertSeeInOrder(['LTO Application', 'Pending', 'Completed', 'LTO Renewal', 'Pending', 'Completed', 'Recent Activity'])
             ->assertSee('No LTO activity yet.')
             ->assertDontSee('View LTO Applications')
             ->assertDontSee('View LTO Renewals')
-            ->assertSee('LTO Accreditation')
+            ->assertDontSee('LTO Accreditation')
             ->assertSee(route('sales-support.applications.index'))
             ->assertSee(route('sales-support.renewals.index'))
             ->assertSee(route('notifications.index'))
@@ -362,6 +363,7 @@ class SalesSupportWorkspaceTest extends TestCase
             'site_id' => $dealer->site_id,
             'application_reference' => 'BP-2026-0300',
             'permit_year' => 2026,
+            'confirmed_expiry_date' => today('Asia/Manila')->toDateString(),
             'application_type' => BusinessPermitApplication::TYPE_NEW,
             'status' => BusinessPermitApplication::STATUS_ISSUED,
             'receipt_number' => 'OR-2026-0300',
@@ -382,6 +384,18 @@ class SalesSupportWorkspaceTest extends TestCase
                 'version' => 1,
             ]);
         }
+
+        $this->travel(1)->day();
+        $this->get($createUrl)->assertOk()
+            ->assertSee('data-lto-accreditation-locked="true"', false)
+            ->assertSeeInOrder(['Business Permit CTC', 'Expired', 'Business Permit Receipt', 'Expired']);
+        $this->postJson($accUrl, [
+            'version' => 0,
+            'fields' => ['accreditation-number' => 'UPDATED', 'validity-date' => '2027-12-31'],
+            'attachments' => [UploadedFile::fake()->create('accreditation.pdf', 4, 'application/pdf')],
+        ])->assertForbidden();
+        $this->assertDatabaseCount('lto_accreditations', 0);
+        $this->travelBack();
 
         // Now unlocked on the page and accepted by the server.
         $this->get($createUrl)
@@ -411,7 +425,8 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->get(route('sales-support.renewals.index'))
             ->assertOk()
             ->assertSee('LTO-ACC-2026-0099')
-            ->assertSee('Active');
+            ->assertSee('Up to date');
+
     }
 
     public function test_signed_form_upload_requires_confirmation_and_a_file_but_no_printable_fields(): void
@@ -470,6 +485,7 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->get($create)->assertOk()->assertSeeInOrder([
             'Affiant Residential Address', 'Export Printable PDF', 'Upload Signed &amp; Notarized Form',
         ], false)->assertSee('id="signed-form-business-name"', false)
+            ->assertDontSee('signed-form-business-name-hint', false)
             ->assertSee('id="signed-form-business-address"', false)
             ->assertSee('Auto-filled from DND.')
             ->assertDontSee('Dealer Vehicle Types')->assertDontSee('Documentary Requirements to Mark')
@@ -543,7 +559,7 @@ class SalesSupportWorkspaceTest extends TestCase
                 'Dealer &amp; Company',
                 'Document Request',
                 'Last Updated',
-                'LTO Accreditation Progress',
+                'LTO Application Progress',
             ], false)
             ->assertSeeInOrder([
                 LtoDraftItem::REFERENCE,
@@ -588,7 +604,8 @@ class SalesSupportWorkspaceTest extends TestCase
 
         foreach (['search' => 'missing dealer', 'stage' => 'invoice', 'status' => 'ready'] as $filter => $value) {
             $this->get(route('sales-support.applications.index', [$filter => $value]))
-                ->assertOk()->assertSee('No applications match your filters.')->assertDontSee(LtoDraftItem::REFERENCE);
+                ->assertOk()->assertSee('No applications match your filters.')
+                ->assertViewHas('applications', fn ($rows) => $rows->isEmpty());
         }
 
         $remaining = collect(LtoDraftItem::sections())
@@ -607,6 +624,20 @@ class SalesSupportWorkspaceTest extends TestCase
                 'Completed',
             ])
             ->assertDontSee('0 files');
+        $pendingUrl = route('sales-support.applications.index', ['progress' => 'pending']);
+        $completedUrl = route('sales-support.applications.index', ['progress' => 'completed']);
+        $this->get(route('dashboard'))->assertOk()->assertSee($pendingUrl)->assertSee($completedUrl)
+            ->assertViewHas('workflowCounts.applications', ['pending' => 1, 'completed' => 0]);
+        $this->get($pendingUrl)->assertOk()->assertSee(LtoDraftItem::REFERENCE);
+        $this->get($completedUrl)->assertOk()->assertViewHas('applications', fn ($rows) => $rows->isEmpty());
+        LtoDraftItem::create($record + ['item_key' => LtoDraftItem::ACCREDITATION_KEY]);
+        $this->get(route('dashboard'))->assertOk()
+            ->assertViewHas('workflowCounts.applications', ['pending' => 0, 'completed' => 1]);
+        $this->get($pendingUrl)->assertOk()->assertViewHas('applications', fn ($rows) => $rows->isEmpty());
+        $this->get($completedUrl)->assertOk()->assertSee(LtoDraftItem::REFERENCE);
+        $this->get(route('sales-support.applications.index', ['dealer' => LtoDraftItem::REFERENCE, 'progress' => 'completed']))
+            ->assertOk()->assertSee('id="lto-filter-dealer"', false)
+            ->assertViewHas('applications', fn ($rows) => $rows->sole()['reference_code'] === LtoDraftItem::REFERENCE);
         $this->get(route('sales-support.applications.index', ['search' => ['invalid'], 'status' => 'unknown']))
             ->assertOk()->assertSee(LtoDraftItem::REFERENCE);
 
@@ -712,7 +743,7 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertSee('href="'.e($create).'">'.e($dealer->reference_code).'</a>', false)
             ->assertViewHas('applications', fn ($applications) => $applications->count() === 1);
         $this->get(route('sales-support.applications.index', ['status' => 'not-started']))
-            ->assertDontSee($dealer->reference_code);
+            ->assertViewHas('applications', fn ($rows) => $rows->isEmpty());
         $this->get(route('sales-support.applications.create'))->assertRedirect($list)->assertSessionHas('lto_create_blocked');
 
         $dealer->update(['bp_status' => 'submitted']);
@@ -721,6 +752,8 @@ class SalesSupportWorkspaceTest extends TestCase
         $secondSave = route('sales-support.applications.save', ['item' => 'invoice', 'dealer' => $secondDealer->reference_code]);
         $this->postJson($secondSave, $payload())->assertOk();
         $this->get(route('sales-support.applications.index'))->assertSee($dealer->reference_code)->assertSee($secondDealer->reference_code);
+        $this->get(route('sales-support.applications.index', ['dealer' => $dealer->reference_code, 'status' => 'in-progress']))
+            ->assertOk()->assertViewHas('applications', fn ($rows) => $rows->sole()['reference_code'] === $dealer->reference_code);
 
         $otherUser = User::factory()->create(['system_role' => 'sales_support']);
         $this->actingAs($otherUser)->get($create)->assertForbidden();

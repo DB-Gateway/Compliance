@@ -10,17 +10,21 @@
     @if ($workspaceEnabled)
         @php
             $activityUrl = fn (string $key) => route('dashboard', $key === 'all' ? [] : ['activity' => $key]).'#recent-activity';
-            $types = ['all' => 'All', 'applications' => 'New LTO Application', 'renewals' => 'LTO Renewal'];
+            $types = ['all' => 'All', 'applications' => 'LTO Application', 'renewals' => 'LTO Renewal'];
+            $workflowStat = fn (string $type, string $progress) => [
+                'count' => $workflowCounts[$type][$progress],
+                'href' => route('sales-support.'.$type.'.index', ['progress' => $progress]),
+            ];
         @endphp
 
         <div class="branch-dashboard workflow-dashboard">
-            <x-ui.dashboard-cards :columns="4" aria-label="Sales Support workflow summary">
-                <x-ui.dashboard-card title="All Activity" icon="inbox" tone="all"
-                    :value="0" :href="$activityUrl('all')" :active="$filter === 'all'" />
+            <x-ui.dashboard-cards :columns="3" aria-label="Sales Support workflow summary">
                 <x-ui.dashboard-card :title="$types['applications']" icon="file-text" tone="review"
-                    :value="0" :href="$activityUrl('applications')" :active="$filter === 'applications'" />
+                    :href="route('sales-support.applications.index')"
+                    :pending="$workflowStat('applications', 'pending')" :completed="$workflowStat('applications', 'completed')" />
                 <x-ui.dashboard-card :title="$types['renewals']" icon="clipboard-list" tone="neutral"
-                    :value="0" :href="$activityUrl('renewals')" :active="$filter === 'renewals'" />
+                    :href="route('sales-support.renewals.index')"
+                    :pending="$workflowStat('renewals', 'pending')" :completed="$workflowStat('renewals', 'completed')" />
                 <x-ui.dashboard-card-stack>
                     <x-ui.dashboard-card title="Expiring Accreditations" icon="clock" tone="warning"
                         :value="$expiringCount" :href="route('sales-support.renewals.index', ['status' => 'expiring'])" :small="true" />
@@ -38,7 +42,7 @@
                                 @foreach ($types as $key => $label)
                                     <a @class(['req-tab-btn', 'is-active' => $filter === $key])
                                         href="{{ $activityUrl($key) }}"
-                                        @if ($filter === $key) aria-current="page" @endif>{{ $label }} (0)</a>
+                                        @if ($filter === $key) aria-current="page" @endif>{{ $label }} ({{ $activityCounts[$key] }})</a>
                                 @endforeach
                             </nav>
                         </div>
@@ -51,7 +55,23 @@
                         <th scope="col" class="branch-progress-column">Activity Progress</th>
                     </tr>
                 </x-slot:head>
-                <x-slot:empty>{{ $emptyMessage }}</x-slot:empty>
+                @forelse ($activityRows as $row)
+                    <tr class="dd-clickable-row" data-row-href="{{ $row['url'] }}">
+                        <td data-label="Activity">
+                            <a class="ui-table-ref" href="{{ $row['url'] }}">{{ $row['reference_code'] }}</a>
+                            <p class="branch-subject">{{ $row['operating_name'] }}</p>
+                            <p class="branch-meta">{{ $row['legal_name'] }}</p>
+                        </td>
+                        <td data-label="Type" class="branch-type">
+                            <x-ui.badge :variant="$row['type'] === 'renewals' ? 'in-progress' : 'info'">{{ $types[$row['type']] }}</x-ui.badge>
+                        </td>
+                        <td data-label="Activity Progress" class="branch-progress-column">
+                            <x-ui.branch-progress :progress="$row['progress']" label="Activity progress" />
+                        </td>
+                    </tr>
+                @empty
+                    <x-slot:empty>{{ $emptyMessage }}</x-slot:empty>
+                @endforelse
             </x-ui.table>
         </div>
     @else

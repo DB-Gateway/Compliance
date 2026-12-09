@@ -84,7 +84,11 @@
 
         {{-- Active Split Content --}}
         @if ($activeTab === 'supporting-documents')
-            @include('permits-licenses.sites.partials.supporting-documents-tab')
+            @if ($dndDossier)
+                @include('dnd.dealer-development.partials.read-only-dossier', ['dossier' => $dndDossier, 'embeddedForPermits' => true, 'dealerApplication' => $site->dealerApplication])
+            @else
+                @include('permits-licenses.sites.partials.supporting-documents-tab')
+            @endif
         @else
             @include('permits-licenses.sites.partials.permits-sections-tab')
         @endif

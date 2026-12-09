@@ -54,6 +54,10 @@ export const draftExit = {
         this.$refs.cancelEntryDialog.close();
     },
 
+    saveChangesBeforeExit() {
+        return this.autosaveChanges();
+    },
+
     async confirmPageExit(save) {
         const action = this.pendingPageExit;
         if (!action || this.savingBeforeExit) return;
@@ -62,7 +66,7 @@ export const draftExit = {
         if (save && this.isDirty) {
             this.savingBeforeExit = true;
             try {
-                await this.autosaveChanges();
+                await this.saveChangesBeforeExit();
             } finally {
                 this.savingBeforeExit = false;
             }

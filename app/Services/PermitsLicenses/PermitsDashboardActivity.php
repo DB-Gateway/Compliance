@@ -104,13 +104,13 @@ class PermitsDashboardActivity
                 'Business Permits' => match (true) {
                     $application === null => 'Not Started',
                     $application->isLtoBusinessPermitReady($today) => 'Completed',
-                    default => 'In Progress',
+                    default => 'Pending',
                 },
                 'BFP Permit' => $this->permitGroupStatus($items->only([SitePermit::TYPE_BFP_FSIC])),
                 'BIR Permit' => match ($evaluation['site_bir']['status']) {
                     'recorded' => 'Completed',
                     'missing' => 'Not Started',
-                    default => 'In Progress',
+                    default => 'Pending',
                 },
                 'Other Permits' => $this->permitGroupStatus($other),
             ],
@@ -123,7 +123,7 @@ class PermitsDashboardActivity
         return match (true) {
             $applicable->isEmpty() => 'Not Applicable',
             $applicable->every('passes_gate', true) => 'Completed',
-            $applicable->contains(fn (array $item) => $item['permit'] || ($item['dnd_file'] ?? null) || ($item['decision'] ?? null)) => 'In Progress',
+            $applicable->contains(fn (array $item) => $item['permit'] || ($item['dnd_file'] ?? null) || ($item['decision'] ?? null)) => 'Pending',
             default => 'Not Started',
         };
     }

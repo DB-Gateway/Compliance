@@ -155,6 +155,40 @@ test('leaving waits for a successful save and a failed save retains edits', asyn
     assert.equal(entry.allowPageExit, true);
 });
 
+test('clicking another page from a dirty completed entry opens the existing modal and can save before leaving', async context => {
+    const entry = newEntry({ ...identifiedDealer, status: 'completed' });
+    entry.isCompletedEntry = true;
+    entry.isDirty = true;
+    entry.storeUrl = '/dnd/dealer-development/7';
+    entry.remarks = 'Updated completed dealer';
+    const dialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; } };
+    entry.$refs = { cancelEntryDialog: dialog };
+    const location = new URL('http://localhost/dnd/dealer-development/7/edit');
+    const assign = context.mock.fn();
+    const previousWindow = globalThis.window;
+    globalThis.window = { location: Object.assign(location, { assign }) };
+    context.after(() => { globalThis.window = previousWindow; });
+    const link = Object.assign(new URL('http://localhost/dashboard'), { hasAttribute: () => false });
+    const preventDefault = context.mock.fn();
+    const fetch = context.mock.method(globalThis, 'fetch', async (url, options) => {
+        assert.equal(url, entry.storeUrl);
+        const payload = JSON.parse(options.body.get('payload'));
+        assert.equal(payload.submit_action, 'progress');
+        assert.equal(payload.remarks, 'Updated completed dealer');
+        return Response.json({ ok: true, status: 'completed' });
+    });
+
+    entry.guardExitLink({ button: 0, target: { closest: () => link }, preventDefault });
+    assert.equal(preventDefault.mock.callCount(), 1);
+    assert.equal(dialog.open, true);
+    assert.equal(fetch.mock.callCount(), 0);
+    assert.equal(assign.mock.callCount(), 0);
+    await entry.confirmPageExit(true);
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.deepEqual(assign.mock.calls[0].arguments, [link.href]);
+    assert.equal(dialog.open, false);
+});
+
 test('cancel stays on the dealer page and leaving without saving makes no save request', async context => {
     const entry = newEntry();
     const actions = [];

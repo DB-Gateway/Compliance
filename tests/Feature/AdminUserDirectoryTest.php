@@ -112,6 +112,7 @@ class AdminUserDirectoryTest extends TestCase
             User::ROLE_PERMITS_LICENSES => 0,
             User::ROLE_BIR => 1,
             User::ROLE_SALES_SUPPORT => 1,
+            User::ROLE_INVENTORY => 0,
         ];
         $roles = collect($this->get(route('admin.roles.index'))->assertOk()
             ->assertSee('aria-label="Role assignment summary"', false)

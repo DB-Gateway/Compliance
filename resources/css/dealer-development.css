@@ -3279,6 +3279,26 @@
     }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+    .pl-supporting-docs[data-upload-state="incomplete"]:is(:target, :hover, :focus-within) {
+        animation: ddJumpHighlightIncomplete 3s ease-out forwards;
+    }
+
+    .pl-supporting-docs[data-upload-state="completed"]:is(:target, :hover, :focus-within) {
+        animation: ddJumpHighlightCompleted 3s ease-out forwards;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pl-supporting-docs[data-upload-state="incomplete"]:is(:target, :hover, :focus-within) {
+        border-color: var(--ui-status-current-accent);
+    }
+
+    .pl-supporting-docs[data-upload-state="completed"]:is(:target, :hover, :focus-within) {
+        border-color: var(--ui-status-done-accent);
+    }
+}
+
 /* Completed Dealer Read-Only Dossier (Synced with Stitch "Read-Only UX Redesign") */
 @layer components {
     .dd-completed-page {
@@ -3647,21 +3667,6 @@
         align-items: center;
         gap: 10px;
         min-width: 0;
-    }
-
-    .dd-completed-section-num {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        flex: 0 0 24px;
-        width: 24px;
-        height: 24px;
-        border-radius: 9999px;
-        background: #0f1e36;
-        color: #ffffff;
-        font-size: 12px;
-        line-height: 1;
-        font-weight: 700;
     }
 
     .dd-completed-section-icon {

@@ -54,6 +54,109 @@ class SitePermitsAndGreenGateTest extends TestCase
             ->assertSee('name="pco_covered_site_confirmed"', false);
     }
 
+    public function test_building_inspection_certificate_can_be_uploaded_without_expiry_and_edited(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        $site = Site::create([
+            'reference_code' => 'SITE-INSPECTION-001',
+            'company_id' => $this->createCompany()->id,
+            'operating_name' => 'Gateway Renovation',
+            'origin_type' => Site::ORIGIN_EXISTING_OPERATING,
+            'facility_type' => Site::FACILITY_TYPE_MAIN,
+            'facility_classification' => '3S',
+            'project_type' => Site::PROJECT_RENOVATION,
+        ]);
+        $type = SitePermit::TYPE_BUILDING_INSPECTION;
+        $show = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']);
+        $store = route('permits-licenses.sites.permits.store', $site);
+
+        $this->post($store, [
+            'permit_type' => $type,
+            'permit_number' => 'INS-001',
+            'permit_file' => UploadedFile::fake()->create('inspection.txt', 1, 'text/plain'),
+        ], ['Accept' => 'application/json, text/html', 'X-Requested-With' => 'XMLHttpRequest'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('permit_file');
+        $this->assertNull($site->currentPermit($type));
+
+        $this->followingRedirects()->from($show)->post($store, [
+            'permit_type' => $type,
+            'permit_number' => 'INS-001',
+            'permit_file' => UploadedFile::fake()->create('inspection.pdf', 100, 'application/pdf'),
+        ])->assertOk()->assertSessionHasNoErrors()->assertSee('INS-001');
+
+        $permit = $site->currentPermit($type);
+        $this->assertNull($permit->expiry_date);
+        Storage::disk('local')->assertExists($permit->file_path);
+
+        $this->post($store, [
+            'permit_type' => $type,
+            'permit_number' => 'INS-002',
+            'keep_existing_file' => '1',
+        ])->assertSessionHasNoErrors();
+
+        $updated = $site->currentPermit($type);
+        $this->assertSame('INS-002', $updated->permit_number);
+        $this->assertSame($permit->file_path, $updated->file_path);
+    }
+
+    public function test_denr_panel_has_one_edit_action_and_one_status_per_certificate_after_save(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        $site = Site::create([
+            'reference_code' => 'SITE-DENR-001',
+            'company_id' => $this->createCompany()->id,
+            'operating_name' => 'Gateway DENR Site',
+            'origin_type' => Site::ORIGIN_EXISTING_OPERATING,
+            'facility_type' => Site::FACILITY_TYPE_MAIN,
+            'facility_classification' => '3S',
+            'project_type' => Site::PROJECT_RENOVATION,
+        ]);
+        $show = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']);
+        $store = route('permits-licenses.sites.permits.store', $site);
+        $types = [SitePermit::TYPE_DEALER_DENR, SitePermit::TYPE_PCO_DENR_ACCREDITATION, SitePermit::TYPE_DEALER_HWGR];
+        foreach ($types as $type) {
+            $this->post($store, [
+                'permit_type' => $type,
+                'permit_number' => 'DENR-001',
+                'expiry_date' => now()->addWeek()->toDateString(),
+                'pco_covered_site_confirmed' => '1',
+                'permit_file' => UploadedFile::fake()->create($type.'.pdf', 10, 'application/pdf'),
+            ])->assertSessionHasNoErrors();
+        }
+
+        $checkPanel = function ($response, string $expectedStatus) use ($types): void {
+            $doc = new \DOMDocument;
+            $doc->loadHTML($response->assertOk()->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+            $xpath = new \DOMXPath($doc);
+            $panel = '//*[@id="section-denr"]';
+            $this->assertSame(1, $xpath->query($panel.'//button[normalize-space(.)="Edit"]')->length);
+            foreach ($types as $type) {
+                $item = $panel.'//*[@id="permit-item-'.$type.'"]';
+                $group = $item.'//*[@class="pl-permit-panel-badges"]';
+                $this->assertSame(1, $xpath->query($group.'/*')->length);
+                $this->assertSame($type === SitePermit::TYPE_DEALER_DENR ? $expectedStatus : 'Expiring Soon',
+                    trim($xpath->evaluate('string('.$group.'/*[@data-permit-item-status="'.$type.'"])')));
+                foreach (['permit_number', 'expiry_date', 'permit_file'] as $name) {
+                    $this->assertSame(1, $xpath->query($item.'//input[@name="'.$name.'"]')->length);
+                }
+            }
+            $this->assertSame(1, $xpath->query($panel.'//input[@name="pco_covered_site_confirmed"]')->length);
+        };
+
+        $checkPanel($this->get($show), 'Expiring Soon');
+        $saved = $this->followingRedirects()->from($show)->post($store, [
+            'permit_type' => SitePermit::TYPE_DEALER_DENR,
+            'permit_number' => 'DENR-002',
+            'expiry_date' => now()->addYear()->toDateString(),
+            'keep_existing_file' => '1',
+        ]);
+        $saved->assertSee('DENR-002');
+        $checkPanel($saved, 'Valid');
+    }
+
     public function test_permits_team_can_onboard_existing_site_but_cannot_mutate_dnd_proposal_baseline_docs(): void
     {
         Storage::fake('local');
@@ -97,6 +200,11 @@ class SitePermitsAndGreenGateTest extends TestCase
             'company' => $company->id,
         ]));
 
+        $this->get(route('permits-licenses.dashboard'))->assertOk()
+            ->assertViewHas('permitStatusCounts', ['not_started' => 1, 'completed' => 0]);
+        $this->get($directory.'?status=not_started')->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$existingSite->id]);
+
         // Permits user CAN upload baseline lease contract on existing operating site
         $this->actingAs($permitsUser)
             ->post(route('permits-licenses.sites.permits.store', $existingSite), [
@@ -110,6 +218,27 @@ class SitePermitsAndGreenGateTest extends TestCase
             ->assertSee($existingSite->reference_code)
             ->assertSeeInOrder(['DND Documents', 'Business Permits', 'BFP Permit', 'BIR Permit', 'Other Permits']);
         $this->get($directory.'?status=completed')->assertOk()->assertDontSee($existingSite->reference_code);
+        $this->get(route('permits-licenses.dashboard'))->assertOk()
+            ->assertViewHas('permitStatusCounts', ['not_started' => 0, 'completed' => 0]);
+        $this->get($directory.'?status=pending')->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$existingSite->id]
+                && $rows->first()['entry']['progress']['DND Documents'] === 'Pending');
+        $this->get($directory.'?status=in_progress')->assertOk()
+            ->assertViewHas('filters', fn ($filters) => $filters['status'] === 'pending')
+            ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$existingSite->id]);
+
+        $combined = ['dealer' => $existingSite->id, 'company' => $company->id, 'search' => 'Cebu'];
+        $url = fn (array $filters) => route('permits-licenses.dealer-compliance.index', $combined + $filters);
+        $this->get($url(['stage' => 'sanitary', 'status' => 'not_started']))->assertOk()
+            ->assertSee($existingSite->reference_code)
+            ->assertViewHas('stageOptions', fn ($stages) => $stages['sanitary'] === 'Sanitary Permit' && $stages['denr'] === 'DENR')
+            ->assertViewHas('statusOptions', ['not_started' => 'Not Started', 'pending' => 'Pending', 'completed' => 'Completed']);
+        $this->get($url(['stage' => 'sanitary', 'status' => 'completed']))->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
+        $this->get($url(['stage' => 'dnd-requirements', 'status' => 'pending']))->assertOk()
+            ->assertSee($existingSite->reference_code);
+        $this->get($url(['stage' => 'dnd-requirements', 'status' => 'pending', 'document_request' => 'sent']))->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
 
         // Admin creates a DND proposal site
         $dndSite = Site::create([

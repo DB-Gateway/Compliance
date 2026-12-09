@@ -103,14 +103,17 @@ class DealerApplication extends Model
 
     public function canRequestCompanyDocuments(): bool
     {
-        return $this->status !== 'completed'
-            && $this->other_docs_dispatched !== 'yes'
-            && $this->hasApprovedBusinessPlan();
+        return $this->hasUploadedBusinessPlan();
     }
 
     public function hasApprovedBusinessPlan(): bool
     {
-        if ($this->bp_status !== 'approved' || ! $this->bp_file_id) {
+        return $this->bp_status === 'approved' && $this->hasUploadedBusinessPlan();
+    }
+
+    private function hasUploadedBusinessPlan(): bool
+    {
+        if (! $this->bp_file_id) {
             return false;
         }
 

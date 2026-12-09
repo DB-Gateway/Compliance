@@ -6,6 +6,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class LtoAccreditation extends Model
 {
@@ -21,6 +22,11 @@ class LtoAccreditation extends Model
     public function site(): BelongsTo
     {
         return $this->belongsTo(Site::class);
+    }
+
+    public function inventoryTask(): HasOne
+    {
+        return $this->hasOne(LtoInventoryTask::class);
     }
 
     public function scopeDueForRenewal(Builder $query, CarbonInterface $today): Builder

@@ -1,4 +1,5 @@
 @php
+    $isRenewal = $isRenewal ?? false;
     $accKey = \App\Models\LtoDraftItem::ACCREDITATION_KEY;
     $accSaved = $saved->get($accKey);
     $accIssued = ! empty($accSaved['files']);
@@ -9,7 +10,7 @@
                 : ! empty($saved->get($item['key'])['files'])
         )
     );
-    $accInitiallyLocked = ! $accIssued && ! $checklistComplete;
+    $accInitiallyLocked = ! $checklistComplete && ($isRenewal || ! $accIssued);
     $accVisibleStatus = $accInitiallyLocked ? 'locked' : ($accIssued ? 'issued' : 'not-started');
     $accBadges = [
         'locked' => ['label' => 'Locked', 'variant' => 'neutral', 'icon' => 'lock-keyhole'],
@@ -18,6 +19,12 @@
         'issued' => ['label' => 'Issued', 'variant' => 'resolved', 'icon' => null],
     ];
     $accDefaults = ['accreditation-number' => '', 'validity-date' => ''];
+    $accSaveAction = $isRenewal
+        ? route('sales-support.renewals.save', [$accreditation, $accKey])
+        : route('sales-support.applications.save', ['item' => $accKey, 'dealer' => $dealership['reference_code']]);
+    $accLockMessage = $isRenewal
+        ? 'Complete all four renewal checklist sections to unlock the upload and validity date.'
+        : 'Complete the LTO Application checklist to unlock the upload.';
 @endphp
 
 <x-ui.panel
@@ -62,7 +69,7 @@
         <form
             method="post"
             enctype="multipart/form-data"
-            action="{{ route('sales-support.applications.save', ['item' => $accKey, 'dealer' => $dealership['reference_code']]) }}"
+            action="{{ $accSaveAction }}"
             data-lto-item="{{ $accKey }}"
             @submit.prevent="savePanel('lto-accreditation')"
             @lto-save-document="$event.detail.push(save($el, false))"
@@ -75,9 +82,15 @@
             :aria-busy="busy"
         >
             @csrf
-            <fieldset class="pl-permit-fieldset" @disabled($accInitiallyLocked) :disabled="accreditationLocked">
+            <fieldset class="pl-permit-fieldset" @disabled($accInitiallyLocked && ! $accIssued)
+                :disabled="accreditationLocked && !accreditationIssued">
                 <div class="pl-permit-form">
                     <div class="pl-permit-grid-2">
+                        @if ($isRenewal)
+                            <x-ui.field label="LTO Accreditation Number" for="lto-accreditation-number">
+                                <x-ui.input id="lto-accreditation-number" :value="$accreditation->accreditation_number ?? 'Not recorded'" readonly />
+                            </x-ui.field>
+                        @else
                         <x-ui.field label="LTO Accreditation Number" for="lto-accreditation-number" required>
                             <div class="pl-lockable-input {{ $accInitiallyLocked ? 'is-locked' : '' }}" :class="{ 'is-locked': accreditationLocked }">
                                 <x-ui.input
@@ -99,6 +112,7 @@
                                 </span>
                             </div>
                         </x-ui.field>
+                        @endif
 
                         <x-ui.field label="Validity Date" for="lto-accreditation-validity" required>
                             <div class="pl-lockable-input {{ $accInitiallyLocked ? 'is-locked' : '' }}" :class="{ 'is-locked': accreditationLocked }">
@@ -107,6 +121,7 @@
                                     type="date"
                                     name="fields[validity-date]"
                                     required
+                                    :disabled="$accInitiallyLocked"
                                     x-model="values['validity-date']"
                                     x-bind:disabled="accreditationLocked || panelLocked('lto-accreditation')"
                                 />
@@ -132,24 +147,27 @@
                             accept=".pdf,.jpg,.jpeg,.png"
                             class="permit-document-upload"
                             :replaceable="true"
+                            :remove-when="$isRenewal ? 'selectedFiles.length' : null"
                             locked-when="accreditationLocked || panelLocked('lto-accreditation')"
                             file-error="error"
                             on-change="selectAttachment($event.target)"
                             on-preview="previewAttachment('LTO Accreditation Certificate')"
-                            on-remove="removeAttachment()"
+                            :on-remove="$isRenewal ? 'clearAttachment()' : 'removeAttachment()'"
                         />
                         <div
                             class="pl-dropzone-lock-overlay"
-                            x-show="accreditationLocked"
+                            x-show="accreditationLocked && !accreditationIssued"
                             x-transition.opacity.duration.200ms
-                            @if (! $accInitiallyLocked) x-cloak @endif
-                            aria-hidden="true"
+                            @if (! $accInitiallyLocked || $accIssued) x-cloak @endif
                         >
-                            <span class="dd-dropzone-icon"><x-icons.lock-keyhole width="20" height="20" /></span>
+                            <span class="dd-dropzone-icon" aria-hidden="true"><x-icons.lock-keyhole width="20" height="20" /></span>
                             <span class="dd-dropzone-title">Upload locked</span>
-                            <span class="dd-dropzone-sub">Complete the LTO Application checklist to unlock the upload.</span>
+                            <span class="dd-dropzone-sub">{{ $accLockMessage }}</span>
                         </div>
                     </div>
+                    @if ($isRenewal)
+                        <p class="ui-field-hint" x-show="accreditationLocked && accreditationIssued" x-cloak>{{ $accLockMessage }}</p>
+                    @endif
 
                     <div class="pl-permit-actions-row mt-4" x-show="!accreditationLocked" @if ($accInitiallyLocked) x-cloak @endif>
                         <div class="pl-permit-actions-end">

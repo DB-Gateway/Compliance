@@ -2,11 +2,18 @@
     $uploadErrors = $errors->getBag('uploadSitePermit');
     $dndHandoffTypes = array_intersect(\App\Models\SitePermit::DND_HANDOFF_TYPES, array_column($businessPrerequisites, 'key'));
     $businessPermitPackage = $site->currentBusinessPermitPackage();
-    $recordedBusinessPermitStatus = match (true) {
-        $businessPermitPackage?->isIssued() => 'issued',
-        $businessPermitPackage !== null => 'pending',
-        default => 'not-started',
+    $recordedBusinessPermitStatus = \App\Services\PermitsLicenses\PermitLifecycle::recordedBusinessPermitStatus($site);
+    $lifecycleStatusExpression = static function (string $id, string $status) use ($recordedBusinessPermitStatus): string {
+        $js = \Illuminate\Support\Js::class;
+        if ($id === 'business-permit') {
+            return 'businessPermitStatus('.$js::from($recordedBusinessPermitStatus).')';
+        }
+
+        $key = $id === 'insurance' ? \App\Models\SitePermit::TYPE_CGLI_INSURANCE : null;
+
+        return 'checklistStatus('.$js::from($status).', '.$js::from($id).', '.$js::from($key).')';
     };
+    $lifecycleStatuses = \App\Services\PermitsLicenses\PermitLifecycle::forSite($site, $evaluation);
     $initialActiveStep = $initialActivePermitStep ?? 'business-permit';
 
     $workspaceConfig = [
@@ -61,7 +68,7 @@
                 </x-slot:icon>
 
                 <x-slot:actions>
-                    @include('permits-licenses.sites.partials.business-permit-status-badge', ['badgeId' => 'bp-checklist-status'])
+                    @include('permits-licenses.sites.partials.business-permit-status-badge', ['badgeId' => 'bp-checklist-status', 'inPanelHeader' => true])
                 </x-slot:actions>
 
                 @foreach (['startBusinessPermit', 'recordBusinessPermit'] as $bag)
@@ -97,17 +104,7 @@
                     </x-slot:icon>
 
                     <x-slot:actions>
-                        <div class="pl-permit-panel-badges">
-                            @if ($section['optional'])
-                                <x-ui.badge variant="neutral" size="sm"><x-icons.circle-minus width="13" height="13" /> Optional</x-ui.badge>
-                            @elseif ($section['status'] === 'completed')
-                                <x-ui.badge variant="resolved" size="sm" :dot="true">Completed</x-ui.badge>
-                            @elseif ($section['status'] === 'incomplete')
-                                <x-ui.badge variant="in-progress" size="sm" :dot="true">Needs Attention</x-ui.badge>
-                            @else
-                                <x-ui.badge variant="pending" size="sm" :dot="true">Pending</x-ui.badge>
-                            @endif
-
+                        <div class="pl-permit-panel-badges pl-permit-header-badges" id="permit-panel-actions-{{ $section['id'] }}">
                             @if ($singlePermit && $singlePermit->requiresAddressCheck() && filled($singlePermit->printed_address))
                                 @if ($singlePermit->isAddressCleared())
                                     <x-ui.badge variant="resolved" size="sm">Address Matched</x-ui.badge>
@@ -115,6 +112,18 @@
                                     <x-ui.badge variant="danger" size="sm">Address Review</x-ui.badge>
                                 @endif
                             @endif
+
+                            <x-ui.button type="button" variant="secondary" size="sm" class="pl-permit-panel-edit"
+                                aria-label="Edit {{ $section['title'] }}"
+                                @click="editPermitPanel($el.closest('.ui-panel'))">
+                                <x-icons.pencil width="13" height="13" />
+                                <span>Edit</span>
+                            </x-ui.button>
+
+                            @include('permits-licenses.sites.partials.lifecycle-status-badge', [
+                                'visibleStatus' => $lifecycleStatuses[$section['id']],
+                                'statusExpression' => $lifecycleStatusExpression($section['id'], $lifecycleStatuses[$section['id']]),
+                            ])
                         </div>
                     </x-slot:actions>
 
@@ -135,7 +144,10 @@
                                 $validityId = 'permit-validity-'.$reqKey;
                                 $fileId = 'permit-document-'.$reqKey;
 
-                                $itemBadge = match ($item['status']) {
+                                $expiringSoon = ($evalItem['expiring_soon'] ?? false) || ($dtiSub['expiring_soon'] ?? false);
+                                $denrExpiring = $section['id'] === 'denr' && $item['status'] === 'valid' && $expiringSoon;
+                                $itemBadge = match ($denrExpiring ? 'expiring_soon' : $item['status']) {
+                                    'expiring_soon' => ['variant' => 'in-progress', 'label' => 'Expiring Soon'],
                                     'valid' => ['variant' => 'resolved', 'label' => 'Valid'],
                                     'not_applicable' => ['variant' => 'neutral', 'label' => 'Optional'],
                                     'expired' => ['variant' => 'danger', 'label' => 'Expired'],
@@ -173,7 +185,7 @@
                                                     {{ $itemBadge['label'] }}
                                                 </x-ui.badge>
                                             @endunless
-                                            @if (($evalItem['expiring_soon'] ?? false) || ($dtiSub['expiring_soon'] ?? false))
+                                            @if ($section['id'] !== 'denr' && $expiringSoon)
                                                 <x-ui.badge variant="in-progress" size="sm">Expiring Soon</x-ui.badge>
                                             @endif
                                         </div>
@@ -344,6 +356,7 @@
                                             name="permit_file"
                                             :required="! $hasStoredFile"
                                             :title="'Upload '.$item['document']"
+                                            locked-when="!editing"
                                             model="pickedFile"
                                             accept=".pdf,.jpg,.jpeg,.png"
                                             formats="PDF, PNG or JPEG up to 10 MB"
@@ -354,18 +367,6 @@
 
                                         <div class="pl-permit-actions-row">
                                             <div class="pl-permit-actions-end">
-                                                <x-ui.button
-                                                    type="button"
-                                                    variant="secondary"
-                                                    size="sm"
-                                                    x-show="!editing"
-                                                    x-cloak
-                                                    @click="editing = true"
-                                                >
-                                                    <x-icons.pencil width="13" height="13" />
-                                                    <span>Edit</span>
-                                                </x-ui.button>
-
                                                 <x-ui.button
                                                     type="button"
                                                     variant="secondary"

@@ -13,11 +13,25 @@ final class DndFileRequestInbox
 {
     private const TYPE = 'dnd_company_files_needed';
 
-    public function refresh(User $recipient): void
+    public function refreshForUploadedBusinessPlan(int $dealerApplicationId): void
+    {
+        if (! $this->enabled()) {
+            return;
+        }
+
+        User::query()
+            ->whereIn('system_role', [User::ROLE_PERMITS_LICENSES, User::ROLE_BIR])
+            ->where('account_status', User::STATUS_ACTIVE)
+            ->eachById(fn (User $recipient) => $this->refresh($recipient, $dealerApplicationId));
+    }
+
+    public function refresh(User $recipient, ?int $dealerApplicationId = null): void
     {
         $inbox = $recipient->notifications()->where('type', self::TYPE);
-        if (! $recipient->hasRole(User::ROLE_PERMITS_LICENSES, User::ROLE_BIR) || ! config('compliance.features.permits_licenses')
-            || ! config('compliance.features.dnd_document_notifications')) {
+        if ($dealerApplicationId !== null) {
+            $inbox->where('data->dealer_application_id', $dealerApplicationId);
+        }
+        if (! $recipient->hasRole(User::ROLE_PERMITS_LICENSES, User::ROLE_BIR) || ! $this->enabled()) {
             // A role change or disabled module also withdraws outstanding requests.
             $inbox->delete();
 
@@ -27,13 +41,12 @@ final class DndFileRequestInbox
         $isBir = $recipient->isBir();
         $requiredTypes = $isBir ? CorporateDocument::BIR_TYPES : CorporateDocument::SHARED_TYPES;
 
-        DB::transaction(function () use ($recipient, $inbox, $isBir, $requiredTypes) {
+        DB::transaction(function () use ($recipient, $inbox, $isBir, $requiredTypes, $dealerApplicationId) {
             // The same account may poll from several tabs.
             User::whereKey($recipient->id)->lockForUpdate()->firstOrFail(['id']);
             $previous = $inbox->get()->keyBy('data.dealer_application_id');
             $entries = DealerApplication::query()
-                ->where('status', '!=', 'completed')
-                ->where('bp_status', 'approved')
+                ->when($dealerApplicationId !== null, fn ($query) => $query->whereKey($dealerApplicationId))
                 ->whereNotNull('bp_file_id')
                 ->whereHas('site.company', fn ($query) => $query->where('is_active', true))
                 ->with([
@@ -44,7 +57,7 @@ final class DndFileRequestInbox
                         ->select('site_id', 'company_id', 'document_type', 'file_path')
                         ->whereIn('document_type', array_keys($requiredTypes)),
                 ])
-                ->get(['id', 'site_id', 'status', 'bp_status', 'bp_file_id', 'other_docs_dispatched']);
+                ->get(['id', 'site_id', 'bp_file_id']);
 
             foreach ($entries as $entry) {
                 if (! $entry->canRequestCompanyDocuments()) {
@@ -90,5 +103,10 @@ final class DndFileRequestInbox
                 $inbox->whereKey($previous->pluck('id'))->delete();
             }
         }, 3);
+    }
+
+    private function enabled(): bool
+    {
+        return config('compliance.features.permits_licenses') && config('compliance.features.dnd_document_notifications');
     }
 }

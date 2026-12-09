@@ -46,8 +46,11 @@
             </x-slot:head>
 
             @forelse ($rows as $row)
-                <tr>
-                    <td data-label="Site Reference" class="dd-ref-col">{{ $row['reference_code'] }}</td>
+                @php($taskUrl = route('inventory.tasks.show', $row['id']))
+                <tr class="dd-clickable-row" data-row-href="{{ $taskUrl }}">
+                    <td data-label="Site Reference" class="dd-ref-col">
+                        <a class="ui-table-ref" href="{{ $taskUrl }}">{{ $row['reference_code'] }}</a>
+                    </td>
                     <td data-label="Dealership &amp; Company">
                         <div class="dd-dealer-cell">
                             <span class="dd-dealer-name">{{ $row['operating_name'] }}</span>

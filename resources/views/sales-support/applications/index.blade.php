@@ -3,9 +3,11 @@
     $hasFilters = array_filter($filters, fn ($value) => $value !== '') !== [];
     $activeFilters = [
         'Search' => $filters['search'],
+        'Dealer' => $options['dealer'][$filters['dealer']] ?? null,
         'Company' => $options['company'][$filters['company']] ?? null,
         'Stage' => $options['stage'][$filters['stage']] ?? null,
         'Status' => $options['status'][$filters['status']] ?? null,
+        'Progress' => $options['progress'][$filters['progress']] ?? null,
     ];
 @endphp
 
@@ -28,6 +30,10 @@
                         :value="$filters['search']" icon="search" placeholder="Search reference, dealer, or company"
                         :class="$filters['search'] !== '' ? 'ui-filter-control-active' : null" />
 
+                    <x-ui.filter-select id="lto-filter-dealer" name="dealer" label="Dealer" all-label="All dealers"
+                        :options="$options['dealer']" :value="$filters['dealer']"
+                        :highlighted="$filters['dealer'] !== ''" icon="building-2" />
+
                     <x-ui.filter-select id="lto-filter-company" name="company" label="Company" all-label="All companies"
                         :options="$options['company']" :value="$filters['company']"
                         :highlighted="$filters['company'] !== ''" icon="building-2" />
@@ -39,6 +45,10 @@
                     <x-ui.filter-select id="lto-filter-status" name="status" label="Status" all-label="All statuses"
                         :options="$options['status']" :value="$filters['status']"
                         :highlighted="$filters['status'] !== ''" icon="filter" />
+
+                    <x-ui.filter-select id="lto-filter-progress" name="progress" label="Progress" all-label="All progress"
+                        :options="$options['progress']" :value="$filters['progress']"
+                        :highlighted="$filters['progress'] !== ''" icon="filter" />
                 </x-ui.filter-toolbar>
 
                 @if ($hasFilters)
@@ -62,7 +72,7 @@
                 @endif
             </x-ui.panel>
 
-            <x-ui.table caption="New LTO applications" class="dd-entries-table workflow-activity">
+            <x-ui.table caption="LTO applications" class="dd-entries-table workflow-activity">
                 <x-slot:toolbar>
                     <div class="dd-table-header-bar">
                         <div class="dd-table-header-title-wrap">
@@ -84,7 +94,7 @@
                         <th scope="col">Dealer &amp; Company</th>
                         <th scope="col">Document Request</th>
                         <th scope="col">Last Updated</th>
-                        <th scope="col" class="branch-progress-column">LTO Accreditation Progress</th>
+                        <th scope="col" class="branch-progress-column">LTO Application Progress</th>
                     </tr>
                 </x-slot:head>
 
@@ -123,10 +133,10 @@
                                 <time datetime="{{ $application['updated_at']->toAtomString() }}">{{ $application['updated_at']->format('M j, Y, g:i A') }}</time>
                             </div>
                         </td>
-                        <td data-label="LTO Accreditation Progress" class="branch-progress-column">
+                        <td data-label="LTO Application Progress" class="branch-progress-column">
                             <x-ui.branch-progress
                                 :progress="$application['progress']"
-                                label="LTO Accreditation Progress"
+                                label="LTO Application Progress"
                             />
                         </td>
                     </tr>

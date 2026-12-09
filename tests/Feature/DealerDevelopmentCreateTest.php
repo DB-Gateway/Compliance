@@ -35,6 +35,16 @@ class DealerDevelopmentCreateTest extends TestCase
         $eastSite = $east->site;
         $westSite = $west->site;
         $east->update(['status' => 'completed']);
+        $corporateFolder = "compliance-evidence/corporate-documents/company-{$company->id}/gis";
+        $siteDocumentPath = $corporateFolder.'/site/document.pdf';
+        $sharedDocumentPath = $corporateFolder.'/shared/document.pdf';
+        foreach ([[$eastSite->id, $siteDocumentPath, 1], [$eastSite->id, $sharedDocumentPath, 2], [null, $sharedDocumentPath, 1]] as [$siteId, $path, $version]) {
+            $disk->put($path, 'corporate evidence');
+            $company->corporateDocuments()->create([
+                'site_id' => $siteId, 'version_number' => $version, 'document_type' => 'gis', 'document_label' => 'GIS',
+                'file_path' => $path, 'original_file_name' => 'document.pdf', 'file_sha256' => hash('sha256', 'corporate evidence'),
+            ]);
+        }
         $sharedPath = "compliance-evidence/site-permits/site-{$eastSite->id}/shared.pdf";
         $permitPath = "compliance-evidence/site-permits/site-{$eastSite->id}/permit.pdf";
         $sitePath = "dnd-sites/{$eastSite->id}/business-plan.pdf";
@@ -71,8 +81,10 @@ class DealerDevelopmentCreateTest extends TestCase
             'data' => ['site_id' => $westSite->id],
         ]);
         $lto = [];
-        foreach ([$east->reference_code, $west->reference_code, LtoDraftItem::REFERENCE] as $reference) {
-            $path = "sales-support/lto/{$dnd->id}/{$reference}.pdf";
+        $eastRenewal = LtoDraftItem::renewalReference($eastSite->reference_code);
+        $westRenewal = LtoDraftItem::renewalReference($westSite->reference_code);
+        foreach ([$east->reference_code, $west->reference_code, $eastRenewal, $westRenewal, LtoDraftItem::REFERENCE] as $reference) {
+            $path = "sales-support/lto/{$dnd->id}/".Str::slug($reference).'.pdf';
             $disk->put($path, 'LTO document');
             $lto[$reference] = LtoDraftItem::create([
                 'user_id' => $dnd->id, 'reference' => $reference, 'item_key' => 'confirmation',
@@ -90,14 +102,16 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->delete($url, $selection)->assertRedirect();
         $this->assertModelMissing($east);
         $this->assertModelMissing($north);
-        foreach ([$eastSite, $permit, $sharedPermit, $package, $submission, $file, $eastAlert, $lto[$east->reference_code]] as $deleted) {
+        $disk->assertMissing($siteDocumentPath);
+        $disk->assertExists($sharedDocumentPath);
+        foreach ([$eastSite, $permit, $sharedPermit, $package, $submission, $file, $eastAlert, $lto[$east->reference_code], $lto[$eastRenewal]] as $deleted) {
             $this->assertModelMissing($deleted);
         }
-        $disk->assertMissing([$permitPath, $sitePath, $lto[$east->reference_code]->files[0]['path']]);
-        foreach ([$west, $westSite, $retainedSubmission, $company, $westAlert, $lto[$west->reference_code], $lto[LtoDraftItem::REFERENCE]] as $retained) {
+        $disk->assertMissing([$permitPath, $sitePath, $lto[$east->reference_code]->files[0]['path'], $lto[$eastRenewal]->files[0]['path']]);
+        foreach ([$west, $westSite, $retainedSubmission, $company, $westAlert, $lto[$west->reference_code], $lto[$westRenewal], $lto[LtoDraftItem::REFERENCE]] as $retained) {
             $this->assertModelExists($retained);
         }
-        $disk->assertExists([$sharedPath, $lto[$west->reference_code]->files[0]['path'], $lto[LtoDraftItem::REFERENCE]->files[0]['path']]);
+        $disk->assertExists([$sharedPath, $lto[$west->reference_code]->files[0]['path'], $lto[$westRenewal]->files[0]['path'], $lto[LtoDraftItem::REFERENCE]->files[0]['path']]);
         $this->assertDatabaseHas('audit_logs', ['action' => 'dealer_development.deleted', 'subject_id' => $east->id, 'user_id' => $admin->id]);
         $this->delete($url, ['selection' => json_encode([$west->id])])->assertRedirect();
         $this->assertModelMissing($west);
@@ -466,7 +480,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSee('downloadUploadedFile()', false)
             ->assertSee('closeUploadedFileModal()', false);
         $this->assertSame(1, substr_count($response->getContent(), 'dd-file-preview-dialog'));
-        $response->assertSee('@click="openCorporateDocPreview(doc)"', false)
+        $response->assertSee('@click.stop="openCorporateDocPreview(doc)"', false)
             ->assertSee(':href="doc.download_url"', false);
 
         // Lease Details section (Section 3)
@@ -1714,7 +1728,7 @@ class DealerDevelopmentCreateTest extends TestCase
         $page->assertSee('<h1 class="gateway-topbar-title dd-entry-title">Dealer Development</h1>', false)
             ->assertSee('Create Dealer')
             ->assertSee('Track this dealer from proposal to turnover.')
-            ->assertSee('class="pl-rail-dnd-documents"', false)
+            ->assertSee('class="pl-rail-dnd-documents dd-rail-corporate-docs"', false)
             ->assertSee('doc in corporateDocumentsList', false)
             ->assertSee('openCorporateDocPreview(doc)', false);
     }

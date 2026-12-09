@@ -4,11 +4,12 @@
     $filterQuery = array_filter($filters, fn ($value) => $value !== '');
     $activeFilters = [
         'Search' => $filters['search'],
+        'Dealer' => $dealerOptions->get($filters['dealer']),
         'Company' => $companies->get($filters['company']),
         'Stage' => $stageOptions[$filters['stage']] ?? null,
-        'Status' => $statusOptions[$filters['status']] ?? null,
+        'Progress' => $statusOptions[$filters['status']] ?? null,
         'Document Request' => $requestOptions[$filters['document_request']] ?? null,
-        ...collect($filterQuery)->except(['search', 'company', 'stage', 'status', 'document_request'])
+        ...collect($filterQuery)->except(['search', 'dealer', 'company', 'stage', 'status', 'document_request'])
             ->mapWithKeys(fn ($value, $key) => [Str::headline($key) => Str::headline($value)])->all(),
     ];
 @endphp
@@ -25,22 +26,27 @@
                 <x-ui.filter-toolbar
                     :action="route('permits-licenses.dealer-compliance.index')"
                     :reset-url="route('permits-licenses.dealer-compliance.index')"
-                    submit-label="Apply Filters"
+                    submit-label="Apply"
                     aria-label="Filter permit records"
+                    class="!flex-nowrap"
                 >
-                    @foreach (['queue', 'readiness', 'origin', 'classification', 'brand', 'region', 'permit_type', 'document_request'] as $key)
+                    @foreach (['queue', 'readiness', 'origin', 'classification', 'brand', 'region', 'permit_type'] as $key)
                         @if ($filters[$key] !== '')
                             <input type="hidden" name="{{ $key }}" value="{{ $filters[$key] }}">
                         @endif
                     @endforeach
                     <x-ui.filter-search
                         id="pl-filter-search"
-                        label="Search Dealers"
+                        label="Search"
                         :value="$filters['search']"
                         icon="search"
                         :class="$filters['search'] !== '' ? 'ui-filter-control-active' : null"
-                        placeholder="Search ref, dealer, or company"
+                        placeholder="Dealer or reference"
                     />
+
+                    <x-ui.filter-select id="pl-filter-dealer" name="dealer" label="Dealer"
+                        all-label="All dealers" :options="$dealerOptions" :value="$filters['dealer']"
+                        :highlighted="$filters['dealer'] !== ''" />
 
                     <x-ui.filter-select
                         id="pl-filter-company"
@@ -50,30 +56,30 @@
                         :options="$companies"
                         :value="$filters['company']"
                         :highlighted="$filters['company'] !== ''"
-                        icon="building-2"
                     />
 
                     <x-ui.filter-select
                         id="pl-filter-stage"
                         name="stage"
-                        label="Current Stage"
+                        label="Stage"
                         all-label="All stages"
                         :options="$stageOptions"
                         :value="$filters['stage']"
                         :highlighted="$filters['stage'] !== ''"
-                        icon="clipboard-list"
                     />
 
                     <x-ui.filter-select
                         id="pl-filter-status"
                         name="status"
-                        label="Status"
-                        all-label="All statuses"
+                        label="Progress"
+                        all-label="Any progress"
                         :options="$statusOptions"
                         :value="$filters['status']"
                         :highlighted="$filters['status'] !== ''"
-                        icon="filter"
                     />
+                    <x-ui.filter-select id="pl-filter-document-request" name="document_request" label="Document Request"
+                        all-label="Any status" :options="$requestOptions" :value="$filters['document_request']"
+                        :highlighted="$filters['document_request'] !== ''" />
                 </x-ui.filter-toolbar>
 
                 @if ($filterQuery)
@@ -186,6 +192,7 @@
                             <x-ui.branch-progress
                                 :progress="$entry['progress']"
                                 label="Permits Progress"
+                                :pending-is-current="true"
                             />
                         </td>
                     </tr>

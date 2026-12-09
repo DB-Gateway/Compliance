@@ -28,7 +28,7 @@ Introduces the **Permits & Licenses** team account role (`permits_licenses`), re
 
 ### DND Documents tab
 
-The Permits account displays the three corporate documents it supplies to DND for the dealership's company. Officers can upload one or more of VAT Registration (Form 2303), SEC Registration, and General Information Sheet (GIS). Existing files can be previewed, downloaded, or replaced.
+The DND Documents tab reuses the Dealer Development read-only dossier for linked dealers, including drafts, and shows Pending for missing information. The Documents from Other Dept. panel is titled Required documents for DND and contains the Permits uploads. Standalone sites show the upload panel on its own. Officers can upload one or more of VAT Registration (Form 2303), SEC Registration, and General Information Sheet (GIS). Existing files can be previewed, downloaded, or replaced.
 
 ### Permits tab
 
@@ -94,6 +94,7 @@ Starting a Business Permit application (`new` or `renewal`) requires all 12 gree
 - **Receipt & CTC:** Recorded independently after issuance. A permit can be `issued` while Receipt or CTC is still pending. `isLtoBusinessPermitReady()` returns `true` only when status is `issued`, not expired, receipt is uploaded, and `ctc_status === 'obtained'` with CTC file uploaded.
 
 ### 5. Expiry Reminders & Auditability
+- The inline document status alert on the Permits renewal detail page closes after five seconds. The desktop exit animation respects the user's reduced-motion preference.
 - Daily scheduled command `compliance:dispatch-permit-reminders` (`08:00 Asia/Manila`) evaluates all active site permits and issued business permits, deduplicating via `permit_reminder_dispatches` so each window (`2_months`, `6_months`, `2_months_followup`) fires once per expiry date.
 - Broadcasts `PermitExpiryReminderNotification` to all active `permits_licenses` users (falling back to active `system_admin` users if none exist).
 - Every corporate document upload, site onboarding, permit upload, applicability change, address override, and business permit transition writes an `audit_logs` record under module `Permits & Licenses` in the same database transaction.
@@ -108,6 +109,7 @@ The dashboard, site expiry filter, and reminders use the most recent issued Busi
 - `2026_11_27_000003_create_notifications_and_permit_reminders_tables.php`: `notifications`, `permit_reminder_dispatches`.
 
 ## UI & Design System
+- Each site permit panel has one Edit action for its saved documents. Each document saves independently and keeps edits in neighboring documents intact. A valid DENR item inside its reminder window displays a single Expiring Soon badge.
 - Reuses Gateway `<x-ui.*>` primitives (`page-header`, `dashboard-cards`, `dashboard-card`, `panel`, `filter-toolbar`, `filter-search`, `filter-select`, `table`, `badge`, `button`, `alert`, `dialog`, `field`, `input`, `select`, `textarea`, `file-input`) and `<x-icons.*>` components per [DESIGN.md](../../DESIGN.md).
 - Navigation: `PERMITS & LICENSES` sidebar group (`Site Permits`, `Corporate Documents`) plus live Permits & Licenses dashboard on `/dashboard`.
 - Live topbar notification bell popup and `/notifications` center wired to database notifications.
@@ -127,9 +129,11 @@ The dashboard, site expiry filter, and reminders use the most recent issued Busi
 - Each site and business permit reserves a distinct numeric reference within its type and year. Existing references count toward the sequence, including values longer than the minimum display width.
 - Site permit uploads compare the printed address with the lease address under the same site lock used for address edits. Recheck current evidence whose stored comparison used an older address and retain reviews against the current reference.
 - The Permits frontend lists each saved DND dealer, including drafts, using its dealer application reference and linked site. Reopening the directory reflects DND edits. View permits opens the linked site workspace. Verified renewal-seeder sample sites are excluded. If no dealerships are available, opening Permits returns the user to the Permits dashboard with a warning toast. A search or filter with no matches displays the empty results in the directory.
-- The Permits directory at `/permits-licenses` uses the Dealer Development directory layout, with filters for the first unfinished permit stage and overall permit status. Completion counts applicable stages, and progress uses the same stage states and presentation as dashboard Recent Activity. The directory also lists standalone Permits sites. The former site-directory URL redirects to Permits with its filters. Dashboard site and readiness links open Permits directly.
+- The Permits directory at `/permits-licenses` uses the Dealer Development directory layout, with Stage options from the Permits lifecycle panel. Stage and Status together match the status of the selected section. Status alone matches the dealership’s overall permit status. These filters combine with Dealer, Company, Search, and Document Request. Completion counts applicable stages, and progress uses the same stage states and presentation as dashboard Recent Activity. The directory also lists standalone Permits sites. The former site-directory URL redirects to Permits with its filters. Dashboard site and readiness links open Permits directly.
 - The Document Request column uses the Dealer Development request previews. **Dealer Development (Received)** counts outstanding DND requests for the three corporate document types owned by Permits and opens the DND Documents upload form. **Business Permit (Sent)** counts missing files DND supplies for the Business Permit checklist and links preview items to their checklist rows. Each preview includes the document status.
 - The dashboard Document Request card counts dealerships with open requests in each direction. Its links open the Permits directory filtered to all open requests or the selected direction.
+- On the dashboard Permits card, Pending counts dealerships with the overall Not Started status and opens that directory filter. Completed counts completed dealerships and opens the Completed filter. Within the directory, Pending represents permits in progress.
+- The Permits and Renewals filters include Dealer and Document Request in the desktop filter row. The Renewals request filter shows renewal records for dealerships with matching open requests.
 - Each renewal cycle has a stable detail link. Starting or refreshing a pending renewal reopens that cycle. A subsequent cycle preserves access to earlier completed records, including existing browser drafts.
 
 ## Dashboard recent activity

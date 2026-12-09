@@ -1,0 +1,228 @@
+.inventory-worksheet-panel {
+    width: min(100%, 210mm);
+    min-height: 297mm;
+    margin-inline: auto;
+}
+
+.inventory-worksheet {
+    --inventory-make-width: 27.6%;
+    --inventory-serial-width: 21.75%;
+    --inventory-number-width: 34px;
+    --inventory-row-height: 20px;
+    width: 88.3%;
+    margin-inline: auto;
+    padding-block: 20px 22px;
+    color: #000;
+    font: 13px / 16px Arial, Helvetica, sans-serif;
+}
+
+.inventory-worksheet-title {
+    margin: 0 0 17px;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 19px;
+    text-align: center;
+}
+
+.inventory-worksheet-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    border-top: 2px solid #000;
+}
+
+.inventory-worksheet-table :is(th, td) {
+    padding: 0;
+    border: 1px solid #000;
+}
+
+.inventory-worksheet-table thead {
+    background: #d7d7d7;
+}
+
+.inventory-worksheet-section-title {
+    height: 30px;
+    text-align: center;
+}
+
+.inventory-worksheet-estimates {
+    margin-bottom: 17px;
+    border-bottom: 2px solid #000;
+}
+
+.inventory-worksheet-estimate-label {
+    width: calc(var(--inventory-make-width) + 2 * var(--inventory-serial-width));
+}
+
+.inventory-worksheet-estimates tbody th {
+    height: 23px;
+    border-right-width: 2px;
+    font-weight: 400;
+    text-align: left;
+}
+
+.inventory-worksheet-make {
+    width: var(--inventory-make-width);
+}
+
+.inventory-worksheet-serial {
+    width: var(--inventory-serial-width);
+}
+
+.inventory-worksheet-columns th {
+    height: 38px;
+    padding-inline: 8px;
+    text-align: center;
+    text-transform: uppercase;
+}
+
+.inventory-worksheet-units :is(.inventory-worksheet-columns th, td):is(:first-child, :nth-child(3)) {
+    border-right-width: 2px;
+}
+
+.inventory-worksheet-units td {
+    height: var(--inventory-row-height);
+    vertical-align: top;
+}
+
+.inventory-worksheet-make-cell {
+    position: relative;
+    display: flex;
+    align-items: baseline;
+}
+
+.inventory-worksheet-number {
+    display: inline-block;
+    flex: 0 0 var(--inventory-number-width);
+    width: var(--inventory-number-width);
+    font-weight: 700;
+    text-align: center;
+}
+
+.inventory-worksheet .inventory-worksheet-input {
+    height: calc(var(--inventory-row-height) - 1px);
+    min-width: 0;
+    min-height: 0;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: 16px;
+    box-shadow: none;
+}
+
+.inventory-worksheet .inventory-worksheet-input::placeholder {
+    color: var(--ui-ink-muted);
+    opacity: 1;
+}
+
+.inventory-worksheet .inventory-worksheet-input:not([readonly]) {
+    background: var(--ui-input-bg);
+}
+
+.inventory-worksheet .inventory-worksheet-required:not([readonly]) {
+    background: var(--ui-cobalt-soft);
+}
+
+.inventory-worksheet .inventory-worksheet-input:not([readonly]):hover {
+    background: var(--ui-input-hover-bg);
+}
+
+.inventory-worksheet .inventory-worksheet-input:focus-visible,
+.inventory-worksheet-remove:focus-visible {
+    outline: 2px solid var(--ui-cobalt-600);
+    outline-offset: -2px;
+}
+
+.inventory-worksheet .inventory-worksheet-input:not([readonly]):focus {
+    background: var(--ui-input-focus-bg);
+}
+
+.inventory-worksheet .inventory-worksheet-input:not([readonly])[aria-invalid="true"] {
+    background: var(--ui-crimson-soft);
+    box-shadow: inset 0 0 0 1px var(--ui-crimson-500);
+}
+
+.inventory-worksheet-error {
+    padding: 2px 6px 3px;
+    overflow-wrap: anywhere;
+}
+
+.inventory-worksheet-value {
+    display: block;
+    min-width: 0;
+    padding: 1px 8px 2px;
+    line-height: 16px;
+    overflow-wrap: anywhere;
+}
+
+.inventory-worksheet-units .inventory-worksheet-input {
+    padding-inline: 8px;
+}
+
+.inventory-worksheet-make-cell .inventory-worksheet-input {
+    padding-right: 24px;
+}
+
+.inventory-worksheet-remove {
+    position: absolute;
+    inset: 0 0 0 auto;
+    display: grid;
+    width: 23px;
+    place-items: center;
+    color: var(--ui-crimson-700);
+    opacity: 0;
+}
+
+.inventory-worksheet-units tr:is(:hover, :focus-within) .inventory-worksheet-remove {
+    opacity: 1;
+}
+
+.inventory-worksheet-remove:hover {
+    background: var(--ui-crimson-soft);
+}
+
+.inventory-worksheet-row-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 13px;
+    padding-left: 4px;
+}
+
+.inventory-worksheet-row-note p {
+    font-style: italic;
+}
+
+.inventory-worksheet-row-note .ui-btn {
+    margin-block: -6px;
+}
+
+.inventory-worksheet-submitter {
+    margin-top: 16px;
+}
+
+.inventory-worksheet-submitter legend {
+    padding-left: 4px;
+    font-weight: 700;
+}
+
+.inventory-worksheet-signatures {
+    display: grid;
+    grid-template-columns: var(--inventory-make-width) repeat(2, var(--inventory-serial-width)) 1fr;
+    margin-top: 10px;
+    text-align: center;
+}
+
+.inventory-worksheet-signatures div + div {
+    grid-column: 3;
+}
+
+.inventory-worksheet-signatures .inventory-worksheet-input {
+    height: 24px;
+    border-bottom: 2px solid #000;
+    text-align: center;
+}

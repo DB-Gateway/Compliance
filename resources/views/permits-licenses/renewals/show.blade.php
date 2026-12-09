@@ -39,37 +39,30 @@
     </x-slot:topbar-header>
 
     <div class="dr-page">
-        <header class="dr-overview">
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <div class="flex min-w-0 items-center gap-3">
-                    <span class="dr-site-icon" aria-hidden="true"><x-icons.building-2 width="20" height="20" /></span>
-                    <div class="min-w-0">
-                        <h1>{{ $site->operating_name }}</h1>
-                        <p>{{ $site->company?->legal_name ?: 'Company not recorded' }}</p>
-                    </div>
-                </div>
-                <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-                    @if ($site->reference_code)
-                        <span class="dr-site-chip bg-[var(--ui-navy-900)] font-mono font-bold text-white">
-                            <x-icons.tag width="12" height="12" aria-hidden="true" /> {{ $site->reference_code }}
-                        </span>
-                    @endif
-                    @if ($site->facility_classification)
-                        <span class="dr-site-chip bg-[var(--ui-cobalt-soft)] text-[var(--ui-cobalt-700)]">
-                            {{ $site->facility_classification }}{{ in_array($site->facility_classification, ['1S', '2S', '3S'], true) ? ' Dealership' : '' }}
-                        </span>
-                    @endif
-                    @if ($location !== '')
-                        <span class="dr-site-chip bg-[var(--ui-surface-subtle)]">
-                            <x-icons.map-pin width="12" height="12" aria-hidden="true" /> {{ $location }}
-                        </span>
-                    @endif
-                </div>
+        <header class="dr-overview pl-dealer-overview">
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+                <h1>{{ $site->operating_name }}</h1>
+                @if ($site->reference_code)
+                    <span class="dr-site-chip pl-dealer-reference">{{ $site->reference_code }}</span>
+                @endif
+                @if ($site->facility_classification)
+                    <span class="dr-site-chip">
+                        {{ $site->facility_classification }}{{ in_array($site->facility_classification, ['1S', '2S', '3S'], true) ? ' Dealership' : '' }}
+                    </span>
+                @endif
+                @if ($location !== '')
+                    <span class="dr-site-chip">
+                        <x-icons.map-pin width="12" height="12" aria-hidden="true" /> {{ $location }}
+                    </span>
+                @endif
             </div>
-            <dl class="dr-site-address">
-                <dt><x-icons.map-pin width="14" height="14" aria-hidden="true" /> Lease Reference Address</dt>
-                <dd>{{ $site->lease_reference_address ?: 'Address not recorded' }}</dd>
-            </dl>
+            <div class="flex flex-wrap items-baseline gap-x-4 gap-y-2">
+                <p>{{ $site->company?->legal_name ?: 'Company not recorded' }}</p>
+                <p class="flex min-w-0 items-start gap-1.5">
+                    <x-icons.map-pin width="14" height="14" class="mt-0.5 shrink-0" aria-hidden="true" />
+                    <span>Lease Reference Address: {{ $site->lease_reference_address ?: 'Address not recorded' }}</span>
+                </p>
+            </div>
         </header>
 
         @if (session('success'))
@@ -89,7 +82,7 @@
             <div
                 class="dr-status-toast"
                 x-data="{ visible: true }"
-                x-init="{{ $alertVariant === 'error' ? 'setTimeout(() => visible = false, 5000)' : '' }}"
+                x-init="setTimeout(() => visible = false, 5000)"
                 x-show="visible"
                 x-transition:leave="dr-toast-leaving"
                 x-transition:leave-end="dr-toast-closed"

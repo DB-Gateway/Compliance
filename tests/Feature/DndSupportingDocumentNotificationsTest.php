@@ -353,7 +353,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         Storage::disk('local')->delete($company->currentCorporateDocuments()->sole()->file_path);
         $this->getJson($feed)->assertJsonPath('unread', 1);
         $entry->update(['other_docs_dispatched' => 'yes']);
-        $this->getJson($feed)->assertJsonCount(0, 'notifications');
+        $this->getJson($feed)->assertJsonCount(1, 'notifications')->assertJsonPath('unread', 1);
 
         $entry->update(['other_docs_dispatched' => 'not_yet']);
         $this->getJson($feed)->assertJsonPath('unread', 1);
@@ -366,7 +366,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->getJson($feed)->assertJsonCount(0, 'notifications');
     }
 
-    public function test_requests_require_an_approved_business_plan_and_its_uploaded_file(): void
+    public function test_requests_depend_on_the_saved_business_plan_file(): void
     {
         Storage::fake('local');
         $dnd = User::factory()->dnd()->create();
@@ -393,14 +393,42 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->actingAs($permits)->getJson($feed)->assertJsonCount(1, 'notifications');
         $this->get($permitsShow)->assertViewHas('lackingSupportingDocKeys', array_keys(CorporateDocument::SHARED_TYPES));
 
-        $entry->update(['bp_status' => 'submitted']);
-        $this->actingAs($bir)->getJson($feed)->assertJsonCount(0, 'notifications');
-        $this->actingAs($permits)->getJson($feed)->assertJsonCount(0, 'notifications');
+        $entry->update(['bp_status' => 'submitted', 'other_docs_dispatched' => 'yes']);
+        $this->actingAs($bir)->getJson($feed)->assertJsonCount(1, 'notifications');
+        $this->actingAs($permits)->getJson($feed)->assertJsonCount(1, 'notifications');
 
         $entry->update(['bp_status' => 'approved']);
         Storage::disk('local')->delete($entry->fresh()->bpFile->file_path);
         $this->actingAs($bir)->getJson($feed)->assertJsonCount(0, 'notifications');
         $this->actingAs($permits)->getJson($feed)->assertJsonCount(0, 'notifications');
+    }
+
+    public function test_saving_a_business_plan_upload_creates_requests_for_active_department_accounts(): void
+    {
+        Storage::fake('local');
+        $dnd = User::factory()->dnd()->create();
+        $bir = User::factory()->bir()->create();
+        $permits = User::factory()->permitsLicenses()->create();
+        $inactivePermits = User::factory()->permitsLicenses()->inactive()->create();
+        $company = Company::create(['legal_name' => 'Gateway Motors', 'legal_address' => 'Manila']);
+        $entry = $this->createEntry($dnd, $company, 'Gateway Manila');
+        $entry->update(['other_docs_dispatched' => 'yes']);
+
+        $this->assertFalse($bir->notifications()->exists());
+        $this->assertFalse($permits->notifications()->exists());
+        $this->saveApprovedBusinessPlan($dnd, $entry);
+
+        $birRequest = $bir->notifications()->sole();
+        $permitsRequest = $permits->notifications()->sole();
+        $this->assertSame($entry->id, $birRequest->data['dealer_application_id']);
+        $this->assertSame([CorporateDocument::TYPE_FINANCIAL_STATEMENT], $birRequest->data['file_types']);
+        $this->assertSame(array_keys(CorporateDocument::SHARED_TYPES), $permitsRequest->data['file_types']);
+        $this->assertFalse($inactivePermits->notifications()->exists());
+
+        $birRequest->markAsRead();
+        $this->saveApprovedBusinessPlan($dnd, $entry);
+        $this->assertNotNull($bir->notifications()->sole()->read_at);
+        $this->assertSame($permitsRequest->id, $permits->notifications()->sole()->id);
     }
 
     private function createRequestReadyEntry(User $owner, Company $company, string $dealer): DealerApplication

@@ -6,6 +6,36 @@ const components = {};
 registerSalesSupportLtoApplication({ data: (name, factory) => { components[name] = factory; } });
 const file = name => ({ name, url: '/files/' + name + '?version=1' });
 
+test('signed renewal scans without form data and includes manual edits on approval', async t => {
+    const key = 'renewal-signed-form';
+    const item = components.ltoItem(key, null, { email: '' });
+    Object.assign(item, { saved: {}, dirty: {}, showToast() {} });
+    const NativeFormData = globalThis.FormData;
+    t.mock.method(globalThis, 'FormData', class extends NativeFormData {
+        constructor() { super(); }
+    });
+    const requests = [];
+    t.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+        requests.push(body);
+        return Response.json({ message: 'Validation failed' }, { status: 422 });
+    });
+    const uploadForm = { action: '/renewal/upload', reportValidity: () => true };
+    item.selectAttachment({ files: [new File(['sample'], 'renewal.pdf')] });
+    await item.save(uploadForm);
+    assert.equal(requests[0].has('fields'), false);
+
+    item.values.email = 'qa@example.test';
+    item.trackFieldInput({ target: { type: 'email', dataset: {} } });
+    await item.save(uploadForm);
+    assert.equal(requests[1].has('fields'), false);
+    assert.equal(requests[1].has('manual_override'), false);
+
+    item.manualOverride = true;
+    await item.save(uploadForm);
+    assert.deepEqual(JSON.parse(requests[2].get('fields')), { email: 'qa@example.test' });
+    assert.equal(requests[2].get('manual_override'), '1');
+});
+
 test('a partially saved panel stays editable, including after its last attachment is removed', () => {
     const state = components.salesSupportLtoApplication({ permits: ['ctc', 'receipt'] }, {
         ctc: { files: [file('ctc.pdf')] }, receipt: { files: [] },
@@ -19,6 +49,51 @@ test('a partially saved panel stays editable, including after its last attachmen
     state.saved.receipt.files = [file('receipt.pdf')];
     assert.equal(state.panelEditing('permits'), false);
     assert.equal(state.ready, 1);
+});
+
+test('new applications stay at 98 percent until the final accreditation file is saved', () => {
+    const state = components.salesSupportLtoApplication({ invoice: ['invoice'], photos: ['showroom'] }, {
+        invoice: { files: [file('invoice.pdf')] },
+    });
+
+    assert.equal(state.accreditationLocked, true);
+    assert.equal(state.percent, 50);
+
+    state.saved.showroom = { files: [file('showroom.jpg')] };
+    assert.equal(state.accreditationLocked, false);
+    assert.equal(state.percent, 98);
+
+    state.dirty.lto_accreditation = true;
+    assert.equal(state.accreditationStatus, 'pending');
+    assert.equal(state.percent, 98);
+
+    state.saved.lto_accreditation = { files: [file('accreditation.pdf')] };
+    state.dirty.lto_accreditation = false;
+    assert.equal(state.accreditationStatus, 'issued');
+    assert.equal(state.percent, 100);
+});
+
+test('renewal accreditation unlocks after the checklist and counts as its own step', () => {
+    const state = components.salesSupportLtoApplication({
+        'renewal-form': ['renewal-signed-form'],
+        'secretary-certificate': ['secretary_certificate'],
+        'business-permit': ['business_permit_receipt'],
+        'unsold-units': ['unsold_units'],
+    }, {
+        'renewal-signed-form': { files: [file('signed.pdf')] },
+        secretary_certificate: { files: [file('secretary.pdf')] },
+        unsold_units: { files: [file('inventory.pdf')] },
+    }, true);
+    assert.equal(state.accreditationStatus, 'locked');
+    assert.equal(state.percent, 60);
+    state.saved.business_permit_receipt = { files: [file('receipt.pdf')] };
+    assert.equal(state.accreditationStatus, 'not-started');
+    assert.equal(state.percent, 80);
+    state.saved.lto_accreditation = { files: [file('renewed.pdf')] };
+    assert.equal(state.accreditationStatus, 'issued');
+    assert.equal(state.percent, 100);
+    delete state.saved.business_permit_receipt;
+    assert.equal(state.accreditationStatus, 'locked');
 });
 
 test('switching panels waits for the dirty panel, and a failed save keeps it active', async () => {

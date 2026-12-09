@@ -24,7 +24,7 @@ class InventoryAccountTest extends TestCase
             ->assertSee('Inventory Dashboard')
             ->assertSeeInOrder(['All Tasks', 'Pending Tasks', 'Completed Tasks', 'Shared Renewal Queue'])
             ->assertSee('No renewal unsold-unit tasks yet.')
-            ->assertSee('Renewal Tasks')
+            ->assertSee('<span>Unsold Units</span>', false)
             ->assertSee(route('inventory.tasks.index'))
             ->assertSee(route('notifications.index'))
             ->assertSee(route('profile.edit'))
@@ -62,6 +62,7 @@ class InventoryAccountTest extends TestCase
         $inventory = User::factory()->inventory()->create();
         $this->actingAs($inventory)->get($tasksUrl)
             ->assertOk()
+            ->assertSee('<h1 class="gateway-topbar-title">Unsold Units</h1>', false)
             ->assertSee('Shared Renewal Tasks')
             ->assertSee('No renewal unsold-unit tasks yet.');
 

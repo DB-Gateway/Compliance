@@ -26,6 +26,7 @@
         <env name="APP_ENV" value="testing" force="true"/>
         <env name="CMS_DEMO_ACCOUNTS_ENABLED" value="false" force="true"/>
         <env name="CMS_SALES_SUPPORT_BOOTSTRAP_PASSWORD" value="" force="true"/>
+        <env name="CMS_INVENTORY_BOOTSTRAP_PASSWORD" value="" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>

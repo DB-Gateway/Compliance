@@ -117,7 +117,12 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertViewHas('documentRequestCounts', ['received' => 1, 'sent' => 1])
             ->assertSee($received, false)
             ->assertSee($sent, false);
-        $this->get($received)->assertOk()->assertSee($site->operating_name);
+        $this->get($received)->assertOk()
+            ->assertSee('id="pl-filter-document-request"', false)
+            ->assertSee('id="pl-filter-dealer"', false)
+            ->assertSee($site->operating_name);
+        $this->get(route('permits-licenses.dealer-compliance.index', ['dealer' => $site->id, 'document_request' => 'sent']))
+            ->assertOk()->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$site->id]);
 
         $this->post(route('permits-licenses.sites.supporting-documents.store', $site), [
             'files' => [CorporateDocument::TYPE_GIS => UploadedFile::fake()->createWithContent('gis.pdf', $pdfBytes)],
@@ -245,7 +250,7 @@ class SitePermitsSplitViewTest extends TestCase
         $this->assertSame(SitePermit::ADDRESS_CONFIRMED_SAME_SITE, $issued->fresh()->address_check_status);
     }
 
-    public function test_dnd_documents_tab_only_displays_the_three_required_corporate_uploads(): void
+    public function test_dnd_documents_tab_displays_read_only_dealer_details_and_three_corporate_uploads(): void
     {
         Storage::fake('local');
         $dnd = User::factory()->dnd()->create();
@@ -258,18 +263,23 @@ class SitePermitsSplitViewTest extends TestCase
 
         [$application, $site, $pdfBytes] = $this->createDndSiteWithFiles($dnd, $company);
 
-        // The standalone DND Documents tab shows only the Permits-owned document uploads.
+        $leaseFile = $site->files()->where('context', 'lease_contract_file_input')->firstOrFail();
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']))
             ->assertOk()
             ->assertSee('<span>DND Documents</span>', false)
             ->assertSee('Permits')
             ->assertSee('Required documents for DND')
+            ->assertSeeInOrder(['Dealer Information', 'Dealer Documents', 'Required documents for DND', 'Lease Details', 'Project Plan &amp; Billing'], false)
+            ->assertSee('class="dd-completed-section dossier-section"', false)
+            ->assertSee('Pending')
+            ->assertSee('lipa-lease.pdf')
+            ->assertDontSee('lipa-taxdec.pdf')
+            ->assertSee(json_encode(route('permits-licenses.sites.files.download', [$site, $leaseFile, 'preview' => 1])), false)
             ->assertSee('Upload only documents for Gateway South Luzon Motors Corp.')
             ->assertDontSee('Dealer Development Requirements')
             ->assertDontSee('Part D. Other Documents')
             ->assertDontSee('dealerDevelopmentEntry(', false)
-            ->assertDontSee('lipa-lease.pdf')
             ->assertDontSee('Financial Statement')
             ->assertSee('VAT Registration (Form 2303)')
             ->assertSee('SEC Registration')
@@ -283,7 +293,6 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertDontSee('id="lease_contract_file_input"', false);
 
         // Permits user can preview & download DND-uploaded SiteFile belonging to this site
-        $leaseFile = $site->files()->where('context', 'lease_contract_file_input')->firstOrFail();
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.files.download', [$site, $leaseFile, 'preview' => 1]))
             ->assertOk()
@@ -544,6 +553,17 @@ class SitePermitsSplitViewTest extends TestCase
                 'tab' => 'permits',
                 'section' => 'bfp',
             ]));
+
+        $this->get(route('permits-licenses.dealer-compliance.index', [
+            'stage' => 'bfp',
+            'status' => 'completed',
+            'dealer' => $site->id,
+            'company' => $company->id,
+            'search' => 'Lipa',
+            'document_request' => 'sent',
+        ]))->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$site->id]);
+
 
         // The upload return URL keeps the full page visible, renders the mint uploaded strip, and syncs the right lifecycle rail.
         $this->actingAs($permits)

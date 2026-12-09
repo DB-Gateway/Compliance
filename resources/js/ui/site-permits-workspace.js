@@ -73,6 +73,12 @@ export function registerSitePermitsWorkspace(Alpine) {
             return this.checklistStatus(recordedStatus, 'business-permit');
         },
 
+        editPermitPanel(panel) {
+            for (const form of panel.querySelectorAll('.pl-permit-form')) {
+                Alpine.$data(form).editing = true;
+            }
+        },
+
         async submitPermitForm(event, sectionId, permitKey) {
             const form = event.currentTarget;
             if (!form || this.savingPermitKey) return;
@@ -80,6 +86,7 @@ export function registerSitePermitsWorkspace(Alpine) {
 
             const submitBtn = form.querySelector('button[type="submit"]');
             const originalLabel = submitBtn?.textContent?.trim() || '';
+            const isBusinessPermit = sectionId === 'business-permit';
             this.savingPermitKey = permitKey || sectionId;
             if (submitBtn) {
                 submitBtn.disabled = true;
@@ -89,9 +96,18 @@ export function registerSitePermitsWorkspace(Alpine) {
             try {
                 const response = await fetch(form.action, {
                     method: 'POST',
-                    headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' },
+                    headers: {
+                        Accept: isBusinessPermit ? 'text/html' : 'application/json, text/html',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
                     body: new FormData(form),
                 });
+
+                if (response.status === 422 && response.headers.get('Content-Type')?.includes('application/json')) {
+                    const { message } = await response.json();
+                    this.showToast('Action required', message || 'Please check your entries and try again.', 'warning');
+                    return;
+                }
 
                 const html = await response.text();
                 const updated = new DOMParser().parseFromString(html, 'text/html');
@@ -102,16 +118,19 @@ export function registerSitePermitsWorkspace(Alpine) {
                     return;
                 }
 
-                const isBusinessPermit = sectionId === 'business-permit';
                 const packageError = isBusinessPermit && nextSection.querySelector('[data-business-permit-error]');
                 if (packageError) {
                     this.showToast('Action required', packageError.textContent.trim(), 'warning');
                     return;
                 }
 
+                // Keep sibling forms mounted so their pending edits and selected files survive.
+                const permitRegions = nextSection.querySelectorAll('.pl-permit-subpart').length > 1
+                    ? ['permit-item-' + permitKey, 'permit-panel-actions-' + sectionId]
+                    : ['section-' + sectionId];
                 const regions = isBusinessPermit
                     ? ['bp-record-controls', 'bp-checklist-status', 'permits-lifecycle-rail']
-                    : ['section-' + sectionId, 'bp-checklist-status', 'bp-tab-progress', 'permits-lifecycle-rail'];
+                    : [...permitRegions, 'bp-checklist-status', 'bp-tab-progress', 'permits-lifecycle-rail'];
                 for (const id of regions) {
                     const currentEl = document.getElementById(id);
                     const nextEl = updated.getElementById(id);

@@ -172,6 +172,12 @@ class AdminManagementTest extends TestCase
             'submit_action' => 'progress', 'dealer_name' => 'Test dealer', 'company_id' => (string) $company->id,
         ])->assertOk();
         $owner = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
+        $siteDocumentPath = $folder.'/site/document.pdf';
+        Storage::disk('local')->put($siteDocumentPath, 'site evidence');
+        $siteDocument = $company->corporateDocuments()->create([
+            'site_id' => DealerApplication::sole()->site_id, 'document_type' => 'gis', 'document_label' => 'GIS',
+            'file_path' => $siteDocumentPath, 'original_file_name' => 'document.pdf', 'file_sha256' => hash('sha256', 'site evidence'),
+        ]);
         $linkedPath = "sales-support/lto/{$owner->id}/linked.pdf";
         $sharedLtoPath = "sales-support/lto/{$owner->id}/shared.pdf";
         $standalonePath = "sales-support/lto/{$owner->id}/standalone.pdf";
@@ -182,6 +188,13 @@ class AdminManagementTest extends TestCase
             'user_id' => $owner->id, 'reference' => DealerApplication::sole()->reference_code,
             'item_key' => 'showroom', 'version' => 1, 'fields' => [],
             'files' => [['path' => $linkedPath], ['path' => $sharedLtoPath]],
+        ]);
+        $renewalPath = "sales-support/lto/{$owner->id}/renewal.pdf";
+        Storage::disk('local')->put($renewalPath, 'Renewal attachment');
+        $renewal = LtoDraftItem::create([
+            'user_id' => $owner->id, 'reference' => LtoDraftItem::renewalReference(DealerApplication::sole()->site->reference_code),
+            'item_key' => 'renewal-signed-form', 'version' => 1, 'fields' => [],
+            'files' => [['path' => $renewalPath]],
         ]);
         $standalone = LtoDraftItem::create([
             'user_id' => $owner->id, 'reference' => LtoDraftItem::REFERENCE,
@@ -246,10 +259,15 @@ class AdminManagementTest extends TestCase
         $this->assertDatabaseCount('dealer_applications', $clearedSites ? 0 : 1);
         $this->assertSame(! $clearedSites, LtoDraftItem::whereKey($linked->id)->exists());
         $this->assertSame(! $clearedSites, Storage::disk('local')->fileExists($linkedPath));
+        $this->assertSame(! $clearedSites, LtoDraftItem::whereKey($renewal->id)->exists());
+        $this->assertSame(! $clearedSites, Storage::disk('local')->fileExists($renewalPath));
         $this->assertDatabaseHas('lto_draft_items', ['id' => $standalone->id]);
         Storage::disk('local')->assertExists([$standalonePath, $sharedLtoPath]);
         $this->assertDatabaseCount('site_permits', $clearedSites ? 0 : 2);
-        $this->assertDatabaseCount('corporate_documents', $clearedDocuments ? 0 : 2);
+        $keepsSiteDocument = ! $clearedSites && ! $clearedDocuments;
+        $this->assertSame($keepsSiteDocument, $siteDocument->fresh() !== null);
+        $this->assertSame($keepsSiteDocument, Storage::disk('local')->exists($siteDocumentPath));
+        $this->assertDatabaseCount('corporate_documents', ($clearedDocuments ? 0 : 2) + (int) $keepsSiteDocument);
         $this->assertDatabaseCount('notifications', $clearedNotifications ? 0 : $notificationCount);
         $this->assertDatabaseCount('permit_reminder_dispatches', $clearedNotifications || $clearedSites ? 0 : 1);
         $this->assertSame(! $clearedDocuments, Storage::disk('local')->exists($path));

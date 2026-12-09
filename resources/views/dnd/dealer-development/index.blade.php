@@ -169,21 +169,22 @@
                         </td>
 
                         @php
+                            $outgoingDocuments = $entry['company_documents'];
                             $outgoingCount = count($entry['company_document_needs']);
                             $incomingCount = count($entry['business_permit_document_needs']);
                         @endphp
                         <td data-label="{{ DndDashboard::DOCUMENT_REQUEST_TITLE }}"
                             class="max-sm:flex-col max-sm:!items-stretch max-sm:!text-left max-sm:before:!basis-auto">
-                            @if ($outgoingCount > 0 || $incomingCount > 0)
+                            @if ($outgoingDocuments !== [] || $incomingCount > 0)
                                 <div class="flex flex-col items-start gap-1">
-                                    @if ($outgoingCount > 0)
+                                    @if ($outgoingDocuments !== [])
                                         <x-ui.document-request-preview
                                             :id="'outgoing-request-'.$entry['id']"
                                             :label="DndDashboard::DOCUMENT_REQUEST_TYPES['outgoing']['label']"
                                             :count="$outgoingCount"
                                             variant="info"
                                             :href="DndDashboard::outgoingDocumentRequestUrl($entry)"
-                                            :documents="$entry['company_documents'] ?? []"
+                                            :documents="$outgoingDocuments"
                                             empty-message="No applicable Dealer Development documents."
                                         />
                                     @endif

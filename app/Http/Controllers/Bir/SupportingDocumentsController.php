@@ -52,85 +52,92 @@ class SupportingDocumentsController extends Controller
 
     public function index(Request $request): View
     {
-        $allEntries = collect($this->dealerDevelopment->persistedEntries(
-            fn (DealerApplication $application): string => route('bir.supporting-documents.show', $application)
-        ));
+        $timezone = config('compliance.sla.timezone', 'Asia/Manila');
+        $type = CorporateDocument::TYPE_FINANCIAL_STATEMENT;
+        $allEntries = DealerApplication::query()
+            ->with([
+                'site.company',
+                'site.lease',
+                'site.currentCorporateDocuments' => fn ($query) => $query
+                    ->where('document_type', $type)->with('uploader:id,name'),
+                'bpFile:id,site_id,file_path',
+                'updater:id,name',
+                'creator:id,name',
+            ])
+            ->latest('updated_at')
+            ->get()
+            ->map(function (DealerApplication $application) use ($timezone): array {
+                $site = $application->site;
+                $company = $site->company;
+                $statement = $site->currentCorporateDocuments->firstWhere('company_id', $site->company_id);
+                $available = $this->supportingDocumentAvailable($statement);
+                $status = match (true) {
+                    $available => 'completed',
+                    $company?->is_active && $application->canRequestCompanyDocuments() => 'pending',
+                    default => 'not_started',
+                };
+                $updatedAt = $available ? $statement->updated_at : $application->updated_at;
+                $updatedBy = $available ? $statement->uploader : ($application->updater ?? $application->creator);
 
-        $steps = DealerDevelopmentController::workflowSteps();
-        $stageOptions = collect($steps)->pluck('label', 'id')->all();
-        $statusOptions = DealerDevelopmentController::statusLabels();
+                return [
+                    'reference' => $application->reference_code,
+                    'dealer_name' => $site->operating_name ?: 'Untitled Dealer Entry',
+                    'company_name' => $company?->legal_name ?? '',
+                    'address' => $application->proposed_location ?: $site->lease?->site_address,
+                    'region' => $site->lease?->region ?: 'Region not recorded',
+                    'status' => $status,
+                    'file_name' => $available ? $statement->downloadName() : null,
+                    'updated_at' => $updatedAt?->timezone($timezone)->format('F j, Y · g:i A') ?? 'Just now',
+                    'updated_by' => $updatedBy?->name,
+                    'edit_url' => route('bir.supporting-documents.show', $application),
+                ];
+            });
 
-        $companyOptions = collect($this->persistence->activeCompanies())
-            ->pluck('name')
-            ->merge($allEntries->pluck('company_name'))
-            ->filter(fn ($name) => filled($name) && $name !== 'Company not yet selected')
+        $statusOptions = ['not_started' => 'Not Started', 'pending' => 'Pending', 'completed' => 'Completed'];
+        $companyOptions = $allEntries->pluck('company_name')
+            ->filter()
+            ->unique()
+            ->sort()
+            ->mapWithKeys(fn (string $name) => [$name => $name])
+            ->all();
+        $regionOptions = $allEntries->pluck('region')
             ->unique()
             ->sort()
             ->mapWithKeys(fn (string $name) => [$name => $name])
             ->all();
 
-        $search = trim((string) $request->query('search', ''));
-        $company = trim((string) $request->query('company', ''));
-        $stage = trim((string) $request->query('stage', ''));
-        $status = trim((string) $request->query('status', ''));
+        $query = array_map('trim', array_filter($request->query(), 'is_string'));
+        $search = $query['search'] ?? '';
+        $company = $query['company'] ?? '';
+        $region = $query['region'] ?? '';
+        $status = $query['status'] ?? '';
+        $company = isset($companyOptions[$company]) ? $company : '';
+        $region = isset($regionOptions[$region]) ? $region : '';
+        $status = isset($statusOptions[$status]) ? $status : '';
 
-        if ($company !== '' && ! array_key_exists($company, $companyOptions)) {
-            $company = '';
-        }
-
-        if ($stage !== '' && ! array_key_exists($stage, $stageOptions)) {
-            $stage = '';
-        }
-
-        if ($status === 'pending') {
-            $status = 'incomplete';
-        }
-        if ($status !== '' && ! array_key_exists($status, $statusOptions)) {
-            $status = '';
-        }
-
-        $filteredEntries = $allEntries->filter(function (array $entry) use ($search, $company, $stage, $status): bool {
-            if ($search !== '') {
-                $needle = Str::lower($search);
-                $haystack = Str::lower(implode(' ', [
-                    $entry['reference'],
-                    $entry['dealer_name'],
-                    $entry['company_name'],
-                    $entry['company_address'],
-                    $entry['stage_label'],
-                ]));
-
-                if (! str_contains($haystack, $needle)) {
-                    return false;
-                }
-            }
-
-            if ($company !== '' && $entry['company_name'] !== $company) {
-                return false;
-            }
-
-            if ($stage !== '' && $entry['stage_id'] !== $stage) {
-                return false;
-            }
-
-            if ($status !== '' && $entry['status'] !== $status) {
-                return false;
-            }
-
-            return true;
-        })->values();
+        $needle = Str::lower($search);
+        $filteredEntries = $allEntries
+            ->when($company !== '', fn ($entries) => $entries->where('company_name', $company))
+            ->when($region !== '', fn ($entries) => $entries->where('region', $region))
+            ->when($status !== '', fn ($entries) => $entries->where('status', $status))
+            ->when($needle !== '', fn ($entries) => $entries->filter(fn (array $entry): bool => str_contains(
+                Str::lower(implode(' ', [$entry['reference'], $entry['dealer_name'], $entry['company_name'], $entry['address']])),
+                $needle,
+            )))
+            ->values();
 
         return view('bir.supporting-documents.index', [
             'pageTitle' => 'DND Documents',
+            'documentLabel' => CorporateDocument::BIR_TYPES[$type],
             'entries' => $filteredEntries,
             'totalCount' => $allEntries->count(),
             'companyOptions' => $companyOptions,
-            'stageOptions' => $stageOptions,
+            'regionOptions' => $regionOptions,
             'statusOptions' => $statusOptions,
             'filters' => [
                 'search' => $search,
                 'company' => $company,
-                'stage' => $stage,
+                'region' => $region,
                 'status' => $status,
             ],
         ]);
@@ -300,13 +307,13 @@ class SupportingDocumentsController extends Controller
      */
     private function buildSupportingCorporateDocs(Site $site, string $timezone): array
     {
-        $currentByType = $site->currentCorporateDocuments->keyBy('document_type');
+        $currentByType = $site->currentCorporateDocuments->where('company_id', $site->company_id)->keyBy('document_type');
 
         $rows = [];
         foreach (CorporateDocument::BIR_TYPES as $key => $label) {
             /** @var CorporateDocument|null $doc */
             $doc = $currentByType->get($key);
-            $available = $doc !== null && filled($doc->file_path) && Storage::disk('local')->exists($doc->file_path);
+            $available = $this->supportingDocumentAvailable($doc);
 
             $rows[] = [
                 'key' => $key,
@@ -323,6 +330,11 @@ class SupportingDocumentsController extends Controller
         }
 
         return $rows;
+    }
+
+    private function supportingDocumentAvailable(?CorporateDocument $document): bool
+    {
+        return filled($document?->file_path) && Storage::disk('local')->fileExists($document->file_path);
     }
 
     public function downloadFile(

@@ -68,12 +68,14 @@ class DocumentRenewalService
     /**
      * Build the live renewal queue across all sites for the Renewals index screen.
      *
-     * @param  array{search: string, permit_type: string, window: string}  $filters
+     * @param  array{search?: string, permit_type?: string, window?: string, dealer?: string, document_request?: string}  $filters
      * @return Collection<int, array<string, mixed>>
      */
     public function listQueue(array $filters = [], ?CarbonInterface $asOf = null): Collection
     {
         $today = $this->resolveToday($asOf);
+        $dealer = $filters['dealer'] ?? '';
+        $requestType = PermitDocumentRequests::filterType($filters['document_request'] ?? '');
 
         $sites = Site::query()
             ->with([
@@ -83,12 +85,27 @@ class DocumentRenewalService
                 'prerequisiteDecisions',
                 'businessPermitApplications',
             ])
+            ->when($dealer !== '', fn ($query) => $query->whereKey($dealer))
+            ->when($requestType !== '', fn ($query) => $query->with([
+                ...PermitDocumentRequests::RELATIONS,
+                ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS),
+                'currentPermits.uploader:id,name',
+                'currentPermits.addressReviewer:id,name',
+                'prerequisiteDecisions.decider:id,name',
+            ]))
             ->orderBy('operating_name')
             ->get();
 
         $rows = collect();
 
         foreach ($sites as $site) {
+            if ($requestType !== '' && ! PermitDocumentRequests::matchesFilter(
+                PermitDocumentRequests::forSite($site, $this->evaluator->evaluate($site, $today)),
+                $requestType,
+            )) {
+                continue;
+            }
+
             $latestIssuedBp = $this->latestIssuedBusinessPermit($site);
             if ($latestIssuedBp !== null) {
                 $rows->push($this->buildQueueRow(

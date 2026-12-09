@@ -7,9 +7,10 @@
     $editing = $isSignedForm ? 'editing' : "panelEditing('{$id}')";
     $locked = $isSignedForm ? '!editing || busy' : "panelLocked('{$id}')";
     $inputs = $fields[$key] ?? [];
+    if ($key === 'renewal-signed-form') {
+        $inputs = Illuminate\Support\Arr::except($inputs, ['prior-accreditation-number', 'prior-expiry-date', 'date']);
+    }
     $defaults = collect($inputs)->map(fn ($field, $name) => match ($name) {
-        'prior-accreditation-number' => $dealership['accreditation_number'] ?? '',
-        'prior-expiry-date' => $dealership['expires_on'] ?? '',
         'date' => $autoDate,
         'business-name' => $dealership['legal_name'],
         'business-address' => $dealership['address'] ?? '',
@@ -44,10 +45,10 @@
                 @foreach ($inputs as $name => [$label, $rule, $type])
                     @php
                         $fieldId = $key.'-'.$name;
-                        $lockedFromDnd = $isSignedForm && in_array($name, ['business-name', 'business-address', 'prior-accreditation-number', 'prior-expiry-date'], true);
+                        $lockedFromDnd = $isSignedForm && in_array($name, ['business-name', 'business-address'], true);
                         $fieldHint = match (true) {
-                            $printable && $name === 'residential-address' => 'Required for the printable affidavit.',
-                            in_array($name, ['prior-accreditation-number', 'prior-expiry-date'], true) => 'From prior accreditation record.',
+                            in_array($fieldId, ['renewal-signed-form-business-address', 'signed-form-business-name'], true) => null,
+                            $isSignedForm && $name === 'residential-address' => 'Required for the printable affidavit.',
                             $lockedFromDnd => 'Auto-filled from DND.',
                             default => null,
                         };
@@ -116,14 +117,14 @@
                         @click="editing = false" x-bind:disabled="busy" x-cloak>
                         Done
                     </x-ui.button>
-                    @if ($printable)
                         <x-ui.button type="button" variant="secondary" size="sm" x-show="!hasSignedFile" x-bind:disabled="busy"
-                            :data-print-url="route('sales-support.applications.printable-form', ['dealer' => $dealership['reference_code']])"
+                            :data-print-url="$isRenewal
+                                ? route('sales-support.renewals.printable-form', $accreditation)
+                                : route('sales-support.applications.printable-form', ['dealer' => $dealership['reference_code']])"
                             @click="exportPrintable($el.form, $el.dataset.printUrl)">
                             <x-slot:icon><x-icons.printer width="14" height="14" /></x-slot:icon>
                             Export Printable PDF
                         </x-ui.button>
-                    @endif
                     <x-ui.button type="button" variant="primary" size="sm" x-show="!hasSignedFile" x-bind:disabled="busy"
                         data-dialog-open="ltoSignedFormDialog" aria-controls="ltoSignedFormDialog" aria-haspopup="dialog">
                         <x-slot:icon><x-icons.upload width="14" height="14" /></x-slot:icon>
@@ -169,7 +170,6 @@
                         <span class="ui-field-required" aria-hidden="true">*</span>
                     </span>
                 </label>
-                @if ($printable)
                     <div x-show="hasMismatch" x-cloak class="grid gap-3 rounded-lg border border-[var(--ui-status-danger)] bg-[var(--ui-status-danger-bg)] p-3.5 text-sm">
                         <div class="flex items-start gap-2 text-[var(--ui-status-danger)]">
                             <x-icons.triangle-alert width="16" height="16" class="mt-0.5 shrink-0" aria-hidden="true" />
@@ -200,7 +200,6 @@
                             </span>
                         </label>
                     </div>
-                @endif
             </form>
             <x-slot:footer>
                 <x-ui.button type="button" variant="secondary" size="sm" data-dialog-close x-bind:disabled="busy">Cancel</x-ui.button>

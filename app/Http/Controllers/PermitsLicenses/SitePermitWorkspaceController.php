@@ -17,9 +17,11 @@ use App\Models\Site;
 use App\Models\SiteFile;
 use App\Models\SitePermit;
 use App\Models\SitePrerequisiteDecision;
+use App\Services\Dnd\CompletedDealerDossier;
 use App\Services\PermitsLicenses\CompanyDocumentDirectory;
 use App\Services\PermitsLicenses\CorporateDocumentRepository;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
+use App\Services\PermitsLicenses\PermitLifecycle;
 use App\Services\PermitsLicenses\PermitAddressComparator;
 use App\Services\PermitsLicenses\PermitComplianceStorage;
 use App\Services\PermitsLicenses\PermitsAuditLogger;
@@ -85,7 +87,8 @@ class SitePermitWorkspaceController extends Controller
     public function show(
         Request $request,
         Site $site,
-        GreenPrerequisiteEvaluator $evaluator
+        GreenPrerequisiteEvaluator $evaluator,
+        CompletedDealerDossier $dossier,
     ): View {
         $site->load([
             'company',
@@ -148,6 +151,9 @@ class SitePermitWorkspaceController extends Controller
             'permitTypes' => SitePermit::TYPES,
             'currentYear' => (int) now($timezone)->year,
             'supportingCorporateDocs' => $supportingCorporateDocs,
+            'dndDossier' => $activeTab === 'supporting-documents' && $site->dealerApplication
+                ? $dossier->forPermits($site, $site->dealerApplication)
+                : null,
             'lackingSupportingDocKeys' => $lackingSupportingDocKeys,
             'permitSteps' => $permitsLayout['steps'],
             'permitSections' => $permitsLayout['sections'],
@@ -983,13 +989,7 @@ class SitePermitWorkspaceController extends Controller
             }
 
             $section['items'] = array_values($section['items']);
-            $allDone = collect($itemStatuses)->every(fn (string $s): bool => in_array($s, ['valid', 'not_applicable'], true));
-            $hasActivity = collect($itemStatuses)->contains(fn (string $s): bool => in_array($s, ['valid', 'not_applicable', 'expired', 'address_pending', 'incomplete', 'rating_needed'], true));
-
-            if (in_array('locked', $itemStatuses, true)) {
-                $hasActivity = collect($itemStatuses)->contains(fn (string $status): bool => in_array($status, ['expired', 'incomplete', 'address_pending'], true));
-            }
-            $section['status'] = $allDone ? 'completed' : ($hasActivity ? 'incomplete' : 'pending');
+            $section['status'] = PermitLifecycle::sectionProgress($itemStatuses);
             $isOptional = count(array_unique($itemStatuses)) === 1 && $itemStatuses[0] === 'not_applicable';
             $section['optional'] = $isOptional;
             $doneItemCount = collect($itemStatuses)->filter(fn (string $s): bool => in_array($s, ['valid', 'not_applicable'], true))->count();

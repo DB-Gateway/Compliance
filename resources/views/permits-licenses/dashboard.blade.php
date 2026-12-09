@@ -2,6 +2,7 @@
 
 @php
     $documentRequestUrl = fn (string $type) => route('permits-licenses.dealer-compliance.index', ['document_request' => $type]);
+    $permitStatusUrl = fn (string $status) => route('permits-licenses.dealer-compliance.index', ['status' => $status]);
     $documentSubstats = collect(PermitDocumentRequests::TYPES)->map(fn (string $label, string $type) => [
         'label' => $label,
         'count' => $documentRequestCounts[$type],
@@ -29,8 +30,8 @@
                 :value="$activity['total']" :href="route('permits-licenses.dashboard').'#recent-activity'" />
             <x-ui.dashboard-card title="Permits" icon="clipboard-check" tone="review"
                 :href="route('permits-licenses.dealer-compliance.index')"
-                :pending="['label' => 'Incomplete', 'count' => $metrics['incomplete_packages']]"
-                :completed="['label' => 'Completed', 'count' => $metrics['completed_packages']]" />
+                :pending="['count' => $permitStatusCounts['not_started'], 'href' => $permitStatusUrl('not_started')]"
+                :completed="['count' => $permitStatusCounts['completed'], 'href' => $permitStatusUrl('completed')]" />
             <x-ui.dashboard-card title="Renewal" icon="calendar" tone="warning"
                 :href="route('permits-licenses.renewals.index')"
                 :substats="[

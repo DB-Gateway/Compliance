@@ -14,6 +14,7 @@
     'subtitle' => null,
     'onChange' => null,
     'onRemove' => null,
+    'removeWhen' => null,
     'preview' => true,
     'onPreview' => null,
     'fileError' => null,
@@ -29,6 +30,7 @@
     $removeHandler = $onRemove ?? "{$model} = ''; const input = document.getElementById({$inputId}); if (input) { input.value = ''; input.focus(); } isDirty = true";
     $hintText = $subtitle ?? "Drop or choose a file · {$formats}";
     $attachedTitle = $replaceable ? \Illuminate\Support\Str::chopStart($title, 'Upload ') : $title;
+    $showRemove = implode(' && ', array_filter([$lockedWhen ? "!({$lockedWhen})" : null, $removeWhen ? "({$removeWhen})" : null]));
 @endphp
 
 <div {{ $attributes->class(['ui-field', 'ui-field-full' => $full, 'dd-replaceable-upload' => $replaceable]) }}>
@@ -116,7 +118,7 @@
             @endif
             <button type="button" class="dd-dropzone-remove"
                     @if ($rows) :aria-label="'Remove ' + row.name" @else aria-label="Remove file for {{ $attachedTitle }}" @endif
-                    @if ($lockedWhen) x-show="!({{ $lockedWhen }})" x-cloak @endif
+                    @if ($showRemove) x-show="{{ $showRemove }}" x-cloak @endif
                     @click="if (typeof revokeUploadedFile === 'function') { revokeUploadedFile({{ $inputId }}); } {{ $removeHandler }}; @if ($replaceable) $nextTick(() => document.getElementById({{ $inputId }})?.focus()) @endif">
                 @if ($replaceable)<x-icons.x width="16" height="16" />@else Remove @endif
             </button>

@@ -2115,7 +2115,8 @@
         transition: background-color 0.15s ease;
     }
 
-    .pl-fm-folder-row:last-child {
+    .pl-fm-folder-row:last-child:not(.pl-fm-folder-item > *),
+    .pl-fm-folder-item:last-child > .pl-fm-folder-row {
         border-bottom: 0;
     }
 

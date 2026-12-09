@@ -158,13 +158,27 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         $this->actingAs($bir)
             ->get(route('bir.supporting-documents.index'))
             ->assertOk()
+            ->assertSeeInOrder([
+                '<th scope="col">Reference</th>',
+                '<th scope="col">Dealer &amp; Company</th>',
+                '<th scope="col">Document</th>',
+                '<th scope="col">Last Updated / Status</th>',
+            ], false)
             ->assertSee('Gateway Cebu North')
             ->assertSee('Alpha Motors Corp.')
             ->assertSee('Gateway Davao South')
-            ->assertSee('Beta Motors Corp.');
+            ->assertSee('Beta Motors Corp.')
+            ->assertSee('Financial Statement')
+            ->assertSee('Not Started')
+            ->assertDontSee('Current Stage');
 
         $this->actingAs($bir)
-            ->get(route('bir.supporting-documents.index', ['search' => 'Cebu', 'company' => 'Alpha Motors Corp.']))
+            ->get(route('bir.supporting-documents.index', ['search' => 'Cebu', 'company' => 'Alpha Motors Corp.', 'status' => 'not_started']))
+            ->assertOk()
+            ->assertSee('Gateway Cebu North')
+            ->assertDontSee('Gateway Davao South');
+
+        $this->get(route('bir.supporting-documents.index', ['region' => 'Visayas']))
             ->assertOk()
             ->assertSee('Gateway Cebu North')
             ->assertDontSee('Gateway Davao South');
@@ -272,6 +286,11 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             'files' => ['bp_final_file_input' => UploadedFile::fake()->createWithContent('plan.pdf', "%PDF-1.4\nPlan\n%%EOF")],
         ], ['Accept' => 'application/json'])->assertOk();
 
+        $this->actingAs($bir)
+            ->get(route('bir.supporting-documents.index', ['status' => 'pending']))
+            ->assertOk()
+            ->assertSee('Gateway BGC Flagship')
+            ->assertViewHas('entries', fn ($entries) => $entries->sole()['status'] === 'pending');
 
         // When Financial Statement is missing, Documents auto-opens with Part D toast + red border highlight
         $this->actingAs($bir)
@@ -335,6 +354,16 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->firstOrFail();
 
         $this->assertSame(1, $document->version_number);
+
+        $this->get(route('bir.supporting-documents.index', ['status' => 'completed']))
+            ->assertOk()
+            ->assertSee('Gateway BGC Flagship')
+            ->assertSee($bir->name)
+            ->assertViewHas('entries', fn ($entries) => $entries->sole()['status'] === 'completed');
+
+        $this->get(route('bir.supporting-documents.index', ['status' => 'pending']))
+            ->assertOk()
+            ->assertDontSee('Gateway BGC Flagship');
 
         // Reloading now shows On File, no lacking toast, and no lacking red border highlight
         $this->actingAs($bir)

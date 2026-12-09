@@ -13,6 +13,7 @@ final class PermitDocumentRequests
         'received' => 'Dealer Development (Received)',
         'sent' => 'Business Permit (Sent)',
     ];
+    public const FILTER_OPTIONS = ['all' => 'All open requests'] + self::TYPES;
 
     public const RELATIONS = [
         'dealerApplication:id,site_id,reference_code,updated_at,status,bp_status,bp_file_id,other_docs_dispatched',
@@ -33,6 +34,20 @@ final class PermitDocumentRequests
             'received' => ['documents' => $received, 'count' => collect($received)->where('status', 'missing')->count()],
             'sent' => ['documents' => $sent, 'count' => collect($sent)->where('status', 'missing')->count()],
         ];
+    }
+
+    public static function filterType(mixed $type): string
+    {
+        return is_string($type) && isset(self::FILTER_OPTIONS[$type]) ? $type : '';
+    }
+
+    public static function matchesFilter(array $requests, string $type): bool
+    {
+        return match ($type) {
+            '' => true,
+            'all' => $requests['received']['count'] > 0 || $requests['sent']['count'] > 0,
+            default => $requests[$type]['count'] > 0,
+        };
     }
 
     /** @return list<array{label: string, status: string, passes_gate: bool}> */

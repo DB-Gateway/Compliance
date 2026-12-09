@@ -7,6 +7,7 @@ export function registerDealerDevelopmentCompleted(Alpine) {
         allOpen: true,
         lease: config.lease || {},
         todayDate: config.todayDate || '',
+        missingValue: config.missingValue ?? '—',
         leaseEscalationTableOpen: true,
         previewGroupTitle: '',
         previewGroupFiles: [],
@@ -130,7 +131,7 @@ export function registerDealerDevelopmentCompleted(Alpine) {
             const start = parseIsoDate(this.lease?.start_date);
             const end = parseIsoDate(this.lease?.end_date);
             if (!start || !end || end.utc <= start.utc) {
-                return '—';
+                return this.missingValue;
             }
             return this.formatDurationParts(this.diffCalendarSpan(start, end), true);
         },
@@ -139,11 +140,11 @@ export function registerDealerDevelopmentCompleted(Alpine) {
             const start = parseIsoDate(this.lease?.start_date);
             const end = parseIsoDate(this.lease?.end_date);
             if (!start || !end || end.utc <= start.utc) {
-                return { label: '—', tone: 'is-pending' };
+                return { label: this.missingValue, tone: 'is-pending' };
             }
             const today = parseIsoDate(this.todayDate);
             if (!today) {
-                return { label: '—', tone: 'is-pending' };
+                return { label: this.missingValue, tone: 'is-pending' };
             }
             if (today.utc > end.utc) {
                 return { label: 'Expired', tone: 'is-expired' };

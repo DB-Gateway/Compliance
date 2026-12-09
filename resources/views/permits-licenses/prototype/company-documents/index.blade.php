@@ -1,4 +1,11 @@
 @php
+    $directoryUrl = $directoryUrl ?? null;
+    $isLinkedDirectory = $directoryUrl !== null;
+    $isCompanyFolder = $initialFilters['company'] !== '';
+    $documentCategories = $isLinkedDirectory
+        ? ($isCompanyFolder ? array_column($folders[0]['categories'], 'name', 'key') : [])
+        : \App\Services\PermitsLicenses\CompanyDocumentDirectory::CATEGORIES;
+
     $protoConfig = [
         'folders' => $folders,
         'referenceDate' => now('Asia/Manila')->toDateString(),
@@ -21,7 +28,12 @@
             <div class="pl-fm-header">
                 <div class="pl-fm-breadcrumb-bar">
                     <nav class="pl-fm-breadcrumbs" aria-label="Folder path">
-                        <template x-if="activeCompanyKey">
+                        @if ($isLinkedDirectory && $isCompanyFolder)
+                            <a href="{{ $directoryUrl }}" class="pl-fm-back-btn" aria-label="Back to company folders" x-show="!activeCategoryKey">
+                                <x-icons.arrow-left width="15" height="15" />
+                            </a>
+                        @endif
+                        <template x-if="{{ $isLinkedDirectory ? 'activeCategoryKey' : 'activeCompanyKey' }}">
                             <button
                                 type="button"
                                 class="pl-fm-back-btn"
@@ -32,6 +44,19 @@
                             </button>
                         </template>
 
+                        @if ($isLinkedDirectory)
+                            @if ($isCompanyFolder)
+                                <a href="{{ $directoryUrl }}" class="pl-fm-crumb">
+                                    <x-icons.folder width="16" height="16" />
+                                    <span>Documents</span>
+                                </a>
+                            @else
+                                <span class="pl-fm-crumb is-current" aria-current="location">
+                                    <x-icons.folder width="16" height="16" />
+                                    <span>Documents</span>
+                                </span>
+                            @endif
+                        @else
                         <button
                             type="button"
                             class="pl-fm-crumb"
@@ -42,6 +67,7 @@
                             <x-icons.folder width="16" height="16" />
                             <span>Documents</span>
                         </button>
+                        @endif
 
                         <template x-if="activeCompany">
                             <span class="pl-fm-crumb-sep" aria-hidden="true">/</span>
@@ -68,7 +94,7 @@
                         </template>
                     </nav>
 
-                    @if ($readOnly || $showCompletedDealers)
+                    @if (! $isLinkedDirectory && ($readOnly || $showCompletedDealers))
                         <template x-if="activeCompany">
                             <a class="ui-link" :href="activeCompany.details_url">{{ $readOnly ? 'View document history' : 'Manage company documents' }}</a>
                         </template>
@@ -87,13 +113,14 @@
                             id="pl-fm-search"
                             type="search"
                             x-model="search"
-                            x-bind:placeholder="activeCompany ? `Search folders or documents in ${activeCompany.code}...` : 'Search company folders or documents...'"
+                            x-bind:placeholder="activeCompany ? `Search folders or documents in ${activeCompany.code}...` : '{{ $isLinkedDirectory ? 'Search company folders…' : 'Search company folders or documents...' }}'"
                             class="!pl-9"
                             x-bind:class="search.trim() !== '' ? 'ui-filter-control-active' : ''"
                         />
                     </div>
 
                     <div class="pl-fm-controls">
+                        @unless ($isLinkedDirectory)
                         <div class="pl-fm-select-wrap">
                             <label for="pl-fm-expiry" class="sr-only">Filter by expiry status</label>
                             <x-ui.select
@@ -108,8 +135,9 @@
                                 <option value="no_expiry">No Expiry</option>
                             </x-ui.select>
                         </div>
+                        @endunless
 
-                        @unless ($showCompletedDealers)
+                        @if (! $showCompletedDealers && $documentCategories)
                         <div class="pl-fm-select-wrap" x-show="!activeCategoryKey">
                             <label for="pl-fm-category" class="sr-only">Filter by document category</label>
                             <x-ui.select
@@ -118,13 +146,12 @@
                                 x-bind:class="category !== '' ? 'ui-filter-control-active' : ''"
                             >
                                 <option value="">Category: All</option>
-                                <option value="corporate">Corporate Documents</option>
-                                <option value="business_local">Business &amp; Local Permits</option>
-                                <option value="dti_insurance">DTI &amp; Insurance</option>
-                                <option value="bir_denr">BIR &amp; DENR</option>
+                                @foreach ($documentCategories as $key => $label)
+                                    <option value="{{ $key }}">{{ $label }}</option>
+                                @endforeach
                             </x-ui.select>
                         </div>
-                        @endunless
+                        @endif
 
 
                         <div class="pl-fm-select-wrap">
@@ -132,9 +159,13 @@
                             <x-ui.select id="pl-fm-sort" x-model="sortBy">
                                 <option value="name_asc">Sort: Name (A–Z)</option>
                                 <option value="name_desc">Sort: Name (Z–A)</option>
-                                <option value="urgency">Sort: Expiry Urgency</option>
-                                <option value="expiry_asc">Sort: Nearest Expiry</option>
-                                <option value="updated_desc">Sort: Recently Updated</option>
+                                @unless ($isLinkedDirectory)
+                                    <option value="urgency">Sort: Expiry Urgency</option>
+                                    <option value="expiry_asc">Sort: Nearest Expiry</option>
+                                @endunless
+                                @if (! $isLinkedDirectory || $isCompanyFolder)
+                                    <option value="updated_desc">Sort: Recently Updated</option>
+                                @endif
                             </x-ui.select>
                         </div>
 
@@ -159,6 +190,16 @@
                             aria-label="Company folders"
                         >
                             <template x-for="company in filteredCompanyFolders" :key="company.key">
+                                @if ($isLinkedDirectory)
+                                    <div role="listitem" class="pl-fm-folder-item min-w-0">
+                                        <a :href="company.folder_url" :class="viewMode === 'grid' ? 'pl-fm-folder-tile' : 'pl-fm-folder-row'" class="h-full">
+                                            <span class="pl-fm-folder-icon" aria-hidden="true">
+                                                <x-icons.folder width="36" height="36" />
+                                            </span>
+                                            <span class="pl-fm-folder-name" x-text="company.name"></span>
+                                        </a>
+                                    </div>
+                                @else
                                 <button
                                     type="button"
                                     role="listitem"
@@ -170,6 +211,7 @@
                                     </span>
                                     <span class="pl-fm-folder-name" x-text="company.name"></span>
                                 </button>
+                                @endif
                             </template>
                         </div>
 
@@ -194,17 +236,19 @@
                                 aria-label="Document category folders"
                             >
                                 <template x-for="cat in visibleCategoryFolders" :key="cat.key">
-                                    <button
-                                        type="button"
-                                        role="listitem"
-                                        :class="viewMode === 'grid' ? 'pl-fm-subfolder-tile' : 'pl-fm-folder-row'"
-                                        @click="openCategory(cat.key)"
-                                    >
-                                        <span class="pl-fm-subfolder-icon" aria-hidden="true">
-                                            <x-icons.folder width="20" height="20" />
-                                        </span>
-                                        <span class="pl-fm-subfolder-name" x-text="cat.name"></span>
-                                    </button>
+                                    <div role="listitem" class="pl-fm-folder-item min-w-0">
+                                        <button
+                                            type="button"
+                                            class="h-full w-full"
+                                            :class="viewMode === 'grid' ? 'pl-fm-subfolder-tile' : 'pl-fm-folder-row'"
+                                            @click="openCategory(cat.key)"
+                                        >
+                                            <span class="pl-fm-subfolder-icon" aria-hidden="true">
+                                                <x-icons.folder width="20" height="20" />
+                                            </span>
+                                            <span class="pl-fm-subfolder-name" x-text="cat.name"></span>
+                                        </button>
+                                    </div>
                                 </template>
                             </div>
                         </div>
@@ -237,13 +281,15 @@
                             {{-- List View Table --}}
                             <div x-show="viewMode === 'list' && visibleFiles.length > 0" class="pl-fm-table-wrap">
                                 <table class="pl-fm-table">
-                                    <caption class="sr-only">Company permits and license documents</caption>
+                                    <caption class="sr-only">{{ $isLinkedDirectory ? 'Sales Support company documents' : 'Company permits and license documents' }}</caption>
                                     <thead>
                                         <tr>
                                             <th scope="col">Document</th>
                                             <th scope="col">Category</th>
-                                            <th scope="col">Expiry Date</th>
-                                            <th scope="col">Status</th>
+                                            @unless ($isLinkedDirectory)
+                                                <th scope="col">Expiry Date</th>
+                                                <th scope="col">Status</th>
+                                            @endunless
                                             <th scope="col" class="text-right">Actions</th>
                                         </tr>
                                     </thead>
@@ -266,13 +312,15 @@
                                                     <span x-text="file.category_label"></span>
                                                 </td>
 
-                                                <td data-label="Expiry Date" class="whitespace-nowrap pl-proto-num text-[var(--ui-ink)]">
-                                                    <span x-text="formatDate(file.expiry_date)"></span>
-                                                </td>
+                                                @unless ($isLinkedDirectory)
+                                                    <td data-label="Expiry Date" class="whitespace-nowrap pl-proto-num text-[var(--ui-ink)]">
+                                                        <span x-text="formatDate(file.expiry_date)"></span>
+                                                    </td>
 
-                                                <td data-label="Status" class="whitespace-nowrap">
-                                                    @include('permits-licenses.company-documents.file-validity')
-                                                </td>
+                                                    <td data-label="Status" class="whitespace-nowrap">
+                                                        @include('permits-licenses.company-documents.file-validity')
+                                                    </td>
+                                                @endunless
 
                                                 <td data-label="Actions" class="text-right whitespace-nowrap">
                                                     <div class="pl-fm-row-actions">
@@ -316,7 +364,9 @@
                                             <span class="pl-fm-file-icon" aria-hidden="true">
                                                 <x-icons.file-text width="18" height="18" />
                                             </span>
-                                            @include('permits-licenses.company-documents.file-validity')
+                                            @unless ($isLinkedDirectory)
+                                                @include('permits-licenses.company-documents.file-validity')
+                                            @endunless
                                         </div>
 
                                         <div class="min-w-0">
@@ -352,12 +402,18 @@
                                 </template>
                             </div>
 
+                            @if ($isLinkedDirectory && $isCompanyFolder && ! $folders[0]['files'])
+                                <div class="pl-fm-empty">
+                                    <p class="pl-fm-empty-title">No documents in this company folder.</p>
+                                </div>
+                            @else
                             <div x-show="visibleFiles.length === 0" x-cloak class="pl-fm-empty">
                                 <p class="pl-fm-empty-title">No documents match your current search or filters.</p>
                                 <x-ui.button type="button" variant="secondary" size="sm" @click="resetFilters()">
                                     Reset Filters
                                 </x-ui.button>
                             </div>
+                            @endif
                         </div>
                     </div>
                 </template>

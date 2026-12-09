@@ -121,8 +121,7 @@ class LtoDraftItem extends Model
                 'items' => [
                     [
                         'key' => 'unsold_units',
-                        'label' => 'Unsold-Unit List or Confirmation',
-                        'hint' => 'Signed unsold-unit list or confirmation of no unsold units · PDF, JPG or PNG',
+                        'label' => 'Signed Unsold-Unit Document',
                     ],
                 ],
             ],
@@ -170,7 +169,7 @@ class LtoDraftItem extends Model
     public static function fieldRules(string $item, bool $forPrint = false): array
     {
         $fields = collect(self::FIELDS[$item] ?? [])->map(fn ($field) => $field[1])->all();
-        if ($item === 'signed-form' && $forPrint) {
+        if ($forPrint && in_array($item, ['signed-form', 'renewal-signed-form'], true)) {
             $fields['residential-address'] = 'required|string|max:300';
         }
         $rules = ['fields' => $fields ? 'required|array:'.implode(',', array_keys($fields)) : 'prohibited'];

@@ -1,8 +1,15 @@
+@php
+    $steps = $sections;
+    if ($showAccreditationStep ?? false) {
+        $accreditationStep = ['lto-accreditation' => null];
+        $steps = ($accreditationStepLast ?? false) ? $steps + $accreditationStep : $accreditationStep + $steps;
+    }
+@endphp
 <aside id="lto-lifecycle-rail" class="pl-lifecycle-rail" aria-labelledby="lto-checklist-title">
     <div class="pl-lifecycle-head">
         <h2 id="lto-checklist-title" class="pl-lifecycle-title">{{ $railTitle ?? 'LTO application lifecycle' }}</h2>
         <div class="pl-lifecycle-sub">
-            <span><span x-text="ready">0</span> of {{ count($sections) }} sections ready</span>
+            <span><span x-text="ready">0</span> of {{ ($accreditationStepLast ?? false) ? count($steps) : count($sections) }} sections ready</span>
             <strong x-text="percent + '%'">0%</strong>
         </div>
         <div class="pl-lifecycle-bar" role="progressbar" aria-label="{{ $progressLabel ?? 'LTO application progress' }}"
@@ -11,7 +18,8 @@
         </div>
     </div>
     <ul class="pl-lifecycle-list">
-        @if ($showAccreditationStep ?? false)
+        @foreach ($steps as $id => $section)
+        @if ($id === 'lto-accreditation')
             <li class="pl-lifecycle-item" data-lifecycle-step="lto-accreditation">
                 <span class="pl-lifecycle-node" aria-hidden="true" :class="{
                     'is-locked': accreditationStatus === 'locked',
@@ -40,32 +48,67 @@
                     </span>
                 </div>
             </li>
+            @continue
         @endif
-        @foreach ($sections as $id => $section)
+            @php
+                $isInventoryStep = $id === 'unsold-units';
+                $inventoryComplete = $isInventoryStep && ! empty($saved->get('unsold_units')['files']);
+            @endphp
             <li class="pl-lifecycle-item" data-lifecycle-step="{{ $id }}">
-                <span class="pl-lifecycle-node" aria-hidden="true" :class="{
-                    'is-completed': status('{{ $id }}') === 'Completed',
-                    'is-incomplete': status('{{ $id }}') === 'In progress' || status('{{ $id }}') === 'Pending',
-                    'is-not-started': status('{{ $id }}') === 'Not started'
-                }">
-                    <span x-show="status('{{ $id }}') === 'Completed'" x-cloak><x-icons.check width="15" height="15" /></span>
-                    <span x-show="status('{{ $id }}') === 'In progress' || status('{{ $id }}') === 'Pending'" x-cloak><x-icons.clock width="15" height="15" /></span>
-                </span>
+                @if ($isInventoryStep)
+                    <span class="pl-lifecycle-node {{ $inventoryComplete ? 'is-completed' : 'is-not-started' }}" aria-hidden="true">
+                        @if ($inventoryComplete)
+                            <x-icons.check width="15" height="15" />
+                        @endif
+                    </span>
+                @else
+                    <span class="pl-lifecycle-node" aria-hidden="true" :class="{
+                        'is-completed': status('{{ $id }}') === 'Completed',
+                        'is-incomplete': status('{{ $id }}') === 'In progress' || status('{{ $id }}') === 'Pending',
+                        'is-not-started': status('{{ $id }}') === 'Not started'
+                    }">
+                        <span x-show="status('{{ $id }}') === 'Completed'" x-cloak><x-icons.check width="15" height="15" /></span>
+                        <span x-show="status('{{ $id }}') === 'In progress' || status('{{ $id }}') === 'Pending'" x-cloak><x-icons.clock width="15" height="15" /></span>
+                    </span>
+                @endif
                 <div class="pl-lifecycle-card" :class="{ 'is-selected': activeSection === '{{ $id }}' }">
                     <a class="pl-lifecycle-card-trigger" href="#section-{{ $id }}" @click.prevent="focusSection('{{ $id }}')">
                         <span class="pl-lifecycle-step-title">{{ $section['title'] }}</span>
                     </a>
-                    <ul class="grid gap-1">
-                        @foreach ($section['items'] as $item)
-                            <li class="grid min-w-0 gap-1 text-xs">
-                                @if (count($section['items']) > 1)
-                                    <span>{{ $item['label'] }}</span>
-                                @endif
-                                <span class="text-[var(--ui-ink-muted)]"
-                                    x-text="dirty['{{ $item['key'] }}'] ? '{{ in_array($item['key'], ['signed-form', 'renewal-signed-form'], true) ? 'Pending' : 'Unsaved changes' }}' : (itemComplete('{{ $item['key'] }}') ? 'Saved' : 'Not started')">Not started</span>
+                    @if ($isInventoryStep)
+                        <span class="text-xs text-[var(--ui-ink-muted)]">{{ $inventoryComplete ? 'Completed' : 'Not Started' }}</span>
+                        <ul class="pl-rail-dnd-documents dd-rail-corporate-docs">
+                            <li class="pl-checklist-row" data-inventory-document>
+                                <div class="pl-checklist-label">
+                                    <span class="inline-grid w-4 shrink-0 place-items-center" aria-hidden="true">
+                                        <span class="dd-repo-check {{ $inventoryComplete ? '' : 'is-pending' }}">
+                                            @if ($inventoryComplete)
+                                                <x-icons.circle-check width="13" height="13" />
+                                            @else
+                                                <x-icons.clock width="13" height="13" />
+                                            @endif
+                                        </span>
+                                    </span>
+                                    <span class="min-w-0 break-words">{{ $section['items'][0]['label'] }}</span>
+                                </div>
+                                <span class="dd-corporate-doc-status text-xs text-[var(--ui-ink-muted)]">
+                                    {{ $inventoryComplete ? 'Completed' : 'Pending' }}
+                                </span>
                             </li>
-                        @endforeach
-                    </ul>
+                        </ul>
+                    @else
+                        <ul class="grid gap-1">
+                            @foreach ($section['items'] as $item)
+                                <li class="grid min-w-0 gap-1 text-xs">
+                                    @if (count($section['items']) > 1)
+                                        <span>{{ $item['label'] }}</span>
+                                    @endif
+                                    <span class="text-[var(--ui-ink-muted)]"
+                                        x-text="dirty['{{ $item['key'] }}'] ? '{{ in_array($item['key'], ['signed-form', 'renewal-signed-form'], true) ? 'Pending' : 'Unsaved changes' }}' : (itemComplete('{{ $item['key'] }}') ? 'Saved' : 'Not started')">Not started</span>
+                                </li>
+                            @endforeach
+                        </ul>
+                    @endif
                 </div>
             </li>
         @endforeach

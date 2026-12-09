@@ -2,7 +2,7 @@ import { draftExit } from './draft-exit.js';
 
 const FORM_SECTIONS = ['application-form', 'renewal-form'];
 const FORM_ITEM_KEYS = ['signed-form', 'renewal-signed-form'];
-const LOCKED_DND_FIELDS = ['business-name', 'business-address', 'prior-accreditation-number', 'prior-expiry-date'];
+const LOCKED_DND_FIELDS = ['business-name', 'business-address'];
 
 function itemValues(key, defaults, savedFields) {
     if (!FORM_ITEM_KEYS.includes(key)) return { ...defaults, ...savedFields };
@@ -11,12 +11,12 @@ function itemValues(key, defaults, savedFields) {
         const value = LOCKED_DND_FIELDS.includes(name)
             ? fallback
             : (savedFields?.[name] ?? fallback);
-        return [name, ['email', 'date', 'prior-expiry-date'].includes(name) ? value : value.toUpperCase()];
+        return [name, ['email', 'date'].includes(name) ? value : value.toUpperCase()];
     }));
 }
 
 export function registerSalesSupportLtoApplication(Alpine) {
-    Alpine.data('salesSupportLtoApplication', (sections, initial) => ({
+    Alpine.data('salesSupportLtoApplication', (sections, initial, isRenewal = false) => ({
         sections, saved: initial, dirty: {}, activeSection: Object.keys(sections)[0],
         ...draftExit,
         editedPanels: {}, savingPanels: {}, requestedSection: null,
@@ -74,7 +74,7 @@ export function registerSalesSupportLtoApplication(Alpine) {
         },
 
         get accreditationReady() {
-            return this.accreditationIssued || this.percent === 100;
+            return this.checklistComplete || (!isRenewal && this.accreditationIssued);
         },
 
         get accreditationLocked() {
@@ -98,12 +98,22 @@ export function registerSalesSupportLtoApplication(Alpine) {
             return this.sections[id].some(key => this.itemComplete(key)) ? 'In progress' : 'Not started';
         },
 
-        get ready() {
+        get requirementsReady() {
             return Object.keys(this.sections).filter(id => this.panelComplete(id)).length;
         },
 
+        get checklistComplete() {
+            return this.requirementsReady === Object.keys(this.sections).length;
+        },
+
+        get ready() {
+            return this.requirementsReady + Number(isRenewal && this.accreditationIssued);
+        },
+
         get percent() {
-            return Math.round(this.ready * 100 / Object.keys(this.sections).length);
+            if (!isRenewal && this.checklistComplete && !this.accreditationIssued) return 98;
+
+            return Math.round(this.ready * 100 / (Object.keys(this.sections).length + Number(isRenewal)));
         },
 
         get isDirty() {
@@ -168,10 +178,10 @@ export function registerSalesSupportLtoApplication(Alpine) {
             }
             delete this.editedPanels[id];
             if (announce) {
-                const readyMessage = Object.keys(this.sections).length === 4 ? 'All four renewal sections are ready.' : 'All seven sections are ready.';
+                const readyMessage = isRenewal ? 'All four renewal checklist sections are ready.' : 'All seven sections are ready.';
                 const message = id === 'lto-accreditation' && this.accreditationIssued
                     ? 'LTO Accreditation is now completed.'
-                    : (this.percent === 100 ? readyMessage : 'Changes saved.');
+                    : (this.checklistComplete ? readyMessage : 'Changes saved.');
                 this.showToast('success', message);
             }
             return true;
@@ -266,6 +276,10 @@ export function registerSalesSupportLtoApplication(Alpine) {
             this.resetMismatch();
             const input = document.getElementById('lto-' + key);
             if (input) input.value = '';
+            if (key === 'lto_accreditation') {
+                const savedValidity = this.saved[key]?.fields?.['validity-date'] ?? '';
+                this.dirty[key] = this.values['validity-date'] !== savedValidity;
+            }
         },
 
         async removeSignedFormFile(form) {
@@ -331,8 +345,8 @@ export function registerSalesSupportLtoApplication(Alpine) {
                     return;
                 }
                 this.$dispatch('company-document-preview', {
-                    title: 'Printable LTO Application',
-                    file_name: response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'LTO-New-Application.pdf',
+                    title: key === 'renewal-signed-form' ? 'Printable LTO Renewal' : 'Printable LTO Application',
+                    file_name: response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'LTO-Application.pdf',
                     blob: await response.blob(),
                 });
             } catch {
@@ -379,7 +393,7 @@ export function registerSalesSupportLtoApplication(Alpine) {
                         pct += 11;
                         this.updateToastProgress(
                             Math.min(pct, 88),
-                            key === 'signed-form' ? 'Analyzing document…' : 'Verifying document…',
+                            'Analyzing document…',
                             true
                         );
                     }
@@ -408,7 +422,7 @@ export function registerSalesSupportLtoApplication(Alpine) {
                     return;
                 }
                 if (signedUpload) {
-                    this.updateToastProgress(100, key === 'signed-form' ? 'Document verified' : 'Upload complete', true);
+                    this.updateToastProgress(100, data.matched ? 'Document verified' : 'Upload complete', true);
                     await new Promise(resolve => setTimeout(resolve, 220));
                 }
                 this.saved[key] = data;
@@ -433,8 +447,8 @@ export function registerSalesSupportLtoApplication(Alpine) {
                     this.dirty[key] = false;
                 }
                 if (announce) {
-                    const readyMessage = Object.keys(this.sections).length === 4 ? 'All four renewal sections are ready.' : 'All seven sections are ready.';
-                    this.showToast('success', this.percent === 100
+                    const readyMessage = key === 'renewal-signed-form' ? 'All four renewal checklist sections are ready.' : 'All seven sections are ready.';
+                    this.showToast('success', this.checklistComplete
                         ? readyMessage
                         : (data.message || (signedUpload ? 'Signed and notarized form uploaded.' : 'Changes saved.')));
                 }

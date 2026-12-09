@@ -8,6 +8,10 @@ use Illuminate\Support\Carbon;
 
 class LtoSignedFormReader
 {
+    public const APPLICATION_MARKER = 'GWCMS-LTO-V1';
+
+    public const RENEWAL_MARKER = 'GWCMS-LTO-RENEWAL-V1';
+
     private const REQUIRED_FIELDS = [
         'date' => 'Date',
         'business-name' => 'Business Name',
@@ -20,12 +24,12 @@ class LtoSignedFormReader
     ];
 
     /**
-     * Read and match fields from an uploaded signed LTO application form.
+     * Read and match fields from an uploaded signed LTO form.
      *
      * @param  array{business-name: string, business-address: string}  $expectedDndFields
      * @return array{matched: bool, fields: array<string, string>, mismatches: list<string>}
      */
-    public function read(UploadedFile $file, array $expectedDndFields): array
+    public function read(UploadedFile $file, array $expectedDndFields, bool $isRenewal = false): array
     {
         $raw = @file_get_contents($file->getRealPath());
         if (! is_string($raw) || $raw === '' || ! str_starts_with($raw, '%PDF-')) {
@@ -36,9 +40,19 @@ class LtoSignedFormReader
             ];
         }
 
-        $extracted = $this->extractEmbeddedMetadata($raw);
+        $marker = $isRenewal ? self::RENEWAL_MARKER : self::APPLICATION_MARKER;
+        $otherMarker = $isRenewal ? self::APPLICATION_MARKER : self::RENEWAL_MARKER;
+        if (str_contains($raw, $otherMarker.':')) {
+            return [
+                'matched' => false,
+                'fields' => [],
+                'mismatches' => [$isRenewal ? 'The document is a new application form. Upload an LTO renewal form.' : 'The document is a renewal form. Upload a new LTO application form.'],
+            ];
+        }
+
+        $extracted = $this->extractEmbeddedMetadata($raw, $marker);
         if ($extracted === []) {
-            $extracted = $this->extractFromPdfText($raw);
+            $extracted = $this->extractFromPdfText($raw, $isRenewal);
         }
 
         $mismatches = [];
@@ -57,7 +71,8 @@ class LtoSignedFormReader
             $expected = $this->normalize($expectedDndFields[$key] ?? '');
             $actual = $this->normalize($extracted[$key] ?? '');
             if ($expected !== '' && $actual !== '' && $expected !== $actual) {
-                $mismatches[] = "{$label} in the document does not match the DND record.";
+                $record = $isRenewal ? 'recorded dealership' : 'DND record';
+                $mismatches[] = "{$label} in the document does not match the {$record}.";
             }
         }
 
@@ -81,9 +96,9 @@ class LtoSignedFormReader
     }
 
     /** @return array<string, string> */
-    private function extractEmbeddedMetadata(string $raw): array
+    private function extractEmbeddedMetadata(string $raw, string $marker): array
     {
-        if (! preg_match('/GWCMS-LTO-V1:([A-Za-z0-9+\/=]+)/', $raw, $match)) {
+        if (! preg_match('/'.preg_quote($marker, '/').':([A-Za-z0-9+\/=]+)/', $raw, $match)) {
             return [];
         }
 
@@ -108,7 +123,7 @@ class LtoSignedFormReader
     }
 
     /** @return array<string, string> */
-    private function extractFromPdfText(string $raw): array
+    private function extractFromPdfText(string $raw, bool $isRenewal): array
     {
         $chunks = [$raw];
         if (preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $raw, $streams)) {
@@ -121,7 +136,7 @@ class LtoSignedFormReader
         }
 
         $text = implode("\n", array_map(fn (string $chunk) => $this->extractReadableLines($chunk), $chunks));
-        if (trim($text) === '') {
+        if (trim($text) === '' || ($isRenewal && ! preg_match('/\bRenewal\s+Application\b/i', $text))) {
             return [];
         }
 

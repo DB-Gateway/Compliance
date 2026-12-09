@@ -44,7 +44,8 @@ class PermitsRoleAndAccessTest extends TestCase
             ->assertDontSee('<span>Notifications</span>', false)
             ->assertSee('id="gw-notification-trigger"', false)
             ->assertSee('<span>Documents</span>', false)
-            ->assertDontSee('Dealer Development');
+            ->assertDontSee('<span>Dealer Development</span>', false)
+            ->assertDontSee(route('dnd.dealer-development.index'));
 
         $this->actingAs($permitsUser)->get(route('permits-licenses.dealer-compliance.index'))
             ->assertRedirect(route('permits-licenses.dashboard'));

@@ -224,13 +224,23 @@ class DealerDevelopmentCompletedTest extends TestCase
             ->assertSee(route('dnd.dealer-development.edit', $application))
             ->assertSee('Export PDF');
 
-        // Sticky pill stepper & Collapse All control
-        $response
-            ->assertSee('data-step-target="section-dealer-info"', false)
-            ->assertSee('data-step-target="section-documents"', false)
-            ->assertSee('data-step-target="section-lease"', false)
-            ->assertSee('data-step-target="section-project"', false)
-            ->assertSee('Collapse All');
+        // Completed dossier sections remain visible in reading order.
+        $document = new \DOMDocument;
+        $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($document);
+        $sections = $xpath->query('//section[contains(concat(" ", normalize-space(@class), " "), " dossier-section ")]');
+        $headings = [];
+        foreach ($sections as $section) {
+            $this->assertSame(0, $xpath->query('./details | ./summary | ./div[@hidden or @x-show]', $section)->length);
+            $headings[$section->getAttribute('id')] = trim($xpath->evaluate('string(.//h2[1])', $section));
+        }
+        $this->assertSame([
+            'section-dealer-info' => 'Dealer Information',
+            'section-documents' => 'Dealer Documents',
+            'section-corporate-documents' => 'Documents from Other Dept.',
+            'section-lease' => 'Lease Details',
+            'section-project' => 'Project Plan & Billing',
+        ], $headings);
 
         // Section 1: Dealer Information
         $response

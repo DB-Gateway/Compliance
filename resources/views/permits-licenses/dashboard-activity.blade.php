@@ -60,7 +60,7 @@
                 <x-ui.badge :variant="$row['type'] === 'renewals' ? 'in-progress' : 'info'">{{ $types[$row['type']] }}</x-ui.badge>
             </td>
             <td data-label="Activity Progress" class="branch-progress-column">
-                <x-ui.branch-progress :progress="$row['progress']" label="Activity progress" />
+                <x-ui.branch-progress :progress="$row['progress']" label="Activity progress" :pending-is-current="$row['type'] === 'permits'" />
             </td>
         </tr>
     @endforeach

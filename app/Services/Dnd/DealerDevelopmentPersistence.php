@@ -445,6 +445,11 @@ final class DealerDevelopmentPersistence
                 }
             }
 
+            if (isset($storedFiles['bp_final_file_input'])) {
+                DB::afterCommit(static fn () => rescue(static fn () => app(DndFileRequestInbox::class)
+                    ->refreshForUploadedBusinessPlan($application->id)));
+            }
+
             return $application->fresh([
                 'site.company',
                 'site.lease',
