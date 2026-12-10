@@ -36,7 +36,7 @@
         ])->values()->all();
         $documentFilters = array_column(DndDashboard::DOCUMENT_REQUEST_TYPES, 'label', 'activity');
         $filterLabels = array_replace($filterLabels, $dealerFilters, $attentionFilters, DndDashboard::DOCUMENT_FILTERS, $documentFilters, [
-            'ready_to_complete' => 'Ready to Complete', 'attention' => 'Needs Attention', 'missing' => DndDashboard::DOCUMENT_REQUEST_TITLE,
+            'ready_to_complete' => 'Ready to Complete', 'attention' => 'Deadline Tracker', 'missing' => DndDashboard::DOCUMENT_REQUEST_TITLE,
         ]);
     }
 @endphp
@@ -62,7 +62,7 @@
                     :value="$counts['expired']" :href="$cardUrl('expired')" :active="$filter === 'expired'" :small="true" />
             </x-ui.dashboard-card-stack>
         @else
-            <x-ui.dashboard-card title="Needs Attention" icon="clock" tone="warning"
+            <x-ui.dashboard-card title="Deadline Tracker" icon="clock" tone="warning"
                 :substats="[
                     ['label' => 'Lease End Date', 'count' => $counts['lease_end'], 'href' => $leaseEndUrl ?? $cardUrl('lease_end'), 'active' => $filter === 'lease_end', 'state' => 'in_progress'],
                     ['label' => 'Project End Date', 'count' => $counts['project_end'], 'href' => $cardUrl('project_end'), 'active' => $filter === 'project_end', 'state' => 'in_progress'],

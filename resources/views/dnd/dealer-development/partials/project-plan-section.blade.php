@@ -358,11 +358,15 @@
                             :value="awardedContractor?.name || ''" readonly>
                     </div>
                     <div class="ui-field">
-                        <label for="pp_award_reason" class="ui-field-label">Reason for Award</label>
-                        <input id="pp_award_reason" class="ui-input" :value="awardedContractor?.award_reason || ''"
-                            placeholder="e.g., Lowest price"
-                            @if ($readOnlyDnd) disabled @else :disabled="sectionLocked || !awardedContractor" @endif
-                            @input="awardedContractor.award_reason = $event.target.value; onProjectPlanFieldChange('contractors', $event.target.value)">
+                        <label for="pp_total_contract_cost" class="ui-field-label">Total Project Cost</label>
+                        <div class="relative">
+                            <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[var(--ui-ink-muted)]" aria-hidden="true">₱</span>
+                            <input id="pp_total_contract_cost" class="ui-input pl-8" :value="awardedContractor?.total_contract_cost ?? ''"
+                                type="number" min="0" max="999999999999.99" step="0.01" inputmode="decimal"
+                                aria-describedby="pp_contractors-error" placeholder="0.00"
+                                @if ($readOnlyDnd) disabled @else :disabled="sectionLocked || !awardedContractor" @endif
+                                @input="awardedContractor.total_contract_cost = $event.target.value; onProjectPlanFieldChange('contractors', $event.target.value)">
+                        </div>
                     </div>
                 </div>
             </div>
@@ -379,159 +383,117 @@
 
         {{-- 4. GOVERNMENT PERMITS & ENGINEERING DISCIPLINES --}}
         <section id="pp-permits-disciplines" class="dd-part dd-part-flat gap-6" aria-label="Government Permits &amp; Engineering Disciplines">
-            <div class="dd-part-grid-2">
-                <div class="dd-part-box">
-                    <h4 class="dd-part-title">Building Permit</h4>
+            @foreach (['building' => 'Building Permit', 'occupancy' => 'Occupancy Permit'] as $permit => $permitLabel)
+                @php
+                    $numberField = $permit.'_permit_number';
+                    $dateField = $permit.'_permit_date';
+                    $fileField = $permit.'_permit_file';
+                    $fileModel = 'projectPlan.'.$fileField;
+                    $fileInputId = 'pp_'.$fileField.'_input';
+                    $savedFile = $formState['project_plan'][$fileField];
+                @endphp
+                <div class="dd-part-box dd-permit-group" role="group" aria-labelledby="pp_{{ $permit }}_permit_heading">
+                    <h4 class="dd-part-title" id="pp_{{ $permit }}_permit_heading">{{ $permitLabel }}</h4>
                     <div class="dd-permit-subrow">
                         <div class="ui-field">
-                            <label for="pp_building_permit_number" class="ui-field-label">Building Permit Number</label>
+                            <label for="pp_{{ $numberField }}" class="ui-field-label">Permit Number</label>
                             <x-ui.input
-                                id="pp_building_permit_number"
-                                name="project_plan[building_permit_number]"
+                                :id="'pp_'.$numberField"
+                                :name="'project_plan['.$numberField.']'"
                                 type="text"
-                                placeholder="BP-2025-XXXX"
-                                :value="$formState['project_plan']['building_permit_number']"
+                                :placeholder="$permit === 'building' ? 'BP-2026-XXXX' : 'OP-2026-XXXX'"
+                                :value="$formState['project_plan'][$numberField]"
                                 :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                                x-model="projectPlan.building_permit_number"
-                                x-on:input="onProjectPlanFieldChange('building_permit_number', projectPlan.building_permit_number)"
-                                x-bind:aria-invalid="projectPlanErrors.building_permit_number ? 'true' : null"
-                                aria-describedby="pp_building_permit_number-error"
+                                :x-model="'projectPlan.'.$numberField"
+                                x-on:input="onProjectPlanFieldChange('{{ $numberField }}', projectPlan.{{ $numberField }})"
+                                x-bind:aria-invalid="projectPlanErrors.{{ $numberField }} ? 'true' : null"
+                                aria-describedby="pp_{{ $numberField }}-error"
                             />
-                            <p
-                                id="pp_building_permit_number-error"
-                                class="ui-field-error"
-                                role="alert"
-                                x-show="projectPlanErrors.building_permit_number !== ''"
-                                x-text="projectPlanErrors.building_permit_number"
-                                x-cloak
-                            ></p>
+                            <p id="pp_{{ $numberField }}-error" class="ui-field-error" role="alert"
+                                x-show="projectPlanErrors.{{ $numberField }}"
+                                x-text="projectPlanErrors.{{ $numberField }}" x-cloak></p>
                         </div>
 
                         <div class="ui-field">
-                            <label for="pp_building_permit_date" class="ui-field-label">Validity Date</label>
+                            <label for="pp_{{ $dateField }}" class="ui-field-label">Validity Date</label>
                             <x-ui.dnd-date-input
-                                id="pp_building_permit_date"
-                                name="project_plan[building_permit_date]"
-                                :value="$formState['project_plan']['building_permit_date']"
+                                :id="'pp_'.$dateField"
+                                :name="'project_plan['.$dateField.']'"
+                                :value="$formState['project_plan'][$dateField]"
                                 :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                                model="projectPlan.building_permit_date"
-                                x-on:input="onProjectPlanFieldChange('building_permit_date', projectPlan.building_permit_date)"
-                                x-bind:aria-invalid="projectPlanErrors.building_permit_date ? 'true' : null"
+                                :model="'projectPlan.'.$dateField"
+                                x-on:input="onProjectPlanFieldChange('{{ $dateField }}', projectPlan.{{ $dateField }})"
+                                x-bind:aria-invalid="projectPlanErrors.{{ $dateField }} ? 'true' : null"
+                                aria-describedby="pp_{{ $dateField }}-error"
                             />
-                            <p
-                                class="ui-field-error"
-                                role="alert"
-                                x-show="projectPlanErrors.building_permit_date !== ''"
-                                x-text="projectPlanErrors.building_permit_date"
-                                x-cloak
-                            ></p>
+                            <p id="pp_{{ $dateField }}-error" class="ui-field-error" role="alert"
+                                x-show="projectPlanErrors.{{ $dateField }}"
+                                x-text="projectPlanErrors.{{ $dateField }}" x-cloak></p>
                         </div>
-                    </div>
 
-                    <div class="ui-field">
-                        <span class="ui-field-label">Building Permit File</span>
-                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
-                            replaceable
-                            id="pp_building_permit_file_input"
-                            title="Building Permit"
-                            model="projectPlan.building_permit_file"
-                            accept=".pdf,.png,.jpg,.jpeg"
-                            formats="PDF, PNG or JPEG"
-                            :compact="true"
-                            :readonly="$readOnlyDnd"
-                            on-change="onProjectPlanFileSelected('building_permit_file', $event)"
-                            on-remove="clearProjectPlanFile('building_permit_file', 'pp_building_permit_file_input')"
-                        >
-                            <x-slot:icon>
-                                <x-icons.file-text width="20" height="20" />
-                            </x-slot:icon>
-                        </x-ui.file-dropzone>
-                        <p
-                            class="ui-field-error"
-                            role="alert"
-                            x-show="projectPlanErrors.building_permit_file !== ''"
-                            x-text="projectPlanErrors.building_permit_file"
-                            x-cloak
-                        ></p>
+                        <div class="ui-field min-w-0">
+                            <span class="ui-field-label">Permit File</span>
+                            @if (! $readOnlyDnd || filled($savedFile))
+                                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                                    replaceable inline-icon-actions class="dd-project-upload"
+                                    :id="$fileInputId"
+                                    :title="$readOnlyDnd ? $permitLabel : 'Upload '.$permitLabel"
+                                    upload-label="Upload File" preview-label="View file"
+                                    :model="$fileModel"
+                                    accept=".pdf,.png,.jpg,.jpeg"
+                                    formats="PDF, PNG or JPEG"
+                                    :compact="true" :full="false" :readonly="$readOnlyDnd"
+                                    :on-change="'onProjectPlanFileSelected('.\Illuminate\Support\Js::from($fileField).', $event)'"
+                                    :on-remove="'clearProjectPlanFile('.\Illuminate\Support\Js::from($fileField).', '.\Illuminate\Support\Js::from($fileInputId).')'"
+                                />
+                            @endif
+                            <p class="ui-field-hint truncate" x-text="{{ $fileModel }} || 'No file uploaded'"
+                                :title="{{ $fileModel }} || null">{{ $savedFile ?: 'No file uploaded' }}</p>
+                            <p class="ui-field-error" role="alert" x-show="projectPlanErrors.{{ $fileField }}"
+                                x-text="projectPlanErrors.{{ $fileField }}" x-cloak></p>
+                        </div>
                     </div>
                 </div>
+            @endforeach
 
-                <div class="dd-part-box">
-                    <h4 class="dd-part-title">Occupancy Permit</h4>
-                    <div class="dd-permit-subrow">
-                        <div class="ui-field">
-                            <label for="pp_occupancy_permit_number" class="ui-field-label">Occupancy Permit No.</label>
-                            <x-ui.input
-                                id="pp_occupancy_permit_number"
-                                name="project_plan[occupancy_permit_number]"
-                                type="text"
-                                placeholder="OP-2025-XXXX"
-                                :value="$formState['project_plan']['occupancy_permit_number']"
-                                :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                                x-model="projectPlan.occupancy_permit_number"
-                                x-on:input="onProjectPlanFieldChange('occupancy_permit_number', projectPlan.occupancy_permit_number)"
-                            />
+            <div class="dd-part-box dd-permit-group" role="group" aria-labelledby="pp-construction-plans-heading">
+                <h4 class="dd-part-title" id="pp-construction-plans-heading">Construction Plans</h4>
+                <div class="dd-construction-plans">
+                    @foreach ($engineeringDisciplines as $disciplineKey => $discipline)
+                        @php
+                            $planLabel = $discipline['label'].' Plan';
+                            $planModel = 'projectPlan.disciplines.'.$disciplineKey.'.plan_file';
+                            $savedPlan = data_get($formState, 'project_plan.disciplines.'.$disciplineKey.'.plan_file', '');
+                        @endphp
+                        <div class="dd-discipline-card">
+                            <div class="dd-construction-plan-details">
+                                <x-dynamic-component :component="'icons.'.$discipline['icon']" width="18" height="18" aria-hidden="true" />
+                                <div class="min-w-0">
+                                    <p class="ui-field-label">{{ $planLabel }}</p>
+                                    <p class="ui-field-hint truncate" x-text="{{ $planModel }} || 'No file uploaded'"
+                                        :title="{{ $planModel }} || null">{{ $savedPlan ?: 'No file uploaded' }}</p>
+                                </div>
+                            </div>
+                            @if (! $readOnlyDnd || filled($savedPlan))
+                                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                                    replaceable inline-icon-actions class="dd-project-upload"
+                                    :id="'pp_discipline_'.$disciplineKey.'_file'"
+                                    :title="$readOnlyDnd ? $planLabel : 'Upload '.$planLabel"
+                                    upload-label="Upload File" preview-label="View file"
+                                    :model="$planModel"
+                                    accept=".pdf,.dwg,.dxf,.png,.jpg,.jpeg"
+                                    formats="PDF, DWG, DXF, PNG or JPEG"
+                                    :compact="true" :full="false" :readonly="$readOnlyDnd"
+                                    on-change="onDisciplineFileSelected('{{ $disciplineKey }}', $event)"
+                                    on-remove="clearDisciplineFile('{{ $disciplineKey }}', 'pp_discipline_{{ $disciplineKey }}_file')"
+                                />
+                            @endif
                         </div>
-
-                        <div class="ui-field">
-                            <label for="pp_occupancy_permit_date" class="ui-field-label">Validity Date</label>
-                            <x-ui.dnd-date-input
-                                id="pp_occupancy_permit_date"
-                                name="project_plan[occupancy_permit_date]"
-                                :value="$formState['project_plan']['occupancy_permit_date']"
-                                :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                                model="projectPlan.occupancy_permit_date"
-                                x-on:input="onProjectPlanFieldChange('occupancy_permit_date', projectPlan.occupancy_permit_date)"
-                            />
-                        </div>
-                    </div>
-
-                    <div class="ui-field">
-                        <span class="ui-field-label">Occupancy Permit File</span>
-                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
-                            replaceable
-                            id="pp_occupancy_permit_file_input"
-                            title="Occupancy Permit"
-                            model="projectPlan.occupancy_permit_file"
-                            accept=".pdf,.png,.jpg,.jpeg"
-                            formats="PDF, PNG or JPEG"
-                            :compact="true"
-                            :readonly="$readOnlyDnd"
-                            on-change="onProjectPlanFileSelected('occupancy_permit_file', $event)"
-                            on-remove="clearProjectPlanFile('occupancy_permit_file', 'pp_occupancy_permit_file_input')"
-                        >
-                            <x-slot:icon>
-                                <x-icons.file-text width="20" height="20" />
-                            </x-slot:icon>
-                        </x-ui.file-dropzone>
-                    </div>
+                    @endforeach
                 </div>
+                <p class="ui-field-error" role="alert" x-show="projectPlanErrors.engineering_plans"
+                    x-text="projectPlanErrors.engineering_plans" x-cloak></p>
             </div>
-
-            <div class="dd-disciplines-grid">
-                @foreach ($engineeringDisciplines as $disciplineKey => $discipline)
-                    <div class="dd-discipline-card">
-                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
-                            replaceable
-                            inline-icon-actions
-                            :id="'pp_discipline_'.$disciplineKey.'_file'"
-                            :title="$discipline['label']"
-                            :model="'projectPlan.disciplines.'.$disciplineKey.'.plan_file'"
-                            accept=".pdf,.dwg,.dxf,.png,.jpg,.jpeg"
-                            formats="PDF, DWG, DXF, PNG or JPEG"
-                            subtitle="Drop or choose plan"
-                            :compact="true"
-                            :full="false"
-                            :readonly="$readOnlyDnd"
-                            on-change="onDisciplineFileSelected('{{ $disciplineKey }}', $event)"
-                            on-remove="clearDisciplineFile('{{ $disciplineKey }}', 'pp_discipline_{{ $disciplineKey }}_file')"
-                        >
-                            <x-slot:icon><x-dynamic-component :component="'icons.'.$discipline['icon']" width="20" height="20" /></x-slot:icon>
-                        </x-ui.file-dropzone>
-                    </div>
-                @endforeach
-            </div>
-            <p class="ui-field-error" role="alert" x-show="projectPlanErrors.engineering_plans !== ''" x-text="projectPlanErrors.engineering_plans" x-cloak></p>
 
             {{-- Gateway Acceptance & Certificate of Completion (SPEC-001) --}}
             <div class="dd-part-box">

@@ -6,6 +6,8 @@
     'replaceable' => false,
     'inlineIconActions' => false,
     'title',
+    'uploadLabel' => null,
+    'previewLabel' => null,
     'model',
     'accept',
     'formats',
@@ -39,10 +41,13 @@
                @if ($replaceable) x-show="!({{ $model }})" @endif :class="{ 'has-file': Boolean({{ $model }}) }"
                @if ($fileError) :style="({{ $fileError }}) ? { borderColor: 'var(--ui-crimson-500)' } : {}" @endif>
             <input @if ($indexed) :id="{{ $inputId }}" @else id="{{ $id }}" @endif @if ($name) name="{{ $name }}" @endif type="file" @if ($lockedWhen) x-bind:disabled="{{ $lockedWhen }}" @endif @if ($multiple) multiple @endif @required($required) class="dd-dropzone-input" accept="{{ $accept }}"
+                   @if ($uploadLabel) aria-label="{{ $title }}"
+                   @elseif ($indexed) :aria-labelledby="{{ $inputId }} + '-title'"
+                   @else aria-labelledby="{{ $id }}-title" @endif
                    @if ($indexed)
-                       :aria-labelledby="{{ $inputId }} + '-title'" :aria-describedby="{{ $inputId }} + '-hint'{{ $fileError ? " + ' ' + ({$inputId}) + '-error'" : '' }}"
+                       :aria-describedby="{{ $inputId }} + '-hint'{{ $fileError ? " + ' ' + ({$inputId}) + '-error'" : '' }}"
                    @else
-                   aria-labelledby="{{ $id }}-title" aria-describedby="{{ $id }}-hint{{ $fileError ? ' '.$id.'-error' : '' }}"
+                       aria-describedby="{{ $id }}-hint{{ $fileError ? ' '.$id.'-error' : '' }}"
                    @endif
                    @if ($fileError) :aria-invalid="Boolean({{ $fileError }})" @endif
                    @change="if ($event.target.files?.length && typeof registerUploadedFile === 'function') { registerUploadedFile($event.target.id, $event.target.files[0]); } {{ $changeHandler }}">
@@ -56,7 +61,7 @@
                 </span>
                 <span x-show="Boolean({{ $model }})" x-cloak><x-icons.circle-check width="20" height="20" /></span>
             </span>
-            <span @if ($indexed) :id="{{ $inputId }} + '-title'" @else id="{{ $id }}-title" @endif class="dd-dropzone-title">{{ $title }}</span>
+            <span @if ($indexed) :id="{{ $inputId }} + '-title'" @else id="{{ $id }}-title" @endif class="dd-dropzone-title">{{ $uploadLabel ?? $title }}</span>
             <span @if ($indexed) :id="{{ $inputId }} + '-hint'" @else id="{{ $id }}-hint" @endif class="dd-dropzone-sub">{{ $hintText }}</span>
         </label>
     @else
@@ -76,6 +81,7 @@
             <button
                 type="button"
                 class="dd-dropzone-file-trigger"
+                @if ($previewLabel) :title="{{ $rowName }}" @endif
                 @if ($onPreview)
                     :aria-label="'Preview ' + {{ $rowName }}"
                     @click="{{ $onPreview }}"
@@ -92,8 +98,8 @@
                             <x-icons.paperclip width="20" height="20" />
                         @endisset
                     </span>
-                    <span class="dd-dropzone-title">{{ $attachedTitle }}</span>
-                    <span class="dd-dropzone-sub dd-dropzone-filename" x-text="{{ $rowName }}" :title="{{ $rowName }}"></span>
+                    <span class="dd-dropzone-title">{{ $previewLabel ?? $attachedTitle }}</span>
+                    <span @class(['dd-dropzone-sub', 'dd-dropzone-filename', 'sr-only' => $previewLabel]) x-text="{{ $rowName }}" :title="{{ $rowName }}"></span>
                 @else
                     <x-icons.paperclip width="15" height="15" />
                     <span class="dd-dropzone-filename" x-text="{{ $rowName }}" :title="{{ $rowName }}"></span>

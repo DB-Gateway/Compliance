@@ -15,7 +15,41 @@ class AuthenticationTest extends TestCase
 
     public function test_login_screen_can_be_rendered(): void
     {
-        $this->get('/login')->assertOk();
+        $this->get('/login')->assertOk()->assertDontSee('debugAutoFillContainer');
+    }
+
+    public function test_local_demo_picker_shows_only_account_names_and_types_in_order(): void
+    {
+        $this->app->instance('env', 'local');
+        config([
+            'compliance.demo_accounts.enabled' => true,
+            'auth.admin_bootstrap_password' => 'password',
+            'auth.dnd_bootstrap_password' => 'password',
+            'auth.bir_bootstrap_password' => 'password',
+        ]);
+
+        User::factory()->admin()->create(['username' => 'admin', 'name' => 'Admin Demo']);
+        User::factory()->bir()->create(['username' => 'bir', 'name' => 'BIR Demo']);
+        User::factory()->dnd()->create(['username' => 'dnd', 'name' => 'DND Demo']);
+
+        $response = $this->get('/login')->assertOk();
+        $document = new \DOMDocument;
+        @$document->loadHTML($response->getContent());
+        $xpath = new \DOMXPath($document);
+        $buttons = $xpath->query('//*[@id="debugAutoFillContainer"]//button');
+
+        $this->assertSame(['dnd', 'bir', 'admin'], array_map(
+            fn ($button) => $button->getAttribute('data-debug-username'),
+            iterator_to_array($buttons),
+        ));
+        $this->assertSame([
+            'DND Demo DND (Dealers Network Development)',
+            'BIR Demo BIR Team',
+            'Admin Demo System Administrator',
+        ], array_map(
+            fn ($button) => preg_replace('/\s+/', ' ', trim($button->textContent)),
+            iterator_to_array($buttons),
+        ));
     }
 
     public function test_dnd_user_can_authenticate_and_lands_on_dashboard(): void

@@ -54,12 +54,12 @@ function toIsoString(dateObj) {
     return `${String(dateObj.year).padStart(4, '0')}-${String(dateObj.month).padStart(2, '0')}-${String(dateObj.day).padStart(2, '0')}`;
 }
 
-export function formatPhpCurrency(amount) {
+export function formatPhpCurrency(amount, prefix = 'PHP ') {
     const numeric = Number(amount);
     if (!Number.isFinite(numeric)) {
         return '—';
     }
-    return `PHP ${numeric.toLocaleString('en-US', {
+    return `${prefix}${numeric.toLocaleString('en-US', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
     })}`;
@@ -76,12 +76,12 @@ export function formatRatePercent(rate) {
     return `${fixed}%`;
 }
 
-export function formatDisplayDateUtc(dateObj) {
+export function formatDisplayDateUtc(dateObj, month = 'long') {
     if (!dateObj) {
         return '—';
     }
     return new Intl.DateTimeFormat('en-US', {
-        month: 'long',
+        month,
         day: 'numeric',
         year: 'numeric',
         timeZone: 'UTC',

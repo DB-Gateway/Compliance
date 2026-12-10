@@ -365,11 +365,9 @@ final class DealerDevelopmentPersistence
                     'paid' => (string) ($row['paid'] ?? ''),
                     'voucher_id' => $storedFiles["pp_soa_voucher_{$index}"]->id
                         ?? (filled($row['voucher'] ?? null) ? ($existingSoa['voucher_id'] ?? null) : null),
+                    'statement_id' => $storedFiles["pp_soa_statement_{$index}"]->id
+                        ?? (filled($row['statement'] ?? null) ? ($existingSoa['statement_id'] ?? null) : null),
                 ];
-                // Preserve historical attachments when an existing SOA is edited.
-                if (isset($existingSoa['statement_id'])) {
-                    $soa['statement_id'] = $existingSoa['statement_id'];
-                }
                 $soas[] = $soa;
             }
             $disciplines = [];
@@ -424,7 +422,10 @@ final class DealerDevelopmentPersistence
                     'awarded' => ($row['awarded'] ?? 'no') === 'yes',
                     'bid_comparison_file_id' => $storedFiles["pp_contractor_comparison_{$idx}"]->id
                         ?? (filled($row['bid_comparison_file']) ? $bidder->bid_comparison_file_id : null),
-                    'award_reason' => $this->nullIfEmpty($row['award_reason'] ?? ''),
+                    'award_reason' => $bidder->award_reason ?? $this->nullIfEmpty($row['award_reason'] ?? ''),
+                    'total_contract_cost' => array_key_exists('total_contract_cost', $row)
+                        ? $this->nullIfEmpty($row['total_contract_cost'] ?? '')
+                        : $bidder->total_contract_cost,
                     'proposal_file_id' => $this->resolveFileId($site, $user, $storedFiles, "pp_contractor_proposal_{$idx}", $row['proposal_file'] ?? '', $bidder->proposal_file_id),
                     'inspection_report_file_id' => $this->resolveFileId($site, $user, $storedFiles, "pp_contractor_inspection_{$idx}", $row['inspection_report_file'] ?? '', $bidder->inspection_report_file_id),
                 ])->save();
@@ -536,6 +537,7 @@ final class DealerDevelopmentPersistence
             'bid_comparison' => (string) ($c->bid_comparison ?? ''),
             'bid_comparison_file' => $fileName($c->bid_comparison_file_id),
             'award_reason' => (string) ($c->award_reason ?? ''),
+            'total_contract_cost' => (string) ($c->total_contract_cost ?? ''),
             'proposal_file' => $fileName($c->proposal_file_id),
             'inspection_report_file' => $fileName($c->inspection_report_file_id),
         ])->values()->all() ?? [];
@@ -553,6 +555,7 @@ final class DealerDevelopmentPersistence
             'soas' => array_map(fn (array $row) => [
                 'date' => $row['date'], 'amount' => $row['amount'], 'paid' => $row['paid'],
                 'voucher' => $uploadedFileName($row['voucher_id'] ?? null),
+                'statement' => $uploadedFileName($row['statement_id'] ?? null),
             ], $projectPlan->soas ?? []),
             'project_type' => (string) ($projectPlan->project_type ?? ''),
             'project_status' => (string) ($projectPlan->project_status ?? ''),
@@ -633,6 +636,7 @@ final class DealerDevelopmentPersistence
 
         foreach ($plan?->soas ?? [] as $index => $row) {
             $pairs["pp_soa_voucher_{$index}"] = $row['voucher_id'] ?? null;
+            $pairs["pp_soa_statement_{$index}"] = $row['statement_id'] ?? null;
         }
 
         foreach ($plan?->disciplines ?? [] as $key => $row) {

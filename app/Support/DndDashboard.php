@@ -61,10 +61,10 @@ final class DndDashboard
                 || filled($documents['dealer_agreement']['executed_file']),
             'lease-details' => array_any(Arr::except($state['lease'], ['site_plan_file']), $hasValue),
             'project-plan-billing' => array_any(Arr::except($plan, ['contractors', 'disciplines', 'gateway_acceptance_status', 'soas']), $hasValue)
-                || array_any($plan['soas'] ?? [], static fn (array $row) => array_any(Arr::only($row, ['date', 'amount', 'paid', 'voucher']), $hasValue))
+                || array_any($plan['soas'] ?? [], static fn (array $row) => array_any(Arr::only($row, ['date', 'amount', 'paid', 'voucher', 'statement']), $hasValue))
                 || ($plan['gateway_acceptance_status'] ?? null) === 'accepted'
                 || array_any($plan['contractors'], static fn ($row) => $row['awarded'] === 'yes'
-                    || array_any(Arr::only($row, ['name', 'bid_comparison', 'bid_comparison_file', 'award_reason', 'proposal_file', 'inspection_report_file']), $hasValue))
+                    || array_any(Arr::only($row, ['name', 'bid_comparison', 'bid_comparison_file', 'award_reason', 'total_contract_cost', 'proposal_file', 'inspection_report_file']), $hasValue))
                 || array_any($plan['disciplines'], static fn ($row) => $row['status'] !== 'pending' || filled($row['plan_file'])),
         ];
         $completedSections = array_fill_keys($entry['completed_section_ids'], true);

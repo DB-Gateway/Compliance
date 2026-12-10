@@ -9,7 +9,7 @@ import { draftExit } from './draft-exit.js';
 import { printUploadedFile } from './print-uploaded-file.js';
 
 function emptySoa(rowKey = 0) {
-    return { rowKey, source_index: null, date: '', amount: '', paid: '', voucher: '' };
+    return { rowKey, source_index: null, date: '', amount: '', paid: '', voucher: '', statement: '' };
 }
 
 function soaCents(value) {
@@ -121,10 +121,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     bid_comparison: c.bid_comparison ?? '',
                     bid_comparison_file: c.bid_comparison_file || '',
                     award_reason: c.award_reason || '',
+                    total_contract_cost: c.total_contract_cost ?? '',
                     proposal_file: c.proposal_file || '',
                     inspection_report_file: c.inspection_report_file || '',
                 }))
-                : [{ id: null, rowKey: 0, name: '', awarded: 'no', bid_comparison: '', bid_comparison_file: '', award_reason: '', proposal_file: '', inspection_report_file: '' }];
+                : [{ id: null, rowKey: 0, name: '', awarded: 'no', bid_comparison: '', bid_comparison_file: '', award_reason: '', total_contract_cost: '', proposal_file: '', inspection_report_file: '' }];
 
             return {
                 project_type: '',
@@ -460,9 +461,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }
         },
 
-        formatDealerDate(value) {
+        formatDealerDate(value, month = 'long') {
             const date = parseIsoDate(value);
-            return date ? formatDisplayDateUtc(date) : '';
+            return date ? formatDisplayDateUtc(date, month) : '';
         },
 
         statusDateDisplay(group) {
@@ -840,7 +841,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         get hasProjectPlanActivity() {
             const pp = this.projectPlan || {};
-            if (pp.soas?.some(row => ['date', 'amount', 'paid', 'voucher'].some(key => String(row[key] ?? '') !== ''))) return true;
+            if (pp.soas?.some(row => ['date', 'amount', 'paid', 'voucher', 'statement'].some(key => String(row[key] ?? '') !== ''))) return true;
             if (this.isGatewayAccepted) return true;
             const scalarKeys = [
                 'project_type', 'project_status', 'start_date', 'target_completion_date',
@@ -857,7 +858,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (pp.punch_list_resolved) {
                 return true;
             }
-            if ((pp.contractors || []).some((c) => c.name || c.bid_comparison_file || String(c.bid_comparison ?? '') || c.awarded === 'yes' || c.award_reason || c.proposal_file || c.inspection_report_file)) {
+            if ((pp.contractors || []).some((c) => c.name || c.bid_comparison_file || String(c.bid_comparison ?? '') || c.awarded === 'yes' || c.award_reason || String(c.total_contract_cost ?? '') || c.proposal_file || c.inspection_report_file)) {
                 return true;
             }
             return Object.values(pp.disciplines || {}).some((d) => d.status !== 'pending' || Boolean(d.plan_file));
@@ -882,15 +883,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (!['approved_gateway', 'approved_distributor', 'approved_both'].includes(pp.architectural_approval_status) || !pp.final_architectural_plan_file) {
                 remaining.push('Record architectural design approval and upload final plans.');
             }
-            const contractors = pp.contractors || [];
-            const awarded = contractors.filter((c) => c.awarded === 'yes');
-            const awardValid = awarded.length === 1
-                && String(awarded[0].name || '').trim() !== ''
-                && String(awarded[0].proposal_file || '').trim() !== ''
-                && String(awarded[0].award_reason || '').trim() !== ''
-                && this.hasBidComparison;
-            if (!awardValid) {
-                remaining.push('Record one awarded contractor with bid proposal, award reason, and bid comparison (for multiple bids).');
+            if (!this.hasCompleteBidAward) {
+                remaining.push('Record one awarded contractor with bid proposal, Total Project Cost, and bid comparison (for multiple bids).');
             }
             if (!pp.building_permit_number || !this.parseIsoDate(pp.building_permit_date) || !pp.building_permit_file) {
                 remaining.push('Enter the Building Permit number, permit date, and upload the permit file.');
@@ -1198,12 +1192,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (stepId === 'project-plan-billing') {
                 const pp = this.projectPlan || {};
                 const contractors = pp.contractors || [];
-                const awarded = contractors.filter((c) => c.awarded === 'yes');
-                const awardValid = awarded.length === 1
-                    && String(awarded[0].name || '').trim() !== ''
-                    && String(awarded[0].proposal_file || '').trim() !== ''
-                    && String(awarded[0].award_reason || '').trim() !== ''
-                    && this.hasBidComparison;
                 return [
                     {
                         label: 'Project Type',
@@ -1238,7 +1226,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     },
                     {
                         label: 'Awarded Contractor & Bid Documents',
-                        completed: awardValid,
+                        completed: this.hasCompleteBidAward,
                         highlightSelector: '#pp-contractors .dd-escalation-card',
                     },
                     {
@@ -2011,6 +1999,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             const index = this.projectPlan.soas.length - 1;
             this.projectPlan.soas.pop();
             this.revokeUploadedFile('pp_soa_voucher_' + index);
+            this.revokeUploadedFile('pp_soa_statement_' + index);
             this.projectPlanErrors.soas = '';
             this.refreshProjectPlanValidationSummary();
             this.isDirty = true;
@@ -2024,7 +2013,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return Number(row.paid) > 0 && !String(row.voucher || '').trim();
         },
 
-        formatPhpCurrency,
+        formatSoaCurrency(amount) {
+            return formatPhpCurrency(amount, '₱');
+        },
 
         get soaTotals() {
             let paid = 0;
@@ -2033,11 +2024,31 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 billed += soaCents(row.amount);
                 paid += soaCents(row.paid);
             }
-            return { paid: paid / 100, outstanding: (billed - paid) / 100 };
+            const cost = this.contractCostCents;
+            return {
+                billed: billed / 100,
+                paid: paid / 100,
+                outstanding: (billed - paid) / 100,
+                unbilled: cost === null ? null : (cost - billed) / 100,
+                remaining: cost === null ? null : (cost - paid) / 100,
+            };
         },
 
         get awardedContractor() {
             return this.projectPlan.contractors.find(row => row.awarded === 'yes');
+        },
+
+        get contractCostCents() {
+            const value = this.awardedContractor?.total_contract_cost;
+            return /^\d{1,12}(?:\.\d{1,2})?$/.test(String(value ?? '')) ? soaCents(value) : null;
+        },
+
+        get hasCompleteBidAward() {
+            const winner = this.awardedContractor;
+            return this.projectPlan.contractors.filter(row => row.awarded === 'yes').length === 1
+                && Boolean(winner?.name?.trim() && winner?.proposal_file?.trim())
+                && this.contractCostCents !== null
+                && this.hasBidComparison;
         },
 
         get hasBidComparison() {
@@ -2056,6 +2067,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 name: '',
                 awarded: 'no',
                 award_reason: '',
+                total_contract_cost: '',
                 proposal_file: '',
                 inspection_report_file: '',
             });
@@ -2259,9 +2271,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 } else if (!String(winner.proposal_file || '').trim()) {
                     this.projectPlanErrors.contractors = 'The awarded contractor must have a bid proposal on file.';
                     firstInvalidId = firstInvalidId || 'pp_contractor_name_0';
-                } else if (!String(winner.award_reason || '').trim()) {
-                    this.projectPlanErrors.contractors = 'Record the award reason (and single-bid circumstance if applicable).';
-                    firstInvalidId = firstInvalidId || 'pp_award_reason';
+                } else if (this.contractCostCents === null) {
+                    this.projectPlanErrors.contractors = 'Enter a valid Total Project Cost.';
+                    firstInvalidId = firstInvalidId || 'pp_total_contract_cost';
                 } else if (!this.hasBidComparison) {
                     this.projectPlanErrors.contractors = 'Upload a bid comparison file for each participating contractor.';
                     firstInvalidId ||= 'pp_contractor_comparison_' + contractors.findIndex(row => row.name.trim() && !row.bid_comparison_file && !String(row.bid_comparison ?? '').trim());
@@ -2655,9 +2667,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     this.projectPlan.contractors.forEach((row, index) => {
                         const inputId = 'pp_contractor_comparison_' + index;
                         projectPlanFieldMap['files.' + inputId] = ['contractors', inputId];
+                        projectPlanFieldMap['project_plan.contractors.' + index + '.total_contract_cost'] = ['contractors', 'pp_total_contract_cost'];
                     });
                     this.projectPlan.soas.forEach((row, index) => {
-                        for (const field of ['date', 'amount', 'paid', 'voucher']) {
+                        for (const field of ['date', 'amount', 'paid', 'voucher', 'statement']) {
                             const id = 'pp_soa_' + field + '_' + index;
                             projectPlanFieldMap['project_plan.soas.' + index + '.' + field] = ['soas', id];
                             projectPlanFieldMap['files.' + id] = ['soas', id];

@@ -264,18 +264,21 @@ test('the SOA voucher checklist requires a file when a payment is recorded', () 
     assert.equal(voucherComplete(), true);
 });
 
-test('SOA rows total the paid and outstanding amounts including partial payments', () => {
+test('SOA totals and contract balances account for a partial payment', () => {
     const entry = newEntry();
-    entry.projectPlan.soas[0].amount = '500000';
-    entry.projectPlan.soas[0].paid = '500000';
-    for (const amount of ['600000', '700000', '800000', '900000']) {
+    entry.projectPlan.soas[0].amount = '100';
+    entry.projectPlan.soas[0].paid = '50';
+    for (const amount of ['200', '300', '200']) {
         entry.addSoa();
         entry.projectPlan.soas.at(-1).amount = amount;
     }
-    assert.deepEqual(entry.soaTotals, { paid: 500000, outstanding: 3000000 });
-    entry.projectPlan.soas[1].paid = '1000.01';
-    assert.equal(entry.soaOutstanding(entry.projectPlan.soas[1]), 598999.99);
-    assert.deepEqual(entry.soaTotals, { paid: 501000.01, outstanding: 2998999.99 });
+    assert.deepEqual(entry.soaTotals, { billed: 800, paid: 50, outstanding: 750, unbilled: null, remaining: null });
+    entry.projectPlan.contractors[0].awarded = 'yes';
+    entry.projectPlan.contractors[0].total_contract_cost = '1000';
+    assert.deepEqual(entry.soaTotals, { billed: 800, paid: 50, outstanding: 750, unbilled: 200, remaining: 950 });
+    entry.projectPlan.soas[1].paid = '0.01';
+    assert.equal(entry.soaOutstanding(entry.projectPlan.soas[1]), 199.99);
+    assert.deepEqual(entry.soaTotals, { billed: 800, paid: 50.01, outstanding: 749.99, unbilled: 200, remaining: 949.99 });
 });
 
 test('Save and Continue confirms saved progress without closing or navigating away from the current panel', async (context) => {

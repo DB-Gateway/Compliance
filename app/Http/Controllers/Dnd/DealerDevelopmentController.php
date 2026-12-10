@@ -304,6 +304,7 @@ class DealerDevelopmentController extends Controller
                     'name' => '',
                     'awarded' => 'no',
                     'award_reason' => '',
+                    'total_contract_cost' => '',
                     'bid_comparison' => '',
                     'bid_comparison_file' => '',
                     'proposal_file' => '',
@@ -741,11 +742,13 @@ class DealerDevelopmentController extends Controller
         $state['soas'] = [];
         foreach ($incoming['soas'] ?? $base['soas'] ?? [] as $index => $row) {
             $sourceIndex = array_key_exists('source_index', $row) ? $row['source_index'] : $index;
-            $savedVoucher = $sourceIndex !== null ? ($base['soas'][$sourceIndex]['voucher'] ?? '') : '';
-            $row['voucher'] = $this->projectEvidenceName(
-                $row, 'voucher', $savedVoucher, $uploadedFiles["pp_soa_voucher_{$index}"] ?? null,
-            );
-            $state['soas'][] = Arr::only($row, ['date', 'amount', 'paid', 'voucher', 'source_index']);
+            $saved = $sourceIndex !== null ? ($base['soas'][$sourceIndex] ?? []) : [];
+            foreach (['voucher', 'statement'] as $field) {
+                $row[$field] = $this->projectEvidenceName(
+                    $row, $field, $saved[$field] ?? '', $uploadedFiles["pp_soa_{$field}_{$index}"] ?? null,
+                );
+            }
+            $state['soas'][] = Arr::only($row, ['date', 'amount', 'paid', 'voucher', 'statement', 'source_index']);
         }
         $rawContractors = array_key_exists('contractors', $incoming) && is_array($incoming['contractors'])
             ? $incoming['contractors']
@@ -761,6 +764,7 @@ class DealerDevelopmentController extends Controller
             $index = count($contractors);
             $contractors[] = [
                 ...Arr::only($row, ['id']),
+                ...Arr::only(array_replace($saved, $row), ['total_contract_cost']),
                 'name' => trim((string) ($row['name'] ?? '')),
                 'awarded' => ($row['awarded'] ?? 'no') === 'yes' ? 'yes' : 'no',
                 'award_reason' => trim((string) ($row['award_reason'] ?? '')),
@@ -859,7 +863,7 @@ class DealerDevelopmentController extends Controller
         $hasAward = count($awardedContractors) === 1
             && filled($awardedContractors[0]['name'] ?? '')
             && filled($awardedContractors[0]['proposal_file'] ?? '')
-            && filled($awardedContractors[0]['award_reason'] ?? '')
+            && filled($awardedContractors[0]['total_contract_cost'] ?? null)
             && $this->hasBidComparison($namedContractors, $projectPlan);
 
         $hasBuildingPermit = filled($projectPlan['building_permit_number'] ?? '')
@@ -1198,9 +1202,8 @@ class DealerDevelopmentController extends Controller
             'files.sc_notarized_file_input' => ['nullable', 'file', 'max:10240', 'mimes:pdf,png,jpg,jpeg'],
             'files.pp_certificate_of_completion_input' => ['nullable', 'file', 'max:10240', 'mimes:pdf,png,jpg,jpeg'],
             'files.pp_contractor_comparison_*' => ['nullable', 'file', 'max:10240', 'mimes:pdf,xls,xlsx,doc,docx'],
-            'files.pp_soa_voucher_*' => ['file', 'max:10240', 'mimes:pdf,png,jpg,jpeg'],
-            'files.*' => Rule::forEach(fn ($file, string $attribute) => str_starts_with($attribute, 'files.pp_soa_statement_')
-                ? ['missing']
+            'files.*' => Rule::forEach(fn ($file, string $attribute) => preg_match('/^files\.pp_soa_(?:statement|voucher)_/', $attribute)
+                ? ['file', 'max:10240', 'mimes:pdf,png,jpg,jpeg']
                 : ['nullable', 'file', 'max:10240', 'mimes:'.$uploadMimes.($attribute === 'files.bp_final_file_input' ? ',ppt,pptx' : '')]),
         ];
         foreach (array_keys(self::engineeringDisciplines()) as $key) {
@@ -1208,7 +1211,9 @@ class DealerDevelopmentController extends Controller
         }
 
         $messages = [
-            'project_plan.soas.*.paid.lte' => 'Paid cannot exceed the SOA amount.',
+            'project_plan.soas.*.paid.lte' => 'Gateway Paid cannot exceed the SOA Amount.',
+            'project_plan.contractors.*.total_contract_cost.regex' => 'Enter a non-negative Total Project Cost with up to 12 whole digits and two decimal places.',
+            'project_plan.contractors.*.total_contract_cost.numeric' => 'Enter a numeric Total Project Cost.',
             'documents.business_plan.status.required' => 'Choose a Business Plan status before saving Documents.',
             'company_name.required' => 'Please select a registered company or register a new one.',
             'dealer_name.required' => 'Proposed Dealer Name is required before continuing.',
@@ -1256,13 +1261,15 @@ class DealerDevelopmentController extends Controller
         validator($validated, [
             'project_plan.contractors.*.id' => ['nullable', 'integer', 'min:1', 'distinct'],
             'project_plan.contractors.*.bid_comparison_file' => ['nullable', 'string', 'max:255'],
+            'project_plan.contractors.*.total_contract_cost' => ['nullable', 'numeric', 'regex:/^\d{1,12}(?:\.\d{1,2})?$/'],
             'project_plan.soas' => ['sometimes', 'array', 'list'],
-            'project_plan.soas.*' => ['array:date,amount,paid,voucher,source_index'],
+            'project_plan.soas.*' => ['array:date,amount,paid,voucher,statement,source_index'],
             'project_plan.soas.*.source_index' => ['nullable', 'integer', 'min:0'],
             'project_plan.soas.*.date' => ['nullable', 'date_format:Y-m-d'],
             'project_plan.soas.*.amount' => ['nullable', 'numeric', 'regex:/^\d{1,12}(?:\.\d{1,2})?$/'],
             'project_plan.soas.*.paid' => ['nullable', 'numeric', 'regex:/^\d{1,12}(?:\.\d{1,2})?$/', 'lte:project_plan.soas.*.amount'],
             'project_plan.soas.*.voucher' => ['nullable', 'string', 'max:255'],
+            'project_plan.soas.*.statement' => ['nullable', 'string', 'max:255'],
         ], $messages)->validate();
 
         $existingDraft = $dealerApplication
@@ -1451,7 +1458,13 @@ class DealerDevelopmentController extends Controller
         }
 
         $sectionValidator->after(function ($v) use ($documentsState, $previousDocuments, $certificateUpload, $previousCertificateName, $requireProjectPlan, $projectPlanState, $uploadedFiles): void {
-            foreach ($projectPlanState['soas'] as $index => $row) {
+            $soas = $projectPlanState['soas'];
+            foreach (array_keys($uploadedFiles) as $inputId) {
+                if (preg_match('/^pp_soa_(?:statement|voucher)_(.*)$/D', $inputId, $match) && ! isset($soas[$match[1]])) {
+                    $v->errors()->add('files.'.$inputId, 'Add the SOA row before attaching a file.');
+                }
+            }
+            foreach ($soas as $index => $row) {
                 if (self::soaNeedsVoucher($row)) {
                     $v->errors()->add("project_plan.soas.{$index}.voucher", 'Upload a check voucher or proof of payment for SOA '.($index + 1).'.');
                 }
@@ -1487,22 +1500,23 @@ class DealerDevelopmentController extends Controller
 
             $contractors = $projectPlanState['contractors'];
             $namedContractors = array_values(array_filter($contractors, fn (array $row) => $row['name'] !== ''));
-            $awardedContractors = array_values(array_filter($contractors, fn (array $row) => $row['awarded'] === 'yes'));
+            $awardedContractors = array_filter($contractors, fn (array $row) => $row['awarded'] === 'yes');
 
             if (count($awardedContractors) > 1) {
                 $v->errors()->add('project_plan.contractors', 'Provisionally, each project may have at most one awarded contractor.');
             }
 
             if (count($awardedContractors) === 1) {
-                $winner = $awardedContractors[0];
+                $winnerIndex = array_key_first($awardedContractors);
+                $winner = $awardedContractors[$winnerIndex];
                 if ($winner['name'] === '') {
                     $v->errors()->add('project_plan.contractors', 'Enter the awarded contractor’s name.');
                 }
                 if ($winner['proposal_file'] === '') {
                     $v->errors()->add('project_plan.contractors', 'The awarded contractor must have a bid proposal on file.');
                 }
-                if ($winner['award_reason'] === '') {
-                    $v->errors()->add('project_plan.contractors', 'Record the award reason (and single-bid circumstance if applicable).');
+                if (blank($winner['total_contract_cost'] ?? null)) {
+                    $v->errors()->add("project_plan.contractors.{$winnerIndex}.total_contract_cost", 'Enter the Total Project Cost.');
                 }
                 if (! $this->hasBidComparison($namedContractors, $projectPlanState)) {
                     $v->errors()->add('project_plan.contractors', 'Upload a bid comparison file for each participating contractor.');

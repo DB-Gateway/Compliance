@@ -633,70 +633,67 @@
                         </div>
                     </div>
 
-                    {{-- 3. SOA (Read-Only, matching creation layout) --}}
-                    <section class="dd-escalation-card" aria-labelledby="completed-pp-soas-heading">
-                        <div class="dd-escalation-header">
-                            <h3 id="completed-pp-soas-heading" class="dd-completed-subgroup-title">SOA</h3>
-                            <span class="dd-completed-subgroup-meta dd-completed-tabular">{{ count($project['soas']) }} {{ \Illuminate\Support\Str::plural('Entry', count($project['soas'])) }}</span>
+                    {{-- 3. Statement of Accounts --}}
+                    <section class="dd-escalation-card dd-soa-card" aria-labelledby="completed-pp-soas-heading">
+                        <div class="dd-soa-header">
+                            <h3 id="completed-pp-soas-heading" class="dd-soa-title">Statement of Accounts</h3>
                         </div>
+                        <dl class="dd-soa-cost tabular-nums">
+                            <dt>Total Project Cost</dt>
+                            <dd>{{ $project['bid_award']['total_contract_cost_label'] }}</dd>
+                        </dl>
                         <div class="dd-escalation-table-wrap">
                             <table class="dd-escalation-table dd-bidding-table dd-soa-table dd-completed-readonly-table" aria-labelledby="completed-pp-soas-heading">
                                 <thead>
                                     <tr>
-                                        <th scope="col">SOA</th>
-                                        <th scope="col">Date</th>
-                                        <th scope="col">Amount</th>
-                                        <th scope="col">Paid</th>
-                                        <th scope="col">Outstanding</th>
-                                        <th scope="col">Check Voucher / Payment</th>
+                                        @foreach (['SOA', 'Date', 'SOA File', 'CV', 'SOA Amount', 'Gateway Paid', 'Outstanding'] as $label)
+                                            <th scope="col">{{ $label }}</th>
+                                        @endforeach
                                     </tr>
                                 </thead>
                                 <tbody>
                                     @forelse ($project['soas'] as $soa)
-                                        <tr class="{{ $soa['can_access_voucher'] ? 'dd-row-clickable' : '' }}"
-                                            @if ($soa['can_access_voucher']) @click='openFileGroup(@json($soa["voucher"]["label"]), @json([$soa["voucher"]]))' @endif>
-                                            <td data-label="SOA"><span class="whitespace-nowrap font-semibold">{{ $soa['label'] }}</span></td>
+                                        <tr class="{{ ! empty($soa['voucher']['available']) ? 'dd-row-clickable' : '' }}"
+                                            @if (! empty($soa['voucher']['available'])) @click='openFileGroup(@json($soa["voucher"]["label"]), @json([$soa["voucher"]]))' @endif>
+                                            <td data-label="SOA">{{ $soa['label'] }}</td>
                                             <td data-label="Date" class="dd-completed-tabular">{{ $soa['date_label'] }}</td>
-                                            <td data-label="Amount" class="dd-completed-tabular">{{ $soa['amount_label'] }}</td>
-                                            <td data-label="Paid" class="dd-completed-tabular">{{ $soa['paid_label'] }}</td>
+                                            @foreach (['statement' => 'SOA File', 'voucher' => 'CV'] as $key => $label)
+                                                <td data-label="{{ $label }}">
+                                                    @if (! empty($soa[$key]['available']))
+                                                        <button type="button" class="dd-doc-action-btn dd-soa-file-view"
+                                                            aria-label="View {{ $label }} for {{ $soa['label'] }}" title="{{ $soa[$key]['name'] }}"
+                                                            @click.stop='openFileGroup(@json($soa[$key]["label"]), @json([$soa[$key]]))'>
+                                                            <x-icons.file-text width="14" height="14" aria-hidden="true" />
+                                                            <span>View file</span>
+                                                        </button>
+                                                    @else
+                                                        <span class="dd-completed-action-muted">{{ $soa[$key] ? $unavailableLabel : $missingValue }}</span>
+                                                    @endif
+                                                </td>
+                                            @endforeach
+                                            <td data-label="SOA Amount" class="dd-completed-tabular">{{ $soa['amount_label'] }}</td>
+                                            <td data-label="Gateway Paid" class="dd-completed-tabular">{{ $soa['paid_label'] }}</td>
                                             <td data-label="Outstanding" class="dd-completed-tabular">{{ $soa['outstanding_label'] }}</td>
-                                            <td data-label="Check Voucher / Payment">
-                                                @if ($soa['can_access_voucher'])
-                                                    <button type="button" class="dd-doc-action-btn dd-doc-action-view"
-                                                        aria-label="View voucher for {{ $soa['label'] }}"
-                                                        @click.stop='openFileGroup(@json($soa["voucher"]["label"]), @json([$soa["voucher"]]))'>
-                                                        <x-icons.eye width="14" height="14" aria-hidden="true" />
-                                                        <span>View</span>
-                                                    </button>
-                                                @else
-                                                    <span class="dd-completed-action-muted">{{ $soa['voucher'] ? $unavailableLabel : $missingValue }}</span>
-                                                @endif
-                                            </td>
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="6" class="dd-completed-action-muted text-center">{{ $embeddedForPermits ? 'Pending' : 'No SOA entries recorded.' }}</td>
+                                            <td colspan="7" class="dd-completed-action-muted text-center">{{ $embeddedForPermits ? 'Pending' : 'No SOA entries recorded.' }}</td>
                                         </tr>
                                     @endforelse
                                 </tbody>
                                 @if ($project['soas'] !== [])
                                     <tfoot class="dd-soa-totals tabular-nums">
                                         <tr>
-                                            <td colspan="3"></td>
-                                            <td>
-                                                <span>Total paid</span>
-                                                <strong>{{ $project['soa_totals']['paid_label'] }}</strong>
-                                            </td>
-                                            <td>
-                                                <span>Total outstanding</span>
-                                                <strong>{{ $project['soa_totals']['outstanding_label'] }}</strong>
-                                            </td>
-                                            <td></td>
+                                            <th scope="row" colspan="4">Total</th>
+                                            @foreach (['billed', 'paid', 'outstanding'] as $key)
+                                                <td>{{ $project['soa_totals'][$key.'_label'] }}</td>
+                                            @endforeach
                                         </tr>
                                     </tfoot>
                                 @endif
                             </table>
                         </div>
+                        @include('dnd.dealer-development.partials.soa-balances', ['savedSoaTotals' => $project['soa_totals']])
                     </section>
 
                     {{-- 4. Contractors & Bidding (Read-Only, matching creation layout + Bid Award) --}}
@@ -776,8 +773,8 @@
                                     <dd>{{ $project['bid_award']['contractor_name'] }}</dd>
                                 </div>
                                 <div class="dd-completed-dl-item">
-                                    <dt>Reason for Award</dt>
-                                    <dd>{{ $project['bid_award']['reason'] }}</dd>
+                                    <dt>Total Project Cost</dt>
+                                    <dd>{{ $project['bid_award']['total_contract_cost_label'] }}</dd>
                                 </div>
                             </dl>
                         </div>

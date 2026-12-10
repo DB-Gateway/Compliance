@@ -185,7 +185,7 @@ class DndDashboardTest extends TestCase
         $upcoming->site->projectPlan()->updateOrCreate([], ['target_completion_date' => '2027-01-28']);
 
         $attentionResponse = $this->get(route('dashboard', ['activity' => 'attention']))->assertOk()
-            ->assertSeeInOrder(['All Activity', 'Dealer Development', 'Needs Attention', 'Lease End Date', 'Project End Date', 'Document request'])
+            ->assertSeeInOrder(['All Activity', 'Dealer Development', 'Deadline Tracker', 'Lease End Date', 'Project End Date', 'Document request'])
             ->assertDontSee('Expiring Documents')->assertDontSee('Expired Documents')
             ->assertDontSee('Resolved Dealer')->assertDontSee('Later Dealer')
             ->assertSee('Nov 27, 2026')->assertSee('Overdue')->assertDontSee('Dec 15, 2026')->assertSee('Jan 28, 2027')
@@ -195,7 +195,7 @@ class DndDashboardTest extends TestCase
         $attentionDom = new \DOMDocument;
         $attentionDom->loadHTML($attentionResponse->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $attentionXpath = new \DOMXPath($attentionDom);
-        $leaseEndSubstat = $attentionXpath->query('//article[a[@aria-label="Needs Attention"]]//a[contains(@class, "branch-substat") and contains(., "Lease End Date")]')->item(0);
+        $leaseEndSubstat = $attentionXpath->query('//article[a[@aria-label="Deadline Tracker"]]//a[contains(@class, "branch-substat") and contains(., "Lease End Date")]')->item(0);
         $this->assertSame(
             route('dnd.dealer-development.edit', [$due, 'section' => 'lease-details']).'#lease-renewal-decision',
             $leaseEndSubstat?->getAttribute('href'),

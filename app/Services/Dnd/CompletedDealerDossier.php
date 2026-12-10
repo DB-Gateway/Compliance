@@ -55,8 +55,8 @@ final class CompletedDealerDossier
         $projectFiles = $this->buildProjectFileRows($application, $projectPlan, $filesById);
         $projectFileCount = array_sum(array_map(fn (array $row): int => count($row['files']), $projectFiles));
         $today = CarbonImmutable::createFromFormat('!Y-m-d', now($timezone)->toDateString(), 'UTC');
-        $projectSoas = $this->buildProjectSoas($application, $filesById);
         $projectContractors = $this->buildProjectContractors($application, $projectPlan, $filesById);
+        $projectSoas = $this->buildProjectSoas($application, $filesById, $projectContractors['bid_award']['total_contract_cost']);
 
         $completedAt = $application->updated_at?->timezone($timezone);
 
@@ -127,7 +127,6 @@ final class CompletedDealerDossier
                 ),
                 'punch_list_resolved' => (bool) ($projectPlan['punch_list_resolved'] ?? false),
                 'awarded_contractor' => $projectContractors['bid_award']['contractor_name'],
-                'award_reason' => $projectContractors['bid_award']['reason'],
                 'building_permit_label' => $this->formatPermitLabel(
                     $projectPlan['building_permit_number'] ?? '',
                     $projectPlan['building_permit_date'] ?? '',
@@ -481,8 +480,12 @@ final class CompletedDealerDossier
         );
 
         foreach ($plan?->soas ?? [] as $index => $soa) {
-            if ($voucher = $this->siteFileMeta($filesById->get($soa['voucher_id'] ?? null), 'Payment Voucher')) {
-                $rows[] = $this->makeProjectFileRow('SOA '.($index + 1), [$voucher]);
+            $files = array_filter([
+                $this->siteFileMeta($filesById->get($soa['statement_id'] ?? null), 'SOA File'),
+                $this->siteFileMeta($filesById->get($soa['voucher_id'] ?? null), 'CV'),
+            ]);
+            if ($files !== []) {
+                $rows[] = $this->makeProjectFileRow('SOA '.($index + 1), array_values($files));
             }
         }
 
@@ -865,44 +868,41 @@ final class CompletedDealerDossier
 
     /**
      * @param  Collection<int, SiteFile>  $filesById
-     * @return array{rows: array<int, array<string, mixed>>, totals: array{paid_label: string, outstanding_label: string}}
+     * @return array{rows: array<int, array<string, mixed>>, totals: array<string, string>}
      */
-    private function buildProjectSoas(DealerApplication $application, $filesById): array
+    private function buildProjectSoas(DealerApplication $application, $filesById, ?string $contractCost): array
     {
         $plan = $application->site->projectPlan;
         $rows = [];
-        $totalPaid = 0.0;
-        $totalOutstanding = 0.0;
+        $totalBilled = 0;
+        $totalPaid = 0;
+        $contractCents = $contractCost !== null ? (int) round((float) $contractCost * 100) : null;
 
         foreach ($plan?->soas ?? [] as $index => $soa) {
-            $amount = is_numeric($soa['amount'] ?? null) ? (float) $soa['amount'] : 0.0;
-            $paid = is_numeric($soa['paid'] ?? null) ? (float) $soa['paid'] : 0.0;
-            $outstanding = max(0.0, $amount - $paid);
+            $amount = is_numeric($soa['amount'] ?? null) ? (int) round((float) $soa['amount'] * 100) : 0;
+            $paid = is_numeric($soa['paid'] ?? null) ? (int) round((float) $soa['paid'] * 100) : 0;
+            $totalBilled += $amount;
             $totalPaid += $paid;
-            $totalOutstanding += $outstanding;
-
-            $voucher = $this->siteFileMeta(
-                $filesById->get($soa['voucher_id'] ?? null),
-                'SOA '.($index + 1).' — Payment Voucher',
-                (string) ($soa['voucher_name'] ?? ''),
-            );
 
             $rows[] = [
                 'label' => 'SOA '.($index + 1),
                 'date_label' => $this->formatSingleDate((string) ($soa['date'] ?? '')) ?: '—',
-                'amount_label' => $this->formatPeso($amount),
-                'paid_label' => $this->formatPeso($paid),
-                'outstanding_label' => $this->formatPeso($outstanding),
-                'voucher' => $voucher,
-                'can_access_voucher' => $voucher !== null && ! empty($voucher['available']),
+                'amount_label' => $this->formatPeso($amount / 100),
+                'paid_label' => $this->formatPeso($paid / 100),
+                'outstanding_label' => $this->formatPeso(($amount - $paid) / 100),
+                'statement' => $this->siteFileMeta($filesById->get($soa['statement_id'] ?? null), 'SOA '.($index + 1).' — SOA File'),
+                'voucher' => $this->siteFileMeta($filesById->get($soa['voucher_id'] ?? null), 'SOA '.($index + 1).' — CV', (string) ($soa['voucher_name'] ?? '')),
             ];
         }
 
         return [
             'rows' => $rows,
             'totals' => [
-                'paid_label' => $this->formatPeso($totalPaid),
-                'outstanding_label' => $this->formatPeso($totalOutstanding),
+                'billed_label' => $this->formatPeso($totalBilled / 100),
+                'paid_label' => $this->formatPeso($totalPaid / 100),
+                'outstanding_label' => $this->formatPeso(($totalBilled - $totalPaid) / 100),
+                'unbilled_label' => $contractCents === null ? '—' : $this->formatPeso(($contractCents - $totalBilled) / 100),
+                'remaining_label' => $contractCents === null ? '—' : $this->formatPeso(($contractCents - $totalPaid) / 100),
             ],
         ];
     }
@@ -912,7 +912,7 @@ final class CompletedDealerDossier
      * @param  Collection<int, SiteFile>  $filesById
      * @return array{
      *     rows: array<int, array<string, mixed>>,
-     *     bid_award: array{contractor_name: string, reason: string},
+     *     bid_award: array{contractor_name: string, total_contract_cost: ?string, total_contract_cost_label: string},
      *     bid_comparison_file: array<string, mixed>|null
      * }
      */
@@ -921,7 +921,7 @@ final class CompletedDealerDossier
         $plan = $application->site->projectPlan;
         $rows = [];
         $awardedName = '—';
-        $awardReason = '—';
+        $contractCost = null;
 
         foreach ($plan?->contractors ?? [] as $contractor) {
             $name = trim((string) ($contractor->name ?? ''));
@@ -930,8 +930,7 @@ final class CompletedDealerDossier
 
             if ($isAwarded) {
                 $awardedName = $displayName;
-                $reason = trim((string) ($contractor->award_reason ?? ''));
-                $awardReason = $reason !== '' ? $reason : '—';
+                $contractCost = $contractor->total_contract_cost;
             }
 
             $rows[] = [
@@ -953,7 +952,8 @@ final class CompletedDealerDossier
             'rows' => $rows,
             'bid_award' => [
                 'contractor_name' => $awardedName,
-                'reason' => $awardReason,
+                'total_contract_cost' => $contractCost,
+                'total_contract_cost_label' => $contractCost === null ? '—' : $this->formatPeso((float) $contractCost),
             ],
             'bid_comparison_file' => $bidComparisonFile,
         ];

@@ -149,7 +149,7 @@ class DealerDevelopmentCompletedTest extends TestCase
                         [
                             'name' => 'Apex Builders Corp.',
                             'awarded' => 'yes',
-                            'award_reason' => 'Lowest compliant bidder.',
+                            'total_contract_cost' => '1000.00',
                             'proposal_file' => 'Apex_Bid_Proposal.pdf',
                             'inspection_report_file' => 'Apex_Inspection.pdf',
                         ],
@@ -298,7 +298,8 @@ class DealerDevelopmentCompletedTest extends TestCase
             ->assertSee('SOA')
             ->assertSee('Contractors &amp; Bidding', false)
             ->assertSee('Bid Award')
-            ->assertSee('Reason for Award')
+            ->assertSee('Total Project Cost')
+            ->assertSee('₱1,000.00')
             ->assertSee('Apex Builders Corp.')
             ->assertSee('Apex_Bid_Proposal.pdf')
             ->assertSee('Apex_Inspection.pdf')
@@ -443,15 +444,23 @@ class DealerDevelopmentCompletedTest extends TestCase
                 'occupancy_permit_date' => '2026-11-30', // past -> Expired
                 'gateway_acceptance_status' => 'accepted',
                 'soas' => [
-                    ['date' => '2026-10-01', 'amount' => 100000, 'paid' => 60000],
+                    ['date' => '2026-10-01', 'amount' => 100, 'paid' => 50],
+                    ['date' => '2026-10-02', 'amount' => 200, 'paid' => 0],
+                    ['date' => '2026-10-03', 'amount' => 300, 'paid' => 0],
+                    ['date' => '2026-10-04', 'amount' => 200, 'paid' => 0],
                 ],
             ]);
-            $plan->contractors()->create([
+            $winner = $plan->contractors()->create([
                 'name' => 'Apex Builders',
                 'awarded' => true,
                 'award_reason' => 'Lowest compliant bid',
                 'sort_order' => 0,
             ]);
+
+            $this->actingAs($dnd)->get(route('dnd.dealer-development.completed', $application))
+                ->assertOk()->assertSee('Not Yet Billed')->assertSee('Remaining Project Balance')
+                ->assertDontSee('Lowest compliant bid');
+            $winner->update(['total_contract_cost' => '1000.00']);
 
             $this->actingAs($dnd)
                 ->get(route('dnd.dealer-development.completed', $application))
@@ -464,15 +473,17 @@ class DealerDevelopmentCompletedTest extends TestCase
                 ->assertSee('Expiring Soon')
                 ->assertSee('OP-2026-888')
                 ->assertSee('Expired')
-                ->assertSee('SOA 1')
-                ->assertSee('₱100,000.00')
-                ->assertSee('₱60,000.00')
-                ->assertSee('₱40,000.00')
+                ->assertSeeInOrder([
+                    'Statement of Accounts', 'Total Project Cost', '₱1,000.00',
+                    'SOA File', 'CV', 'SOA Amount', 'Gateway Paid', 'Outstanding',
+                    'SOA 1', '<th scope="row" colspan="4">Total</th>', '₱800.00', '₱50.00', '₱750.00',
+                    'Not Yet Billed', '₱200.00', 'Remaining Project Balance', '₱950.00',
+                ], false)
                 ->assertSee('Contractors &amp; Bidding', false)
                 ->assertSee('Bid Award')
-                ->assertSee('Reason for Award')
+                ->assertSee('Total Project Cost')
+                ->assertSee('₱1,000.00')
                 ->assertSee('Apex Builders')
-                ->assertSee('Lowest compliant bid')
                 ->assertSee('Engineering Plans')
                 ->assertSee('Site Ocular by Gateway / Architect')
                 ->assertSee('Architectural Plans')

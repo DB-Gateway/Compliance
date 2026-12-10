@@ -2276,12 +2276,96 @@
         background: rgba(227, 245, 233, 0.25);
     }
 
-    .dd-soa-totals {
-        border-top: 1px solid var(--ui-divider);
+    .dd-soa-card {
+        --dd-soa-edge: 16px;
+        --dd-soa-cell-padding: 5px;
+        --dd-soa-prominent-size: 1.375rem;
+
+        padding-block: 16px;
     }
 
-    .dd-soa-totals strong {
-        display: block;
+    .dd-soa-header,
+    .dd-soa-cost {
+        padding-inline: var(--dd-soa-edge);
+    }
+
+    .dd-soa-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+    }
+
+    .dd-soa-title {
+        margin: 0;
+        color: var(--ui-ink-strong);
+        font-size: 1.25rem;
+        font-weight: 600;
+        line-height: 1.3;
+    }
+
+    .dd-soa-header .dd-inline-action-link {
+        min-height: 32px;
+        font-size: var(--ui-type-control);
+        font-weight: 600;
+    }
+
+    .dd-soa-header .dd-soa-remove {
+        color: var(--ui-ink-muted);
+        font-size: var(--ui-type-body);
+        font-weight: 500;
+    }
+
+    .dd-soa-cost,
+    .dd-soa-balances > div {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        color: var(--ui-ink-strong);
+        font-size: var(--ui-type-panel-title);
+        line-height: 1.35;
+    }
+
+    .dd-soa-cost {
+        margin-block: 16px 12px;
+    }
+
+    .dd-soa-cost dd,
+    .dd-soa-balances dd {
+        font-size: var(--dd-soa-prominent-size);
+        font-weight: 600;
+        text-align: right;
+        overflow-wrap: anywhere;
+    }
+
+    .dd-soa-balances {
+        margin: 16px 4px 0;
+        padding-inline: calc(var(--dd-soa-edge) - 4px);
+        border-radius: var(--ui-radius-lg);
+        background: var(--ui-surface-subtle);
+    }
+
+    .dd-soa-balances > div {
+        padding-block: 16px;
+    }
+
+    .dd-soa-balances > div + div {
+        border-top: 1px solid var(--ui-divider);
+        font-weight: 600;
+    }
+
+    .dd-soa-balance-unbilled dt {
+        color: var(--ui-ink-muted);
+    }
+
+    .dd-soa-balance-unbilled dd {
+        font-size: inherit;
+    }
+
+    .dd-soa-card > .ui-field-error {
+        margin: 8px var(--dd-soa-edge) 0;
     }
 
     .dd-escalation-cell-period {
@@ -2603,33 +2687,106 @@
 
     .dd-contractors-table th:first-child { width: 26%; }
     .dd-contractors-table th:last-child { width: 11%; }
-    .dd-soa-table th:first-child { width: 8%; }
-    .dd-soa-table th:nth-child(2) { width: 20%; }
-    .dd-soa-table th:nth-child(3),
-    .dd-soa-table th:nth-child(4) { width: 17%; }
-    .dd-soa-table th:nth-child(5) { width: 22%; }
 
-    .dd-soa-table input[type="number"],
-    .dd-soa-table td[data-label="Outstanding"] .ui-input {
+    .dd-soa-table {
+        font-size: var(--ui-type-control);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .dd-soa-table :is(thead th, tbody td, tfoot th, tfoot td) {
+        padding: 8px var(--dd-soa-cell-padding);
+    }
+
+    .dd-soa-table tbody td {
+        padding-block: 6px;
+    }
+
+    .dd-soa-table tr > :first-child {
+        padding-inline-start: var(--dd-soa-edge);
+    }
+
+    .dd-soa-table tr > :last-child {
+        padding-inline-end: var(--dd-soa-edge);
+    }
+
+    .dd-soa-table thead th {
+        background: var(--ui-surface);
+        color: var(--ui-ink-strong);
+        font-size: var(--ui-type-caption);
+        font-weight: 600;
+        text-transform: none;
+        letter-spacing: normal;
+        overflow-wrap: normal;
+    }
+
+    .dd-soa-table thead th:first-child { width: 10%; }
+    .dd-soa-table thead th:nth-child(2) { width: 15%; }
+    .dd-soa-table thead th:nth-child(3),
+    .dd-soa-table thead th:nth-child(4) { width: 16%; }
+    .dd-soa-table thead th:nth-child(5),
+    .dd-soa-table thead th:nth-child(6) { width: 13%; }
+    .dd-soa-table thead th:last-child { width: 17%; }
+
+    .dd-soa-table .dd-date-input > input {
+        padding-inline: 0.375rem;
+    }
+
+    .dd-soa-table .dd-date-input-display {
+        inset-inline: 0.375rem 1.5rem;
+    }
+
+    .dd-soa-table :is(.dd-date-input > input, input[type="number"]) {
+        min-height: 44px;
+        height: 44px;
+        background: var(--ui-surface);
+        border-color: var(--ui-divider);
+        border-radius: var(--ui-radius-md);
+        font-size: inherit;
+    }
+
+    .dd-soa-table input[type="number"] {
         padding-inline: 0.375rem;
         font-variant-numeric: tabular-nums;
         text-align: right;
+        appearance: textfield;
     }
 
-    .dd-soa-table thead th:nth-child(n+3):nth-child(-n+5),
-    .dd-soa-totals td { text-align: right; }
+    .dd-soa-table input[type="number"]::-webkit-inner-spin-button {
+        appearance: none;
+    }
+
+    .dd-soa-table thead th:last-child,
+    .dd-soa-table tbody td:nth-child(n+5),
+    .dd-soa-totals td {
+        text-align: right;
+    }
+
+    .dd-soa-totals {
+        border-top: 1px solid var(--ui-divider);
+        color: var(--ui-ink-strong);
+        font-weight: 600;
+    }
+
+    .dd-soa-totals th {
+        font-weight: inherit;
+        text-align: left;
+    }
+
+    .dd-soa-table:not(.dd-completed-readonly-table) .dd-soa-totals td:not(:last-child) {
+        padding-inline-end: calc(var(--dd-soa-cell-padding) + 0.375rem + 1px);
+    }
 
     /* Wrap fields within their own record when the panel gets narrow. */
     @container project-form (max-width: 42rem) {
-        .dd-bidding-table,
-        .dd-bidding-table tbody,
-        .dd-bidding-table tfoot {
+        .dd-contractors-table,
+        .dd-contractors-table tbody,
+        .dd-contractors-table tfoot {
             display: block;
         }
 
-        .dd-bidding-table thead { @apply sr-only; }
+        .dd-contractors-table thead { @apply sr-only; }
 
-        .dd-bidding-table tr {
+        .dd-contractors-table tr {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
             gap: 10px 14px;
@@ -2637,14 +2794,14 @@
             border-bottom: 1px solid var(--ui-divider);
         }
 
-        .dd-bidding-table tbody td,
-        .dd-bidding-table tfoot td {
+        .dd-contractors-table tbody td,
+        .dd-contractors-table tfoot td {
             min-width: 0;
             padding: 0;
             border: 0;
         }
 
-        .dd-bidding-table td[data-label]::before {
+        .dd-contractors-table td[data-label]::before {
             content: attr(data-label);
             display: block;
             margin-bottom: 4px;
@@ -2653,8 +2810,8 @@
             font-weight: 600;
         }
 
-        .dd-bidding-table tbody td:first-child { grid-column: 1 / -1; }
-        .dd-bidding-table tfoot td[colspan] { display: none; }
+        .dd-contractors-table tbody td:first-child { grid-column: 1 / -1; }
+        .dd-contractors-table tfoot td[colspan] { display: none; }
     }
 
     .dd-bidding-table .dd-bid-upload.dd-replaceable-upload :is(.dd-dropzone, .dd-attached-file) {
@@ -2718,6 +2875,102 @@
 
     .dd-bidding-table .dd-bid-upload .dd-dropzone-remove {
         grid-area: remove;
+    }
+
+    .dd-soa-table .dd-bid-upload.dd-replaceable-upload :is(.dd-dropzone, .dd-attached-file) {
+        min-height: 44px;
+        height: 44px;
+        margin: 0;
+        padding: 0 2px;
+    }
+
+    .dd-soa-table .dd-bid-upload.dd-replaceable-upload .dd-dropzone {
+        display: flex;
+        flex-direction: row;
+        justify-content: center;
+        gap: 4px;
+    }
+
+    .dd-soa-table .dd-bid-upload .dd-dropzone .dd-dropzone-title {
+        @apply not-sr-only;
+    }
+
+    .dd-soa-table .dd-bid-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-title {
+        display: block;
+        color: inherit;
+        font-size: var(--ui-type-caption);
+        font-weight: 400;
+        white-space: nowrap;
+    }
+
+    .dd-soa-table .dd-bid-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-icon {
+        display: inline-grid;
+        place-items: center;
+        flex: 0 0 14px;
+        width: 14px;
+        height: 14px;
+    }
+
+    .dd-soa-table .dd-bid-upload .dd-dropzone-icon > span {
+        display: grid;
+        place-items: center;
+    }
+
+    .dd-soa-table .dd-bid-upload .dd-dropzone-icon svg {
+        display: block;
+        width: 14px;
+        height: 14px;
+    }
+
+    .dd-soa-table .dd-bid-upload.dd-replaceable-upload .dd-attached-file {
+        grid-template: "file" 1fr / minmax(0, 1fr);
+    }
+
+    .dd-soa-table .dd-bid-upload.dd-replaceable-upload .dd-attached-file-inline-actions {
+        grid-template: "file replace remove" 1fr / minmax(0, 1fr) min(30%, 24px) min(30%, 24px);
+        gap: 1px;
+    }
+
+    .dd-soa-table .dd-bid-upload .dd-dropzone-file-trigger {
+        grid-area: file;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        width: 100%;
+        min-height: 28px;
+        overflow: hidden;
+        text-align: center;
+    }
+
+    .dd-soa-table .dd-bid-upload .dd-attached-file .dd-dropzone-title {
+        display: none;
+    }
+
+    @container (min-width: 6rem) {
+        .dd-soa-table .dd-bid-upload .dd-attached-file .dd-dropzone-title {
+            display: block;
+        }
+    }
+
+    .dd-soa-table .dd-attached-file .dd-dropzone-file-trigger::after {
+        content: none;
+    }
+
+    .dd-soa-table .dd-bid-upload .dd-attached-file-inline-actions .dd-inline-action-link {
+        grid-area: replace;
+    }
+
+    .dd-soa-table .dd-bid-upload .dd-attached-file-inline-actions .dd-dropzone-remove {
+        grid-area: remove;
+    }
+
+    .dd-soa-table .dd-bid-upload .dd-attached-file-inline-actions :is(.dd-inline-action-link, .dd-dropzone-remove) {
+        width: 100%;
+    }
+
+    .dd-soa-table .dd-bid-upload .dd-dropzone-file-trigger:hover .dd-dropzone-title {
+        text-decoration: underline;
     }
 
     .dd-attached-file .dd-dropzone-file-trigger::after {
@@ -2804,24 +3057,91 @@
         line-height: 1.5;
     }
 
-    .dd-permit-group {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
+    #pp-permits-disciplines > .dd-permit-group {
         min-width: 0;
+        padding: 16px 0 0;
+        border: 0;
+        border-top: 1px solid var(--ui-divider);
+        border-radius: 0;
+        background: transparent;
     }
 
     .dd-permit-subrow {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
         gap: 12px;
         align-items: start;
     }
 
-    .dd-disciplines-grid {
+    #pp-permits-disciplines .dd-permit-subrow .ui-input {
+        min-height: 44px;
+    }
+
+    #pp-permits-disciplines .dd-project-upload :is(.dd-dropzone, .dd-attached-file) {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+        min-height: 44px;
+        padding: 0 8px;
+    }
+
+    #pp-permits-disciplines .dd-project-upload .dd-dropzone {
+        flex-direction: row;
+        justify-content: center;
+    }
+
+    #pp-permits-disciplines .dd-project-upload .dd-dropzone-icon {
+        flex: 0 0 16px;
+        width: 16px;
+        height: 16px;
+    }
+
+    .dd-project-upload .dd-dropzone-icon > span {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
-        gap: 12px;
+        place-items: center;
+    }
+
+    #pp-permits-disciplines .dd-project-upload .dd-dropzone-icon svg {
+        display: block;
+        width: 16px;
+        height: 16px;
+    }
+
+    .dd-project-upload .dd-dropzone .dd-dropzone-sub {
+        @apply sr-only;
+    }
+
+    #pp-permits-disciplines .dd-project-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-title {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: var(--ui-type-body);
+        font-weight: 600;
+    }
+
+    #pp-permits-disciplines .dd-project-upload .dd-attached-file .dd-dropzone-file-trigger {
+        display: flex;
+        flex: 1 1 auto;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        min-width: 0;
+        min-height: 28px;
+    }
+
+    .dd-project-upload .dd-attached-file .dd-dropzone-file-trigger::after {
+        content: none;
+    }
+
+    .dd-project-upload .dd-attached-file :is(.dd-inline-action-link, .dd-dropzone-remove) {
+        flex: 0 0 24px;
+        min-width: 0;
+    }
+
+    .dd-construction-plans {
+        min-width: 0;
     }
 
     .dd-replaceable-upload .dd-attached-file-inline-actions {
@@ -2865,15 +3185,36 @@
     }
 
     .dd-discipline-card {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(9rem, 26%, 10rem);
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+        padding-block: 12px;
+    }
+
+    .dd-discipline-card:first-child {
+        padding-block-start: 0;
+    }
+
+    .dd-discipline-card:last-child {
+        padding-block-end: 0;
+    }
+
+    .dd-discipline-card + .dd-discipline-card {
+        border-top: 1px solid var(--ui-divider);
+    }
+
+    .dd-construction-plan-details {
         display: flex;
-        flex-direction: column;
+        align-items: center;
         gap: 8px;
         min-width: 0;
     }
 
-    .dd-discipline-dropzone {
-        flex: 1 1 auto;
-        min-height: 112px;
+    .dd-construction-plan-details > svg {
+        flex-shrink: 0;
+        color: var(--ui-ink-muted);
     }
 
     .dd-acceptance-row {
@@ -3022,16 +3363,6 @@
     @container project-form (min-width: 54rem) {
         .dd-project-timeline-grid {
             grid-template-columns: repeat(4, minmax(0, 1fr));
-        }
-
-        .dd-disciplines-grid {
-            grid-template-columns: repeat(5, minmax(0, 1fr));
-        }
-    }
-
-    @container project-form (max-width: 44rem) {
-        .dd-permit-subrow {
-            grid-template-columns: minmax(0, 1fr);
         }
     }
 
@@ -4254,30 +4585,6 @@
         vertical-align: middle;
     }
 
-    .dd-completed-page .dd-soa-table thead th,
-    .dd-completed-page .dd-soa-table tbody td,
-    .dd-completed-page .dd-soa-table tfoot td {
-        padding: 10px 14px;
-    }
-
-    .dd-completed-page .dd-soa-table th:first-child { width: 10%; text-align: left; }
-    .dd-completed-page .dd-soa-table th:nth-child(2) { width: 16%; text-align: left; }
-    .dd-completed-page .dd-soa-table th:nth-child(3) { width: 15%; text-align: right; }
-    .dd-completed-page .dd-soa-table th:nth-child(4) { width: 15%; text-align: right; }
-    .dd-completed-page .dd-soa-table th:nth-child(5) { width: 16%; text-align: right; }
-    .dd-completed-page .dd-soa-table th:nth-child(6) { width: 28%; text-align: left; }
-
-    .dd-completed-page .dd-soa-table tbody td:first-child,
-    .dd-completed-page .dd-soa-table tbody td:nth-child(2),
-    .dd-completed-page .dd-soa-table tbody td:nth-child(6) {
-        text-align: left;
-    }
-
-    .dd-completed-page .dd-soa-table tbody td:nth-child(n+3):nth-child(-n+5),
-    .dd-completed-page .dd-soa-table .dd-soa-totals td {
-        text-align: right;
-    }
-
     .dd-completed-inline-file {
         display: flex;
         flex-direction: column;
@@ -4366,6 +4673,25 @@
         background: #e8f1ff;
         border-color: #93c5fd;
         color: #003da5;
+    }
+
+    .dd-soa-table .dd-soa-file-view {
+        justify-content: center;
+        width: 100%;
+        height: auto;
+        min-height: 44px;
+        padding: 4px;
+        gap: 4px;
+        border-color: var(--ui-divider);
+        border-radius: var(--ui-radius-md);
+        font-weight: 400;
+        white-space: normal;
+        overflow-wrap: normal;
+    }
+
+    .dd-soa-file-view svg {
+        flex-shrink: 0;
+        color: var(--ui-status-done);
     }
 
     .dd-doc-action-btn:focus-visible {

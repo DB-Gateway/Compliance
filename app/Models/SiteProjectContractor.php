@@ -18,6 +18,7 @@ class SiteProjectContractor extends Model
         'bid_comparison_file_id',
         'awarded',
         'award_reason',
+        'total_contract_cost',
         'proposal_file_id',
         'inspection_report_file_id',
     ];
@@ -28,6 +29,7 @@ class SiteProjectContractor extends Model
             'sort_order' => 'integer',
             'awarded' => 'boolean',
             'bid_comparison' => 'decimal:2',
+            'total_contract_cost' => 'decimal:2',
         ];
     }
 
