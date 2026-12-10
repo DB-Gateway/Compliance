@@ -138,7 +138,7 @@ Each saved contractor has a persistent ID. Renaming a bidder or removing another
 
 #### Billing
 
-DND records each contractor Statement of Account (SOA) with its date, newly billed amount, amount paid and payment voucher when available. Progress billing can occur during construction. For a cumulative statement enter only the increment. Track paid and outstanding amounts per SOA and across the project. An SOA can receive instalments. Record payment evidence. One voucher can cover several SOAs of the same contractor on the same project, allocating the payment across them and counting the payment once. After certificate acceptance, the final statement may have zero newly billed. Outstanding amounts remain on their original SOAs.
+DND records each contractor Statement of Account (SOA) with its date, newly billed amount and amount paid. A check voucher or proof of payment is required to save an SOA with a positive amount paid. An unpaid SOA can be saved while payment is pending. Progress billing can occur during construction. For a cumulative statement enter only the increment. Track paid and outstanding amounts per SOA and across the project. An SOA can receive instalments. One voucher can cover several SOAs of the same contractor on the same project, allocating the payment across them and counting the payment once. After certificate acceptance, the final statement may have zero newly billed. Outstanding amounts remain on their original SOAs.
 
 ## Review (site overview)
 

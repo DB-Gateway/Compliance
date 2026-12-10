@@ -250,6 +250,20 @@ test('Remove keeps the first SOA and removes the last added row', () => {
     assert.equal(entry.projectPlan.soas[0].amount, '120');
 });
 
+test('the SOA voucher checklist requires a file when a payment is recorded', () => {
+    const entry = newEntry();
+    const row = entry.projectPlan.soas[0];
+    const voucherComplete = () => entry.getStepChecklist('project-plan-billing')
+        .find(item => item.label === 'SOA Payment Vouchers').completed;
+
+    row.amount = '100';
+    assert.equal(voucherComplete(), true);
+    row.paid = '50';
+    assert.equal(voucherComplete(), false);
+    row.voucher = 'payment.pdf';
+    assert.equal(voucherComplete(), true);
+});
+
 test('SOA rows total the paid and outstanding amounts including partial payments', () => {
     const entry = newEntry();
     entry.projectPlan.soas[0].amount = '500000';

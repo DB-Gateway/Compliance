@@ -37,6 +37,8 @@ class LtoInventoryWorkflowTest extends TestCase
         $save = route('inventory.tasks.save', $accreditation);
         $export = route('inventory.tasks.export', $accreditation);
         $upload = route('inventory.tasks.upload', $accreditation);
+        $inventoryFile = route('inventory.tasks.file', $accreditation);
+        $inventoryPreview = route('inventory.tasks.file', ['accreditation' => $accreditation, 'preview' => 1]);
 
         $this->actingAs($sales)->get($salesPage)->assertOk()->assertSee('Waiting for document')
             ->assertSeeInOrder(['data-lifecycle-step="unsold-units"', 'pl-lifecycle-node is-not-started', 'Not Started', 'data-inventory-document', 'dd-repo-check is-pending', 'Signed Unsold-Unit Document', 'Pending'], false);
@@ -49,6 +51,7 @@ class LtoInventoryWorkflowTest extends TestCase
 
         $this->actingAs($inventory)->get(route('inventory.tasks.index'))
             ->assertOk()->assertSee('data-row-href="'.$taskPage.'"', false);
+        $this->get($inventoryPreview)->assertNotFound();
         $this->get(route('dashboard'))->assertOk()->assertSee('Test Dealership')
             ->assertSee('data-row-href="'.$taskPage.'"', false);
         $this->get($taskPage)->assertOk()
@@ -115,14 +118,31 @@ class LtoInventoryWorkflowTest extends TestCase
             'version' => 2, 'signed_confirmation' => '1',
             'signed_pdf' => UploadedFile::fake()->createWithContent('signed.pdf', $pdf),
         ])->assertRedirect($taskPage)->assertSessionHasNoErrors();
-        $this->get($taskPage)->assertOk()->assertSee('Download signed PDF')->assertDontSee('Save Changes')
-            ->assertDontSee('Import Data')->assertDontSee('Upload Signed Form');
+        $this->get($taskPage)->assertOk()
+            ->assertSeeInOrder(['Document Summary', 'Total Unsold Units', '<dd>2</dd>', 'Submitter', 'Inventory Tester', 'Designation', 'Inventory Officer'], false)
+            ->assertSee('signed.pdf')
+            ->assertSee('View signed PDF')->assertSee('Download signed PDF')
+            ->assertSee('id="viewCurrentFileDialog"', false)
+            ->assertSee('href="'.$inventoryFile.'"', false)
+            ->assertDontSee('id="inventory-worksheet"', false)
+            ->assertDontSee('Save Changes')->assertDontSee('Import Data')->assertDontSee('Export PDF')->assertDontSee('Upload Signed Form');
+        $this->get($inventoryPreview)->assertOk()
+            ->assertHeader('Content-Disposition', 'inline; filename=signed.pdf')
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->get($inventoryFile)->assertOk()->assertDownload('signed.pdf');
         $this->post($save, ['version' => 2])->assertConflict();
         $this->assertSame($inventory->id, $accreditation->inventoryTask()->sole()->completed_by);
         $this->assertSame(1, $sales->notifications()->count());
         $this->actingAs($sales)->get($salesPage)->assertOk()->assertDontSee('Waiting for document')->assertSee($salesFile)
             ->assertSeeInOrder(['data-lifecycle-step="unsold-units"', 'pl-lifecycle-node is-completed', 'Completed', 'data-inventory-document', 'dd-repo-check', 'Signed Unsold-Unit Document', 'Completed'], false);
         $this->get($salesFile)->assertOk()->assertDownload('signed.pdf');
+        $this->get($inventoryPreview)->assertForbidden();
+
+        Storage::disk('local')->delete($accreditation->inventoryTask()->sole()->signed_path);
+        $this->actingAs($inventory)->get($taskPage)->assertOk()
+            ->assertSee('Document Summary')->assertSee('Signed PDF unavailable')
+            ->assertDontSee('View signed PDF')->assertDontSee('Download signed PDF');
+        $this->get($inventoryFile)->assertNotFound();
     }
 
     private function workbook(): UploadedFile

@@ -738,10 +738,15 @@ class DealerDevelopmentController extends Controller
             }
         }
 
-        $state['soas'] = array_map(
-            static fn (array $row) => Arr::only($row, ['date', 'amount', 'paid', 'voucher', 'source_index']),
-            $incoming['soas'] ?? $base['soas'] ?? [],
-        );
+        $state['soas'] = [];
+        foreach ($incoming['soas'] ?? $base['soas'] ?? [] as $index => $row) {
+            $sourceIndex = array_key_exists('source_index', $row) ? $row['source_index'] : $index;
+            $savedVoucher = $sourceIndex !== null ? ($base['soas'][$sourceIndex]['voucher'] ?? '') : '';
+            $row['voucher'] = $this->projectEvidenceName(
+                $row, 'voucher', $savedVoucher, $uploadedFiles["pp_soa_voucher_{$index}"] ?? null,
+            );
+            $state['soas'][] = Arr::only($row, ['date', 'amount', 'paid', 'voucher', 'source_index']);
+        }
         $rawContractors = array_key_exists('contractors', $incoming) && is_array($incoming['contractors'])
             ? $incoming['contractors']
             : (is_array($base['contractors'] ?? null) ? $base['contractors'] : $defaults['contractors']);
@@ -866,7 +871,13 @@ class DealerDevelopmentController extends Controller
             && $hasArchitectural
             && $hasAward
             && $hasBuildingPermit
-            && self::hasCompletedGatewayAcceptance($projectPlan);
+            && self::hasCompletedGatewayAcceptance($projectPlan)
+            && ! array_any($projectPlan['soas'] ?? [], self::soaNeedsVoucher(...));
+    }
+
+    private static function soaNeedsVoucher(array $row): bool
+    {
+        return (float) ($row['paid'] ?? 0) > 0 && blank($row['voucher'] ?? null);
     }
 
     private function completedLifecycleSections(bool $identity, bool $applicationDocs, bool $corporateDocs, bool $lease, bool $project): array
@@ -1440,6 +1451,12 @@ class DealerDevelopmentController extends Controller
         }
 
         $sectionValidator->after(function ($v) use ($documentsState, $previousDocuments, $certificateUpload, $previousCertificateName, $requireProjectPlan, $projectPlanState, $uploadedFiles): void {
+            foreach ($projectPlanState['soas'] as $index => $row) {
+                if (self::soaNeedsVoucher($row)) {
+                    $v->errors()->add("project_plan.soas.{$index}.voucher", 'Upload a check voucher or proof of payment for SOA '.($index + 1).'.');
+                }
+            }
+
             $awardFile = $documentsState['notice_of_award']['award_file'];
             $attachingAward = isset($uploadedFiles['noa_award_file_input'])
                 || (filled($awardFile) && $awardFile !== $previousDocuments['notice_of_award']['award_file']);

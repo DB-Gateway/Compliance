@@ -96,6 +96,7 @@ class InventoryWorkspaceController extends Controller
         return view('inventory.tasks.show', [
             'accreditation' => $accreditation->load('site.company'),
             'task' => $task,
+            'hasSignedFile' => $task->hasSignedFile(),
             'headers' => UnsoldUnitWorkbook::HEADERS,
             'maxUnits' => UnsoldUnitWorkbook::MAX_UNITS,
         ]);

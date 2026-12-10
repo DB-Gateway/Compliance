@@ -13,6 +13,9 @@
             </div>
         @endunless
     </div>
+    @unless ($readOnlyDnd)
+        <p class="ui-field-hint px-3 pb-2">Upload a check voucher or proof of payment when you record an amount paid.</p>
+    @endunless
     <div class="dd-escalation-table-wrap">
         <table class="dd-escalation-table dd-bidding-table dd-soa-table" aria-labelledby="pp-soas-heading">
             <thead>
@@ -49,6 +52,7 @@
                             <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'" indexed replaceable inline-icon-actions class="dd-bid-upload"
                                 id="pp_soa_voucher_" title="Check Voucher / Payment" model="row.voucher"
                                 accept=".pdf,.png,.jpg,.jpeg" formats="PDF, PNG or JPEG"
+                                file-error="soaNeedsVoucher(row) ? 'Upload proof of payment.' : ''"
                                 :compact="true" :full="false" :readonly="$readOnlyDnd" />
                         </td>
                     </tr>

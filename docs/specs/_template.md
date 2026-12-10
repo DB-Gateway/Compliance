@@ -1,25 +1,99 @@
 # SPEC-XXX: <Feature Title>
 
-## Status
-Draft | In Review | Approved | Implemented
+## 1. Status
+Draft | In Review | Approved | Implemented | Verified
 
-## Summary
-Short description of the compliance business rule or module increment.
+## 2. Summary
+- Business problem and purpose.
+- Expected outcome.
+- Relevant business requirement or source reference.
 
-## Roles & Authorization
+## 3. Scope
+### In Scope
+- Functionality included in this implementation.
+
+### Out of Scope
+- Functionality and existing behavior that must remain unchanged.
+
+## 4. Business Rules
+- BR-001: Define the required business behavior.
+- BR-002: Define conditions, restrictions, and exceptions.
+- BR-003: Define validation and failure handling.
+
+Do not introduce unapproved business rules or policies.
+
+## 5. Roles & Authorization
 - Who can create, view, update, approve, or delete records.
-- Area, branch, and brand visibility boundaries.
+- Area, branch, company, and brand visibility boundaries.
+- Record ownership and access restrictions.
+- Unauthorized actions and expected responses.
 
-## Workflow & State Transitions
-- Allowed states, transitions, concurrency/locking rules, and audit trail requirements.
+## 6. Workflow & State Transitions
+- Initial and terminal states.
+- Allowed and prohibited transitions.
+- Transition triggers and prerequisites.
+- Concurrency and transaction requirements.
+- Audit trail requirements.
+- Exception and failure handling.
 
-## Data Model & Migrations
-- New tables/columns, foreign keys, indexes, and rollback safety.
+## 7. Data Model & Migrations
+- New or modified tables and columns.
+- Relationships, foreign keys, indexes, and constraints.
+- Existing data compatibility and backfill requirements.
+- Migration and rollback safety.
 
-## UI & Design System
-- Blade views and `<x-ui.*>` / `<x-icons.*>` components used.
-- If an approved prototype exists, link its visual reference and record which mocked interactions or data states need production integration.
+## 8. Dependencies & Impact
+- Affected modules, routes, services, and components.
+- Downstream consumers of modified data or behavior.
+- Existing functionality that must remain compatible.
+- External dependencies, if applicable.
 
-## Verification Checklist
-- Automated PHPUnit feature/unit tests.
-- Manual browser verification checklist.
+## 9. UI & Design System
+- Blade views and existing `<x-ui.*>` / `<x-icons.*>` components.
+- User interactions and validation feedback.
+- Loading, empty, error, and success states.
+- Responsive behavior and accessibility requirements.
+- Approved prototype reference, if available.
+- Mocked interactions or data states requiring production integration.
+
+Follow the existing design system and reusable components.
+
+## 10. Acceptance Criteria
+- AC-001: Given [condition], when [action], then [expected outcome].
+- AC-002: Given [condition], when [action], then [expected outcome].
+- AC-003: Given [invalid condition], when [action], then [expected rejection].
+
+Reference the applicable business rules.
+
+## 11. Verification Checklist
+
+### Tier 1 — Automated Tests
+- [ ] Acceptance criteria mapped to PHPUnit tests.
+- [ ] Business rules and validation tested.
+- [ ] Authorization and negative scenarios tested.
+- [ ] Existing regression tests executed.
+
+### Tier 2 — Database Verification
+- [ ] Migrations verified against an isolated MariaDB database.
+- [ ] Constraints and relationships verified.
+- [ ] Transaction and concurrency behavior verified, where applicable.
+- [ ] Existing data compatibility verified.
+
+### Tier 3 — Browser Verification
+- [ ] End-to-end user workflow verified.
+- [ ] Role-specific interactions verified.
+- [ ] Desktop responsiveness verified.
+- [ ] UI states and validation feedback verified.
+
+## 12. Open Questions & Decisions
+- Unresolved business requirements.
+- Assumptions requiring approval.
+- Approved decisions and their rationale.
+- Implementation blockers.
+
+## 13. Completion Evidence
+- Implementation summary:
+- Tests executed and results:
+- Browser verification results:
+- Known limitations:
+- Remaining issues:

@@ -160,24 +160,22 @@
                                                     <span>{{ $row['status_label'] }}</span>
                                                 </span>
                                             </div>
-                                            <div class="dd-doc-meta-line">
-                                                @if (! empty($row['date_label']))
-                                                    <span class="dd-doc-meta-item dd-completed-tabular">
-                                                        <x-icons.calendar width="13" height="13" aria-hidden="true" />
-                                                        <span>{{ $row['date_label'] }}</span>
-                                                    </span>
-                                                @endif
-                                                @if (! empty($row['signatory']))
-                                                    <span class="dd-doc-meta-item">
-                                                        <x-icons.user-round width="13" height="13" aria-hidden="true" />
-                                                        <span>{{ $row['signatory'] }}</span>
-                                                    </span>
-                                                @endif
-                                                <span class="dd-doc-filename" title="{{ $row['display_file'] }}">
-                                                    <x-icons.paperclip width="13" height="13" aria-hidden="true" />
-                                                    <span>{{ $row['display_file'] }}</span>
-                                                </span>
-                                            </div>
+                                            @if (! empty($row['date_label']) || ! empty($row['signatory']))
+                                                <div class="dd-doc-meta-line">
+                                                    @if (! empty($row['date_label']))
+                                                        <span class="dd-doc-meta-item dd-completed-tabular">
+                                                            <x-icons.calendar width="13" height="13" aria-hidden="true" />
+                                                            <span>{{ $row['date_label'] }}</span>
+                                                        </span>
+                                                    @endif
+                                                    @if (! empty($row['signatory']))
+                                                        <span class="dd-doc-meta-item">
+                                                            <x-icons.user-round width="13" height="13" aria-hidden="true" />
+                                                            <span>{{ $row['signatory'] }}</span>
+                                                        </span>
+                                                    @endif
+                                                </div>
+                                            @endif
                                         </div>
                                     </div>
 
@@ -580,12 +578,6 @@
                                                         <div class="dd-doc-title-line">
                                                             <span class="dd-doc-title">{{ $permit['title'] }}</span>
                                                         </div>
-                                                        <div class="dd-doc-meta-line">
-                                                            <span class="dd-doc-filename" title="{{ $permit['display_file'] }}">
-                                                                <x-icons.paperclip width="13" height="13" aria-hidden="true" />
-                                                                <span>{{ $permit['display_file'] }}</span>
-                                                            </span>
-                                                        </div>
                                                     </div>
                                                 </div>
                                             </td>
@@ -670,12 +662,14 @@
                                             <td data-label="Outstanding" class="dd-completed-tabular">{{ $soa['outstanding_label'] }}</td>
                                             <td data-label="Check Voucher / Payment">
                                                 @if ($soa['can_access_voucher'])
-                                                    <span class="dd-doc-filename underline underline-offset-2" title="{{ $soa['voucher']['name'] }}">
-                                                        <x-icons.paperclip width="13" height="13" aria-hidden="true" />
-                                                        <span>{{ $soa['voucher']['name'] }}</span>
-                                                    </span>
+                                                    <button type="button" class="dd-doc-action-btn dd-doc-action-view"
+                                                        aria-label="View voucher for {{ $soa['label'] }}"
+                                                        @click.stop='openFileGroup(@json($soa["voucher"]["label"]), @json([$soa["voucher"]]))'>
+                                                        <x-icons.eye width="14" height="14" aria-hidden="true" />
+                                                        <span>View</span>
+                                                    </button>
                                                 @else
-                                                    <span class="dd-completed-action-muted">{{ $soa['voucher']['name'] ?? $missingValue }}</span>
+                                                    <span class="dd-completed-action-muted">{{ $soa['voucher'] ? $unavailableLabel : $missingValue }}</span>
                                                 @endif
                                             </td>
                                         </tr>
@@ -740,14 +734,14 @@
                                                     <td data-label="{{ $colLabel }}">
                                                         @if ($cFile && ! empty($cFile['available']))
                                                             <button type="button"
-                                                                class="dd-doc-filename text-left underline underline-offset-2 hover:text-[var(--ui-cobalt-700)]"
-                                                                title="{{ $cFile['name'] }}"
+                                                                class="dd-doc-action-btn dd-doc-action-view"
+                                                                aria-label="View {{ $colLabel }} for {{ $contractor['name'] }}"
                                                                 @click.stop='openFileGroup(@json($cFile["label"]), @json([$cFile]))'>
-                                                                <x-icons.paperclip width="13" height="13" aria-hidden="true" />
-                                                                <span>{{ $cFile['name'] }}</span>
+                                                                <x-icons.eye width="14" height="14" aria-hidden="true" />
+                                                                <span>View</span>
                                                             </button>
                                                         @else
-                                                            <span class="dd-completed-action-muted">{{ $cFile['name'] ?? $missingValue }}</span>
+                                                            <span class="dd-completed-action-muted">{{ $cFile ? $unavailableLabel : $missingValue }}</span>
                                                         @endif
                                                     </td>
                                                 @endforeach
@@ -801,12 +795,6 @@
                                             <div class="dd-doc-title-line">
                                                 <span class="dd-doc-title">Bid Comparison Sheet</span>
                                             </div>
-                                            <div class="dd-doc-meta-line">
-                                                <span class="dd-doc-filename" title="{{ $bcFile['name'] }}">
-                                                    <x-icons.paperclip width="13" height="13" aria-hidden="true" />
-                                                    <span>{{ $bcFile['name'] }}</span>
-                                                </span>
-                                            </div>
                                         </div>
                                     </div>
                                     <div class="dd-doc-row-actions">
@@ -851,12 +839,6 @@
                                                         <x-icons.circle-check width="12" height="12" aria-hidden="true" />
                                                     @endif
                                                     <span>{{ $planRow['status_label'] }}</span>
-                                                </span>
-                                            </div>
-                                            <div class="dd-doc-meta-line">
-                                                <span class="dd-doc-filename" title="{{ $planRow['display_file'] }}">
-                                                    <x-icons.paperclip width="13" height="13" aria-hidden="true" />
-                                                    <span>{{ $planRow['display_file'] }}</span>
                                                 </span>
                                             </div>
                                         </div>
@@ -928,12 +910,6 @@
                                     <div class="dd-doc-info">
                                         <div class="dd-doc-title-line">
                                             <span class="dd-doc-title">{{ $cocRow['title'] }}</span>
-                                        </div>
-                                        <div class="dd-doc-meta-line">
-                                            <span class="dd-doc-filename" title="{{ $cocRow['display_file'] }}">
-                                                <x-icons.paperclip width="13" height="13" aria-hidden="true" />
-                                                <span>{{ $cocRow['display_file'] }}</span>
-                                            </span>
                                         </div>
                                     </div>
                                 </div>

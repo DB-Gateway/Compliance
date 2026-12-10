@@ -903,6 +903,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
             } else if (!pp.certificate_of_completion_file) {
                 remaining.push('Upload the Certificate of Completion.');
             }
+            if (pp.soas.some(row => this.soaNeedsVoucher(row))) {
+                remaining.push('Upload a check voucher or proof of payment for each SOA with an amount paid.');
+            }
             return remaining;
         },
 
@@ -1261,6 +1264,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
                             ? '#pp_certificate_of_completion_input'
                             : 'input[name="project_plan[gateway_acceptance_status]"]',
                         preferPartBox: true,
+                    },
+                    {
+                        label: 'SOA Payment Vouchers',
+                        completed: !pp.soas.some(row => this.soaNeedsVoucher(row)),
+                        highlightSelector: 'section[aria-labelledby="pp-soas-heading"]',
                     },
                 ];
             }
@@ -2010,6 +2018,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         soaOutstanding(row) {
             return (soaCents(row.amount) - soaCents(row.paid)) / 100;
+        },
+
+        soaNeedsVoucher(row) {
+            return Number(row.paid) > 0 && !String(row.voucher || '').trim();
         },
 
         formatPhpCurrency,

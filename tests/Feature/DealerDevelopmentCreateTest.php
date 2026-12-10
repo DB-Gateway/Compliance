@@ -211,8 +211,14 @@ class DealerDevelopmentCreateTest extends TestCase
             ['date' => '2026-01-01', 'amount' => '500000.00', 'paid' => '500000.00'],
             ['date' => '2026-03-01', 'amount' => '600000.00', 'paid' => ''],
         ];
+        $identity = $this->identityPayload($this->createCompany());
+        $this->postJson(route('dnd.dealer-development.store'), $identity + [
+            'submit_action' => 'progress', 'section' => 'project-plan-billing',
+            'project_plan' => ['soas' => [$rows[0] + ['voucher' => 'filename-only.pdf']]],
+        ])->assertJsonValidationErrors('project_plan.soas.0.voucher');
+
         $response = $this->post(route('dnd.dealer-development.store'), [
-            'payload' => json_encode($this->identityPayload($this->createCompany()) + [
+            'payload' => json_encode($identity + [
                 'submit_action' => 'draft', 'project_plan' => ['soas' => $rows],
             ]),
             'files' => [
@@ -241,6 +247,14 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->assertSame('500000.00', $state[0]['paid']);
         $this->assertSame('january.pdf', $state[0]['voucher']);
         $this->assertSame('march.pdf', $state[1]['voucher']);
+        $this->postJson($response->json('update_url'), [
+            'submit_action' => 'progress', 'section' => 'project-plan-billing',
+            'project_plan' => ['soas' => $state],
+        ])->assertOk();
+        $this->postJson($response->json('update_url'), [
+            'submit_action' => 'progress', 'section' => 'project-plan-billing',
+            'project_plan' => ['soas' => [array_replace($state[0], ['voucher' => '']), $state[1]]],
+        ])->assertJsonValidationErrors('project_plan.soas.0.voucher');
         $this->assertArrayNotHasKey('statement', $state[1]);
         $rows[0]['paid'] = '500000.01';
         $this->postJson($response->json('update_url'), ['submit_action' => 'draft', 'project_plan' => ['soas' => $rows]])

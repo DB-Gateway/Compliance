@@ -29,13 +29,17 @@ class LtoInventoryTask extends Model
 
     public function signedResponse(bool $preview): StreamedResponse
     {
-        $disk = Storage::disk('local');
-        abort_unless($this->completed_at && $this->signed_path && $disk->fileExists($this->signed_path), 404);
+        abort_unless($this->hasSignedFile(), 404);
 
-        return $disk->response($this->signed_path, $this->signed_name, [
+        return Storage::disk('local')->response($this->signed_path, $this->signed_name, [
             'Content-Type' => 'application/pdf',
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
         ], $preview ? 'inline' : 'attachment');
+    }
+
+    public function hasSignedFile(): bool
+    {
+        return $this->completed_at && $this->signed_path && Storage::disk('local')->fileExists($this->signed_path);
     }
 }

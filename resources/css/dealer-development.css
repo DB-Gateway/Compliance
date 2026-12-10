@@ -4321,24 +4321,6 @@
         white-space: nowrap;
     }
 
-    .dd-doc-filename {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        min-width: 0;
-        max-width: 100%;
-        color: #475569;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 12px;
-        line-height: 17px;
-    }
-
-    .dd-doc-filename span {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
     .dd-doc-row-actions,
     .dd-file-card-actions {
         display: inline-flex;

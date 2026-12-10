@@ -69,6 +69,10 @@
     width: var(--inventory-serial-width);
 }
 
+.inventory-worksheet-chassis {
+    width: 25.75%;
+}
+
 .inventory-worksheet-columns th {
     height: 38px;
     padding-inline: 8px;
@@ -150,16 +154,12 @@
     overflow-wrap: anywhere;
 }
 
-.inventory-worksheet-value {
-    display: block;
-    min-width: 0;
-    padding: 1px 8px 2px;
-    line-height: 16px;
-    overflow-wrap: anywhere;
-}
-
 .inventory-worksheet-units .inventory-worksheet-input {
     padding-inline: 8px;
+}
+
+.inventory-worksheet-units td:nth-child(3) :is(.inventory-worksheet-input, .inventory-worksheet-error) {
+    padding-inline: 11px;
 }
 
 .inventory-worksheet-make-cell .inventory-worksheet-input {

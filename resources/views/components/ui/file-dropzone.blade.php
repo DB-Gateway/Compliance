@@ -40,7 +40,7 @@
                @if ($fileError) :style="({{ $fileError }}) ? { borderColor: 'var(--ui-crimson-500)' } : {}" @endif>
             <input @if ($indexed) :id="{{ $inputId }}" @else id="{{ $id }}" @endif @if ($name) name="{{ $name }}" @endif type="file" @if ($lockedWhen) x-bind:disabled="{{ $lockedWhen }}" @endif @if ($multiple) multiple @endif @required($required) class="dd-dropzone-input" accept="{{ $accept }}"
                    @if ($indexed)
-                       :aria-labelledby="{{ $inputId }} + '-title'" :aria-describedby="{{ $inputId }} + '-hint'"
+                       :aria-labelledby="{{ $inputId }} + '-title'" :aria-describedby="{{ $inputId }} + '-hint'{{ $fileError ? " + ' ' + ({$inputId}) + '-error'" : '' }}"
                    @else
                    aria-labelledby="{{ $id }}-title" aria-describedby="{{ $id }}-hint{{ $fileError ? ' '.$id.'-error' : '' }}"
                    @endif
@@ -128,6 +128,6 @@
         </template>
     @endif
     @if ($fileError)
-        <p id="{{ $id }}-error" class="ui-field-error" role="alert" x-show="{{ $fileError }}" x-text="{{ $fileError }}" x-cloak></p>
+        <p @if ($indexed) :id="{{ $inputId }} + '-error'" @else id="{{ $id }}-error" @endif class="ui-field-error" role="alert" x-show="{{ $fileError }}" x-text="{{ $fileError }}" x-cloak></p>
     @endif
 </div>
