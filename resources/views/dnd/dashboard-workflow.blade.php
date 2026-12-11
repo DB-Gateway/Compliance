@@ -42,9 +42,11 @@
 @endphp
 
 <div class="branch-dashboard workflow-dashboard">
-    <x-ui.dashboard-cards :columns="4" :aria-label="$isBirDashboard ? 'BIR workflow summary' : 'DND workflow summary'">
-        <x-ui.dashboard-card title="All Activity" icon="inbox" tone="all" :value="$counts['all']" :href="$cardUrl('all')"
-            :active="! $isBirDashboard && $filter === 'all'" />
+    <x-ui.dashboard-cards :columns="$isBirDashboard ? 3 : 4" :aria-label="$isBirDashboard ? 'BIR workflow summary' : 'DND workflow summary'">
+        @unless ($isBirDashboard)
+            <x-ui.dashboard-card title="All Activity" icon="inbox" tone="all" :value="$counts['all']" :href="$cardUrl('all')"
+                :active="$filter === 'all'" />
+        @endunless
         <x-ui.dashboard-card title="Dealer Development" icon="building-2" tone="review"
             :href="$isBirDashboard ? $cardUrl('applications') : $dealerDevelopmentUrl()"
             :active="$isBirDashboard && $filter === 'applications'"
@@ -152,6 +154,9 @@
         @endforeach
         @if ($rows->isEmpty())
             <x-slot:empty>No activity matches these filters. <a class="ui-table-ref" href="{{ $resetUrl }}">Show all activity</a></x-slot:empty>
+        @endif
+        @if (! $isBirDashboard && $rows instanceof \Illuminate\Pagination\LengthAwarePaginator && $rows->hasPages())
+            <x-slot:pagination>{{ $rows->links() }}</x-slot:pagination>
         @endif
     </x-ui.table>
     @if ($isBirDashboard)

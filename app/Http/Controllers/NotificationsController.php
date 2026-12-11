@@ -37,11 +37,10 @@ class NotificationsController extends Controller
         ]);
     }
 
-    public function count(Request $request, DndFileRequestInbox $fileRequests, LeaseReminders $leases): JsonResponse
+    public function count(Request $request, DndFileRequestInbox $fileRequests): JsonResponse
     {
         $user = $request->user();
         $fileRequests->refresh($user);
-        $leases->dispatch($user);
         $timezone = config('compliance.sla.timezone', 'Asia/Manila');
 
         $recent = $user->notifications()

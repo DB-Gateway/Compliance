@@ -12,12 +12,12 @@ use App\Http\Requests\PermitsLicenses\UpdateSiteRequest;
 use App\Models\Area;
 use App\Models\BusinessPermitApplication;
 use App\Models\Company;
+use App\Models\FacilityOption;
 use App\Models\CorporateDocument;
 use App\Models\Site;
 use App\Models\SiteFile;
 use App\Models\SitePermit;
 use App\Models\SitePrerequisiteDecision;
-use App\Services\Dnd\CompletedDealerDossier;
 use App\Services\PermitsLicenses\CompanyDocumentDirectory;
 use App\Services\PermitsLicenses\CorporateDocumentRepository;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
@@ -88,7 +88,6 @@ class SitePermitWorkspaceController extends Controller
         Request $request,
         Site $site,
         GreenPrerequisiteEvaluator $evaluator,
-        CompletedDealerDossier $dossier,
     ): View {
         $site->load([
             'company',
@@ -144,16 +143,13 @@ class SitePermitWorkspaceController extends Controller
             'canManageBaseline' => $canManageBaseline,
             'companies' => Company::orderBy('legal_name')->get(['id', 'legal_name']),
             'areas' => Area::where('is_active', true)->orderBy('name')->get(['id', 'name']),
-            'classifications' => Site::CLASSIFICATIONS,
-            'facilityTypes' => Site::FACILITY_TYPES,
+            'classifications' => Site::CLASSIFICATIONS + FacilityOption::choices(FacilityOption::CLASSIFICATION),
+            'facilityTypes' => Site::FACILITY_TYPES + FacilityOption::choices(FacilityOption::TYPE),
             'projectTypes' => Site::PROJECT_TYPES,
             'regions' => Site::REGIONS,
             'permitTypes' => SitePermit::TYPES,
             'currentYear' => (int) now($timezone)->year,
             'supportingCorporateDocs' => $supportingCorporateDocs,
-            'dndDossier' => $activeTab === 'supporting-documents' && $site->dealerApplication
-                ? $dossier->forPermits($site, $site->dealerApplication)
-                : null,
             'lackingSupportingDocKeys' => $lackingSupportingDocKeys,
             'permitSteps' => $permitsLayout['steps'],
             'permitSections' => $permitsLayout['sections'],
@@ -176,6 +172,8 @@ class SitePermitWorkspaceController extends Controller
 
         DB::transaction(function () use ($request, $site, $data, $comparator, $audit): void {
             $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            FacilityOption::lockSelection(FacilityOption::CLASSIFICATION, $data['facility_classification'], array_keys(Site::CLASSIFICATIONS));
+            FacilityOption::lockSelection(FacilityOption::TYPE, $data['facility_type'], array_keys(Site::FACILITY_TYPES));
             $oldValues = $site->only([
                 'company_id', 'area_id', 'operating_name', 'facility_type',
                 'facility_classification', 'has_workshop', 'project_type',

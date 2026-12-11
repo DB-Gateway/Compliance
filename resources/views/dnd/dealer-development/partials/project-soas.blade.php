@@ -1,13 +1,14 @@
-<section class="dd-escalation-card dd-soa-card" aria-labelledby="pp-soas-heading" @input="isDirty = true; projectPlanErrors.soas = ''">
+<section class="dd-escalation-card dd-soa-card" aria-labelledby="pp-soas-heading" @input="if ($event.target.type !== 'file') { isDirty = true; projectPlanErrors.soas = '' }">
     <div class="dd-soa-header">
         <h3 id="pp-soas-heading" class="dd-soa-title">Statement of Accounts</h3>
         @unless ($readOnlyDnd)
             <div class="flex flex-wrap items-center gap-2">
-                <button type="button" class="dd-inline-action-link dd-soa-remove" x-cloak x-show="!sectionLocked && projectPlan.soas.length > 1"
+                <button type="button" class="dd-inline-action-link dd-remove-row-action" x-cloak x-show="!sectionLocked && projectPlan.soas.length > 1"
                     :aria-label="'Remove SOA ' + projectPlan.soas.length" title="Remove last SOA" @click="removeLastSoa()">
                     <x-icons.x width="14" height="14" /> Remove
                 </button>
-                <button type="button" class="dd-inline-action-link" x-bind:disabled="sectionLocked" @click="addSoa()">
+                <button type="button" class="dd-inline-action-link" x-bind:disabled="sectionLocked || !canStartSoa"
+                    :aria-describedby="canStartSoa ? null : 'pp_soa_start_hint'" @click="addSoa()">
                     <x-icons.plus width="14" height="14" /> Add SOA
                 </button>
             </div>
@@ -17,45 +18,79 @@
         <dt>Total Project Cost</dt>
         <dd x-text="contractCostCents === null ? '—' : formatSoaCurrency(contractCostCents / 100)">—</dd>
     </dl>
+    @unless ($readOnlyDnd)
+        <p id="pp_soa_start_hint" class="ui-field-hint dd-soa-start-hint" tabindex="-1" x-show="!canStartSoa" x-cloak>
+            Enter the Total Project Cost in Project Award to start an SOA.
+        </p>
+    @endunless
     <div class="dd-escalation-table-wrap">
         <table class="dd-escalation-table dd-bidding-table dd-soa-table" aria-labelledby="pp-soas-heading">
             <thead>
                 <tr>
                     @foreach (['SOA', 'Date', 'SOA File', 'CV', 'SOA Amount', 'Gateway Paid', 'Outstanding'] as $label)
-                        <th scope="col">{{ $label }}</th>
+                        <th scope="col">{{ $label }}@if (! $readOnlyDnd && in_array($label, ['Date', 'SOA File', 'CV', 'SOA Amount', 'Gateway Paid'], true))
+                                <span class="ui-field-required" aria-hidden="true">*</span>
+                                <span class="sr-only">(Required for each SOA)</span>
+                            @endif</th>
                     @endforeach
                 </tr>
             </thead>
             <tbody>
                 <template x-for="(row, index) in projectPlan.soas" :key="row.rowKey">
-                    <tr>
+                    <tr @unless ($readOnlyDnd) x-show="canStartSoa || soaHasDetails(row)" x-cloak @endunless>
                         <td>
                             <span class="whitespace-nowrap" x-text="'SOA ' + (index + 1)"></span>
                         </td>
                         <td data-label="Date">
-                            <x-ui.dnd-date-input model="row.date" short-month x-bind:id="'pp_soa_date_' + index"
-                                x-bind:aria-label="'Date for SOA ' + (index + 1)"
-                                :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked" />
+                            <div class="dd-soa-feedback" :class="{ 'has-soa-error': soaFieldFeedback[row.rowKey]?.date?.visible }">
+                                <x-ui.dnd-date-input model="row.date" short-month x-bind:id="'pp_soa_date_' + index"
+                                    x-bind:aria-label="'Date for SOA ' + (index + 1)"
+                                    x-bind:aria-describedby="soaFieldFeedback[row.rowKey]?.date?.visible ? 'pp_soa_date_error_' + index : null"
+                                    x-on:input="if ($event.target.value) hideSoaFieldFeedback(row, 'date')"
+                                    :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked || !canStartSoa" />
+                                <p class="dd-soa-feedback-text" role="status" :id="'pp_soa_date_error_' + index"
+                                    x-text="soaFieldFeedback[row.rowKey]?.date?.message || ''"></p>
+                            </div>
                         </td>
-                        <td data-label="SOA File">
-                            <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'" indexed replaceable inline-icon-actions class="dd-bid-upload"
-                                id="pp_soa_statement_" title="Upload SOA File" upload-label="Upload" preview-label="View" model="row.statement"
-                                accept=".pdf,.png,.jpg,.jpeg" formats="PDF, PNG or JPEG"
-                                :compact="true" :full="false" :readonly="$readOnlyDnd" />
-                        </td>
-                        <td data-label="CV">
-                            <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'" indexed replaceable inline-icon-actions class="dd-bid-upload"
-                                id="pp_soa_voucher_" title="Upload CV" upload-label="Upload" preview-label="View" model="row.voucher"
-                                accept=".pdf,.png,.jpg,.jpeg" formats="PDF, PNG or JPEG"
-                                file-error="soaNeedsVoucher(row) ? 'Upload proof of payment.' : ''"
-                                :compact="true" :full="false" :readonly="$readOnlyDnd" />
-                        </td>
+                        @foreach (['statement' => 'SOA File', 'voucher' => 'CV'] as $field => $label)
+                            <td data-label="{{ $label }}">
+                                <div class="dd-soa-feedback dd-soa-upload-feedback"
+                                    @unless ($readOnlyDnd) :class="{ 'has-soa-error': canStartSoa && soaUploadFeedback(row, '{{ $field }}') }" @endunless>
+                                    <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked || !canStartSoa'"
+                                        :id="'pp_soa_'.$field.'_'" :title="'Upload '.$label" :model="'row.'.$field"
+                                        indexed replaceable inline-icon-actions class="dd-bid-upload"
+                                        upload-label="Upload" preview-label="View"
+                                        accept=".pdf,.png,.jpg,.jpeg" formats="PDF, PNG or JPEG"
+                                        subtitle="Required for each SOA. PDF, PNG or JPEG."
+                                        :compact="true" :full="false" :readonly="$readOnlyDnd"
+                                        :register-on-change="false"
+                                        on-change="onSoaUpload(row, '{{ $field }}', $event)" />
+                                    @unless ($readOnlyDnd)
+                                        <p class="dd-soa-feedback-text" role="status" x-text="soaUploadFeedback(row, '{{ $field }}')"></p>
+                                    @endunless
+                                </div>
+                            </td>
+                        @endforeach
                         @foreach (['amount' => 'SOA Amount', 'paid' => 'Gateway Paid'] as $field => $label)
                             <td data-label="{{ $label }}">
-                                <input class="ui-input" :id="'pp_soa_{{ $field }}_' + index"
-                                    :aria-label="'{{ $label }} for SOA ' + (index + 1)" x-model="row.{{ $field }}"
-                                    type="number" step="0.01" min="0" max="999999999999.99" inputmode="decimal" placeholder="0.00"
-                                    @disabled($readOnlyDnd) x-bind:disabled="sectionLocked">
+                                <div class="dd-soa-feedback" :class="{ 'has-soa-error': soaFieldFeedback[row.rowKey]?.{{ $field }}?.visible }">
+                                    <input class="ui-input" :id="'pp_soa_{{ $field }}_' + index"
+                                        :aria-label="'{{ $label }} for SOA ' + (index + 1)" :value="row.{{ $field }}"
+                                        :aria-describedby="soaFieldFeedback[row.rowKey]?.{{ $field }}?.visible ? 'pp_soa_{{ $field }}_error_' + index : null"
+                                        type="number" step="0.01" inputmode="decimal" placeholder="0.00"
+                                        @if ($field === 'amount')
+                                            :min="row.paid || 0" max="999999999999.99"
+                                            @input.stop @change="onSoaMoneyInput(row, 'amount', $event)"
+                                        @else
+                                            min="0" :max="row.amount || 0"
+                                            :aria-invalid="soaPaymentExceedsAmount(row) ? 'true' : null"
+                                            @input.stop="onSoaMoneyInput(row, 'paid', $event)"
+                                            @unless ($readOnlyDnd) required @endunless
+                                        @endif
+                                        @disabled($readOnlyDnd) x-bind:disabled="sectionLocked || !canStartSoa">
+                                    <p class="dd-soa-feedback-text" role="status" :id="'pp_soa_{{ $field }}_error_' + index"
+                                        x-text="soaFieldFeedback[row.rowKey]?.{{ $field }}?.message || ''"></p>
+                                </div>
                             </td>
                         @endforeach
                         <td data-label="Outstanding" x-text="formatSoaCurrency(soaOutstanding(row))"></td>
@@ -72,6 +107,10 @@
             </tfoot>
         </table>
     </div>
+    @unless ($readOnlyDnd)
+        <p id="pp_soa_billing_error" class="ui-field-error" role="alert" tabindex="-1"
+            x-show="(canStartSoa && soaBillingError) || projectPlanErrors.soas"
+            x-text="soaBillingError || projectPlanErrors.soas" x-cloak></p>
+    @endunless
     @include('dnd.dealer-development.partials.soa-balances')
-    <p class="ui-field-error" role="alert" x-show="projectPlanErrors.soas" x-text="projectPlanErrors.soas" x-cloak></p>
 </section>

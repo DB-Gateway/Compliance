@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
+use App\Models\FacilityOption;
 use App\Models\Site;
 use App\Models\SiteFile;
 use App\Models\SiteLease;
@@ -188,6 +189,11 @@ final class DealerDevelopmentPersistence
             $projectPlanData = $data['project_plan'];
             $documentsData = $data['documents'];
             $classification = $this->mapFacilityClassification($data['facility_classification']);
+            FacilityOption::lockSelection(FacilityOption::CLASSIFICATION, $data['facility_classification'], [
+                ...array_keys(DealerDevelopmentController::facilityClassificationOptions(false)), Site::LEGACY_4S_CLASSIFICATION_LABEL,
+            ]);
+            FacilityOption::lockSelection(FacilityOption::TYPE, $data['facility_type'], array_keys(DealerDevelopmentController::facilityTypeOptions(false)));
+            FacilityOption::lockSelection(FacilityOption::HUB, $data['facility_hub'] ?? null, DealerDevelopmentController::facilityHubOptions(false));
 
             $sitePayload = [
                 'company_id' => $company?->id,
@@ -207,6 +213,10 @@ final class DealerDevelopmentPersistence
                 'region' => $leaseData['region'] !== '' ? $leaseData['region'] : null,
                 'status' => $status === 'completed' ? 'active' : 'draft',
             ];
+
+            if (array_key_exists('facility_hub', $data)) {
+                $sitePayload['facility_hub'] = $this->nullIfEmpty($data['facility_hub']);
+            }
 
             if ($site === null) {
                 $site = Site::create($sitePayload + [
@@ -538,8 +548,8 @@ final class DealerDevelopmentPersistence
             'bid_comparison_file' => $fileName($c->bid_comparison_file_id),
             'award_reason' => (string) ($c->award_reason ?? ''),
             'total_contract_cost' => (string) ($c->total_contract_cost ?? ''),
-            'proposal_file' => $fileName($c->proposal_file_id),
-            'inspection_report_file' => $fileName($c->inspection_report_file_id),
+            'proposal_file' => $uploadedFileName($c->proposal_file_id),
+            'inspection_report_file' => $uploadedFileName($c->inspection_report_file_id),
         ])->values()->all() ?? [];
 
         $disciplines = [];
@@ -574,10 +584,10 @@ final class DealerDevelopmentPersistence
             'bid_comparison_file' => $fileName($projectPlan->bid_comparison_file_id),
             'building_permit_number' => (string) ($projectPlan->building_permit_number ?? ''),
             'building_permit_date' => $projectPlan->building_permit_date?->toDateString() ?? '',
-            'building_permit_file' => $fileName($projectPlan->building_permit_file_id),
+            'building_permit_file' => $uploadedFileName($projectPlan->building_permit_file_id),
             'occupancy_permit_number' => (string) ($projectPlan->occupancy_permit_number ?? ''),
             'occupancy_permit_date' => $projectPlan->occupancy_permit_date?->toDateString() ?? '',
-            'occupancy_permit_file' => $fileName($projectPlan->occupancy_permit_file_id),
+            'occupancy_permit_file' => $uploadedFileName($projectPlan->occupancy_permit_file_id),
             'disciplines' => $disciplines,
             'gateway_acceptance_status' => $projectPlan->gateway_acceptance_status ?? 'pending',
             'certificate_of_completion_file' => $uploadedFileName($projectPlan->certificate_of_completion_file_id),
@@ -592,6 +602,7 @@ final class DealerDevelopmentPersistence
             'proposed_location' => (string) ($application->proposed_location ?? ''),
             'facility_classification' => $this->unmapFacilityClassification($site->facility_classification),
             'facility_type' => $this->unmapFacilityType($site->facility_type),
+            'facility_hub' => (string) $site->facility_hub,
             'remarks' => (string) ($application->remarks ?? ''),
             'documents' => $documents,
             'lease' => $leaseState,
@@ -698,30 +709,32 @@ final class DealerDevelopmentPersistence
     private function mapFacilityType(string $label): string
     {
         return match ($label) {
-            '' => '',
-            'Satellite Dealership' => Site::FACILITY_TYPE_SATELLITE,
-            default => Site::FACILITY_TYPE_MAIN,
+            'Main Branch' => Site::FACILITY_TYPE_MAIN,
+            'Satellite Branch' => Site::FACILITY_TYPE_SATELLITE,
+            'Stock Yard' => Site::FACILITY_TYPE_STOCKYARD,
+            default => $label,
         };
     }
 
     private function unmapFacilityType(?string $code): string
     {
         return match ($code) {
-            Site::FACILITY_TYPE_SATELLITE => 'Satellite Dealership',
-            Site::FACILITY_TYPE_MAIN => 'Main Dealership',
+            Site::FACILITY_TYPE_SATELLITE => 'Satellite Branch',
+            Site::FACILITY_TYPE_MAIN => 'Main Branch',
+            Site::FACILITY_TYPE_STOCKYARD => 'Stock Yard',
             default => (string) ($code ?? ''),
         };
     }
 
     private function mapFacilityClassification(string $label): string
     {
-        foreach (['3S', '4S', '2S', '1S'] as $prefix) {
-            if (str_starts_with($label, $prefix)) {
-                return $prefix;
-            }
-        }
-
-        return $label;
+        return match ($label) {
+            Site::CLASSIFICATIONS['3S'] => '3S',
+            Site::CLASSIFICATIONS['2S'] => '2S',
+            Site::CLASSIFICATIONS['1S'] => '1S',
+            Site::LEGACY_4S_CLASSIFICATION_LABEL => '4S',
+            default => $label,
+        };
     }
 
     private function unmapFacilityClassification(?string $code): string

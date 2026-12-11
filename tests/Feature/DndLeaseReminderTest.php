@@ -44,17 +44,22 @@ class DndLeaseReminderTest extends TestCase
         $this->get($owner->notifications()->first()->data['action_url'])->assertOk()->assertSee('New lease duration');
     }
 
-    public function test_bell_catches_up_to_current_milestone_and_admin_receives_unassigned_reminders(): void
+    public function test_bell_reads_scheduled_reminders_without_running_dispatch(): void
     {
         $this->travelTo(Carbon::parse('2028-03-01 08:00', 'Asia/Manila'));
         $owner = User::factory()->dnd()->create();
         $admin = User::factory()->admin()->create();
         $this->dealer($owner);
+        $this->getJson(route('notifications.count'))->assertJsonPath('unread', 0);
+        $this->assertDatabaseCount('notifications', 0);
+        $this->artisan('compliance:dispatch-lease-reminders')->assertSuccessful();
         $this->getJson(route('notifications.count'))->assertJsonPath('unread', 1)
             ->assertJsonPath('notifications.0.title', 'Lease reminder (3 months)');
         $owner->notifications()->firstOrFail()->markAsRead();
         $this->getJson(route('notifications.count'))->assertJsonPath('unread', 0);
         $owner->update(['account_status' => User::STATUS_INACTIVE]);
+        $this->actingAs($admin)->getJson(route('notifications.count'))->assertJsonPath('unread', 0);
+        $this->artisan('compliance:dispatch-lease-reminders')->assertSuccessful();
         $this->actingAs($admin)->getJson(route('notifications.count'))->assertJsonPath('unread', 1);
         $this->assertStringContainsString('ownership', $admin->notifications()->sole()->data['message']);
     }

@@ -2,9 +2,10 @@
     $dealerDevelopmentIndexRoute = route('dnd.dealer-development.index');
     $requestedSection = request()->query('section');
     $initialActiveId = $dealerApplicationId !== null && in_array($requestedSection, ['documents', 'corporate-documents'], true)
-        ? $requestedSection : 'dealer-information';
+        ? 'documents' : 'dealer-information';
     $readOnlyDnd = false;
     $sectionPanelVariant = 'dossier';
+    $canRemoveFacilityOptions = auth()->user()->isSystemAdministrator();
     $stepsById = array_column($steps, null, 'id');
     $lifecycleSteps = [];
     foreach (\App\Models\DealerApplication::LIFECYCLE_SECTIONS as $id => $label) {
@@ -18,6 +19,7 @@
         'initialActiveId' => $initialActiveId,
         'steps' => $lifecycleSteps,
         'savedCompleteSections' => $savedCompleteSections,
+        'savedFacilityHub' => $savedFacilityHub,
         'companies' => $companies,
         'distributors' => $distributors,
         'companyDocumentsByCompany' => $companyDocumentsByCompany ?? [],
@@ -28,6 +30,15 @@
         'completionUrl' => $dealerApplicationId ? route('dnd.dealer-development.complete', $dealerApplicationId) : null,
         'readyToComplete' => $dealerApplicationId && $initialCompletedCount === count($steps) && $formState['status'] !== 'completed' && !$errors->any(),
         'companyStoreUrl' => route('dnd.dealer-development.companies.store'),
+        'facilityOptionStoreUrl' => route('dnd.dealer-development.facility-options.store'),
+        'facilityOptionDeleteUrl' => $canRemoveFacilityOptions ? route('dnd.dealer-development.facility-options.destroy') : null,
+        'customFacilityOptions' => array_map(fn (array $usage) => $usage['custom'], $facilityOptionUsage),
+        'facilityOptionsInUse' => array_map(fn (array $usage) => $usage['inUse'], $facilityOptionUsage),
+        'defaultFacilityOptions' => $canRemoveFacilityOptions ? [
+            'facility_classification' => array_diff_key($facilityClassificationOptions, array_flip($facilityOptionUsage['facility_classification']['custom'])),
+            'facility_type' => array_diff_key($facilityTypeOptions, array_flip($facilityOptionUsage['facility_type']['custom'])),
+            'facility_hub' => array_diff_key(array_combine($facilityHubOptions, $facilityHubOptions), array_flip($facilityOptionUsage['facility_hub']['custom'])),
+        ] : [],
         'cancelUrl' => $dealerDevelopmentIndexRoute,
         'initial' => $formState,
         'statusDates' => $statusDates,
@@ -40,6 +51,7 @@
             'proposed_location' => $errors->first('proposed_location'),
             'facility_classification' => $errors->first('facility_classification'),
             'facility_type' => $errors->first('facility_type'),
+            'facility_hub' => $errors->first('facility_hub'),
             'remarks' => $errors->first('remarks'),
         ],
         'flashStatus' => auth()->user()->isSystemAdministrator() ? null : session('dealer_development_status'),
@@ -138,7 +150,7 @@
                         </span>
                     </div>
 
-                    <fieldset class="dd-form-grid pl-permit-grid-2 min-w-0" x-bind:disabled="sectionLocked" @disabled(in_array('dealer-information', $savedCompleteSections, true))>
+                    <fieldset class="dd-form-grid pl-permit-grid-2 dd-dealer-info-grid min-w-0" x-bind:disabled="sectionLocked" @disabled(in_array('dealer-information', $savedCompleteSections, true))>
                         <div class="ui-field ui-field-full">
                             <div class="dd-field-label-row">
                                 <label for="company_name_search" class="ui-field-label">
@@ -343,87 +355,25 @@
                             >{{ $errors->first('proposed_location') }}</p>
                         </div>
 
-                        <div class="ui-field">
-                            <label for="facility_classification" class="ui-field-label">
-                                <span>Facility Classification</span>
-                                <span class="ui-field-required" aria-hidden="true">*</span>
-                                <span class="sr-only">(Required)</span>
-                            </label>
-
-                            <x-ui.select
-                                id="facility_classification"
-                                name="facility_classification"
-                                x-model="facilityClassification"
-                                x-on:change="onFieldChange('facility_classification', facilityClassification)"
-                                x-bind:aria-invalid="errors.facility_classification ? 'true' : null"
-                                aria-describedby="facility_classification-error"
-                                required
-                            >
-                                <option value="">Select facility classification</option>
-                                @if ($hasLegacy4sClassification)
-                                    <option value="{{ \App\Models\Site::LEGACY_4S_CLASSIFICATION_LABEL }}" disabled @selected($formState['facility_classification'] === \App\Models\Site::LEGACY_4S_CLASSIFICATION_LABEL)>4S</option>
-                                @endif
-                                @foreach ($facilityClassificationOptions as $value => $label)
-                                    <option value="{{ $value }}" @selected($formState['facility_classification'] === $value)>
-                                        {{ $label }}
-                                    </option>
-                                @endforeach
-                            </x-ui.select>
-
-                            <p
-                                id="facility_classification-error"
-                                class="ui-field-error"
-                                role="alert"
-                                x-show="errors.facility_classification !== ''"
-                                x-text="errors.facility_classification"
-                                @if (! $errors->has('facility_classification')) x-cloak @endif
-                            >{{ $errors->first('facility_classification') }}</p>
-                        </div>
+                        @include('dnd.dealer-development.partials.facility-field', [
+                            'field' => 'facility_classification', 'label' => 'Facility Classification',
+                            'model' => 'facilityClassification', 'options' => $facilityClassificationOptions,
+                        ])
+                        @include('dnd.dealer-development.partials.facility-field', [
+                            'field' => 'facility_type', 'label' => 'Facility Type',
+                            'model' => 'facilityType', 'options' => $facilityTypeOptions,
+                        ])
+                        @include('dnd.dealer-development.partials.facility-field', [
+                            'field' => 'facility_hub', 'label' => 'Facility Hub',
+                            'model' => 'facilityHub', 'options' => array_combine($facilityHubOptions, $facilityHubOptions),
+                        ])
 
                         <div class="ui-field">
-                            <label for="facility_type" class="ui-field-label">
-                                <span>Facility Type</span>
-                                <span class="ui-field-required" aria-hidden="true">*</span>
-                                <span class="sr-only">(Required)</span>
-                            </label>
-
-                            <x-ui.select
-                                id="facility_type"
-                                name="facility_type"
-                                x-model="facilityType"
-                                x-on:change="onFieldChange('facility_type', facilityType)"
-                                x-bind:aria-invalid="errors.facility_type ? 'true' : null"
-                                aria-describedby="facility_type-error"
-                                required
-                            >
-                                <option value="">Select facility type</option>
-                                @foreach ($facilityTypeOptions as $value => $label)
-                                    <option value="{{ $value }}" @selected($formState['facility_type'] === $value)>
-                                        {{ $label }}
-                                    </option>
-                                @endforeach
-                            </x-ui.select>
-
-                            <p
-                                id="facility_type-error"
-                                class="ui-field-error"
-                                role="alert"
-                                x-show="errors.facility_type !== ''"
-                                x-text="errors.facility_type"
-                                @if (! $errors->has('facility_type')) x-cloak @endif
-                            >{{ $errors->first('facility_type') }}</p>
-                        </div>
-
-                        <div class="ui-field ui-field-full">
-                            <label for="remarks" class="ui-field-label">
-                                <span>Remarks</span>
-                                <span class="ui-field-required" aria-hidden="true">*</span>
-                                <span class="sr-only">(Required)</span>
-                            </label>
+                            <label for="remarks" class="ui-field-label">Remarks (optional)</label>
                             <x-ui.textarea
                                 id="remarks"
                                 name="remarks"
-                                rows="3"
+                                rows="1"
                                 maxlength="2000"
                                 placeholder="Add remarks about this dealer"
                                 :invalid="false"
@@ -431,7 +381,6 @@
                                 x-on:input="onFieldChange('remarks', $event.target.value)"
                                 x-bind:aria-invalid="errors.remarks ? 'true' : null"
                                 aria-describedby="remarks-error"
-                                required
                             >{{ $formState['remarks'] }}</x-ui.textarea>
                             <p
                                 id="remarks-error"
@@ -451,68 +400,6 @@
 
             @include('dnd.dealer-development.partials.documents-section')
 
-            <x-ui.panel variant="dossier" title="Documents from Other Dept." id="section-corporate-documents"
-                data-dd-section="corporate-documents"
-                @focusin.capture="autosaveChanges()" @pointerdown.capture="autosaveChanges()"
-                class="dd-section-anchor dd-section-panel"
-                x-bind:class="sectionPanelClasses('corporate-documents')">
-                <x-slot:icon><x-icons.file-text width="18" height="18" /></x-slot:icon>
-                <x-slot:actions>
-                    <div class="pl-permit-panel-badges">
-                        @include('dnd.dealer-development.partials.section-status', ['complete' => 'isCorporateDocumentsComplete', 'started' => 'hasCorporateDocumentsActivity'])
-                    </div>
-                </x-slot:actions>
-                <div id="part-d-other-documents" class="grid gap-4">
-                    <x-ui.table caption="Documents from Other Dept." class="dd-corporate-docs-table">
-                        <x-slot:head>
-                            <tr>
-                                <th scope="col">Document</th>
-                                <th scope="col">Status</th>
-                                <th scope="col">Actions</th>
-                            </tr>
-                        </x-slot:head>
-                        <template x-for="doc in corporateDocumentsList" :key="doc.type">
-                            <tr :data-corporate-doc="doc.type"
-                                :class="{ 'cursor-pointer': doc.available }"
-                                @click="if (doc.available) openCorporateDocPreview(doc)">
-                                <td data-label="Document">
-                                    <div class="dd-corporate-doc-cell">
-                                        <span class="dd-repo-check" :class="{ 'is-pending': !doc.available }" aria-hidden="true">
-                                            <x-icons.clock width="15" height="15" x-show="!doc.available" />
-                                            <x-icons.circle-check width="15" height="15" x-show="doc.available" x-cloak />
-                                        </span>
-                                        <span x-show="!doc.available" class="dd-corporate-doc-title" x-text="doc.title"></span>
-                                        <button type="button" x-show="doc.available" x-cloak
-                                            class="dd-corporate-doc-title text-left underline underline-offset-2 hover:text-[var(--ui-cobalt-700)]"
-                                            @click.stop="openCorporateDocPreview(doc)" :aria-label="'Preview ' + doc.title" x-text="doc.title"></button>
-                                    </div>
-                                </td>
-                                <td data-label="Status">
-                                    <span class="ui-badge ui-badge-sm"
-                                        :class="doc.available ? 'ui-badge-resolved' : 'ui-badge-pending'"
-                                        x-text="doc.available ? 'Completed' : 'Pending'"></span>
-                                </td>
-                                <td data-label="Actions">
-                                    <div class="dd-corporate-doc-actions">
-                                        <a class="dd-view-pdf-btn" x-show="doc.available" x-cloak
-                                            :href="doc.download_url" @click.stop :aria-label="'Download ' + doc.title">
-                                            <x-icons.download width="13" height="13" class="text-[var(--ui-crimson-600)]" aria-hidden="true" />
-                                            <span x-text="doc.file_name?.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Download'"></span>
-                                        </a>
-                                        <span x-show="!doc.available" class="text-[var(--ui-ink-subtle)]">—</span>
-                                    </div>
-                                </td>
-                            </tr>
-                        </template>
-                    </x-ui.table>
-                    <div>
-                        <x-ui.button href="#part-e-dispatch" variant="secondary" size="sm">
-                            Go to dispatch
-                        </x-ui.button>
-                    </div>
-                </div>
-            </x-ui.panel>
-
             @include('dnd.dealer-development.partials.lease-details-section')
 
             @include('dnd.dealer-development.partials.project-plan-section')
@@ -522,6 +409,10 @@
         </div>
 
         <x-ui.file-preview-dialog />
+        @include('dnd.dealer-development.partials.facility-option-dialog')
+        @if ($canRemoveFacilityOptions)
+            @include('dnd.dealer-development.partials.facility-option-remove-dialog')
+        @endif
 
         <x-ui.dialog
             id="completeDealerEntryDialog"

@@ -136,6 +136,7 @@ class AdministrationController extends Controller
             'categoryOptions' => AuditLog::CATEGORIES,
             'actorOptions' => $actorOptions,
             'hasCreatedAt' => $hasCreatedAt,
+            'cleanupMonths' => AuditLogCleanupController::MONTHS,
             'auditTimezone' => $timezone,
             'eventPayloads' => $eventPayloads,
             'focusedEvent' => $focusedEvent,

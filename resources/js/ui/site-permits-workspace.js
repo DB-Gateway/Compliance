@@ -1,3 +1,5 @@
+import { formatDisplayDateUtc, parseIsoDate } from './lease-escalation.js';
+
 function readChecklistActivity(storageKey) {
     if (!storageKey) return [];
     try {
@@ -85,12 +87,13 @@ export function registerSitePermitsWorkspace(Alpine) {
             if (!form.reportValidity()) return;
 
             const submitBtn = form.querySelector('button[type="submit"]');
-            const originalLabel = submitBtn?.textContent?.trim() || '';
+            const label = submitBtn?.querySelector('.ui-btn-label');
+            const originalLabel = label?.textContent.trim();
             const isBusinessPermit = sectionId === 'business-permit';
             this.savingPermitKey = permitKey || sectionId;
             if (submitBtn) {
                 submitBtn.disabled = true;
-                submitBtn.textContent = 'Saving…';
+                if (label) label.textContent = 'Saving…';
             }
 
             try {
@@ -168,9 +171,14 @@ export function registerSitePermitsWorkspace(Alpine) {
                 this.savingPermitKey = '';
                 if (submitBtn && submitBtn.isConnected) {
                     submitBtn.disabled = false;
-                    submitBtn.textContent = originalLabel;
+                    if (label) label.textContent = originalLabel;
                 }
             }
+        },
+
+        formatDealerDate(value) {
+            const date = parseIsoDate(value);
+            return date ? formatDisplayDateUtc(date) : '';
         },
 
         focusLifecycleStep(stepId, anchorId) {

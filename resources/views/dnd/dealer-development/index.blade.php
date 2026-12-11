@@ -107,7 +107,11 @@
                 <x-slot:toolbar>
                     <div class="dd-table-header-bar">
                         <p class="shrink-0 text-xs font-medium text-[var(--ui-ink-subtle)]">
-                            Showing {{ number_format($entries->count()) }} of {{ number_format($totalCount) }} {{ \Illuminate\Support\Str::plural('entry', $totalCount) }}
+                            @if ($entries->hasPages())
+                                Showing {{ $entries->firstItem() }}–{{ $entries->lastItem() }} of {{ number_format($entries->total()) }} matching entries
+                            @else
+                                Showing {{ number_format($entries->count()) }} of {{ number_format($totalCount) }} {{ \Illuminate\Support\Str::plural('entry', $totalCount) }}
+                            @endif
                         </p>
                         <div class="ml-auto flex flex-wrap items-center gap-2">
                             @if ($canDelete && $dealerLabels)
@@ -245,6 +249,9 @@
                             @endif
                         </div>
                     </x-slot:empty>
+                @endif
+                @if ($entries->hasPages())
+                    <x-slot:pagination>{{ $entries->links() }}</x-slot:pagination>
                 @endif
             </x-ui.table>
             @if ($canDelete && $dealerLabels)

@@ -32,6 +32,7 @@ class SitePermitsSplitViewTest extends TestCase
             'proposed_location' => 'Brgy. Marawoy, Lipa City, Batangas',
             'facility_classification' => '3S (Sales, Service, Spare Parts)',
             'facility_type' => 'Main Dealership',
+            'facility_hub' => 'Standalone',
             'documents' => [
                 'business_plan' => [
                     'status' => 'approved',
@@ -141,6 +142,10 @@ class SitePermitsSplitViewTest extends TestCase
 
         $this->actingAs($dnd)->post(route('dnd.dealer-development.update', $dealer), [
             'submit_action' => 'draft',
+            'project_plan' => [
+                'building_permit_number' => 'BP-2026-0042',
+                'building_permit_date' => '2026-01-20',
+            ],
             'files' => [
                 'pp_building_permit_file_input' => UploadedFile::fake()->createWithContent('building.pdf', $pdfBytes),
             ],
@@ -193,6 +198,12 @@ class SitePermitsSplitViewTest extends TestCase
         $this->assertSame(1, $permits->notifications()->count());
         $this->post($update, [
             'submit_action' => 'draft',
+            'project_plan' => [
+                'building_permit_number' => 'BP-2026-0042',
+                'building_permit_date' => '2026-01-20',
+                'occupancy_permit_number' => 'OP-2026-0099',
+                'occupancy_permit_date' => '2026-11-05',
+            ],
             'files' => [
                 'pp_building_permit_file_input' => UploadedFile::fake()->createWithContent('building.pdf', $bytes),
                 'pp_occupancy_permit_file_input' => UploadedFile::fake()->createWithContent('occupancy.pdf', $bytes),
@@ -250,7 +261,7 @@ class SitePermitsSplitViewTest extends TestCase
         $this->assertSame(SitePermit::ADDRESS_CONFIRMED_SAME_SITE, $issued->fresh()->address_check_status);
     }
 
-    public function test_dnd_documents_tab_displays_read_only_dealer_details_and_three_corporate_uploads(): void
+    public function test_dnd_documents_tab_only_displays_the_three_corporate_uploads(): void
     {
         Storage::fake('local');
         $dnd = User::factory()->dnd()->create();
@@ -269,13 +280,15 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertOk()
             ->assertSee('<span>DND Documents</span>', false)
             ->assertSee('Permits')
-            ->assertSee('Required documents for DND')
-            ->assertSeeInOrder(['Dealer Information', 'Dealer Documents', 'Required documents for DND', 'Lease Details', 'Project Plan &amp; Billing'], false)
-            ->assertSee('class="dd-completed-section dossier-section"', false)
+            ->assertSee('Dealer development Documents')
+            ->assertSee('id="supporting-other-docs-upload"', false)
+            ->assertDontSee('Dealer Information')
+            ->assertDontSee('Dealer Documents')
+            ->assertDontSee('Lease Details')
+            ->assertDontSee('Project Plan & Billing')
             ->assertSee('Pending')
-            ->assertSee('lipa-lease.pdf')
+            ->assertDontSee('lipa-lease.pdf')
             ->assertDontSee('lipa-taxdec.pdf')
-            ->assertSee(json_encode(route('permits-licenses.sites.files.download', [$site, $leaseFile, 'preview' => 1])), false)
             ->assertSee('Upload only documents for Gateway South Luzon Motors Corp.')
             ->assertDontSee('Dealer Development Requirements')
             ->assertDontSee('Part D. Other Documents')
@@ -407,7 +420,7 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertSee('data-toast-variant="error"', false)
             ->assertSee('Upload could not be completed');
 
-        // Clicking dealer now that supporting docs are complete auto-opens Permits tab on the Business Permit checklist
+        // Clicking dealer now that supporting docs are complete auto-opens Permits tab on the Compliance checklist
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', $site))
             ->assertOk()
@@ -487,7 +500,7 @@ class SitePermitsSplitViewTest extends TestCase
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
             ->assertOk()
             ->assertSee('id="permits-lifecycle-rail"', false)
-            ->assertSeeInOrder(['id="permits-lifecycle-rail"', 'Business Permit checklist', 'Requirements from DND', 'Lease Contract', 'Business Permit', 'BFP Permit', 'Sanitary Permit', 'Set as optional — Sanitary Permit', 'Not Started'], false)
+            ->assertSeeInOrder(['id="permits-lifecycle-rail"', 'Compliance checklist', 'Requirements from DND', 'Lease Contract', 'Business Permit', 'BFP Permit', 'Sanitary Permit', 'Set as optional — Sanitary Permit', 'Not Started'], false)
             ->assertSeeInOrder(['id="rail-doc-lease_contract"', 'dd-repo-check', 'Lease Contract', 'aria-label="Download Lease Contract"', '>PDF<', 'id="rail-doc-tax_declaration"'], false)
             ->assertDontSee('Processing Lifecycle')
             ->assertDontSee('Step 1:')
@@ -517,6 +530,7 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertSee('Business Permit')
             ->assertSee('lipa-lease.pdf')
             ->assertSee('dd-replaceable-upload', false)
+            ->assertSeeInOrder(['id="section-bfp"', 'pl-permit-entry-row', 'BFP / FSIC Number', 'Validity Date', 'Permit File', 'Upload File', 'View file'], false)
             ->assertSee('Upload BFP / FSIC')
             ->assertSee('Upload DTI Permit')
             ->assertDontSee('data-checklist-target=', false)

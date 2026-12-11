@@ -28,7 +28,7 @@ Introduces the **Permits & Licenses** team account role (`permits_licenses`), re
 
 ### DND Documents tab
 
-The DND Documents tab reuses the Dealer Development read-only dossier for linked dealers, including drafts, and shows Pending for missing information. The Documents from Other Dept. panel is titled Required documents for DND and contains the Permits uploads. Standalone sites show the upload panel on its own. Officers can upload one or more of VAT Registration (Form 2303), SEC Registration, and General Information Sheet (GIS). Existing files can be previewed, downloaded, or replaced.
+The DND Documents tab shows the Dealer development Documents upload panel for linked dealers and standalone sites. Officers can upload one or more of VAT Registration (Form 2303), SEC Registration, and General Information Sheet (GIS). Existing files can be previewed, downloaded, or replaced.
 
 ### Permits tab
 
@@ -36,9 +36,9 @@ The Permits tab displays all sections in one continuous view. The sticky stepper
 
 Performance Bond uploads unlock for a current, address-cleared DTI permit with a valid expiry and a 5-star rating. While waiting for DTI, the bond shows a neutral locked status.
 
-Site permit entry and Business Permit issuance omit the issue date and printed address. New entries may leave both empty. Direct Business Permit recording uses the validity year, defaulting to the current Manila year. The Business Permit checklist owns applicability changes.
+Site permit entry and Business Permit issuance omit the issue date and printed address. New entries may leave both empty. Direct Business Permit recording uses the validity year, defaulting to the current Manila year. The Compliance checklist owns applicability changes.
 
-The Business Permit checklist appears in the rail and starts with Requirements from DND, followed by Business Permit, BFP Permit, Sanitary Permit and the remaining applicable permit sections. Cards are unnumbered. When prerequisites block recording, the Business Permit card and its rail marker show lock icons. Documents that allow an applicability decision offer Set as optional. Staff can restore them with Set as required.
+The Compliance checklist appears in the rail and starts with Requirements from DND, followed by Business Permit, BFP Permit, Sanitary Permit and the remaining applicable permit sections. Cards are unnumbered. When prerequisites block recording, the Business Permit card and its rail marker show lock icons. Documents that allow an applicability decision offer Set as optional. Staff can restore them with Set as required.
 
 Checklist entries show Not Started before work begins and Pending with an orange clock once work is underway. Focusing an enabled document field marks that document Pending and the browser remembers the activity for the current user and site. Saved status and checklist completion continue to follow the recorded evidence. Locked entries use a dark gray marker. Applicability actions sit beside the title of the requirement they affect. Completed permit files appear below the title with preview and download actions.
 
@@ -74,7 +74,7 @@ Starting a Business Permit application (`new` or `renewal`) requires all 12 gree
 | `bfp_fsic` | Permits & Licenses | **Critical — Never waivable** | 1-year validity; 2-month reminder |
 | `sanitary_permit` | Permits & Licenses | Local requirement — allows explicit `Not applicable` + reason | 1-year validity; 2-month reminder |
 | `building_inspection_certificate` | Permits & Licenses | Auto-`Not applicable` for `ground_up` construction (reason displayed); team assesses for `renovation` / existing sites | Checked if expiry set |
-| `dti_permit` | Permits & Licenses | Auto-`Not applicable` unless `3S` or `has_workshop`. For those sites, the Business Permit checklist can record a separate exception. | Dec 31 expiry; 2-month reminder; star rating 1–5 |
+| `dti_permit` | Permits & Licenses | Auto-`Not applicable` unless `3S` or `has_workshop`. For those sites, the Compliance checklist can record a separate exception. | Dec 31 expiry; 2-month reminder; star rating 1–5 |
 | `dealer_denr_certificate` | Permits & Licenses | Required by default with a recorded exception allowed | No expiry |
 | `pco_denr_accreditation` | Permits & Licenses | Required by default with a recorded exception allowed. Confirm the certificate covers the site. | 3-year validity with a **6-month** initial reminder and a **2-month** follow-up if pending |
 | `dealer_hwgr_certificate` | Permits & Licenses | Required by default with a recorded exception allowed | No expiry |
@@ -130,7 +130,7 @@ The dashboard, site expiry filter, and reminders use the most recent issued Busi
 - Site permit uploads compare the printed address with the lease address under the same site lock used for address edits. Recheck current evidence whose stored comparison used an older address and retain reviews against the current reference.
 - The Permits frontend lists each saved DND dealer, including drafts, using its dealer application reference and linked site. Reopening the directory reflects DND edits. View permits opens the linked site workspace. Verified renewal-seeder sample sites are excluded. If no dealerships are available, opening Permits returns the user to the Permits dashboard with a warning toast. A search or filter with no matches displays the empty results in the directory.
 - The Permits directory at `/permits-licenses` uses the Dealer Development directory layout, with Stage options from the Permits lifecycle panel. Stage and Status together match the status of the selected section. Status alone matches the dealership’s overall permit status. These filters combine with Dealer, Company, Search, and Document Request. Completion counts applicable stages, and progress uses the same stage states and presentation as dashboard Recent Activity. The directory also lists standalone Permits sites. The former site-directory URL redirects to Permits with its filters. Dashboard site and readiness links open Permits directly.
-- The Document Request column uses the Dealer Development request previews. **Dealer Development (Received)** counts outstanding DND requests for the three corporate document types owned by Permits and opens the DND Documents upload form. **Business Permit (Sent)** counts missing files DND supplies for the Business Permit checklist and links preview items to their checklist rows. Each preview includes the document status.
+- The Document Request column uses the Dealer Development request previews. **Dealer Development (Received)** counts outstanding DND requests for the three corporate document types owned by Permits and opens the DND Documents upload form. **Business Permit (Sent)** counts missing files DND supplies for the Compliance checklist and links preview items to their checklist rows. Each preview includes the document status.
 - The dashboard Document Request card counts dealerships with open requests in each direction. Its links open the Permits directory filtered to all open requests or the selected direction.
 - On the dashboard Permits card, Pending counts dealerships with the overall Not Started status and opens that directory filter. Completed counts completed dealerships and opens the Completed filter. Within the directory, Pending represents permits in progress.
 - The Permits and Renewals filters include Dealer and Document Request in the desktop filter row. The Renewals request filter shows renewal records for dealerships with matching open requests.

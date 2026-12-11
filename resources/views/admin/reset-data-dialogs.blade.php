@@ -1,31 +1,55 @@
 @php
     $resetOptions = \App\Services\DatabaseResetService::OPTIONS;
+    $dealerOptions = array_intersect_key($resetOptions, array_flip(['sites', 'inventory']));
+    $otherOptions = array_diff_key($resetOptions, $dealerOptions);
     $resetConfirmation = session('reset_confirmation');
     $reviewedCategories = $resetConfirmation ? session('verified_reset.categories', []) : [];
     $selectedCategories = old('categories', $reviewedCategories);
     $categoryError = $errors->first('categories') ?: $errors->first('categories.*');
+    $resetSelection = \Illuminate\Support\Js::from([
+        'selected' => $selectedCategories,
+        'options' => array_keys($resetOptions),
+        'dealerOptions' => array_keys($dealerOptions),
+        'reviewing' => false,
+        'passwordVisible' => false,
+    ]);
 @endphp
 
 <x-ui.dialog id="verify-reset" title="Reset Database" description="Choose what to delete, then verify your administrator password."
     :open="$errors->has('reset_password') || filled($categoryError)" class="database-reset-dialog"
-    :x-data="'{ selected: '.\Illuminate\Support\Js::from($selectedCategories).', reviewing: false }'"
-    x-on:close="$refs.password.value = ''" x-on:keydown.escape.stop x-on:pageshow.window="reviewing = false">
+    :x-data="$resetSelection"
+    x-on:close="$refs.password.value = ''; passwordVisible = false"
+    x-on:keydown.escape.stop x-on:pageshow.window="reviewing = false; passwordVisible = false">
     <form id="verify-reset-form" method="POST" action="{{ route('admin.database.verify') }}" x-on:submit="reviewing = true">
         @csrf
         <fieldset @if ($categoryError) aria-describedby="reset-categories-error" @endif>
             <legend class="database-reset-legend">Select data to reset</legend>
-            <div class="database-reset-options">
-                @foreach ($resetOptions as $key => $option)
-                    <label class="database-reset-option">
-                        <input type="checkbox" name="categories[]" value="{{ $key }}" x-model="selected"
-                            aria-labelledby="reset-{{ $key }}-label" aria-describedby="reset-{{ $key }}-description"
-                            @checked(in_array($key, $selectedCategories, true))
-                            @if ($loop->first && ! $errors->has('reset_password')) autofocus @endif>
-                        <span>
-                            <span id="reset-{{ $key }}-label" class="database-reset-option-label">{{ $option['label'] }}</span>
-                            <span id="reset-{{ $key }}-description" class="database-reset-detail">{{ $option['description'] }}</span>
-                        </span>
+            <div class="mb-2 flex justify-end">
+                <x-ui.button type="button" variant="secondary" size="sm" aria-controls="database-reset-options"
+                    x-on:click="selected = selected.length === options.length ? [] : [...options]" x-bind:disabled="reviewing">
+                    <span x-text="selected.length === options.length ? 'Clear all' : 'Select all'">Select all</span>
+                </x-ui.button>
+            </div>
+            <div id="database-reset-options" class="database-reset-options">
+                <div role="group" aria-labelledby="reset-dealer-label">
+                    <label class="database-reset-option database-reset-group">
+                        <input type="checkbox" aria-controls="reset-dealer-options"
+                            x-bind:checked="dealerOptions.every(option => selected.includes(option))"
+                            x-effect="$el.indeterminate = dealerOptions.some(option => selected.includes(option)) && !dealerOptions.every(option => selected.includes(option))"
+                            x-on:change="selected = $el.checked ? [...new Set([...selected, ...dealerOptions])] : selected.filter(option => !dealerOptions.includes(option))"
+                            @checked(array_diff(array_keys($dealerOptions), $selectedCategories) === [])
+                            @unless ($errors->has('reset_password')) autofocus @endunless>
+                        <span id="reset-dealer-label" class="database-reset-option-label">Dealer Operations</span>
                     </label>
+                    <div id="reset-dealer-options" class="database-reset-suboptions">
+                        @foreach ($dealerOptions as $key => $option)
+                            @include('admin.reset-data-option')
+                        @endforeach
+                    </div>
+                </div>
+
+                @foreach ($otherOptions as $key => $option)
+                    @include('admin.reset-data-option')
                 @endforeach
             </div>
             @if ($categoryError)
@@ -34,11 +58,21 @@
         </fieldset>
 
         <p class="database-reset-detail mt-3">Protected data includes user accounts, company folders, areas, branches and audit history.</p>
+        <a class="ui-table-ref mt-1 inline-block" href="{{ route('admin.audit-logs.index', ['cleanup' => 'start']) }}">Clear audit logs</a>
 
         <x-ui.field class="mt-4" label="Administrator password" for="reset-password" name="reset_password" required>
-            <x-ui.input id="reset-password" name="password" type="password" autocomplete="current-password"
-                x-ref="password" :autofocus="$errors->has('reset_password')" :aria-invalid="$errors->has('reset_password') ? 'true' : null"
-                :aria-describedby="$errors->has('reset_password') ? 'reset-password-error' : null" required />
+            <div class="flex items-center gap-2">
+                <x-ui.input id="reset-password" name="password" type="password" autocomplete="current-password"
+                    class="min-w-0 flex-1" x-ref="password" x-bind:type="passwordVisible ? 'text' : 'password'"
+                    :autofocus="$errors->has('reset_password')" :aria-invalid="$errors->has('reset_password') ? 'true' : null"
+                    :aria-describedby="$errors->has('reset_password') ? 'reset-password-error' : null" required />
+                <x-ui.button type="button" variant="secondary" class="shrink-0" aria-controls="reset-password"
+                    aria-label="Show administrator password"
+                    x-bind:aria-label="passwordVisible ? 'Hide administrator password' : 'Show administrator password'"
+                    x-on:click="passwordVisible = !passwordVisible">
+                    <span x-text="passwordVisible ? 'Hide' : 'Show'">Show</span>
+                </x-ui.button>
+            </div>
         </x-ui.field>
     </form>
 

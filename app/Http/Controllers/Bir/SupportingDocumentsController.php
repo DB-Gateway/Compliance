@@ -172,12 +172,7 @@ class SupportingDocumentsController extends Controller
             fn (array $step) => (bool) ($step['implemented'] ?? false)
         ));
 
-        $dealerInfoComplete = trim((string) ($state['company_name'] ?? '')) !== ''
-            && trim((string) ($state['dealer_name'] ?? '')) !== ''
-            && trim((string) ($state['proposed_location'] ?? '')) !== ''
-            && trim((string) ($state['facility_classification'] ?? '')) !== ''
-            && trim((string) ($state['facility_type'] ?? '')) !== ''
-            && trim((string) ($state['remarks'] ?? '')) !== '';
+        $dealerInfoComplete = DealerDevelopmentController::hasCompleteDealerInformation($state);
 
         $docs = $state['documents'] ?? DealerDevelopmentController::defaultDocumentsState();
         $siteDocs = $this->persistence->corporateDocumentsBySite($dealerApplication->site_id)[$dealerApplication->site_id] ?? [];

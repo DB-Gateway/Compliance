@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
+use App\Models\Site;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -112,7 +113,6 @@ class DndDashboardTest extends TestCase
         $this->assertSame([
             'Dealer Information' => 'Pending',
             'Dealer Documents' => 'Not Started',
-            'Documents from Other Dept.' => 'Not Started',
             'Lease Details' => 'Pending',
             'Project Plan' => 'Pending',
         ], $application['progress']);
@@ -132,7 +132,7 @@ class DndDashboardTest extends TestCase
         $this->get(route('admin.dashboard'))->assertForbidden();
     }
 
-    public function test_recent_activity_tracks_dealer_documents_and_other_department_documents_independently(): void
+    public function test_recent_activity_keeps_dealer_documents_pending_while_company_files_are_missing(): void
     {
         Storage::fake('local');
         $this->actingAs(User::factory()->dnd()->create());
@@ -158,10 +158,10 @@ class DndDashboardTest extends TestCase
         ], ['Accept' => 'application/json'])->assertOk();
 
         $response = $this->get(route('dashboard', ['activity' => 'applications']))->assertOk();
-        $response->assertSeeInOrder(['Activity Progress', 'Dealer Information', 'Dealer Documents', 'Documents from Other Dept.', 'Lease Details', 'Project Plan']);
+        $response->assertSeeInOrder(['Activity Progress', 'Dealer Information', 'Dealer Documents', 'Lease Details', 'Project Plan']);
         $progress = $response->viewData('workflow')['rows']->sole()['progress'];
-        $this->assertSame('Completed', $progress['Dealer Documents']);
-        $this->assertSame('Pending', $progress['Documents from Other Dept.']);
+        $this->assertSame('Pending', $progress['Dealer Documents']);
+        $this->assertArrayNotHasKey('Documents from Other Dept.', $progress);
     }
 
     public function test_needs_attention_uses_lease_end_and_latest_unfinished_project_target(): void
@@ -278,7 +278,7 @@ class DndDashboardTest extends TestCase
         $markup = new \DOMDocument;
         $markup->loadHTML($sentDirectory->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $progress = new \DOMXPath($markup);
-        $this->assertSame('Pending', trim($progress->evaluate('string(//span[normalize-space(.)="Documents from Other Dept."]/following-sibling::span)')));
+        $this->assertSame('Pending', trim($progress->evaluate('string(//span[normalize-space(.)="Dealer Documents"]/following-sibling::span)')));
 
         Storage::disk('local')->delete('vat.pdf');
         $this->get(route('dashboard', ['activity' => 'vat_2303']))->assertOk()
@@ -356,6 +356,34 @@ class DndDashboardTest extends TestCase
         $this->assertSame(5, $xpath->query('.//li/a[svg]', $popover)->length);
         $this->assertSame(1, $xpath->query('.//li/a[contains(@href, "document=lease_contract") and contains(., "Lease Contract") and contains(., "Complete")]', $popover)->length);
         $this->assertSame(1, $xpath->query('.//li/a[contains(@href, "document=occupancy_permit") and contains(., "Occupancy Permit") and contains(., "Pending")]', $popover)->length);
+    }
+
+    public function test_dnd_lists_paginate_and_ignore_array_filters(): void
+    {
+        $this->actingAs(User::factory()->dnd()->create());
+        $company = Company::create(['legal_name' => 'Audit Group', 'legal_address' => 'Manila']);
+        foreach (range(1, 26) as $index) {
+            $site = Site::create([
+                'company_id' => $company->id, 'reference_code' => "SITE-2026-{$index}",
+                'operating_name' => "QA Dealer {$index}", 'origin_type' => Site::ORIGIN_DND_PROPOSAL,
+            ]);
+            DealerApplication::create(['site_id' => $site->id, 'reference_code' => "DD-2026-{$index}"]);
+        }
+
+        $directory = route('dnd.dealer-development.index');
+        $first = $this->get($directory.'?search[]=QA&company[]=QA&stage[]=QA&status[]=QA')->assertOk()->viewData('entries');
+        $this->assertCount(25, $first);
+        $this->assertSame(26, $first->total());
+        $second = $this->get($directory.'?search=QA&page=2')->assertOk()->viewData('entries');
+        $this->assertCount(1, $second);
+        $this->assertStringContainsString('search=QA', $second->previousPageUrl());
+        $this->assertNotContains($second->first()['reference'], $first->pluck('reference')->all());
+
+        $workflow = $this->get(route('dashboard', ['activity' => 'applications', 'page' => 2]))
+            ->assertOk()->viewData('workflow');
+        $this->assertSame(26, $workflow['counts']['applications']);
+        $this->assertCount(1, $workflow['rows']);
+        $this->assertStringContainsString('activity=applications', $workflow['rows']->previousPageUrl());
     }
 
     private function saveDealer(Company $company, string $name, string $region): DealerApplication

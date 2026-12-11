@@ -25,9 +25,7 @@
             <x-ui.alert variant="success" :dismissible="true">{{ session('success') }}</x-ui.alert>
         @endif
 
-        <x-ui.dashboard-cards :columns="4" aria-label="Permits and Licenses summary">
-            <x-ui.dashboard-card title="All Activity" icon="clipboard-list" tone="all"
-                :value="$activity['total']" :href="route('permits-licenses.dashboard').'#recent-activity'" />
+        <x-ui.dashboard-cards :columns="3" aria-label="Permits and Licenses summary">
             <x-ui.dashboard-card title="Permits" icon="clipboard-check" tone="review"
                 :href="route('permits-licenses.dealer-compliance.index')"
                 :pending="['count' => $permitStatusCounts['not_started'], 'href' => $permitStatusUrl('not_started')]"

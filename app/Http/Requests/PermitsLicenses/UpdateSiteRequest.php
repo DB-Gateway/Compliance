@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\PermitsLicenses;
 
+use App\Models\FacilityOption;
 use App\Models\Site;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -35,8 +36,8 @@ class UpdateSiteRequest extends FormRequest
             'company_id' => ['required', 'integer', 'exists:companies,id'],
             'area_id' => ['nullable', 'integer', 'exists:areas,id'],
             'operating_name' => ['required', 'string', 'max:200'],
-            'facility_type' => ['required', 'string', Rule::in(array_keys(Site::FACILITY_TYPES))],
-            'facility_classification' => ['required', 'string', Rule::in(array_keys(Site::CLASSIFICATIONS))],
+            'facility_type' => ['required', 'string', Rule::in(array_keys(Site::FACILITY_TYPES + FacilityOption::choices(FacilityOption::TYPE)))],
+            'facility_classification' => ['required', 'string', Rule::in(array_keys(Site::CLASSIFICATIONS + FacilityOption::choices(FacilityOption::CLASSIFICATION)))],
             'has_workshop' => ['boolean'],
             'project_type' => ['nullable', 'string', Rule::in(array_keys(Site::PROJECT_TYPES))],
             'lease_reference_address' => ['required', 'string', 'max:1000'],

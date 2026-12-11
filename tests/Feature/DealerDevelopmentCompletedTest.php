@@ -38,6 +38,7 @@ class DealerDevelopmentCompletedTest extends TestCase
                 'proposed_location' => 'Neopolitan Business Center, Regalado Ave., Quezon City',
                 'facility_classification' => '3S (Sales, Service, Spare Parts)',
                 'facility_type' => 'Main Dealership',
+                'facility_hub' => 'Standalone',
                 'remarks' => 'Ready for commercial operations.',
             ], JSON_THROW_ON_ERROR),
         ], ['Accept' => 'application/json'])->assertOk();
@@ -169,6 +170,7 @@ class DealerDevelopmentCompletedTest extends TestCase
                 'pp_contractor_proposal_0' => $pdf('Apex_Bid_Proposal.pdf'),
                 'pp_contractor_inspection_0' => $pdf('Apex_Inspection.pdf'),
                 'pp_soa_voucher_0' => $pdf('Payment_Voucher.pdf'),
+                'pp_soa_statement_0' => $pdf('Statement_of_Account.pdf'),
                 'pp_building_permit_file_input' => $pdf('Building_Permit.pdf'),
                 'pp_occupancy_permit_file_input' => $pdf('Occupancy_Permit.pdf'),
                 'pp_discipline_mechanical_file' => $pdf('Mechanical_Plan.pdf'),
@@ -237,7 +239,6 @@ class DealerDevelopmentCompletedTest extends TestCase
         $this->assertSame([
             'section-dealer-info' => 'Dealer Information',
             'section-documents' => 'Dealer Documents',
-            'section-corporate-documents' => 'Documents from Other Dept.',
             'section-lease' => 'Lease Details',
             'section-project' => 'Project Plan & Billing',
         ], $headings);
@@ -247,13 +248,20 @@ class DealerDevelopmentCompletedTest extends TestCase
             ->assertSee('Verified')
             ->assertSee('Neopolitan Business Center, Regalado Ave., Quezon City')
             ->assertSee('3S (Sales, Service, Spare Parts)')
-            ->assertSee('Main Dealership')
+            ->assertSee('Main Branch')
+            ->assertSee('Standalone')
             ->assertSee('Ready for commercial operations.');
 
-        // Section 2 & 3: Dealer Documents + Corporate Documents
+        // Section 2: Dealer Documents in workflow order
         $response
-            ->assertSee('4 / 4 Approved')
-            ->assertSee('4 / 4 Files')
+            ->assertSee('8 / 8 Completed')
+            ->assertSee('id="section-corporate-documents"', false)
+            ->assertSee('data-corporate-doc="financial_statement"', false)
+            ->assertSee('data-corporate-doc="vat_2303"', false)
+            ->assertSee('data-corporate-doc="sec_registration"', false)
+            ->assertSee('data-corporate-doc="gis"', false)
+            ->assertDontSee('class="dd-doc-part-tag"', false)
+            ->assertSeeInOrder(['Business Plan', 'Notice of Award', 'Secretary Certificate or Board Resolution', 'Financial Statement', 'VAT Registration (2303)', 'SEC Registration', 'General Information Sheet', 'Requirement Submission to Distributor', 'Dealer Agreement'])
             ->assertSee('Final_Business_Plan_Fairview.pdf')
             ->assertSee('Notice_of_Award_Fairview.pdf')
             ->assertSee('Secretary_Certificate_Fairview.pdf')
@@ -262,6 +270,7 @@ class DealerDevelopmentCompletedTest extends TestCase
             ->assertSee('vat_2303_2026.pdf')
             ->assertSee('financial_statement_2026.pdf')
             ->assertSee('Executed_Dealer_Agreement_Fairview.pdf');
+        $this->assertSame(0, $xpath->query('//section[@id="section-documents"]//div[@role="listitem"][not(ancestor::section[@id="section-corporate-documents"])]//*[contains(@class, "dd-doc-status-pill") or contains(@class, "dd-doc-meta-item dd-completed-tabular")]')->length);
 
         // Section 3: Lease Details, Annual Rent Schedule, and Property Files
         $response
@@ -297,7 +306,7 @@ class DealerDevelopmentCompletedTest extends TestCase
             ->assertSee('Occupancy_Permit.pdf')
             ->assertSee('SOA')
             ->assertSee('Contractors &amp; Bidding', false)
-            ->assertSee('Bid Award')
+            ->assertSee('Project Award')
             ->assertSee('Total Project Cost')
             ->assertSee('₱1,000.00')
             ->assertSee('Apex Builders Corp.')
@@ -479,8 +488,11 @@ class DealerDevelopmentCompletedTest extends TestCase
                     'SOA 1', '<th scope="row" colspan="4">Total</th>', '₱800.00', '₱50.00', '₱750.00',
                     'Not Yet Billed', '₱200.00', 'Remaining Project Balance', '₱950.00',
                 ], false)
-                ->assertSee('Contractors &amp; Bidding', false)
-                ->assertSee('Bid Award')
+                ->assertSeeInOrder([
+                    '<h3 id="completed-pp-contractors-heading" class="dd-completed-subgroup-title">Bidding</h3>',
+                    'Bid Comparison Report',
+                    'Project Award',
+                ], false)
                 ->assertSee('Total Project Cost')
                 ->assertSee('₱1,000.00')
                 ->assertSee('Apex Builders')

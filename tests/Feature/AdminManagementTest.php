@@ -8,6 +8,7 @@ use App\Models\Branch;
 use App\Models\Brand;
 use App\Models\Company;
 use App\Models\DealerApplication;
+use App\Models\LtoAccreditation;
 use App\Models\LtoDraftItem;
 use App\Models\SitePermit;
 use App\Models\User;
@@ -136,8 +137,9 @@ class AdminManagementTest extends TestCase
     public static function databaseResetSelections(): array
     {
         return [
-            'all categories' => [['sites', 'company_documents', 'notifications', 'legacy_files']],
+            'all categories' => [['sites', 'inventory', 'company_documents', 'notifications', 'legacy_files']],
             'sites only' => [['sites']],
+            'inventory only' => [['inventory']],
             'company documents only' => [['company_documents']],
             'notifications only' => [['notifications']],
             'legacy files only' => [['legacy_files']],
@@ -172,6 +174,17 @@ class AdminManagementTest extends TestCase
             'submit_action' => 'progress', 'dealer_name' => 'Test dealer', 'company_id' => (string) $company->id,
         ])->assertOk();
         $owner = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
+        $inventoryUser = User::factory()->create(['system_role' => User::ROLE_INVENTORY]);
+        $accreditation = LtoAccreditation::create([
+            'site_id' => DealerApplication::sole()->site_id, 'expires_on' => '2026-12-31',
+        ]);
+        $inventoryPath = "compliance-evidence/lto-inventory/{$accreditation->id}/signed.pdf";
+        Storage::disk('local')->put($inventoryPath, 'signed inventory worksheet');
+        $inventoryTask = $accreditation->inventoryTask()->create([
+            'requested_by' => $owner->id, 'completed_by' => $inventoryUser->id,
+            'units' => [['chassis_number' => 'TESTVIN1']], 'signed_path' => $inventoryPath,
+            'signed_name' => 'signed.pdf', 'completed_at' => now(),
+        ]);
         $siteDocumentPath = $folder.'/site/document.pdf';
         Storage::disk('local')->put($siteDocumentPath, 'site evidence');
         $siteDocument = $company->corporateDocuments()->create([
@@ -230,6 +243,8 @@ class AdminManagementTest extends TestCase
 
         $this->actingAs($admin)->get(route('admin.dashboard'))->assertOk()
             ->assertSee('data-dialog-open="verify-reset"', false)->assertSee('Reset Data')
+            ->assertSee('Select all')->assertSee('value="inventory"', false)
+            ->assertSeeInOrder(['id="reset-dealer-options"', 'id="reset-sites-label"', 'id="reset-inventory-label"', 'id="reset-company_documents-label"'], false)
             ->assertSeeInOrder(['Select data to reset', 'name="categories[]"', 'id="reset-password"'], false);
         $this->post(route('admin.database.reset'), ['password' => 'password'])->assertSessionHasErrors('reset_password');
         $this->post(route('admin.database.verify'), ['password' => 'password'])->assertSessionHasErrors('categories');
@@ -247,15 +262,20 @@ class AdminManagementTest extends TestCase
 
         $this->assertDatabaseHas('users', ['id' => $admin->id]);
         $this->assertDatabaseHas('users', ['id' => $dnd->id]);
+        $this->assertModelExists($inventoryUser);
         $this->assertDatabaseHas('areas', ['id' => $area->id]);
         $this->assertDatabaseHas('audit_logs', ['id' => $entry->id, 'action' => 'user_updated']);
         $this->assertSame($categories, AuditLog::where('action', 'database_reset')->sole()->new_values['categories']);
         $this->assertSame('preserved', Cache::get('unrelated-cache-item'));
         $clearedSites = in_array('sites', $categories, true);
+        $clearedInventory = $clearedSites || in_array('inventory', $categories, true);
         $clearedDocuments = in_array('company_documents', $categories, true);
         $clearedNotifications = in_array('notifications', $categories, true);
         $clearedLegacyFiles = in_array('legacy_files', $categories, true);
         $this->assertDatabaseCount('sites', $clearedSites ? 0 : 1);
+        $this->assertSame(! $clearedSites, $accreditation->fresh() !== null);
+        $this->assertSame(! $clearedInventory, $inventoryTask->fresh() !== null);
+        $this->assertSame(! $clearedInventory, Storage::disk('local')->exists($inventoryPath));
         $this->assertDatabaseCount('dealer_applications', $clearedSites ? 0 : 1);
         $this->assertSame(! $clearedSites, LtoDraftItem::whereKey($linked->id)->exists());
         $this->assertSame(! $clearedSites, Storage::disk('local')->fileExists($linkedPath));

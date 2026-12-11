@@ -136,7 +136,7 @@ class BusinessPermitLifecycleTest extends TestCase
         $site->permits()->where('permit_type', SitePermit::TYPE_SANITARY_PERMIT)->delete();
         $show = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits', 'section' => 'business-permit']);
         $update = route('permits-licenses.sites.prerequisites.update', [$site, SitePermit::TYPE_SANITARY_PERMIT]);
-        $optional = ['applicability' => 'not_applicable', 'not_applicable_reason' => 'Marked optional in the Business Permit checklist.', 'return_section' => 'business-permit'];
+        $optional = ['applicability' => 'not_applicable', 'not_applicable_reason' => 'Marked optional in the Compliance checklist.', 'return_section' => 'business-permit'];
         $this->actingAs($user)->get($show)->assertOk()
             ->assertSee('Set as optional — Sanitary Permit')
             ->assertDontSee('Confirm required')
@@ -149,7 +149,7 @@ class BusinessPermitLifecycleTest extends TestCase
             ->assertSee('Is CTC Business Permit Secured?')
             ->assertSee('id="bp-package-ctc"', false)
             ->assertSee('id="bp-package-ctc-file"', false)
-            ->assertSee('Complete the Business Permit checklist to unlock Business Permit fields.');
+            ->assertSee('Complete the Compliance checklist to unlock Business Permit fields.');
         $this->put(route('permits-licenses.sites.prerequisites.update', [$site, SitePermit::TYPE_BFP_FSIC]), $optional)
             ->assertSessionHasErrors('applicability');
         $this->put($update, $optional)->assertSessionHasNoErrors()->assertRedirect($show);
@@ -194,9 +194,9 @@ class BusinessPermitLifecycleTest extends TestCase
             ->assertSee('id="bp-section-ctc"', false)
             ->assertSee('Business Permit Receipt')
             ->assertSee('CTC Business Permit')
-            ->assertSee('Complete the Business Permit checklist to unlock Business Permit fields.')
-            ->assertSee('Complete the Business Permit checklist to unlock Business Permit Receipt fields.')
-            ->assertSee('Complete the Business Permit checklist to unlock CTC Business Permit fields.')
+            ->assertSee('Complete the Compliance checklist to unlock Business Permit fields.')
+            ->assertSee('Complete the Compliance checklist to unlock Business Permit Receipt fields.')
+            ->assertSee('Complete the Compliance checklist to unlock CTC Business Permit fields.')
             ->assertSee('class="pl-permit-form" x-show="packageReady" x-transition.opacity.duration.200ms  x-cloak', false)
             ->assertSee('Business Permit Number')
             ->assertSee('id="bp-package-number"', false)
@@ -215,7 +215,7 @@ class BusinessPermitLifecycleTest extends TestCase
         // Completing the checklist unlocks the Business Permit form while keeping CTC upload locked until Yes is selected.
         $this->put(route('permits-licenses.sites.prerequisites.update', [$site, SitePermit::TYPE_SANITARY_PERMIT]), [
             'applicability' => 'not_applicable',
-            'not_applicable_reason' => 'Marked optional in the Business Permit checklist.',
+            'not_applicable_reason' => 'Marked optional in the Compliance checklist.',
             'return_section' => 'business-permit',
         ])->assertSessionHasNoErrors();
 
@@ -425,7 +425,13 @@ class BusinessPermitLifecycleTest extends TestCase
         $this->actingAs(User::factory()->dnd()->create())->post(route('dnd.dealer-development.update', $dealer), [
             'payload' => json_encode([
                 'submit_action' => 'draft', 'lease' => ['site_address' => $site->lease_reference_address],
-                'project_plan' => ['project_type' => Site::PROJECT_GROUND_UP],
+                'project_plan' => [
+                    'project_type' => Site::PROJECT_GROUND_UP,
+                    'building_permit_number' => 'BP-2026-0042',
+                    'building_permit_date' => '2026-01-20',
+                    'occupancy_permit_number' => 'OP-2026-0099',
+                    'occupancy_permit_date' => '2026-11-05',
+                ],
             ]), 'files' => $uploads,
         ], ['Accept' => 'application/json'])->assertOk();
         $this->actingAs($permits)->post(route('permits-licenses.sites.business-permits.store', $site), [

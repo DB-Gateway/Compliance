@@ -36,7 +36,6 @@ export function registerDealerDevelopmentCompleted(Alpine) {
             const sectionIds = [
                 'section-dealer-info',
                 'section-documents',
-                'section-corporate-documents',
                 'section-lease',
                 'section-project',
             ];

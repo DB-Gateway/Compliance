@@ -14,9 +14,7 @@
         @endphp
 
         <div class="branch-dashboard workflow-dashboard">
-            <x-ui.dashboard-cards :columns="3" aria-label="Inventory renewal queue summary">
-                <x-ui.dashboard-card title="All Tasks" icon="inbox" tone="all"
-                    :value="$counts['all']" :href="$statusUrl('all')" :active="$filter === 'all'" />
+            <x-ui.dashboard-cards :columns="2" aria-label="Inventory renewal queue summary">
                 <x-ui.dashboard-card title="Pending Tasks" icon="clock" tone="warning"
                     :value="$counts['pending']" :href="$statusUrl('pending')" :active="$filter === 'pending'" />
                 <x-ui.dashboard-card title="Completed Tasks" icon="check-circle-2" tone="approved"

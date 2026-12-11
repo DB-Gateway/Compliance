@@ -1,0 +1,41 @@
+@php($companyDocumentPreview = isset($companyDocument) ? 'openFileGroup(doc.title, doc.files)' : 'openCorporateDocPreview(doc)')
+
+<section class="dd-part dd-part-flat"
+    @isset($companyDocument) x-data="{ doc: @js($companyDocument) }" @endisset
+    :aria-labelledby="'company-document-' + doc.type">
+    <div class="dd-part-head">
+        <h3 class="dd-part-title" :id="'company-document-' + doc.type" x-text="doc.title">{{ $companyDocument['title'] ?? '' }}</h3>
+    </div>
+
+    <div class="dd-dropzone dd-company-document" :class="{ 'has-file': doc.available }"
+        @isset($companyDocument) data-corporate-doc="{{ $companyDocument['type'] }}" @else :data-corporate-doc="doc.type" @endisset>
+        <div class="dd-company-document-file">
+            <span class="dd-dropzone-icon" aria-hidden="true">
+                <x-icons.clock width="16" height="16" x-show="!doc.available" x-cloak />
+                <x-icons.circle-check width="16" height="16" x-show="doc.available" x-cloak />
+            </span>
+            <span class="dd-company-document-label" x-show="!doc.available" x-cloak
+                x-text="'Waiting for ' + doc.owner + ' Team to upload'"></span>
+            <button type="button" class="dd-company-document-preview" x-show="doc.available" x-cloak
+                @click="{{ $companyDocumentPreview }}"
+                :aria-label="'Preview ' + doc.title">
+                <span class="dd-dropzone-title" x-text="doc.title"></span>
+                <span class="dd-dropzone-filename" x-text="doc.file_name" :title="doc.file_name"></span>
+            </button>
+        </div>
+
+        <div class="dd-company-document-status">
+            <button type="button" class="dd-view-pdf-btn dd-document-view-action"
+                x-show="doc.available" x-cloak :aria-label="'View ' + doc.title" title="View"
+                @click="{{ $companyDocumentPreview }}">
+                <x-icons.eye width="16" height="16" aria-hidden="true" />
+            </button>
+            <a class="dd-view-pdf-btn" :href="doc.download_url" :aria-label="'Download ' + doc.title"
+                x-show="doc.available" x-cloak>
+                <x-icons.download width="13" height="13" aria-hidden="true" />
+                <span>Download</span>
+            </a>
+            <x-ui.badge variant="pending" size="sm" x-show="!doc.available" x-cloak>Pending</x-ui.badge>
+        </div>
+    </div>
+</section>

@@ -61,34 +61,31 @@
                     @if (! $locked) x-cloak @endif
                 >
                     <x-icons.lock-keyhole width="14" height="14" class="shrink-0" aria-hidden="true" />
-                    <span>Complete the Business Permit checklist to unlock Business Permit fields.</span>
+                    <span>Complete the Compliance checklist to unlock Business Permit fields.</span>
                 </div>
 
                 <div class="pl-permit-form" x-show="packageReady" x-transition.opacity.duration.200ms @if ($locked) x-cloak @endif>
-                    <div class="pl-permit-grid-2">
+                    <div class="pl-permit-entry-row">
                         <x-ui.field label="Business Permit Number" for="bp-package-number" required>
-                            <x-ui.input id="bp-package-number" name="issued_permit_number" x-bind:disabled="!editing" maxlength="120" placeholder="e.g. BP-2026-00412" :value="$previous('issued_permit_number')" />
+                            <x-ui.input id="bp-package-number" name="issued_permit_number" x-bind:disabled="!editing" maxlength="120" placeholder="BP-{{ $currentYear }}-XXXX" :value="$previous('issued_permit_number')" />
                         </x-ui.field>
 
                         <x-ui.field label="Validity Date" for="bp-package-validity">
-                            <x-ui.input id="bp-package-validity" name="printed_expiry_date" x-bind:disabled="!editing" type="date" :value="$validUntil" x-model="validity" />
+                            <x-ui.dnd-date-input id="bp-package-validity" name="printed_expiry_date" x-bind:disabled="!editing" :value="$validUntil" model="validity" />
                         </x-ui.field>
-                    </div>
 
-                    <x-ui.file-dropzone
-                        replaceable
-                        id="bp-package-file"
-                        name="permit_file"
-                        title="Upload Business Permit"
-                        model="permitFile"
-                        x-show="editing || permitFile"
-                        accept=".pdf,.jpg,.jpeg,.png"
-                        formats="PDF, PNG or JPEG up to 10 MB"
-                        :full="false"
-                        on-preview="previewPermitFile('bp-package-file', savedFiles.permit?.url ? savedFiles.permit.url + '?preview=1' : '', savedFiles.permit?.url, 'Business Permit', permitFile)"
-                        on-change="if ($event.target.files.length) { permitFile = $event.target.files[0].name; }"
-                        on-remove="clearLocalPreview('bp-package-file'); permitFile = savedFiles.permit?.name || ''; const el = document.getElementById('bp-package-file'); if (el) el.value = '';"
-                    />
+                        <x-permits-licenses.permit-file-field
+                            label="Permit File"
+                            required
+                            id="bp-package-file"
+                            name="permit_file"
+                            title="Upload Business Permit"
+                            model="permitFile"
+                            on-preview="previewPermitFile('bp-package-file', savedFiles.permit?.url ? savedFiles.permit.url + '?preview=1' : '', savedFiles.permit?.url, 'Business Permit', permitFile)"
+                            on-change="if ($event.target.files.length) { permitFile = $event.target.files[0].name; }"
+                            on-remove="clearLocalPreview('bp-package-file'); permitFile = savedFiles.permit?.name || ''; const el = document.getElementById('bp-package-file'); if (el) el.value = '';"
+                        />
+                    </div>
                 </div>
             </section>
 
@@ -105,30 +102,26 @@
                     @if (! $locked) x-cloak @endif
                 >
                     <x-icons.lock-keyhole width="14" height="14" class="shrink-0" aria-hidden="true" />
-                    <span>Complete the Business Permit checklist to unlock Business Permit Receipt fields.</span>
+                    <span>Complete the Compliance checklist to unlock Business Permit Receipt fields.</span>
                 </div>
 
                 <div class="pl-permit-form" x-show="packageReady" x-transition.opacity.duration.200ms @if ($locked) x-cloak @endif>
-                    <div class="pl-permit-grid-2">
+                    <div class="pl-permit-entry-row">
                         <x-ui.field label="Official Receipt Number" for="bp-package-receipt">
                             <x-ui.input id="bp-package-receipt" name="receipt_number" x-bind:disabled="!editing" maxlength="120" placeholder="Optional OR #" :value="$previous('receipt_number')" />
                         </x-ui.field>
-                    </div>
 
-                    <x-ui.file-dropzone
-                        replaceable
-                        id="bp-package-receipt-file"
-                        name="receipt_file"
-                        title="Upload Business Permit Receipt"
-                        model="receiptFile"
-                        x-show="editing || receiptFile"
-                        accept=".pdf,.jpg,.jpeg,.png"
-                        formats="PDF, PNG or JPEG up to 10 MB"
-                        :full="false"
-                        on-preview="previewPermitFile('bp-package-receipt-file', savedFiles.receipt?.url ? savedFiles.receipt.url + '?preview=1' : '', savedFiles.receipt?.url, 'Business Permit Receipt', receiptFile)"
-                        on-change="if ($event.target.files.length) { receiptFile = $event.target.files[0].name; }"
-                        on-remove="clearLocalPreview('bp-package-receipt-file'); receiptFile = savedFiles.receipt?.name || ''; const el = document.getElementById('bp-package-receipt-file'); if (el) el.value = '';"
-                    />
+                        <x-permits-licenses.permit-file-field
+                            label="Receipt File"
+                            id="bp-package-receipt-file"
+                            name="receipt_file"
+                            title="Upload Business Permit Receipt"
+                            model="receiptFile"
+                            on-preview="previewPermitFile('bp-package-receipt-file', savedFiles.receipt?.url ? savedFiles.receipt.url + '?preview=1' : '', savedFiles.receipt?.url, 'Business Permit Receipt', receiptFile)"
+                            on-change="if ($event.target.files.length) { receiptFile = $event.target.files[0].name; }"
+                            on-remove="clearLocalPreview('bp-package-receipt-file'); receiptFile = savedFiles.receipt?.name || ''; const el = document.getElementById('bp-package-receipt-file'); if (el) el.value = '';"
+                        />
+                    </div>
                 </div>
             </section>
 
@@ -145,14 +138,14 @@
                     @if (! $locked) x-cloak @endif
                 >
                     <x-icons.lock-keyhole width="14" height="14" class="shrink-0" aria-hidden="true" />
-                    <span>Complete the Business Permit checklist to unlock CTC Business Permit fields.</span>
+                    <span>Complete the Compliance checklist to unlock CTC Business Permit fields.</span>
                 </div>
 
-                <div class="pl-permit-form" x-show="packageReady" x-transition.opacity.duration.200ms @if ($locked) x-cloak @endif>
-                    <div id="bp-package-ctc" class="flex items-center gap-3" role="group" aria-labelledby="bp-ctc-question">
-                        <span id="bp-ctc-question" class="text-sm font-semibold leading-snug text-[var(--ui-ink-strong)]">Is CTC Business Permit Secured?</span>
+                <div class="pl-permit-form pl-permit-entry-row" x-show="packageReady" x-transition.opacity.duration.200ms @if ($locked) x-cloak @endif>
+                    <div id="bp-package-ctc" class="ui-field min-w-0" role="group" aria-labelledby="bp-ctc-question">
+                        <span id="bp-ctc-question" class="ui-field-label">Is CTC Business Permit Secured?</span>
                         <input type="hidden" name="ctc_status" value="{{ $initialCtc }}" :value="ctc">
-                        <div class="flex shrink-0 items-center gap-2">
+                        <div class="pl-ctc-choices flex items-center gap-2">
                             @foreach (['obtained' => 'Yes', 'pending' => 'No'] as $value => $label)
                                 <button type="button" x-bind:disabled="!editing" class="pl-ctc-choice text-sm font-semibold leading-snug" data-choice="{{ $value }}"
                                     aria-pressed="{{ $initialCtc === $value ? 'true' : 'false' }}"
@@ -163,6 +156,7 @@
                                 </button>
                             @endforeach
                         </div>
+                        <p class="ui-field-hint" x-show="ctc !== 'obtained'" x-cloak>Select Yes to unlock the upload.</p>
                     </div>
 
                     <fieldset
@@ -171,33 +165,16 @@
                         @disabled($ctcLocked)
                         x-bind:disabled="!packageReady || ctc !== 'obtained'"
                     >
-                        <div x-show="editing || ctcFile" class="pl-lockable-dropzone" :class="{ 'is-locked': !packageReady || ctc !== 'obtained' }">
-                            <x-ui.file-dropzone
-                                replaceable
-                                id="bp-package-ctc-file"
-                                name="ctc_file"
-                                title="Upload CTC Business Permit"
-                                model="ctcFile"
-                        x-show="editing || ctcFile"
-                                accept=".pdf,.jpg,.jpeg,.png"
-                                formats="PDF, PNG or JPEG up to 10 MB"
-                                :full="false"
-                                on-preview="previewPermitFile('bp-package-ctc-file', savedFiles.ctc?.url ? savedFiles.ctc.url + '?preview=1' : '', savedFiles.ctc?.url, 'Certified True Copy (CTC)', ctcFile)"
-                                on-change="if ($event.target.files.length) { ctcFile = $event.target.files[0].name; }"
-                                on-remove="clearLocalPreview('bp-package-ctc-file'); ctcFile = savedFiles.ctc?.name || ''; const el = document.getElementById('bp-package-ctc-file'); if (el) el.value = '';"
-                            />
-                            <div
-                                class="pl-dropzone-lock-overlay"
-                                x-show="ctc !== 'obtained'"
-                                x-transition.opacity.duration.200ms
-                                @if ($initialCtc === 'obtained') x-cloak @endif
-                                aria-hidden="true"
-                            >
-                                <span class="dd-dropzone-icon"><x-icons.lock-keyhole width="20" height="20" /></span>
-                                <span class="dd-dropzone-title">Upload locked</span>
-                                <span class="dd-dropzone-sub">Select Yes to unlock the upload.</span>
-                            </div>
-                        </div>
+                        <x-permits-licenses.permit-file-field
+                            label="CTC File"
+                            id="bp-package-ctc-file"
+                            name="ctc_file"
+                            title="Upload CTC Business Permit"
+                            model="ctcFile"
+                            on-preview="previewPermitFile('bp-package-ctc-file', savedFiles.ctc?.url ? savedFiles.ctc.url + '?preview=1' : '', savedFiles.ctc?.url, 'Certified True Copy (CTC)', ctcFile)"
+                            on-change="if ($event.target.files.length) { ctcFile = $event.target.files[0].name; }"
+                            on-remove="clearLocalPreview('bp-package-ctc-file'); ctcFile = savedFiles.ctc?.name || ''; const el = document.getElementById('bp-package-ctc-file'); if (el) el.value = '';"
+                        />
                     </fieldset>
                 </div>
             </section>
@@ -207,8 +184,28 @@
 
     <div class="pl-permit-actions-end pt-1" x-show="packageReady">
         @if ($issued)
-            <x-ui.button type="button" variant="secondary" size="sm" class="min-w-28" x-show="!editing" @click="editing = true">Edit</x-ui.button>
+            <x-ui.button type="button" variant="secondary" size="sm" class="w-40" x-show="!editing" @click="editing = true" x-cloak>
+                <x-slot:icon><x-icons.pencil width="14" height="14" /></x-slot:icon>
+                Edit
+            </x-ui.button>
+            <x-ui.button type="button" variant="secondary" size="sm" class="w-40" x-show="editing" x-cloak
+                @click="
+                    $el.form.reset();
+                    validity = {{ \Illuminate\Support\Js::from($validUntil) }};
+                    ctc = {{ \Illuminate\Support\Js::from($initialCtc) }};
+                    for (const input of $el.form.querySelectorAll('input[type=file]')) clearLocalPreview(input.id);
+                    permitFile = savedFiles.permit?.name || '';
+                    receiptFile = savedFiles.receipt?.name || '';
+                    ctcFile = savedFiles.ctc?.name || '';
+                    editing = false;
+                ">
+                <x-slot:icon><x-icons.x width="14" height="14" /></x-slot:icon>
+                Cancel
+            </x-ui.button>
         @endif
-        <x-ui.button type="submit" variant="primary" size="sm" class="min-w-28" x-show="editing" x-cloak>{{ $issued ? 'Save Changes' : 'Save Business Permit' }}</x-ui.button>
+        <x-ui.button type="submit" variant="primary" size="sm" class="w-40" x-show="editing" x-cloak>
+            <x-slot:icon><x-icons.save width="14" height="14" /></x-slot:icon>
+            {{ $issued ? 'Save Changes' : 'Save Business Permit' }}
+        </x-ui.button>
     </div>
 </form>

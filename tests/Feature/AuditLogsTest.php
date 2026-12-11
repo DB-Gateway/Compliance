@@ -11,6 +11,7 @@ use App\Models\DealerApplication;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -58,7 +59,92 @@ class AuditLogsTest extends TestCase
             $this->actingAs($user)
                 ->get(route('admin.audit-logs.export'))
                 ->assertForbidden();
+
+            $this->post(route('admin.audit-logs.cleanup.review'))->assertForbidden();
+            $this->post(route('admin.audit-logs.cleanup.destroy'))->assertForbidden();
         }
+    }
+
+    public function test_admin_reviews_and_clears_only_dated_logs_before_the_manila_cutoff(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-11 09:30:00', 'Asia/Manila'));
+        $admin = User::factory()->admin()->create();
+        $event = fn (?string $at, string $action = 'user_updated') => DB::table('audit_logs')->insertGetId([
+            'action' => $action, 'module' => 'System', 'created_at' => $at,
+        ]);
+        $old = $event('2026-09-10 15:59:59');
+        $cutoff = $event('2026-09-10 16:00:00');
+        $unknown = $event(null);
+        $reset = $event('2026-01-01 00:00:00', 'database_reset');
+        $previousCleanup = $event('2026-01-01 00:00:00', 'audit_logs_cleared');
+        $index = route('admin.audit-logs.index');
+        $review = route('admin.audit-logs.cleanup.review');
+        $destroy = route('admin.audit-logs.cleanup.destroy');
+
+        $this->actingAs($admin)->get($index)->assertOk()->assertSee('Clear audit logs');
+        $this->post($destroy, ['confirmation' => 'invalid'])->assertSessionHasErrorsIn('auditCleanup');
+        $this->post($review, ['months' => 0, 'password' => 'password'])->assertSessionHasErrorsIn('auditCleanup', 'months');
+        $this->post($review, ['months' => 3, 'password' => 'wrong'])->assertSessionHasErrorsIn('auditCleanup', 'password');
+        $this->post($review, ['months' => 3, 'password' => 'password'])
+            ->assertRedirect(route('admin.audit-logs.index', ['cleanup' => 'review']));
+        $this->assertDatabaseHas('audit_logs', ['id' => $old]);
+        $this->get(route('admin.audit-logs.index', ['cleanup' => 'review']))
+            ->assertSee('Sep 11, 2026')->assertSee('1 matching entry');
+        $token = session('audit_cleanup.token');
+        $late = $event('2026-03-01 00:00:00');
+        $this->post($destroy, ['confirmation' => $token, 'months' => 1, 'cutoff' => '2027-01-01'])
+            ->assertRedirect($index)->assertSessionHas('success');
+        $this->assertDatabaseMissing('audit_logs', ['id' => $old]);
+        foreach ([$cutoff, $unknown, $reset, $previousCleanup, $late] as $retained) {
+            $this->assertDatabaseHas('audit_logs', ['id' => $retained]);
+        }
+        $audit = AuditLog::where('action', 'audit_logs_cleared')->where('user_id', $admin->id)->sole();
+        $this->assertSame(1, $audit->new_values['deleted_count']);
+        $this->assertSame('2026-09-11', $audit->new_values['before_date']);
+        $this->post($destroy, ['confirmation' => $token])->assertSessionHasErrorsIn('auditCleanup');
+    }
+
+    public function test_audit_cleanup_requires_a_fresh_review_and_handles_an_empty_period(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin)->post(route('admin.audit-logs.cleanup.review'), ['months' => 6, 'password' => 'password'])
+            ->assertSessionHas('audit_cleanup.count', 0);
+        $token = session('audit_cleanup.token');
+        $this->get(route('admin.audit-logs.index', ['cleanup' => 'review']))
+            ->assertSee('0 matching entries')->assertDontSee(route('admin.audit-logs.cleanup.destroy').'"', false);
+
+        $this->travel(5)->minutes();
+        $this->post(route('admin.audit-logs.cleanup.destroy'), ['confirmation' => $token])
+            ->assertSessionHasErrorsIn('auditCleanup', 'password')->assertSessionMissing('audit_cleanup');
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'audit_logs_cleared']);
+    }
+
+    public function test_admin_can_clear_all_eligible_logs_including_recent_and_undated_entries(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $recent = AuditLog::create(['action' => 'user_updated']);
+        $undated = DB::table('audit_logs')->insertGetId(['action' => 'user_updated']);
+        $reset = AuditLog::create(['action' => 'database_reset']);
+        $previousCleanup = AuditLog::create(['action' => AuditLog::ACTION_LOGS_CLEARED]);
+
+        $this->actingAs($admin)->get(route('admin.audit-logs.index'))->assertSee('All eligible logs');
+        $this->post(route('admin.audit-logs.cleanup.review'), ['months' => 'all', 'password' => 'password'])
+            ->assertRedirect(route('admin.audit-logs.index', ['cleanup' => 'review']))
+            ->assertSessionHas('audit_cleanup.count', 2);
+        $this->get(route('admin.audit-logs.index', ['cleanup' => 'review']))
+            ->assertSee('All eligible entries, including recent and undated logs.')->assertSee('2 matching entries');
+        $token = session('audit_cleanup.token');
+        $new = AuditLog::create(['action' => 'user_updated']);
+        $this->post(route('admin.audit-logs.cleanup.destroy'), ['confirmation' => $token])
+            ->assertSessionHas('success', '2 audit log entries cleared.');
+        $this->assertDatabaseMissing('audit_logs', ['id' => $recent->id]);
+        $this->assertDatabaseMissing('audit_logs', ['id' => $undated]);
+        foreach ([$reset, $previousCleanup, $new] as $retained) {
+            $this->assertModelExists($retained);
+        }
+        $cleanup = AuditLog::where('action', AuditLog::ACTION_LOGS_CLEARED)->where('user_id', $admin->id)->sole();
+        $this->assertSame('all', $cleanup->new_values['scope']);
+        $this->assertSame(2, $cleanup->new_values['deleted_count']);
     }
 
     public function test_audit_logs_filter_by_module_category_actor_search_and_event(): void

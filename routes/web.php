@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AdministrationController;
+use App\Http\Controllers\Admin\AuditLogCleanupController;
 use App\Http\Controllers\Admin\AreaBranchController;
 use App\Http\Controllers\Admin\UserManagementController;
 use App\Http\Controllers\Auth\ChangePasswordController;
@@ -96,6 +97,10 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
 
             Route::post('/', [DealerDevelopmentController::class, 'store'])
                 ->name('store');
+            Route::post('/facility-options', [DealerDevelopmentController::class, 'storeFacilityOption'])
+                ->name('facility-options.store');
+            Route::delete('/facility-options', [DealerDevelopmentController::class, 'destroyFacilityOption'])
+                ->middleware('role:system_admin')->name('facility-options.destroy');
 
             Route::post('/companies', [DealerDevelopmentController::class, 'storeCompany'])
                 ->name('companies.store');
@@ -406,6 +411,11 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
 
         Route::get('/admin/audit-logs/export', [AdministrationController::class, 'exportAuditLogs'])
             ->name('admin.audit-logs.export');
+
+        Route::post('/admin/audit-logs/cleanup/review', [AuditLogCleanupController::class, 'review'])
+            ->middleware('throttle:5,1')->block()->name('admin.audit-logs.cleanup.review');
+        Route::post('/admin/audit-logs/cleanup', [AuditLogCleanupController::class, 'destroy'])
+            ->block()->name('admin.audit-logs.cleanup.destroy');
 
         Route::get('/admin/settings', [AdministrationController::class, 'settings'])
             ->name('admin.settings.index');

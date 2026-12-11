@@ -24,7 +24,7 @@
             <span class="dd-completed-section-icon" aria-hidden="true">
                 <x-icons.file-text width="20" height="20" />
             </span>
-            <h2 id="required-dnd-documents-title" class="dd-completed-section-title">Required documents for DND</h2>
+            <h2 id="required-dnd-documents-title" class="dd-completed-section-title">Dealer development Documents</h2>
             <span class="dd-completed-badge {{ $supportingUploadedCount === $supportingTotalCount ? 'dd-completed-badge-success' : 'dd-completed-badge-neutral' }} dd-completed-badge-compact dd-completed-tabular">
                 {{ $supportingUploadedCount }} / {{ $supportingTotalCount }} Files
             </span>

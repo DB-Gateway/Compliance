@@ -816,14 +816,18 @@
 
     .dd-field-label-row {
         display: flex;
-        align-items: center;
+        align-items: flex-start;
         justify-content: space-between;
         gap: 8px;
-        margin-bottom: 6px;
     }
 
-    .dd-field-label-row .ui-field-label {
-        margin-bottom: 0;
+    .dd-field-label-row > .dd-inline-action-link {
+        line-height: 1.15;
+    }
+
+    #section-dealer-information .dd-dealer-info-grid {
+        row-gap: 16px;
+        align-items: start;
     }
 
     .dd-inline-action-link {
@@ -846,6 +850,17 @@
     .dd-inline-action-link:hover {
         background: var(--ui-cobalt-soft);
         color: var(--ui-cobalt-600);
+    }
+
+    .dd-remove-facility-option { color: var(--ui-crimson-700); }
+    .dd-remove-facility-option:hover:not(:disabled) {
+        background: var(--ui-crimson-soft);
+        color: var(--ui-crimson-700);
+    }
+    .dd-remove-facility-option:disabled {
+        color: var(--ui-ink-subtle);
+        background: transparent;
+        cursor: default;
     }
 
     .dd-inline-action-link:focus-visible {
@@ -1200,6 +1215,10 @@
         font-size: var(--ui-type-panel-title);
         line-height: 1.35;
         font-weight: 700;
+    }
+
+    :is(.dd-dealer-form, .dd-completed-page) h3.dd-part-title {
+        font-weight: 600;
     }
 
     .dd-part-meta {
@@ -2311,7 +2330,19 @@
         font-weight: 600;
     }
 
-    .dd-soa-header .dd-soa-remove {
+    .dd-soa-header .dd-inline-action-link:disabled {
+        color: var(--ui-ink-subtle);
+        background: transparent;
+        cursor: not-allowed;
+    }
+
+    .dd-soa-start-hint {
+        margin: 0 0 12px;
+        padding-inline: var(--dd-soa-edge);
+    }
+
+    .dd-inline-action-link.dd-remove-row-action {
+        min-height: 32px;
         color: var(--ui-ink-muted);
         font-size: var(--ui-type-body);
         font-weight: 500;
@@ -2686,7 +2717,10 @@
     }
 
     .dd-contractors-table th:first-child { width: 26%; }
-    .dd-contractors-table th:last-child { width: 11%; }
+    .dd-contractors-table th:last-child {
+        width: 12%;
+        white-space: nowrap;
+    }
 
     .dd-soa-table {
         font-size: var(--ui-type-control);
@@ -2753,6 +2787,56 @@
 
     .dd-soa-table input[type="number"]::-webkit-inner-spin-button {
         appearance: none;
+    }
+
+    .dd-soa-feedback {
+        position: relative;
+    }
+
+    .dd-soa-table .dd-soa-feedback :is(input[type="number"], input[type="date"]) {
+        transition: border-color 0.25s ease, background-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .dd-soa-table .dd-soa-feedback.has-soa-error :is(input[type="number"], input[type="date"], .dd-dropzone, .dd-attached-file) {
+        border-color: var(--ui-crimson-600);
+    }
+
+    .dd-soa-feedback.has-soa-error .ui-input:focus {
+        box-shadow: 0 0 0 3px var(--ui-crimson-soft);
+    }
+
+    .dd-soa-feedback-text {
+        position: absolute;
+        inset-inline-end: 5px;
+        inset-block-end: -5px;
+        margin: 0;
+        padding-inline: 3px;
+        background: var(--ui-surface);
+        color: var(--ui-crimson-700);
+        font-size: 0.625rem;
+        line-height: 1.1;
+        white-space: nowrap;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity 0.25s ease, visibility 0s linear 0.25s;
+    }
+
+    .dd-soa-feedback.has-soa-error .dd-soa-feedback-text {
+        opacity: 1;
+        visibility: visible;
+        transition-delay: 0s;
+    }
+
+    .dd-soa-table .dd-soa-upload-feedback :is(.dd-dropzone, .dd-attached-file, .dd-soa-feedback-text) {
+        transition: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .dd-soa-table .dd-soa-feedback :is(input[type="number"], input[type="date"]),
+        .dd-soa-feedback-text {
+            transition: none;
+        }
     }
 
     .dd-soa-table thead th:last-child,
@@ -3077,7 +3161,7 @@
         min-height: 44px;
     }
 
-    #pp-permits-disciplines .dd-project-upload :is(.dd-dropzone, .dd-attached-file) {
+    :is(#pp-permits-disciplines, #pp-bid-comparison) .dd-project-upload :is(.dd-dropzone, .dd-attached-file) {
         display: flex;
         align-items: center;
         gap: 6px;
@@ -3086,12 +3170,12 @@
         padding: 0 8px;
     }
 
-    #pp-permits-disciplines .dd-project-upload .dd-dropzone {
+    :is(#pp-permits-disciplines, #pp-bid-comparison) .dd-project-upload .dd-dropzone {
         flex-direction: row;
         justify-content: center;
     }
 
-    #pp-permits-disciplines .dd-project-upload .dd-dropzone-icon {
+    :is(#pp-permits-disciplines, #pp-bid-comparison) .dd-project-upload .dd-dropzone-icon {
         flex: 0 0 16px;
         width: 16px;
         height: 16px;
@@ -3102,7 +3186,7 @@
         place-items: center;
     }
 
-    #pp-permits-disciplines .dd-project-upload .dd-dropzone-icon svg {
+    :is(#pp-permits-disciplines, #pp-bid-comparison) .dd-project-upload .dd-dropzone-icon svg {
         display: block;
         width: 16px;
         height: 16px;
@@ -3112,7 +3196,7 @@
         @apply sr-only;
     }
 
-    #pp-permits-disciplines .dd-project-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-title {
+    :is(#pp-permits-disciplines, #pp-bid-comparison) .dd-project-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-title {
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -3121,7 +3205,7 @@
         font-weight: 600;
     }
 
-    #pp-permits-disciplines .dd-project-upload .dd-attached-file .dd-dropzone-file-trigger {
+    :is(#pp-permits-disciplines, #pp-bid-comparison) .dd-project-upload .dd-attached-file .dd-dropzone-file-trigger {
         display: flex;
         flex: 1 1 auto;
         align-items: center;
@@ -3141,6 +3225,9 @@
     }
 
     .dd-construction-plans {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
         min-width: 0;
     }
 
@@ -3202,6 +3289,19 @@
     }
 
     .dd-discipline-card + .dd-discipline-card {
+        border-top: 1px solid var(--ui-divider);
+    }
+
+    .dd-construction-plans > .dd-discipline-card {
+        grid-template-columns: minmax(0, 1fr) clamp(6.5rem, 44%, 9rem);
+        gap: 8px;
+        padding: 10px;
+        border: 1px solid var(--ui-divider);
+        border-radius: var(--ui-radius-md);
+    }
+
+    .dd-bidding-step {
+        padding: 16px;
         border-top: 1px solid var(--ui-divider);
     }
 
@@ -3491,82 +3591,103 @@
     outline: none;
 }
 
-#part-d-other-documents .dd-corporate-docs-table {
+.dd-company-document-list {
+    gap: 0;
+}
+
+.dd-dealer-form #section-documents .dd-dealer-document-upload :is(.dd-dropzone, .dd-attached-file) {
+    border-color: var(--ui-input-border);
+    background-color: var(--ui-surface);
+}
+
+.dd-dealer-form #section-documents .dd-dealer-document-upload :is(.dd-dropzone, .dd-attached-file):hover:not(:focus-within) {
     box-shadow: none;
 }
 
-#part-d-other-documents .dd-corporate-docs-table tbody tr {
-    transition: background-color 150ms ease;
+.dd-dealer-form #section-documents .dd-dealer-document-upload .dd-dropzone:focus-within {
+    border-color: var(--ui-cobalt-600);
 }
 
-#part-d-other-documents .dd-corporate-docs-table tbody tr:is(:hover, :focus-within) {
-    background-color: var(--ui-input-hover-bg, #f1f5f9);
+.dd-dealer-form #section-documents .dd-dealer-document-upload .dd-attached-file {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: auto;
 }
 
-#part-d-other-documents .dd-corporate-docs-table tbody tr.dd-jump-highlight-completed {
-    animation: ddJumpHighlightRowCompleted 3s ease-out forwards;
+.dd-dealer-form #section-documents .dd-dealer-document-upload .dd-dropzone-remove {
+    color: var(--ui-ink-muted);
 }
 
-#part-d-other-documents .dd-corporate-docs-table tbody tr.dd-jump-highlight-incomplete {
-    animation: ddJumpHighlightRowIncomplete 3s ease-out forwards;
+.dd-dealer-form #section-documents .dd-dealer-document-upload .dd-dropzone-remove:hover {
+    background-color: var(--ui-surface-subtle);
 }
 
-@keyframes ddJumpHighlightRowCompleted {
-    0% {
-        background-color: var(--ui-status-done-bg, #e3f5e9);
-        box-shadow: inset 0 0 0 2px #16a34a;
-    }
-    100% {
-        background-color: transparent;
-        box-shadow: inset 0 0 0 2px rgba(22, 163, 74, 0);
-    }
+.dd-dropzone.dd-company-document {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    min-height: 58px;
+    padding: 10px 16px;
+    border-radius: 10px;
+    cursor: default;
+    text-align: start;
 }
 
-@keyframes ddJumpHighlightRowIncomplete {
-    0% {
-        background-color: var(--ui-status-current-bg, #ffeadb);
-        box-shadow: inset 0 0 0 2px #d97706;
-    }
-    100% {
-        background-color: transparent;
-        box-shadow: inset 0 0 0 2px rgba(217, 119, 6, 0);
-    }
+.dd-dropzone.dd-company-document:not(.has-file) {
+    border-color: var(--ui-input-border);
+    background-color: var(--ui-surface);
 }
 
-#part-d-other-documents .dd-corporate-doc-cell {
+.dd-dropzone.dd-company-document.has-file {
+    border: 1px solid var(--ui-input-border);
+    background-color: var(--ui-surface);
+}
+
+.dd-company-document-file {
     display: flex;
     align-items: center;
     gap: 10px;
     min-width: 0;
 }
 
-#part-d-other-documents .dd-corporate-doc-title {
-    font-size: var(--ui-type-control);
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--ui-ink-strong);
+.dd-company-document-file .dd-dropzone-icon {
+    flex: 0 0 34px;
+}
+
+.dd-company-document-preview {
+    display: grid;
+    gap: 2px;
     min-width: 0;
-    overflow-wrap: anywhere;
+    text-align: start;
+    cursor: pointer;
 }
 
-#part-d-other-documents .dd-repo-check {
-    width: 24px;
-    height: 24px;
-    flex: 0 0 24px;
+.dd-company-document-preview:hover .dd-dropzone-filename {
+    text-decoration: underline;
 }
 
-#part-d-other-documents .dd-corporate-doc-actions {
+.dd-company-document-label {
+    color: var(--ui-ink-muted);
+    font-size: var(--ui-type-control);
+    line-height: 1.4;
+    text-wrap: pretty;
+}
+
+.dd-company-document-status {
     display: flex;
     align-items: center;
-    justify-content: flex-start;
     gap: 8px;
 }
 
-#part-d-other-documents .dd-view-pdf-btn {
-    font-size: var(--ui-type-body);
-    padding: 4px 10px;
-    min-height: 30px;
+.dd-company-document .dd-company-document-status .ui-badge-cancelled {
+    background-color: var(--ui-status-pending-bg);
+}
+
+.dd-company-document-status .dd-view-pdf-btn {
     gap: 5px;
+    min-height: 30px;
+    padding-inline: 8px;
+    font-size: var(--ui-type-body);
 }
 
 .pl-lifecycle-rail .dd-rail-corporate-docs .pl-checklist-row {
@@ -4590,11 +4711,6 @@
         flex-direction: column;
         gap: 6px;
         min-width: 0;
-    }
-
-    .dd-completed-contractors-group {
-        display: grid;
-        gap: 12px;
     }
 
     .dd-doc-count-pill {

@@ -160,6 +160,12 @@
                             @endforeach
                         </x-ui.select>
                     </div>
+
+                    <div class="ui-field">
+                        <label for="bir_ro_facility_hub" class="ui-field-label">Facility Hub</label>
+                        <x-ui.input id="bir_ro_facility_hub" type="text"
+                            :value="$formState['facility_hub'] ?: 'Not recorded'" disabled />
+                    </div>
                 </div>
             </x-ui.panel>
 

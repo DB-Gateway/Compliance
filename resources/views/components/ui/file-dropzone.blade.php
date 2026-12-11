@@ -15,10 +15,12 @@
     'compact' => false,
     'subtitle' => null,
     'onChange' => null,
+    'registerOnChange' => true,
     'onRemove' => null,
     'removeWhen' => null,
     'preview' => true,
     'onPreview' => null,
+    'viewAction' => false,
     'fileError' => null,
     'readonly' => false,
     'lockedWhen' => null,
@@ -32,6 +34,8 @@
     $removeHandler = $onRemove ?? "{$model} = ''; const input = document.getElementById({$inputId}); if (input) { input.value = ''; input.focus(); } isDirty = true";
     $hintText = $subtitle ?? "Drop or choose a file · {$formats}";
     $attachedTitle = $replaceable ? \Illuminate\Support\Str::chopStart($title, 'Upload ') : $title;
+    $previewTitle = \Illuminate\Support\Js::from($attachedTitle);
+    $previewHandler = $onPreview ?? "if (typeof openUploadedFileModal === 'function') { openUploadedFileModal({$inputId}, {$model}, {$previewTitle}); }";
     $showRemove = implode(' && ', array_filter([$lockedWhen ? "!({$lockedWhen})" : null, $removeWhen ? "({$removeWhen})" : null]));
 @endphp
 
@@ -50,7 +54,7 @@
                        aria-describedby="{{ $id }}-hint{{ $fileError ? ' '.$id.'-error' : '' }}"
                    @endif
                    @if ($fileError) :aria-invalid="Boolean({{ $fileError }})" @endif
-                   @change="if ($event.target.files?.length && typeof registerUploadedFile === 'function') { registerUploadedFile($event.target.id, $event.target.files[0]); } {{ $changeHandler }}">
+                   @change="@if ($registerOnChange) if ($event.target.files?.length && typeof registerUploadedFile === 'function') { registerUploadedFile($event.target.id, $event.target.files[0]); } @endif {{ $changeHandler }}">
             <span class="dd-dropzone-icon" aria-hidden="true">
                 <span x-show="!{{ $model }}">
                     @if (isset($icon))
@@ -84,11 +88,10 @@
                 @if ($previewLabel) :title="{{ $rowName }}" @endif
                 @if ($onPreview)
                     :aria-label="'Preview ' + {{ $rowName }}"
-                    @click="{{ $onPreview }}"
                 @else
                     aria-label="View uploaded file for {{ $attachedTitle }}"
-                    @click="if (typeof openUploadedFileModal === 'function') { openUploadedFileModal({{ $inputId }}, {{ $model }}, @js($attachedTitle)); }"
                 @endif
+                @click="{{ $previewHandler }}"
             >
                 @if ($replaceable)
                     <span class="dd-dropzone-icon" aria-hidden="true">
@@ -110,6 +113,12 @@
                 <x-icons.paperclip width="15" height="15" />
                 <span class="dd-dropzone-filename" x-text="{{ $rowName }}" :title="{{ $rowName }}"></span>
             </span>
+        @endif
+        @if ($preview && $viewAction)
+            <button type="button" class="dd-inline-action-link dd-document-view-action"
+                aria-label="View {{ $attachedTitle }}" title="View" @click="{{ $previewHandler }}">
+                <x-icons.eye width="16" height="16" aria-hidden="true" />
+            </button>
         @endif
         @unless ($readonly)
             @if ($replaceable)

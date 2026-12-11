@@ -120,8 +120,8 @@ class PermitsPrototypeRoutesTest extends TestCase
             'operating_name' => 'Gateway Cebu Test',
         ]);
         $routes = [
-            route('dashboard') => 'All Activity',
-            route('permits-licenses.dashboard') => 'All Activity',
+            route('dashboard') => 'Recent Activity',
+            route('permits-licenses.dashboard') => 'Recent Activity',
             route('permits-licenses.company-documents.index') => 'Document file manager',
             route('permits-licenses.company-documents.show', $company) => 'Registered Company',
             route('permits-licenses.dealer-compliance.index') => 'In-Scope Dealerships',
@@ -236,8 +236,9 @@ class PermitsPrototypeRoutesTest extends TestCase
             $this->actingAs($permitsUser)
                 ->get($dashboardUrl)
                 ->assertOk()
-                ->assertSee('branch-summary-cols-4', false)
-                ->assertSeeInOrder(['All Activity', 'Permits', 'Pending', 'Completed', 'Renewal', 'Expiring permits', 'Due permits', 'Document Request', 'Dealer Development (Received)', 'Business Permit (Sent)', 'Recent Activity'])
+                ->assertSee('branch-summary-cols-3', false)
+                ->assertDontSee('aria-label="All Activity"', false)
+                ->assertSeeInOrder(['Permits', 'Pending', 'Completed', 'Renewal', 'Expiring permits', 'Due permits', 'Document Request', 'Dealer Development (Received)', 'Business Permit (Sent)', 'Recent Activity'])
                 ->assertDontSee('Incomplete')
                 ->assertSee(route('permits-licenses.dealer-compliance.index', ['status' => 'not_started']), false)
                 ->assertSee(route('permits-licenses.dealer-compliance.index', ['status' => 'completed']), false)

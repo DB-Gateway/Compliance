@@ -14,7 +14,7 @@
 
 <aside id="permits-lifecycle-rail" class="pl-lifecycle-rail" aria-labelledby="permit-checklist-title">
     <div class="pl-lifecycle-head">
-        <h2 id="permit-checklist-title" class="pl-lifecycle-title">Business Permit checklist</h2>
+        <h2 id="permit-checklist-title" class="pl-lifecycle-title">Compliance checklist</h2>
         <div class="pl-lifecycle-sub">
             <span>{{ $evaluation['resolved_count'] }} of {{ $evaluation['total_count'] }} prerequisites ready</span>
             <strong>{{ $percent }}%</strong>

@@ -49,7 +49,7 @@ final class DndDashboard
         $otherDocsDispatched = ($documents['other_documents']['dispatched'] ?? '') === 'yes';
         $started = [
             'dealer-information' => array_any(Arr::only($state, [
-                'company_id', 'dealer_name', 'proposed_location', 'facility_classification', 'facility_type', 'remarks',
+                'company_id', 'dealer_name', 'proposed_location', 'facility_classification', 'facility_type', 'facility_hub', 'remarks',
             ]), $hasValue),
             'documents' => filled($documents['business_plan']['status'])
                 || filled($documents['business_plan']['final_plan_file'])
@@ -58,7 +58,8 @@ final class DndDashboard
                 || filled($documents['secretary_certificate']['notarized_file'])
                 || $otherDocsDispatched
                 || $documents['dealer_agreement']['status'] !== 'pending'
-                || filled($documents['dealer_agreement']['executed_file']),
+                || filled($documents['dealer_agreement']['executed_file'])
+                || ($entry['has_company_documents'] ?? false),
             'lease-details' => array_any(Arr::except($state['lease'], ['site_plan_file']), $hasValue),
             'project-plan-billing' => array_any(Arr::except($plan, ['contractors', 'disciplines', 'gateway_acceptance_status', 'soas']), $hasValue)
                 || array_any($plan['soas'] ?? [], static fn (array $row) => array_any(Arr::only($row, ['date', 'amount', 'paid', 'voucher', 'statement']), $hasValue))
@@ -68,14 +69,10 @@ final class DndDashboard
                 || array_any($plan['disciplines'], static fn ($row) => $row['status'] !== 'pending' || filled($row['plan_file'])),
         ];
         $completedSections = array_fill_keys($entry['completed_section_ids'], true);
-        if (isset($sections['corporate-documents'])) {
-            $completedSections['documents'] = $entry['dealer_documents_complete'];
-        }
 
         $progress = [];
         foreach ($sections as $id => $label) {
             $progress[$label] = match (true) {
-                $id === 'corporate-documents' => $entry['corporate_documents_progress'],
                 $completedSections[$id] ?? false => 'Completed',
                 $started[$id] ?? false => 'Pending',
                 default => 'Not Started',

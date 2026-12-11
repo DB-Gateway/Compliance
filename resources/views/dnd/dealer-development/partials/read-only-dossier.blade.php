@@ -5,6 +5,8 @@
     $header = $dossier['header'];
     $dealerInfo = $dossier['dealerInfo'];
     $documents = $dossier['documents'];
+    $applicationDocuments = $documents['dealer_rows'];
+    $dealerAgreement = $embeddedForPermits ? null : array_pop($applicationDocuments);
     $lease = $dossier['lease'];
     $project = $dossier['project'];
     $completedConfig = [
@@ -104,6 +106,10 @@
                             <dt>Facility Type</dt>
                             <dd>{{ $dealerInfo['facility_type'] }}</dd>
                         </div>
+                        <div class="dd-completed-dl-item">
+                            <dt>Facility Hub</dt>
+                            <dd>{{ $dealerInfo['facility_hub'] ?: $missingValue }}</dd>
+                        </div>
                         @if ($embeddedForPermits || filled($dealerInfo['remarks']))
                             <div class="dd-completed-dl-item">
                                 <dt>Remarks</dt>
@@ -126,93 +132,28 @@
                         </span>
                         <h2 class="dd-completed-section-title">Dealer Documents</h2>
                         <span class="dd-completed-badge dd-completed-badge-success dd-completed-badge-compact dd-completed-tabular">
-                            {{ $documents['dealer_badge_label'] }}
+                            {{ $embeddedForPermits ? $documents['dealer_badge_label'] : $documents['badge_label'] }}
                         </span>
                     </div>
                 </div>
 
                 <div class="dd-completed-section-body dd-completed-section-stack">
-                    {{-- Dealer Application Documents (Parts A–D) --}}
-                    <div class="dd-completed-subgroup">
-                        <div class="dd-completed-subgroup-head">
-                            <h3 class="dd-completed-subgroup-title">Dealer Application Documents</h3>
-                            <span class="dd-completed-subgroup-meta">Parts A – D</span>
-                        </div>
-
-                        <div class="dd-doc-list" role="list">
-                            @foreach ($documents['dealer_rows'] as $row)
-                                <div class="dd-doc-row {{ $row['can_access'] ? 'dd-row-clickable' : '' }}" role="listitem"
-                                    @if ($row['can_access']) @click='openFileGroup(@json($row["title"]), @json($row["files"]))' @endif>
-                                    <div class="dd-doc-row-main">
-                                        <span class="dd-doc-icon {{ $row['can_access'] ? 'is-ready' : '' }}" aria-hidden="true">
-                                            <x-icons.file-text width="18" height="18" />
-                                        </span>
-                                        <div class="dd-doc-info">
-                                            <div class="dd-doc-title-line">
-                                                @if (! empty($row['part']))
-                                                    <span class="dd-doc-part-tag">{{ $row['part'] }}</span>
-                                                @endif
-                                                <span class="dd-doc-title">{{ $row['title'] }}</span>
-                                                <span class="dd-doc-status-pill {{ $row['is_complete'] ? 'is-complete' : 'is-pending' }}">
-                                                    @if ($row['is_complete'])
-                                                        <x-icons.circle-check width="12" height="12" aria-hidden="true" />
-                                                    @endif
-                                                    <span>{{ $row['status_label'] }}</span>
-                                                </span>
-                                            </div>
-                                            @if (! empty($row['date_label']) || ! empty($row['signatory']))
-                                                <div class="dd-doc-meta-line">
-                                                    @if (! empty($row['date_label']))
-                                                        <span class="dd-doc-meta-item dd-completed-tabular">
-                                                            <x-icons.calendar width="13" height="13" aria-hidden="true" />
-                                                            <span>{{ $row['date_label'] }}</span>
-                                                        </span>
-                                                    @endif
-                                                    @if (! empty($row['signatory']))
-                                                        <span class="dd-doc-meta-item">
-                                                            <x-icons.user-round width="13" height="13" aria-hidden="true" />
-                                                            <span>{{ $row['signatory'] }}</span>
-                                                        </span>
-                                                    @endif
-                                                </div>
-                                            @endif
-                                        </div>
-                                    </div>
-
-                                    <div class="dd-doc-row-actions">
-                                        @if ($row['can_access'])
-                                            @php $primaryFile = $row['files'][0]; @endphp
-                                            <button
-                                                type="button"
-                                                class="dd-doc-action-btn dd-doc-action-view"
-                                                @click.stop='openFileGroup(@json($row["title"]), @json($row["files"]))'
-                                            >
-                                                <x-icons.eye width="14" height="14" aria-hidden="true" />
-                                                <span>View</span>
-                                            </button>
-                                            <a
-                                                href="{{ $primaryFile['download_url'] }}"
-                                                download="{{ $primaryFile['name'] }}"
-                                                class="dd-doc-action-btn"
-                                                @click.stop
-                                            >
-                                                <x-icons.download width="14" height="14" aria-hidden="true" />
-                                                <span>Download</span>
-                                            </a>
-                                        @else
-                                            <span class="dd-completed-action-muted">{{ $unavailableLabel }}</span>
-                                        @endif
-                                    </div>
-                                </div>
-                            @endforeach
-                        </div>
+                    <div class="dd-doc-list" role="list">
+                        @foreach ($applicationDocuments as $row)
+                            @include('dnd.dealer-development.partials.completed-document-row')
+                        @endforeach
                     </div>
 
-                    {{-- Part E. Dispatch to Distributor --}}
+                    @unless ($embeddedForPermits)
+                        @include('dnd.dealer-development.partials.company-documents', ['companyDocuments' => $documents['corporate_rows']])
+                    @endunless
+
                     <div class="dd-dispatch-summary-bar">
                         <div class="dd-doc-subgroup-title-wrap">
-                            <span class="dd-doc-part-tag">Part E</span>
-                            <span class="dd-dispatch-summary-label">Dispatch to Distributor</span>
+                            @if ($embeddedForPermits)
+                                <span class="dd-doc-part-tag">Part E</span>
+                            @endif
+                            <span class="dd-dispatch-summary-label">{{ $embeddedForPermits ? 'Dispatch to Distributor' : 'Requirement Submission to Distributor' }}</span>
                         </div>
                         <span class="dd-doc-status-pill {{ $documents['dispatched'] ? 'is-complete' : 'is-pending' }} dd-completed-tabular">
                             @if ($documents['dispatched'])
@@ -221,76 +162,20 @@
                             <span>{{ $documents['dispatch_label'] }}</span>
                         </span>
                     </div>
+
+                    @if ($dealerAgreement)
+                        <div class="dd-doc-list" role="list">
+                            @include('dnd.dealer-development.partials.completed-document-row', ['row' => $dealerAgreement])
+                        </div>
+                    @endif
                 </div>
             </section>
 
             @if ($embeddedForPermits)
                 @include('permits-licenses.sites.partials.supporting-documents-tab')
-            @else
-            {{-- SECTION 3: Documents from Other Dept. --}}
-            <section
-                id="section-corporate-documents"
-                class="dd-completed-section dossier-section"
-            >
-                <div class="dd-completed-section-summary dossier-panel-static">
-                    <div class="dd-completed-section-heading">
-                        <span class="dd-completed-section-icon" aria-hidden="true">
-                            <x-icons.file-text width="20" height="20" />
-                        </span>
-                        <h2 class="dd-completed-section-title">Documents from Other Dept.</h2>
-                        <span class="dd-completed-badge dd-completed-badge-success dd-completed-badge-compact dd-completed-tabular">
-                            {{ $documents['corporate_badge_label'] }}
-                        </span>
-                    </div>
-                </div>
-
-                <div class="dd-completed-section-body">
-                    <div class="dd-file-grid" role="list">
-                        @foreach ($documents['corporate_rows'] as $row)
-                            <div class="dd-file-card {{ $row['can_access'] ? 'dd-row-clickable' : '' }}" role="listitem"
-                                @if ($row['can_access']) @click='openFileGroup(@json($row["title"]), @json($row["files"]))' @endif>
-                                <div class="dd-file-card-main">
-                                    <span class="dd-doc-icon {{ $row['can_access'] ? 'is-ready' : '' }}" aria-hidden="true">
-                                        <x-icons.file-text width="18" height="18" />
-                                    </span>
-                                    <div class="dd-file-card-copy">
-                                        <span class="dd-doc-title">{{ $row['title'] }}</span>
-                                        <span class="dd-file-card-name" title="{{ $row['display_file'] }}">{{ $row['display_file'] }}</span>
-                                    </div>
-                                </div>
-
-                                <div class="dd-file-card-actions">
-                                    @if ($row['can_access'])
-                                        @php $primaryFile = $row['files'][0]; @endphp
-                                        <button
-                                            type="button"
-                                            class="dd-doc-action-btn dd-doc-action-view"
-                                            @click.stop='openFileGroup(@json($row["title"]), @json($row["files"]))'
-                                        >
-                                            <x-icons.eye width="14" height="14" aria-hidden="true" />
-                                            <span>View</span>
-                                        </button>
-                                        <a
-                                            href="{{ $primaryFile['download_url'] }}"
-                                            download="{{ $primaryFile['name'] }}"
-                                            class="dd-doc-action-btn"
-                                            @click.stop
-                                        >
-                                            <x-icons.download width="14" height="14" aria-hidden="true" />
-                                            <span>Download</span>
-                                        </a>
-                                    @else
-                                        <span class="dd-completed-action-muted">{{ $unavailableLabel }}</span>
-                                    @endif
-                                </div>
-                            </div>
-                        @endforeach
-                    </div>
-                </div>
-            </section>
             @endif
 
-            {{-- SECTION 4: Lease Details --}}
+            {{-- SECTION 3: Lease Details --}}
             <section
                 id="section-lease"
                 class="dd-completed-section dossier-section"
@@ -696,78 +581,113 @@
                         @include('dnd.dealer-development.partials.soa-balances', ['savedSoaTotals' => $project['soa_totals']])
                     </section>
 
-                    {{-- 4. Contractors & Bidding (Read-Only, matching creation layout + Bid Award) --}}
-                    <div class="dd-completed-subgroup dd-completed-contractors-group">
-                        <section class="dd-escalation-card" aria-labelledby="completed-pp-contractors-heading">
-                            <div class="dd-escalation-header">
-                                <h3 id="completed-pp-contractors-heading" class="dd-completed-subgroup-title">Contractors &amp; Bidding</h3>
-                                <span class="dd-completed-subgroup-meta dd-completed-tabular">{{ count($project['contractors']) }} {{ \Illuminate\Support\Str::plural('Contractor', count($project['contractors'])) }}</span>
-                            </div>
-                            <div class="dd-escalation-table-wrap">
-                                <table class="dd-escalation-table dd-bidding-table dd-contractors-table dd-completed-readonly-table" aria-labelledby="completed-pp-contractors-heading">
-                                    <thead>
-                                        <tr>
-                                            <th scope="col">Contractor</th>
-                                            <th scope="col">Site Ocular Report</th>
-                                            <th scope="col">Bid Proposal</th>
-                                            <th scope="col">Bid Comparison</th>
-                                            <th scope="col">Awarded</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @forelse ($project['contractors'] as $contractor)
-                                            @php
-                                                $contractorFiles = array_values(array_filter([
-                                                    $contractor['inspection_file'],
-                                                    $contractor['proposal_file'],
-                                                    $contractor['comparison_file'],
-                                                ], fn (?array $f): bool => $f !== null && ! empty($f['available'])));
-                                            @endphp
-                                            <tr class="{{ $contractorFiles !== [] ? 'dd-row-clickable' : '' }}"
-                                                @if ($contractorFiles !== []) @click='openFileGroup(@json($contractor["name"]), @json($contractorFiles))' @endif>
-                                                <td data-label="Contractor" class="font-semibold">{{ $contractor['name'] }}</td>
-                                                @foreach (['inspection_file' => 'Site Ocular Report', 'proposal_file' => 'Bid Proposal', 'comparison_file' => 'Bid Comparison'] as $fileKey => $colLabel)
-                                                    @php $cFile = $contractor[$fileKey]; @endphp
-                                                    <td data-label="{{ $colLabel }}">
-                                                        @if ($cFile && ! empty($cFile['available']))
-                                                            <button type="button"
-                                                                class="dd-doc-action-btn dd-doc-action-view"
-                                                                aria-label="View {{ $colLabel }} for {{ $contractor['name'] }}"
-                                                                @click.stop='openFileGroup(@json($cFile["label"]), @json([$cFile]))'>
-                                                                <x-icons.eye width="14" height="14" aria-hidden="true" />
-                                                                <span>View</span>
-                                                            </button>
-                                                        @else
-                                                            <span class="dd-completed-action-muted">{{ $cFile ? $unavailableLabel : $missingValue }}</span>
-                                                        @endif
-                                                    </td>
-                                                @endforeach
-                                                <td data-label="Awarded">
-                                                    @if ($contractor['awarded'])
-                                                        <span class="dd-doc-status-pill is-complete">
-                                                            <x-icons.circle-check width="12" height="12" aria-hidden="true" />
-                                                            <span>Awarded</span>
-                                                        </span>
+                    {{-- 4. Bidding --}}
+                    <section class="dd-escalation-card" aria-labelledby="completed-pp-contractors-heading">
+                        <div class="dd-escalation-header">
+                            <h3 id="completed-pp-contractors-heading" class="dd-completed-subgroup-title">Bidding</h3>
+                            <span class="dd-completed-subgroup-meta dd-completed-tabular">{{ count($project['contractors']) }} {{ \Illuminate\Support\Str::plural('Contractor', count($project['contractors'])) }}</span>
+                        </div>
+                        <div class="dd-escalation-table-wrap">
+                            <table class="dd-escalation-table dd-bidding-table dd-contractors-table dd-completed-readonly-table" aria-labelledby="completed-pp-contractors-heading">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Contractor</th>
+                                        <th scope="col">Site Ocular Report</th>
+                                        <th scope="col">Bid Proposal</th>
+                                        <th scope="col">Awarded</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @forelse ($project['contractors'] as $contractor)
+                                        @php
+                                            $contractorFiles = array_values(array_filter([
+                                                $contractor['inspection_file'],
+                                                $contractor['proposal_file'],
+                                            ], fn (?array $f): bool => $f !== null && ! empty($f['available'])));
+                                        @endphp
+                                        <tr class="{{ $contractorFiles !== [] ? 'dd-row-clickable' : '' }}"
+                                            @if ($contractorFiles !== []) @click='openFileGroup(@json($contractor["name"]), @json($contractorFiles))' @endif>
+                                            <td data-label="Contractor" class="font-semibold">{{ $contractor['name'] }}</td>
+                                            @foreach (['inspection_file' => 'Site Ocular Report', 'proposal_file' => 'Bid Proposal'] as $fileKey => $colLabel)
+                                                @php $cFile = $contractor[$fileKey]; @endphp
+                                                <td data-label="{{ $colLabel }}">
+                                                    @if ($cFile && ! empty($cFile['available']))
+                                                        <button type="button"
+                                                            class="dd-doc-action-btn dd-doc-action-view"
+                                                            aria-label="View {{ $colLabel }} for {{ $contractor['name'] }}"
+                                                            @click.stop='openFileGroup(@json($cFile["label"]), @json([$cFile]))'>
+                                                            <x-icons.eye width="14" height="14" aria-hidden="true" />
+                                                            <span>View</span>
+                                                        </button>
                                                     @else
-                                                        <span class="dd-completed-action-muted">{{ $missingValue }}</span>
+                                                        <span class="dd-completed-action-muted">{{ $cFile ? $unavailableLabel : $missingValue }}</span>
                                                     @endif
                                                 </td>
-                                            </tr>
-                                        @empty
-                                            <tr>
-                                                <td colspan="5" class="dd-completed-action-muted text-center">{{ $embeddedForPermits ? 'Pending' : 'No contractors recorded.' }}</td>
-                                            </tr>
-                                        @endforelse
-                                    </tbody>
-                                </table>
-                            </div>
+                                            @endforeach
+                                            <td data-label="Awarded">
+                                                @if ($contractor['awarded'])
+                                                    <span class="dd-doc-status-pill is-complete">
+                                                        <x-icons.circle-check width="12" height="12" aria-hidden="true" />
+                                                        <span>Awarded</span>
+                                                    </span>
+                                                @else
+                                                    <span class="dd-completed-action-muted">{{ $missingValue }}</span>
+                                                @endif
+                                            </td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="4" class="dd-completed-action-muted text-center">{{ $embeddedForPermits ? 'Pending' : 'No contractors recorded.' }}</td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+
+                        @php
+                            $comparisonFiles = collect($project['contractors'])->pluck('comparison_file')
+                                ->prepend($project['bid_comparison_file'])->filter();
+                        @endphp
+                        <section class="dd-bidding-step dd-part" aria-labelledby="completed-pp-bid-comparison-heading">
+                            <h4 id="completed-pp-bid-comparison-heading" class="dd-part-title">Bid Comparison Report</h4>
+                            @if ($comparisonFiles->isNotEmpty())
+                                <div class="dd-doc-list dd-doc-list-compact" role="list">
+                                    @foreach ($comparisonFiles as $file)
+                                        <div class="dd-doc-row" role="listitem">
+                                            <div class="dd-doc-row-main">
+                                                <span class="dd-doc-icon {{ $file['available'] ? 'is-ready' : '' }}" aria-hidden="true">
+                                                    <x-icons.file-text width="18" height="18" />
+                                                </span>
+                                                <span class="dd-doc-title">{{ $file['label'] }}</span>
+                                            </div>
+                                            <div class="dd-doc-row-actions">
+                                                @if ($file['available'])
+                                                    <button type="button" class="dd-doc-action-btn dd-doc-action-view"
+                                                        aria-label="View {{ $file['label'] }}"
+                                                        @click='openFileGroup(@json($file["label"]), @json([$file]))'>
+                                                        <x-icons.eye width="14" height="14" aria-hidden="true" />
+                                                        <span>View</span>
+                                                    </button>
+                                                    <a href="{{ $file['download_url'] }}" download="{{ $file['name'] }}" class="dd-doc-action-btn"
+                                                        aria-label="Download {{ $file['label'] }}">
+                                                        <x-icons.download width="14" height="14" aria-hidden="true" />
+                                                        <span>Download</span>
+                                                    </a>
+                                                @else
+                                                    <span class="dd-completed-action-muted">{{ $unavailableLabel }}</span>
+                                                @endif
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @else
+                                <p class="dd-completed-action-muted">{{ $embeddedForPermits ? 'Pending' : 'No file uploaded' }}</p>
+                            @endif
                         </section>
 
-                        <div class="dd-escalation-card">
-                            <div class="dd-escalation-header">
-                                <h4 class="dd-escalation-title">Bid Award</h4>
-                            </div>
-                            <dl class="dd-completed-dl dd-completed-dl-2 p-4">
+                        <section class="dd-bidding-step dd-part" aria-labelledby="completed-pp-bid-award-heading">
+                            <h4 id="completed-pp-bid-award-heading" class="dd-part-title">Project Award</h4>
+                            <dl class="dd-completed-dl dd-completed-dl-2">
                                 <div class="dd-completed-dl-item">
                                     <dt>Contractor Name</dt>
                                     <dd>{{ $project['bid_award']['contractor_name'] }}</dd>
@@ -777,42 +697,8 @@
                                     <dd>{{ $project['bid_award']['total_contract_cost_label'] }}</dd>
                                 </div>
                             </dl>
-                        </div>
-
-                        @if ($project['bid_comparison_file'])
-                            @php $bcFile = $project['bid_comparison_file']; @endphp
-                            <div class="dd-doc-list dd-doc-list-compact" role="list">
-                                <div class="dd-doc-row {{ ! empty($bcFile['available']) ? 'dd-row-clickable' : '' }}" role="listitem"
-                                    @if (! empty($bcFile['available'])) @click='openFileGroup("Bid Comparison Sheet", @json([$bcFile]))' @endif>
-                                    <div class="dd-doc-row-main">
-                                        <span class="dd-doc-icon {{ ! empty($bcFile['available']) ? 'is-ready' : '' }}" aria-hidden="true">
-                                            <x-icons.file-text width="18" height="18" />
-                                        </span>
-                                        <div class="dd-doc-info">
-                                            <div class="dd-doc-title-line">
-                                                <span class="dd-doc-title">Bid Comparison Sheet</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="dd-doc-row-actions">
-                                        @if (! empty($bcFile['available']))
-                                            <button type="button" class="dd-doc-action-btn dd-doc-action-view"
-                                                @click.stop='openFileGroup("Bid Comparison Sheet", @json([$bcFile]))'>
-                                                <x-icons.eye width="14" height="14" aria-hidden="true" />
-                                                <span>View</span>
-                                            </button>
-                                            <a href="{{ $bcFile['download_url'] }}" download="{{ $bcFile['name'] }}" class="dd-doc-action-btn" @click.stop>
-                                                <x-icons.download width="14" height="14" aria-hidden="true" />
-                                                <span>Download</span>
-                                            </a>
-                                        @else
-                                            <span class="dd-completed-action-muted">{{ $unavailableLabel }}</span>
-                                        @endif
-                                    </div>
-                                </div>
-                            </div>
-                        @endif
-                    </div>
+                        </section>
+                    </section>
 
                     {{-- 5. Engineering Plans (Site Ocular + Architectural Plans + 5 Engineering Disciplines) --}}
                     <div class="dd-completed-subgroup">

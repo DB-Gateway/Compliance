@@ -15,7 +15,6 @@ class DealerApplication extends Model
     public const LIFECYCLE_SECTIONS = [
         'dealer-information' => 'Dealer Information',
         'documents' => 'Dealer Documents',
-        'corporate-documents' => 'Documents from Other Dept.',
         'lease-details' => 'Lease Details',
         'project-plan-billing' => 'Project Plan',
     ];

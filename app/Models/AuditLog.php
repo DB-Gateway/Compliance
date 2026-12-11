@@ -25,6 +25,8 @@ class AuditLog extends Model
 
     public const MODULE_SYSTEM = 'System';
 
+    public const ACTION_LOGS_CLEARED = 'audit_logs_cleared';
+
     /** @var array<string, string> */
     public const MODULES = [
         self::MODULE_AUTHENTICATION => 'Authentication',
@@ -60,6 +62,7 @@ class AuditLog extends Model
         'database_reset',
         'business_permit_lgu_correction_flagged',
         'audit_logs_exported',
+        self::ACTION_LOGS_CLEARED,
     ];
 
     /** @var array<string, string> */
@@ -107,6 +110,7 @@ class AuditLog extends Model
         'lto_accreditation_recorded' => 'LTO Accreditation Recorded',
         'database_reset' => 'Operational Data Reset',
         'audit_logs_exported' => 'Audit Logs Exported',
+        self::ACTION_LOGS_CLEARED => 'Past Audit Logs Cleared',
     ];
 
     /** @var list<string> */
@@ -192,7 +196,7 @@ class AuditLog extends Model
             return 'neutral';
         }
 
-        if (str_contains($key, 'delete') || str_contains($key, 'suspend') || in_array($key, ['account_deactivated', 'database_reset'], true)) {
+        if (str_contains($key, 'delete') || str_contains($key, 'suspend') || in_array($key, ['account_deactivated', 'database_reset', self::ACTION_LOGS_CLEARED], true)) {
             return 'danger';
         }
 

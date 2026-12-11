@@ -32,9 +32,12 @@ class Site extends Model
 
     public const FACILITY_TYPE_SATELLITE = 'satellite';
 
+    public const FACILITY_TYPE_STOCKYARD = 'stockyard';
+
     public const FACILITY_TYPES = [
         self::FACILITY_TYPE_MAIN => 'Main Facility',
         self::FACILITY_TYPE_SATELLITE => 'Satellite',
+        self::FACILITY_TYPE_STOCKYARD => 'Stock Yard',
     ];
 
     public const PROJECT_GROUND_UP = 'ground_up';
@@ -81,6 +84,7 @@ class Site extends Model
         'property_tenure',
         'facility_type',
         'facility_classification',
+        'facility_hub',
         'has_workshop',
         'project_type',
         'lease_reference_address',

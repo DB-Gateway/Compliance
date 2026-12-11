@@ -4,7 +4,7 @@
     <input type="hidden" name="return_section" value="{{ $decisionReturnSection ?? 'business-permit' }}">
     <input type="hidden" name="applicability" value="{{ $optional ? 'applicable' : 'not_applicable' }}">
     @unless ($optional)
-        <input type="hidden" name="not_applicable_reason" value="Marked optional in the Business Permit checklist.">
+        <input type="hidden" name="not_applicable_reason" value="Marked optional in the Compliance checklist.">
     @endunless
     <button type="submit" :disabled="savingDecision" class="ui-badge ui-badge-sm !font-normal ring-1 ring-inset ring-[var(--ui-divider)] hover:bg-[var(--ui-surface)]"
         aria-label="{{ $optional ? 'Set as required' : 'Set as optional' }} — {{ $doc['label'] }}">

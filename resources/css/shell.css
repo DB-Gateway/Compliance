@@ -605,11 +605,15 @@ button.gateway-menu-link {
 }
 
 .database-reset-option { cursor: pointer; }
-.database-reset-option:first-child { border-radius: var(--ui-radius-md) var(--ui-radius-md) 0 0; }
-.database-reset-option:last-child { border-radius: 0 0 var(--ui-radius-md) var(--ui-radius-md); }
+.database-reset-group { border-radius: var(--ui-radius-md) var(--ui-radius-md) 0 0; }
+.database-reset-options > .database-reset-option:last-child { border-radius: 0 0 var(--ui-radius-md) var(--ui-radius-md); }
 .database-reset-option:hover { background: var(--ui-surface-subtle); }
 .database-reset-option:has(:checked) { background: var(--ui-cobalt-soft); }
 
+.database-reset-suboptions { border-top: 1px solid var(--ui-divider); }
+.database-reset-suboptions .database-reset-option { padding-left: 32px; }
+
+[aria-labelledby="reset-dealer-label"] + .database-reset-option,
 .database-reset-option + .database-reset-option,
 .database-reset-review li + li { border-top: 1px solid var(--ui-divider); }
 

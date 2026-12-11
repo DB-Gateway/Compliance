@@ -31,11 +31,15 @@
     /* Two-column workspace: compact dossier sections (left) + sticky lifecycle rail (right) */
     .pl-permits-workspace {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) 356px;
+        grid-template-columns: minmax(0, 1fr) var(--pl-rail-width, 356px);
         gap: 16px;
         align-items: start;
         width: 100%;
         min-width: 0;
+    }
+
+    .pl-site-permits-workspace {
+        --pl-rail-width: clamp(372px, 28vw, 388px);
     }
 
     @media (max-width: 1179px) {
@@ -80,7 +84,8 @@
         flex-shrink: 0;
     }
 
-    .ui-panel:not(:has(.pl-permit-form.is-readonly)) .pl-permit-panel-edit {
+    .ui-panel:not(:has(form[data-saved-permit].is-readonly)) .pl-permit-panel-edit,
+    .ui-panel:has(form[data-saved-permit]:not(.is-readonly)) .pl-permit-panel-edit {
         display: none;
     }
 
@@ -122,10 +127,6 @@
 
     .pl-business-permit-sections :is(.pl-permit-subpart, .pl-permit-form) {
         gap: 14px;
-    }
-
-    .pl-business-permit-sections .pl-permit-grid-2 {
-        gap: 14px 18px;
     }
 
     .pl-permit-subpart {
@@ -214,7 +215,7 @@
         border-color: var(--ui-input-border);
     }
 
-    .dd-dealer-form .dd-parts-stack:not(.dd-project-layout) > .dd-part + .dd-part {
+    :is(.dd-dealer-form .dd-parts-stack:not(.dd-project-layout), .dd-company-document-list) > .dd-part + .dd-part {
         margin-top: 14px;
         padding-top: 14px;
         border-top: 1px solid var(--ui-divider);
@@ -449,14 +450,16 @@
         color: var(--ui-status-done);
     }
 
-    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-title {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-title,
+    .dd-company-document-preview .dd-dropzone-title {
         font-size: 0.875rem;
         font-weight: 700;
         line-height: 1.3;
         color: var(--ui-ink-strong);
     }
 
-    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-sub {
+    :is(.pl-permits-workspace, .pl-supporting-docs) .dd-replaceable-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-sub,
+    .dd-company-document-preview .dd-dropzone-filename {
         font-size: 0.78125rem;
         line-height: 1.35;
         color: var(--ui-ink-muted);
@@ -493,9 +496,86 @@
     }
 
     .pl-permit-page:not(.lto-app-page) :is(.pl-permits-workspace, .pl-supporting-docs)
-        :is(.dd-replaceable-upload, .pl-dropzone-lock-overlay)
-        :is(.dd-dropzone-title, .dd-dropzone-sub, .dd-dropzone-filename, .dd-inline-action-link) {
+        :is(.dd-replaceable-upload:not(.dd-project-upload), .pl-dropzone-lock-overlay)
+        :is(.dd-dropzone-title, .dd-dropzone-sub, .dd-dropzone-filename, .dd-inline-action-link),
+    .dd-company-document-preview :is(.dd-dropzone-title, .dd-dropzone-filename) {
         font-weight: 400;
+    }
+
+    /* One-row permit entry and compact attachment controls */
+    .pl-site-permits-workspace .pl-permit-entry-row {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        align-items: start;
+        gap: 12px;
+    }
+
+    .pl-permit-entry-row:has(> :nth-child(4)) {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(9rem, 1fr);
+    }
+
+    .pl-site-permits-workspace .pl-permit-entry-row .ui-field-label {
+        font-size: var(--ui-type-caption);
+        margin-bottom: 0;
+    }
+
+    .pl-site-permits-workspace .pl-permit-entry-row :is(.ui-input, .ui-select, .pl-ctc-choices) {
+        min-height: 44px;
+    }
+
+    .pl-site-permits-workspace .pl-permit-file-field .dd-project-upload :is(.dd-dropzone, .dd-attached-file) {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 44px;
+        padding: 0 8px;
+    }
+
+    .pl-permit-file-field .dd-dropzone {
+        flex-direction: row;
+        justify-content: center;
+    }
+
+    .pl-site-permits-workspace .pl-permit-file-field .dd-dropzone-icon {
+        flex: 0 0 16px;
+        width: 16px;
+        height: 16px;
+    }
+
+    .pl-permit-file-field .dd-dropzone-icon svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    .pl-site-permits-workspace .pl-permit-file-field .dd-project-upload .dd-dropzone-title {
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .pl-site-permits-workspace .pl-permit-file-field .dd-dropzone-file-trigger {
+        display: flex;
+        flex: 1 1 auto;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        min-width: 0;
+    }
+
+    .pl-site-permits-workspace .pl-permit-file-field :is(.dd-inline-action-link, .dd-dropzone-remove) {
+        flex: 0 0 24px;
+        min-width: 0;
+        padding-inline: 0;
+    }
+
+    .pl-permit-ctc-fieldset:disabled .dd-dropzone {
+        opacity: 0.6;
+    }
+
+    .pl-permit-ctc-fieldset:disabled .dd-dropzone-input {
+        cursor: not-allowed;
     }
 
     /* Compact Business Permit Checklist */

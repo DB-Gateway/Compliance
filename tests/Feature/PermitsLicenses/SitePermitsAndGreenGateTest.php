@@ -132,7 +132,10 @@ class SitePermitsAndGreenGateTest extends TestCase
             $doc->loadHTML($response->assertOk()->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
             $xpath = new \DOMXPath($doc);
             $panel = '//*[@id="section-denr"]';
-            $this->assertSame(1, $xpath->query($panel.'//button[normalize-space(.)="Edit"]')->length);
+            $edit = $panel.'//button[normalize-space(.)="Edit"]';
+            $this->assertSame(1, $xpath->query($edit)->length);
+            $this->assertSame(1, $xpath->query($edit.'/ancestor::div[contains(@class,"pl-permit-actions-end")]')->length);
+            $this->assertSame(1, $xpath->query($edit.'/*[@class="ui-btn-icon"]')->length);
             foreach ($types as $type) {
                 $item = $panel.'//*[@id="permit-item-'.$type.'"]';
                 $group = $item.'//*[@class="pl-permit-panel-badges"]';
@@ -141,6 +144,9 @@ class SitePermitsAndGreenGateTest extends TestCase
                     trim($xpath->evaluate('string('.$group.'/*[@data-permit-item-status="'.$type.'"])')));
                 foreach (['permit_number', 'expiry_date', 'permit_file'] as $name) {
                     $this->assertSame(1, $xpath->query($item.'//input[@name="'.$name.'"]')->length);
+                }
+                foreach (['Cancel', 'Save Changes'] as $action) {
+                    $this->assertSame(1, $xpath->query($item.'//button[normalize-space(.)="'.$action.'"]/*[@class="ui-btn-icon"]')->length);
                 }
             }
             $this->assertSame(1, $xpath->query($panel.'//input[@name="pco_covered_site_confirmed"]')->length);
@@ -303,7 +309,7 @@ class SitePermitsAndGreenGateTest extends TestCase
             ->assertDontSee('id="rail-doc-cgli_insurance"', false)
             ->assertDontSee('id="rail-doc-performance_bond"', false);
 
-        $this->put($decision, ['applicability' => 'not_applicable', 'not_applicable_reason' => 'Marked optional in the Business Permit checklist.'])
+        $this->put($decision, ['applicability' => 'not_applicable', 'not_applicable_reason' => 'Marked optional in the Compliance checklist.'])
             ->assertSessionHasNoErrors()->assertRedirect($show);
         $this->assertDatabaseHas('site_prerequisite_decisions', ['site_id' => $site->id, 'prerequisite_key' => $key, 'decided_by' => $user->id]);
         $this->assertSame('not_applicable', $evaluator->evaluate($site->fresh())['dti_renewal']['cgli']['status']);

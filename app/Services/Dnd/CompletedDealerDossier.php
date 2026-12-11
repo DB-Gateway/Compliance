@@ -43,8 +43,6 @@ final class CompletedDealerDossier
         $approvedDocsCount = count(array_filter($documentsRows, fn (array $row): bool => $row['is_complete']));
         $dealerApprovedCount = count(array_filter($documentsData['dealer_rows'], fn (array $row): bool => $row['is_complete']));
         $dealerTotalCount = count($documentsData['dealer_rows']);
-        $corporateReadyCount = count(array_filter($documentsData['corporate_rows'], fn (array $row): bool => ! empty($row['can_access'])));
-        $corporateTotalCount = count($documentsData['corporate_rows']);
 
         $lease = $state['lease'];
         $leaseSchedule = $this->buildRentSchedule($lease);
@@ -75,6 +73,7 @@ final class CompletedDealerDossier
                 'proposed_location' => $state['proposed_location'] ?: '—',
                 'facility_classification' => $state['facility_classification'] ?: '—',
                 'facility_type' => $state['facility_type'] ?: '—',
+                'facility_hub' => $state['facility_hub'],
                 'remarks' => $state['remarks'] ?: '',
             ],
             'documents' => [
@@ -85,9 +84,8 @@ final class CompletedDealerDossier
                 'dispatch_label' => $documentsData['dispatch_label'],
                 'approved_count' => $approvedDocsCount,
                 'total_count' => count($documentsRows),
-                'badge_label' => "{$approvedDocsCount} / ".count($documentsRows).' Approved',
+                'badge_label' => "{$approvedDocsCount} / ".count($documentsRows).' Completed',
                 'dealer_badge_label' => "{$dealerApprovedCount} / {$dealerTotalCount} Approved",
-                'corporate_badge_label' => "{$corporateReadyCount} / {$corporateTotalCount} Files",
             ],
             'lease' => [
                 'site_address' => $lease['site_address'] ?: '—',
@@ -258,7 +256,7 @@ final class CompletedDealerDossier
             signatory: $scSignatory,
         );
 
-        // Part D. Dealer Agreement (follows Create Dealer form order: Parts A-D before Part E)
+        // Dealer Agreement
         $daStatus = ($docs['dealer_agreement']['status'] ?? '') === 'executed' ? 'Signed and Notarized' : 'Pending';
         $daDate = $this->formatSingleDate($docs['dealer_agreement']['date'] ?? '');
         $dealerRows[] = $this->makeSingleFileDocumentRow(
@@ -271,7 +269,7 @@ final class CompletedDealerDossier
             dateLabel: $daDate,
         );
 
-        // Part E. Company Package Documents & Distributor Dispatch
+        // Company documents and distributor submission
         $companyDocsByType = collect($companyDocs)->keyBy('type');
         $dispatched = ($docs['other_documents']['dispatched'] ?? '') === 'yes';
         $dispatchedDate = $docs['other_documents']['dispatched_date'] ?? '';
@@ -280,10 +278,10 @@ final class CompletedDealerDossier
             : 'Pending Dispatch';
 
         $orderedCompanyTypes = [
-            CorporateDocument::TYPE_SEC_REGISTRATION => 'SEC Registration',
-            CorporateDocument::TYPE_GIS => 'General Information Sheet (GIS)',
-            CorporateDocument::TYPE_VAT_2303 => 'VAT Registration (BIR Form 2303)',
             CorporateDocument::TYPE_FINANCIAL_STATEMENT => 'Financial Statement',
+            CorporateDocument::TYPE_VAT_2303 => 'VAT Registration (2303)',
+            CorporateDocument::TYPE_SEC_REGISTRATION => 'SEC Registration',
+            CorporateDocument::TYPE_GIS => 'General Information Sheet',
         ];
 
         foreach ($orderedCompanyTypes as $type => $label) {
@@ -313,11 +311,13 @@ final class CompletedDealerDossier
                 title: $label,
                 statusDate: $statusLabel,
                 fileMeta: $fileMeta,
-                isComplete: $dispatched && $hasCorpFile,
-                part: 'Part E',
-                statusLabel: $dispatched ? 'Dispatched' : ($hasCorpFile ? 'On File' : 'Pending'),
-                dateLabel: $this->formatSingleDate($dispatchedDate) ?: (string) ($corp['updated_at'] ?? ''),
-            );
+                isComplete: $hasCorpFile,
+                statusLabel: $hasCorpFile ? 'Completed' : 'Pending',
+                dateLabel: (string) ($corp['updated_at'] ?? ''),
+            ) + [
+                'type' => $type,
+                'owner' => isset(CorporateDocument::BIR_TYPES[$type]) ? 'BIR' : 'Permits & Licenses',
+            ];
         }
 
         return [
@@ -430,7 +430,7 @@ final class CompletedDealerDossier
                 $bidFiles[] = $inspection;
             }
         }
-        if ($comparison = $this->siteFileMeta($filesById->get($plan?->bid_comparison_file_id), 'Bid Comparison Summary', $projectPlan['bid_comparison_file'] ?? '')) {
+        if ($comparison = $this->siteFileMeta($filesById->get($plan?->bid_comparison_file_id), 'Bid Comparison Report', $projectPlan['bid_comparison_file'] ?? '')) {
             $bidFiles[] = $comparison;
         }
         $rows[] = $this->makeProjectFileRow('Contractor Bid & Comparison', $bidFiles);
@@ -944,7 +944,7 @@ final class CompletedDealerDossier
 
         $bidComparisonFile = $this->siteFileMeta(
             $filesById->get($plan?->bid_comparison_file_id),
-            'Bid Comparison Sheet',
+            'Bid Comparison Report',
             (string) ($projectPlan['bid_comparison_file'] ?? ''),
         );
 

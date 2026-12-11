@@ -58,7 +58,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->get(route('dashboard'))
             ->assertOk()
             ->assertSee('BIR Compliance Dashboard')
-            ->assertSee('All Activity')
+            ->assertDontSee('aria-label="All Activity"', false)
             ->assertSee('Lacking Documents')
             ->assertSee('View DND Documents')
             ->assertSee('<span>DND Documents</span>', false)
@@ -79,6 +79,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             'proposed_location' => 'Chino Roces Ave., Makati City',
             'facility_classification' => '3S (Sales, Service, Spare Parts)',
             'facility_type' => 'Main Dealership',
+            'facility_hub' => 'Standalone',
             'section' => 'lease-details',
             'submit_action' => 'draft',
             'lease' => [
@@ -129,6 +130,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             'proposed_location' => 'Mandaue City, Cebu',
             'facility_classification' => '3S (Sales, Service, Spare Parts)',
             'facility_type' => 'Main Dealership',
+            'facility_hub' => 'Standalone',
             'lease' => [
                 'lease_contract_file' => 'cebu-lease.pdf',
                 'region' => 'Visayas',
@@ -149,6 +151,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             'proposed_location' => 'Davao City',
             'facility_classification' => '2S (Service & Spare Parts)',
             'facility_type' => 'Satellite Dealership',
+            'facility_hub' => 'Standalone',
             'section' => 'dealer-information',
             'submit_action' => 'draft',
         ])->assertOk();
@@ -272,6 +275,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             'proposed_location' => 'Bonifacio Global City, Taguig',
             'facility_classification' => '3S (Sales, Service, Spare Parts)',
             'facility_type' => 'Main Dealership',
+            'facility_hub' => 'Standalone',
             'section' => 'dealer-information',
             'submit_action' => 'draft',
         ])->assertOk();
@@ -297,6 +301,8 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->get(route('bir.supporting-documents.show', $application))
             ->assertOk()
             ->assertViewHas('lackingSupportingDocKeys', [CorporateDocument::TYPE_FINANCIAL_STATEMENT])
+            ->assertSee('id="bir_ro_facility_hub"', false)
+            ->assertSee('Standalone')
             ->assertSeeInOrder([
                 'Part D. Other Documents',
                 'Have all corporate documents been dispatched to the Distributor?',

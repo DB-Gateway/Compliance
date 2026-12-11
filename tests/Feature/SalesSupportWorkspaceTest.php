@@ -659,6 +659,7 @@ class SalesSupportWorkspaceTest extends TestCase
             'proposed_location' => 'Cebu LTO Integration Address',
             'facility_classification' => '3S (Sales, Service, Spare Parts)',
             'facility_type' => 'Main Dealership',
+            'facility_hub' => 'Standalone',
             'section' => 'dealer-information',
             'submit_action' => 'draft',
         ])->assertOk();

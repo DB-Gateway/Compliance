@@ -51,7 +51,7 @@
         </div>
     </template>
 
-    <div class="pl-permits-workspace">
+    <div class="pl-permits-workspace pl-site-permits-workspace">
         {{-- Left / Main Column: Compact Existing GW-CMS Dossier Panels --}}
         <div class="pl-permits-main">
             <x-ui.panel variant="dossier"
@@ -113,13 +113,6 @@
                                 @endif
                             @endif
 
-                            <x-ui.button type="button" variant="secondary" size="sm" class="pl-permit-panel-edit"
-                                aria-label="Edit {{ $section['title'] }}"
-                                @click="editPermitPanel($el.closest('.ui-panel'))">
-                                <x-icons.pencil width="13" height="13" />
-                                <span>Edit</span>
-                            </x-ui.button>
-
                             @include('permits-licenses.sites.partials.lifecycle-status-badge', [
                                 'visibleStatus' => $lifecycleStatuses[$section['id']],
                                 'statusExpression' => $lifecycleStatusExpression($section['id'], $lifecycleStatuses[$section['id']]),
@@ -159,7 +152,6 @@
                                     default => ['variant' => 'pending', 'label' => 'Undecided'],
                                 };
 
-                                $useThreeCol = ! empty($item['has_star_rating']);
                             @endphp
 
                             <section
@@ -224,11 +216,13 @@
                                         enctype="multipart/form-data"
                                         class="pl-permit-form"
                                         :class="{ 'is-readonly': !editing }"
+                                        @if ($permit) data-saved-permit @endif
                                         @focusin="startChecklistDocument($event, '{{ $section['id'] }}', '{{ $reqKey }}')"
                                         @change="startChecklistDocument($event, '{{ $section['id'] }}', '{{ $reqKey }}')"
                                         @submit.prevent="submitPermitForm($event, '{{ $section['id'] }}', '{{ $reqKey }}')"
                                         x-data="{
                                             editing: @js($permit === null || $isMatchingError),
+                                            expiry: @js($isMatchingError ? old('expiry_date') : ($permit?->expiry_date?->toDateString() ?? '')),
                                             hasSavedPermit: @js($permit !== null),
                                             savedFile: @js($permit?->original_file_name ?? ''),
                                             hasStoredFile: @js($hasStoredFile),
@@ -246,7 +240,7 @@
                                             <x-ui.alert variant="error" title="Please fix the following" :messages="$uploadErrors->all()" />
                                         @endif
 
-                                        <div class="{{ $useThreeCol ? 'pl-permit-grid-3' : 'pl-permit-grid-2' }}">
+                                        <div class="pl-permit-entry-row">
                                             @if (! empty($item['is_bir']))
                                                 <div class="ui-field">
                                                     <label for="{{ $numberId }}_ocn" class="ui-field-label">
@@ -299,14 +293,14 @@
                                             @if ($item['has_expiry'])
                                                 <div class="ui-field">
                                                     <label for="{{ $validityId }}" class="ui-field-label">
-                                                        <span>Validity / Expiry Date</span>
+                                                        <span>Validity Date</span>
                                                         @if ($item['expiry_required'])
                                                             <span class="ui-field-required" aria-hidden="true">*</span>
                                                         @endif
                                                     </label>
-                                                    <x-ui.input
+                                                    <x-ui.dnd-date-input
                                                         :id="$validityId"
-                                                        type="date"
+                                                        model="expiry"
                                                         name="expiry_date"
                                                         :value="$isMatchingError ? old('expiry_date') : ($permit?->expiry_date?->toDateString() ?? '')"
                                                         :required="$item['expiry_required']"
@@ -332,6 +326,18 @@
                                                 </div>
                                             @endif
 
+                                            <x-permits-licenses.permit-file-field
+                                                label="Permit File"
+                                                :id="$fileId"
+                                                name="permit_file"
+                                                required
+                                                :input-required="! $hasStoredFile"
+                                                :title="'Upload '.$item['document']"
+                                                model="pickedFile"
+                                                :on-preview="'previewPermitFile('.\Illuminate\Support\Js::from($fileId).', previewUrl, downloadUrl, '.\Illuminate\Support\Js::from($item['title'].' — '.$site->operating_name).', pickedFile)'"
+                                                :on-change="'if ($event.target.files.length) { pickedFile = $event.target.files[0].name; keepExisting = false; $event.target.required = false; }'"
+                                                :on-remove="'clearLocalPreview('.\Illuminate\Support\Js::from($fileId).'); pickedFile = \'\'; keepExisting = false; const el = document.getElementById('.\Illuminate\Support\Js::from($fileId).'); if (el) { el.value = \'\'; el.required = true; }'"
+                                            />
                                         </div>
 
                                         @if (! empty($item['is_pco']))
@@ -349,56 +355,56 @@
                                             </label>
                                         @endif
 
-                                        <x-ui.file-dropzone
-                                            replaceable
-                                            class="permit-document-upload"
-                                            :id="$fileId"
-                                            name="permit_file"
-                                            :required="! $hasStoredFile"
-                                            :title="'Upload '.$item['document']"
-                                            locked-when="!editing"
-                                            model="pickedFile"
-                                            accept=".pdf,.jpg,.jpeg,.png"
-                                            formats="PDF, PNG or JPEG up to 10 MB"
-                                            :on-preview="'previewPermitFile('.\Illuminate\Support\Js::from($fileId).', previewUrl, downloadUrl, '.\Illuminate\Support\Js::from($item['title'].' — '.$site->operating_name).', pickedFile)'"
-                                            :on-change="'if ($event.target.files.length) { pickedFile = $event.target.files[0].name; keepExisting = false; $event.target.required = false; }'"
-                                            :on-remove="'clearLocalPreview('.\Illuminate\Support\Js::from($fileId).'); pickedFile = \'\'; keepExisting = false; const el = document.getElementById('.\Illuminate\Support\Js::from($fileId).'); if (el) { el.value = \'\'; el.required = true; }'"
-                                        />
 
-                                        <div class="pl-permit-actions-row">
-                                            <div class="pl-permit-actions-end">
-                                                <x-ui.button
-                                                    type="button"
-                                                    variant="secondary"
-                                                    size="sm"
-                                                    x-show="editing && hasSavedPermit"
-                                                    x-cloak
-                                                    @click="
-                                                        $el.closest('form').reset();
-                                                        clearLocalPreview({{ \Illuminate\Support\Js::from($fileId) }});
-                                                        pickedFile = savedFile;
-                                                        keepExisting = hasStoredFile;
-                                                        editing = false;
-                                                    "
-                                                >
-                                                    Cancel
-                                                </x-ui.button>
+                                        <div class="pl-permit-actions-end" x-show="editing" x-cloak>
+                                            <x-ui.button
+                                                type="button"
+                                                variant="secondary"
+                                                size="sm"
+                                                class="w-40"
+                                                x-show="hasSavedPermit"
+                                                @click="
+                                                    const form = $el.form;
+                                                    form.reset();
+                                                    form.elements.permit_file.required = !hasStoredFile;
+                                                    clearLocalPreview({{ \Illuminate\Support\Js::from($fileId) }});
+                                                    pickedFile = savedFile;
+                                                    keepExisting = hasStoredFile;
+                                                    editing = false;
+                                                "
+                                            >
+                                                <x-slot:icon><x-icons.x width="14" height="14" /></x-slot:icon>
+                                                Cancel
+                                            </x-ui.button>
 
-                                                <x-ui.button
-                                                    type="submit"
-                                                    variant="primary"
-                                                    size="sm"
-                                                    x-show="editing"
-                                                    x-cloak
-                                                >
-                                                    {{ $permit ? 'Save Changes' : 'Save & Upload' }}
-                                                </x-ui.button>
-                                            </div>
+                                            <x-ui.button
+                                                type="submit"
+                                                variant="primary"
+                                                size="sm"
+                                                class="w-40"
+                                            >
+                                                <x-slot:icon>
+                                                    @if ($permit)
+                                                        <x-icons.save width="14" height="14" />
+                                                    @else
+                                                        <x-icons.upload width="14" height="14" />
+                                                    @endif
+                                                </x-slot:icon>
+                                                {{ $permit ? 'Save Changes' : 'Save & Upload' }}
+                                            </x-ui.button>
                                         </div>
                                     </form>
                                 @endif
                             </section>
                         @endforeach
+                    </div>
+                    <div class="pl-permit-actions-end pl-permit-panel-edit mt-2">
+                        <x-ui.button type="button" variant="secondary" size="sm" class="w-40"
+                            aria-label="Edit {{ $section['title'] }}"
+                            @click="editPermitPanel($el.closest('.ui-panel'))">
+                            <x-slot:icon><x-icons.pencil width="14" height="14" /></x-slot:icon>
+                            Edit
+                        </x-ui.button>
                     </div>
                 </x-ui.panel>
             @endforeach

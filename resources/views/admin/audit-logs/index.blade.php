@@ -115,6 +115,12 @@
             subtitle="Review authentication, user administration, master data, and compliance workflow history across Gateway CMS."
         >
             <x-slot:actions>
+                @if ($hasCreatedAt)
+                    <x-ui.button type="button" variant="soft-danger" data-dialog-open="auditCleanupDialog"
+                        aria-controls="auditCleanupDialog" aria-haspopup="dialog">
+                        Clear audit logs
+                    </x-ui.button>
+                @endif
                 <div data-filter-region="audit-export">
                     <x-ui.export-button :href="route('admin.audit-logs.export', $exportQuery)" size="md" class="audit-touch-btn" download>
                         Export CSV
@@ -122,6 +128,12 @@
                 </div>
             </x-slot:actions>
         </x-ui.page-header>
+
+        @if (session('success'))
+            <x-ui.toast :title="session('success')" />
+        @elseif (session('audit_cleanup_notice'))
+            <x-ui.toast variant="info" :title="session('audit_cleanup_notice')" />
+        @endif
 
         <div data-filter-region="audit-logs" class="grid min-w-0 gap-4">
             <x-ui.dashboard-cards :columns="4" aria-label="Audit log summary">
@@ -421,6 +433,10 @@
             <script type="application/json" id="audit-events-data">@json($eventPayloads)</script>
         </div>
     </div>
+
+    @if ($hasCreatedAt)
+        @include('admin.audit-logs.cleanup-dialogs')
+    @endif
 
     <x-ui.dialog id="auditEventDrawer" eyebrow="Audit Trail Inspection" title="Event Details" size="lg" class="audit-drawer">
         <div class="sr-only" role="status" aria-live="polite" data-audit-drawer-status></div>

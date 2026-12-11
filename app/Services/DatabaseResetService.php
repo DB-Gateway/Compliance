@@ -9,6 +9,7 @@ use App\Models\LtoDraftItem;
 use App\Models\SitePermit;
 use App\Models\User;
 use Closure;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -20,20 +21,24 @@ class DatabaseResetService
 {
     public const OPTIONS = [
         'sites' => [
-            'label' => 'Dealer sites and permits',
-            'description' => 'Dealer applications, leases, projects, site permits, Business Permit applications, LTO accreditations, and linked LTO drafts and files.',
+            'label' => 'Dealers, Permits & LTO',
+            'description' => 'Dealer records, leases, projects, permits, and linked LTO and Inventory data.',
+        ],
+        'inventory' => [
+            'label' => 'Inventory',
+            'description' => 'Unsold-unit requests, worksheets, and signed PDFs.',
         ],
         'company_documents' => [
-            'label' => 'Company document uploads',
-            'description' => 'All current and past versions of company documents, such as VAT, SEC and GIS files.',
+            'label' => 'Company Documents',
+            'description' => 'All versions of uploaded company documents, including VAT, SEC, and GIS files.',
         ],
         'notifications' => [
-            'label' => 'Notifications and reminders',
-            'description' => 'In-app alerts for all users and permit reminder history. Active reminders may be sent again.',
+            'label' => 'Notifications & Reminders',
+            'description' => 'In-app notifications and permit reminder history.',
         ],
         'legacy_files' => [
-            'label' => 'Older compliance files',
-            'description' => 'Files in the old compliance attachments, records and exports folders.',
+            'label' => 'Legacy Files',
+            'description' => 'Older compliance attachments, records, and exports.',
         ],
     ];
 
@@ -86,6 +91,12 @@ class DatabaseResetService
                         // Deleting these sites cascades to their dealer, lease, permit and accreditation records.
                         DB::table('sites')->whereIntegerInRaw('id', $siteIds)->delete();
                         DB::table('permit_reminder_dispatches')->whereIn('remindable_type', [SitePermit::class, BusinessPermitApplication::class])->delete();
+                    } elseif (in_array('inventory', $categories, true)) {
+                        // Inventory requests and worksheet writes lock their accreditation first.
+                        DB::table('lto_accreditations')->orderBy('id')->lockForUpdate()->pluck('id');
+                        $tasks = DB::table('lto_inventory_tasks');
+                        array_push($files['local'], ...$this->inventoryPaths($tasks));
+                        $tasks->delete();
                     }
                     if (in_array('company_documents', $categories, true)) {
                         DB::table('corporate_documents')->delete();
@@ -146,10 +157,7 @@ class DatabaseResetService
         // Renewal saves lock the accreditation before writing a draft.
         $accreditationIds = DB::table('lto_accreditations')->whereIntegerInRaw('site_id', $siteIds)
             ->orderBy('id')->lockForUpdate()->pluck('id');
-        $paths = DB::table('lto_inventory_tasks')->whereIn('lto_accreditation_id', $accreditationIds)
-            ->whereNotNull('signed_path')->get(['lto_accreditation_id', 'signed_path'])
-            ->filter(fn ($row) => Str::startsWith($row->signed_path, "compliance-evidence/lto-inventory/{$row->lto_accreditation_id}/"))
-            ->pluck('signed_path')->all();
+        $paths = $this->inventoryPaths(DB::table('lto_inventory_tasks')->whereIn('lto_accreditation_id', $accreditationIds));
         LtoDraftItem::whereIn('reference', $references->concat($renewalReferences))->lockForUpdate()->chunkById(500, function ($drafts) use (&$paths): void {
             foreach ($drafts as $draft) {
                 foreach ($this->ltoAttachmentPaths($draft) as $path) {
@@ -162,6 +170,15 @@ class DatabaseResetService
         });
 
         return $paths;
+    }
+
+    /** @return list<string> */
+    private function inventoryPaths(Builder $tasks): array
+    {
+        return (clone $tasks)->whereNotNull('signed_path')->get(['lto_accreditation_id', 'signed_path'])
+            ->filter(fn ($row) => Str::startsWith($row->signed_path, "compliance-evidence/lto-inventory/{$row->lto_accreditation_id}/")
+                && $this->isResetPath('local', $row->signed_path))
+            ->pluck('signed_path')->all();
     }
 
     /** @return list<string> */
@@ -297,6 +314,9 @@ class DatabaseResetService
             if ($files['local'] !== []) {
                 // Sample evidence and older uploads can be shared across workspaces.
                 $files['local'] = array_diff($files['local'], $this->referencedLocalFiles(['sites', 'company_documents']));
+                if (array_any($files['local'], fn (string $path) => Str::startsWith($path, 'compliance-evidence/lto-inventory/'))) {
+                    $files['local'] = array_diff($files['local'], $this->inventoryPaths(DB::table('lto_inventory_tasks')));
+                }
 
                 if (array_any($files['local'], fn (string $path) => Str::startsWith($path, 'sales-support/lto/'))) {
                     $remaining = array_fill_keys($files['local'], true);

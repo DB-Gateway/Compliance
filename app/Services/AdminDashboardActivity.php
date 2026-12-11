@@ -46,7 +46,7 @@ class AdminDashboardActivity
         'lease_site_plan_input' => 'Site Plan Blueprint',
         'pp_ocular_inspection_report_input' => 'Ocular Inspection Report',
         'pp_final_architectural_plan_input' => 'Final Architectural Plan',
-        'pp_bid_comparison_input' => 'Bid Comparison Summary',
+        'pp_bid_comparison_input' => 'Bid Comparison Report',
         'pp_building_permit_file_input' => 'Building Permit',
         'pp_occupancy_permit_file_input' => 'Occupancy Permit',
         'pp_certificate_of_completion_input' => 'Certificate of Completion',
