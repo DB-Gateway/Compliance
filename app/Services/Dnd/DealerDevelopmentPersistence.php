@@ -623,11 +623,14 @@ final class DealerDevelopmentPersistence
         $lease = $site->lease;
         $plan = $site->projectPlan;
 
-        $pairs = [
+        $documentPairs = [
             'bp_final_file_input' => $application->bp_file_id,
             'noa_award_file_input' => $application->noa_file_id,
             'sc_notarized_file_input' => $application->sec_cert_file_id,
             'da_executed_file_input' => $application->da_file_id,
+        ];
+
+        $pairs = $documentPairs + [
             'lease_contract_file_input' => $lease?->lease_contract_file_id,
             'tax_declaration_file_input' => $lease?->tax_declaration_file_id,
             'rpt_file_input' => $lease?->rpt_file_id,
@@ -667,6 +670,10 @@ final class DealerDevelopmentPersistence
                     ? $urlBuilder($file)
                     : route('dnd.dealer-development.files.download', $file),
             ];
+            if ($urlBuilder === null && isset($documentPairs[$inputId])) {
+                $result[$inputId]['uploaded_at'] = $file->created_at?->toDateString();
+                $result[$inputId]['downloadUrl'] = route('dnd.dealer-development.files.download', [$file, 'download' => 1]);
+            }
         }
 
         return $result;

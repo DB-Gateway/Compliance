@@ -3591,103 +3591,189 @@
     outline: none;
 }
 
-.dd-company-document-list {
-    gap: 0;
-}
-
-.dd-dealer-form #section-documents .dd-dealer-document-upload :is(.dd-dropzone, .dd-attached-file) {
-    border-color: var(--ui-input-border);
-    background-color: var(--ui-surface);
-}
-
-.dd-dealer-form #section-documents .dd-dealer-document-upload :is(.dd-dropzone, .dd-attached-file):hover:not(:focus-within) {
-    box-shadow: none;
-}
-
-.dd-dealer-form #section-documents .dd-dealer-document-upload .dd-dropzone:focus-within {
-    border-color: var(--ui-cobalt-600);
-}
-
-.dd-dealer-form #section-documents .dd-dealer-document-upload .dd-attached-file {
-    grid-template-columns: minmax(0, 1fr);
-    grid-auto-flow: column;
-    grid-auto-columns: auto;
-}
-
-.dd-dealer-form #section-documents .dd-dealer-document-upload .dd-dropzone-remove {
-    color: var(--ui-ink-muted);
-}
-
-.dd-dealer-form #section-documents .dd-dealer-document-upload .dd-dropzone-remove:hover {
-    background-color: var(--ui-surface-subtle);
-}
-
-.dd-dropzone.dd-company-document {
+.dd-document-list {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 12px;
-    min-height: 58px;
-    padding: 10px 16px;
-    border-radius: 10px;
-    cursor: default;
-    text-align: start;
-}
-
-.dd-dropzone.dd-company-document:not(.has-file) {
-    border-color: var(--ui-input-border);
-    background-color: var(--ui-surface);
-}
-
-.dd-dropzone.dd-company-document.has-file {
-    border: 1px solid var(--ui-input-border);
-    background-color: var(--ui-surface);
-}
-
-.dd-company-document-file {
-    display: flex;
-    align-items: center;
-    gap: 10px;
     min-width: 0;
 }
 
-.dd-company-document-file .dd-dropzone-icon {
-    flex: 0 0 34px;
+.dd-document-row {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 7fr);
+    align-items: center;
+    gap: 20px;
+    padding-block: 20px;
 }
 
-.dd-company-document-preview {
+.dd-document-list > .dd-document-row + .dd-document-row,
+.dd-document-list > .dd-document-group,
+.dd-document-list > .dd-document-rule,
+.dd-document-list > .dd-document-rule + .dd-document-row {
+    border-top: 1px solid var(--ui-divider);
+}
+
+.dd-document-rule {
+    padding-block: 14px;
+}
+
+.dd-document-list > .dd-dispatch-summary-bar {
+    margin-bottom: 14px;
+}
+
+.dd-document-row > .dd-part-box {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.dd-document-heading,
+.dd-document-control-copy {
     display: grid;
-    gap: 2px;
+    min-width: 0;
+    gap: 4px;
+}
+
+.dd-document-control-copy {
+    flex: 1;
+}
+
+.dd-document-control {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    min-height: 68px;
+    padding: 10px 14px;
+    border: 1px solid var(--ui-input-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface);
+    text-align: start;
+}
+
+.dd-document-control.is-available:hover {
+    border-color: var(--ui-status-done-border);
+    background-color: color-mix(in srgb, var(--ui-status-done-bg) 38%, var(--ui-surface));
+}
+
+label.dd-document-control {
+    cursor: pointer;
+}
+
+label.dd-document-control:where(:has(.dd-dropzone-input:enabled)):hover {
+    border-color: color-mix(in srgb, var(--ui-crimson-500) 30%, var(--ui-input-border));
+    background-color: color-mix(in srgb, var(--ui-crimson-soft) 45%, var(--ui-surface));
+}
+
+label.dd-document-control:focus-within {
+    border-color: var(--ui-cobalt-600);
+    box-shadow: 0 0 0 3px var(--ui-focus-ring);
+}
+
+label.dd-document-control .dd-dropzone-input {
+    cursor: inherit;
+}
+
+label.dd-document-control:has(.dd-dropzone-input:disabled) {
+    cursor: default;
+}
+
+.dd-document-preview {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 12px;
     min-width: 0;
     text-align: start;
     cursor: pointer;
 }
 
-.dd-company-document-preview:hover .dd-dropzone-filename {
-    text-decoration: underline;
+/* The preview covers the field, with the other actions layered above it. */
+.dd-document-preview::after {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--ui-radius-md);
+    content: '';
 }
 
-.dd-company-document-label {
+.dd-document-preview:focus-visible {
+    outline: none;
+}
+
+.dd-document-preview:focus-visible::after {
+    outline: 2px solid var(--ui-focus-outline);
+    outline-offset: 2px;
+}
+
+.dd-document-icon {
+    flex-shrink: 0;
     color: var(--ui-ink-muted);
-    font-size: var(--ui-type-control);
-    line-height: 1.4;
-    text-wrap: pretty;
 }
 
-.dd-company-document-status {
+.dd-document-icon.is-available {
+    color: var(--ui-status-done);
+}
+
+.dd-document-icon.is-available path:first-child {
+    fill: currentColor;
+}
+
+.dd-document-icon.is-available path + path {
+    stroke: var(--ui-surface);
+}
+
+.dd-document-name {
+    overflow: hidden;
+    color: var(--ui-ink-strong);
+    font-size: var(--ui-type-control);
+    font-weight: 400;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dd-document-detail {
+    margin: 0;
+    color: var(--ui-ink-muted);
+    font-size: var(--ui-type-body);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.dd-document-control-copy .dd-document-detail {
+    font-size: 0.78125rem;
+    line-height: 1.35;
+}
+
+.dd-document-actions {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
+    flex-shrink: 0;
 }
 
-.dd-company-document .dd-company-document-status .ui-badge-cancelled {
-    background-color: var(--ui-status-pending-bg);
-}
-
-.dd-company-document-status .dd-view-pdf-btn {
+.dd-document-control .dd-document-action {
     gap: 5px;
-    min-height: 30px;
+    flex-shrink: 0;
+    min-height: 44px;
     padding-inline: 8px;
-    font-size: var(--ui-type-body);
+    white-space: nowrap;
+}
+
+.dd-document-control .dd-document-action.ui-btn-ghost {
+    color: var(--ui-cobalt-700);
+}
+
+@container (max-width: 27rem) {
+    .dd-dealer-document-upload .dd-document-action-compact {
+        width: 36px;
+        padding-inline: 0;
+    }
+
+    .dd-dealer-document-upload .dd-document-action-compact .ui-btn-label {
+        display: none;
+    }
 }
 
 .pl-lifecycle-rail .dd-rail-corporate-docs .pl-checklist-row {

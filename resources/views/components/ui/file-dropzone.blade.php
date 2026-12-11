@@ -5,6 +5,7 @@
     'rows' => null,
     'replaceable' => false,
     'inlineIconActions' => false,
+    'documentRow' => false,
     'title',
     'uploadLabel' => null,
     'previewLabel' => null,
@@ -41,11 +42,11 @@
 
 <div {{ $attributes->class(['ui-field', 'ui-field-full' => $full, 'dd-replaceable-upload' => $replaceable]) }}>
     @unless ($readonly)
-        <label @class(['dd-dropzone', 'is-compact' => $compact]) @if ($indexed) :for="{{ $inputId }}" @else for="{{ $id }}" @endif
+        <label @class(['dd-dropzone' => ! $documentRow, 'is-compact' => $compact, 'dd-document-control' => $documentRow]) @if ($indexed) :for="{{ $inputId }}" @else for="{{ $id }}" @endif
                @if ($replaceable) x-show="!({{ $model }})" @endif :class="{ 'has-file': Boolean({{ $model }}) }"
                @if ($fileError) :style="({{ $fileError }}) ? { borderColor: 'var(--ui-crimson-500)' } : {}" @endif>
             <input @if ($indexed) :id="{{ $inputId }}" @else id="{{ $id }}" @endif @if ($name) name="{{ $name }}" @endif type="file" @if ($lockedWhen) x-bind:disabled="{{ $lockedWhen }}" @endif @if ($multiple) multiple @endif @required($required) class="dd-dropzone-input" accept="{{ $accept }}"
-                   @if ($uploadLabel) aria-label="{{ $title }}"
+                   @if ($uploadLabel || $documentRow) aria-label="{{ $title }}"
                    @elseif ($indexed) :aria-labelledby="{{ $inputId }} + '-title'"
                    @else aria-labelledby="{{ $id }}-title" @endif
                    @if ($indexed)
@@ -55,6 +56,18 @@
                    @endif
                    @if ($fileError) :aria-invalid="Boolean({{ $fileError }})" @endif
                    @change="@if ($registerOnChange) if ($event.target.files?.length && typeof registerUploadedFile === 'function') { registerUploadedFile($event.target.id, $event.target.files[0]); } @endif {{ $changeHandler }}">
+            @if ($documentRow)
+                <x-icons.file-text class="dd-document-icon" width="20" height="20" />
+                <span class="dd-document-control-copy">
+                    <span class="dd-document-name">No file uploaded</span>
+                    <span id="{{ $id }}-hint" class="dd-document-detail">{{ $formats }}</span>
+                </span>
+                <span class="ui-btn ui-btn-primary ui-btn-sm dd-document-action" aria-hidden="true"
+                    @if ($lockedWhen) x-show="!({{ $lockedWhen }})" @endif>
+                    <x-icons.upload width="16" height="16" />
+                    Upload File
+                </span>
+            @else
             <span class="dd-dropzone-icon" aria-hidden="true">
                 <span x-show="!{{ $model }}">
                     @if (isset($icon))
@@ -67,6 +80,7 @@
             </span>
             <span @if ($indexed) :id="{{ $inputId }} + '-title'" @else id="{{ $id }}-title" @endif class="dd-dropzone-title">{{ $uploadLabel ?? $title }}</span>
             <span @if ($indexed) :id="{{ $inputId }} + '-hint'" @else id="{{ $id }}-hint" @endif class="dd-dropzone-sub">{{ $hintText }}</span>
+            @endif
         </label>
     @else
         <div class="dd-dropzone-file-row is-compact" x-show="!Boolean({{ $model }})">
@@ -76,6 +90,41 @@
             </span>
         </div>
     @endunless
+    @if ($documentRow)
+        @php($registryEntry = "uploadedFileRegistry[{$inputId}]")
+        <div class="dd-document-control is-available" x-show="Boolean({{ $model }})" x-cloak>
+            <button type="button" class="dd-document-preview" aria-label="View {{ $attachedTitle }}" @click="{{ $previewHandler }}">
+                <x-icons.file-check class="dd-document-icon is-available" width="20" height="20" />
+                <span class="dd-document-control-copy">
+                    <span class="dd-document-name" x-text="{{ $model }}" :title="{{ $model }}"></span>
+                    <span class="dd-document-detail"
+                        x-text="{{ $registryEntry }}?.uploaded_at ? 'Uploaded ' + formatDealerDate({{ $registryEntry }}.uploaded_at, 'short') : ({{ $registryEntry }}?.isObjectUrl ? 'Selected file' : 'File attached')"></span>
+                </span>
+            </button>
+            <div class="dd-document-actions">
+                <x-ui.button type="button" variant="ghost" size="sm" class="dd-document-action"
+                    aria-label="Replace {{ $attachedTitle }}" x-show="!({{ $lockedWhen ?? 'false' }})"
+                    @click="document.getElementById({{ $inputId }}).click()">
+                    <x-slot:icon><x-icons.upload width="16" height="16" /></x-slot:icon>
+                    Replace
+                </x-ui.button>
+                <x-ui.button type="button" variant="ghost" size="sm" class="dd-document-action dd-document-action-compact"
+                    aria-label="Remove file for {{ $attachedTitle }}" title="Remove" x-show="!({{ $lockedWhen ?? 'false' }})"
+                    @click="if (typeof revokeUploadedFile === 'function') { revokeUploadedFile({{ $inputId }}); } {{ $removeHandler }}; $nextTick(() => document.getElementById({{ $inputId }})?.focus())">
+                    <x-slot:icon><x-icons.x width="16" height="16" /></x-slot:icon>
+                    Remove
+                </x-ui.button>
+                @if ($lockedWhen)
+                    <x-ui.button href="#" variant="ghost" size="sm" class="dd-document-action"
+                        aria-label="Download {{ $attachedTitle }}" x-show="{{ $lockedWhen }} && {{ $registryEntry }}?.downloadUrl"
+                        x-bind:href="{{ $registryEntry }}?.downloadUrl" x-bind:download="{{ $model }}">
+                        <x-slot:icon><x-icons.download width="16" height="16" /></x-slot:icon>
+                        Download
+                    </x-ui.button>
+                @endif
+            </div>
+        </div>
+    @else
     @php($rowName = $rows ? 'row.name' : $model)
     @if ($rows)
         <template x-for="row in {{ $rows }}" :key="row.index">
@@ -141,6 +190,7 @@
     </div>
     @if ($rows)
         </template>
+    @endif
     @endif
     @if ($fileError)
         <p @if ($indexed) :id="{{ $inputId }} + '-error'" @else id="{{ $id }}-error" @endif class="ui-field-error" role="alert" x-show="{{ $fileError }}" x-text="{{ $fileError }}" x-cloak></p>

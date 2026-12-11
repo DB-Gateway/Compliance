@@ -137,8 +137,8 @@
                     </div>
                 </div>
 
-                <div class="dd-completed-section-body dd-completed-section-stack">
-                    <div class="dd-doc-list" role="list">
+                <div @class(['dd-completed-section-body', 'dd-completed-section-stack' => $embeddedForPermits, 'dd-document-list' => ! $embeddedForPermits])>
+                    <div class="{{ $embeddedForPermits ? 'dd-doc-list' : 'dd-document-list' }}" role="list">
                         @foreach ($applicationDocuments as $row)
                             @include('dnd.dealer-development.partials.completed-document-row')
                         @endforeach
@@ -164,7 +164,7 @@
                     </div>
 
                     @if ($dealerAgreement)
-                        <div class="dd-doc-list" role="list">
+                        <div class="dd-document-group dd-document-list" role="list">
                             @include('dnd.dealer-development.partials.completed-document-row', ['row' => $dealerAgreement])
                         </div>
                     @endif

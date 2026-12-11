@@ -630,22 +630,25 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSee('id="section-documents"', false)
             ->assertSeeInOrder([
                 'class="dd-part-title">Business Plan</h3>',
-                'class="dd-dropzone-title">Final Business Plan</span>',
+                'Final business plan',
+                'No file uploaded',
+                'PDF, PowerPoint, XLSX or Word up to 10 MB',
+                'Upload File',
                 'class="dd-part-title">Notice of Award</h3>',
-                'Upload Notice of Award',
+                'Issued by the distributor',
+                'Upload locked',
                 'class="dd-part-title">Secretary Certificate or Board Resolution</h3>',
-                'Upload Secretary Certificate or Board Resolution',
+                'Signed and notarized',
                 'aria-label="Company Documents"',
                 '<h3 class="dd-part-title" :id="\'company-document-\' + doc.type"',
-                'class="dd-dropzone dd-company-document"',
+                'class="dd-document-control"',
                 'Team to upload',
                 'class="dd-part-title">Requirement Submission to Distributor</h3>',
                 'Have you submitted all requirements to the distributor?',
                 '>Yes</span>',
                 '>No</span>',
                 'class="dd-part-title">Dealer Agreement</h3>',
-                'Upload Executed Dealer Agreement',
-                '<span class="dd-dropzone-title">Executed Dealer Agreement</span>',
+                'Executed agreement',
             ], false)
             ->assertDontSee('Final Draft Received')
             ->assertDontSee('Business Plan Copy Sent')
@@ -668,12 +671,14 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->assertStringContainsString('id="section-corporate-documents"', (string) $dealerDocuments);
         $this->assertStringContainsString('id="part-d-other-documents"', (string) $dealerDocuments);
         $companyDocuments = $dealerDocuments->after('id="part-d-other-documents"')->before('id="part-e-dispatch"');
-        $this->assertStringContainsString('class="dd-dropzone-filename" x-text="doc.file_name"', (string) $companyDocuments);
-        $this->assertStringContainsString('class="dd-view-pdf-btn dd-document-view-action"', (string) $companyDocuments);
+        $this->assertStringContainsString('class="dd-document-name" x-text="doc.file_name"', (string) $companyDocuments);
+        $this->assertStringContainsString('class="dd-document-preview"', (string) $companyDocuments);
+        $this->assertStringContainsString(':aria-label="\'View \' + doc.title"', (string) $companyDocuments);
         $this->assertStringNotContainsString('ui-badge-resolved', (string) $companyDocuments);
         foreach (['Final Business Plan', 'Notice of Award', 'Secretary Certificate or Board Resolution', 'Executed Dealer Agreement'] as $title) {
-            $response->assertSeeInOrder(['aria-label="View '.$title.'"', 'aria-label="Replace '.$title.'"'], false);
+            $response->assertSeeInOrder(['class="dd-document-preview" aria-label="View '.$title.'"', 'aria-label="Replace '.$title.'"'], false);
         }
+        $this->assertStringContainsString('ui-btn-primary ui-btn-sm dd-document-action', (string) $dealerDocuments);
         $this->assertStringNotContainsString('dd-corporate-docs-table', (string) $dealerDocuments);
         $this->assertSame(1, substr_count((string) $dealerDocuments, 'data-dd-section-actions='));
         $this->assertStringContainsString('data-dd-section-actions="documents"', (string) $dealerDocuments);
@@ -681,8 +686,8 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->assertStringContainsString('dd-dispatch-bar', (string) $dealerDocuments);
 
         $this->assertSame(22, substr_count($response->getContent(), 'class="dd-dropzone-input"'));
-        $this->assertSame(23, substr_count($response->getContent(), 'class="dd-dropzone-file-trigger"'));
-        $this->assertSame(23, preg_match_all('/\bdd-attached-file(?=[ "\s])/', $response->getContent()));
+        $this->assertSame(19, substr_count($response->getContent(), 'class="dd-dropzone-file-trigger"'));
+        $this->assertSame(19, preg_match_all('/\bdd-attached-file(?=[ "\s])/', $response->getContent()));
         $this->assertSame(12, substr_count($response->getContent(), 'dd-attached-file-inline-actions'));
         $this->assertSame(22, substr_count($response->getContent(), 'aria-label="Replace '));
         $this->assertSame(22, substr_count($response->getContent(), 'aria-label="Remove file for '));
@@ -700,7 +705,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSee('closeUploadedFileModal()', false);
         $this->assertSame(1, substr_count($response->getContent(), 'dd-file-preview-dialog'));
         $response->assertSee('@click="openCorporateDocPreview(doc)"', false)
-            ->assertSee(':href="doc.download_url"', false);
+            ->assertSee('x-bind:href="doc.download_url"', false);
 
         // Lease Details section (Section 3)
         $response
@@ -2150,12 +2155,20 @@ class DealerDevelopmentCreateTest extends TestCase
             ], ['Accept' => 'application/json'])
             ->assertOk();
 
-        $downloadUrl = $response->json('files.noa_award_file_input.url');
-        $this->assertNotEmpty($downloadUrl);
+        $file = $response->json('files.noa_award_file_input');
+        $savedAward = DealerApplication::findOrFail($response->json('dealer_application_id'))->noaFile;
+        $this->assertNotEmpty($file['url']);
+        $this->assertNotEmpty($file['downloadUrl']);
+        $this->assertSame($savedAward->created_at->toDateString(), $file['uploaded_at']);
 
         $this->actingAs($dnd)
-            ->get($downloadUrl)
-            ->assertOk();
+            ->get($file['url'])
+            ->assertOk()
+            ->assertHeader('Content-Disposition', 'inline; filename=notice_of_award.pdf');
+
+        $this->get($file['downloadUrl'])
+            ->assertOk()
+            ->assertHeader('Content-Disposition', 'attachment; filename=notice_of_award.pdf');
     }
 
     public function test_lifecycle_links_every_section_and_lists_company_files_individually(): void

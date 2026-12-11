@@ -25,10 +25,11 @@
         </div>
     </x-slot:actions>
 
-    <div class="dd-parts-stack">
-        <section class="dd-part dd-part-flat" aria-labelledby="part-a-business-plan">
-            <div class="dd-part-head">
+    <div @class(['dd-parts-stack' => $readOnlyDnd, 'dd-document-list' => ! $readOnlyDnd])>
+        <section @class(['dd-part dd-part-flat' => $readOnlyDnd, 'dd-document-row' => ! $readOnlyDnd]) aria-labelledby="part-a-business-plan">
+            <div @class(['dd-part-head' => $readOnlyDnd, 'dd-document-heading' => ! $readOnlyDnd])>
                 <h3 id="part-a-business-plan" class="dd-part-title">{{ $readOnlyDnd ? 'Part A. Business Plan' : 'Business Plan' }}</h3>
+                @unless ($readOnlyDnd)<p class="dd-document-detail">Final business plan</p>@endunless
             </div>
 
             <div class="dd-part-box">
@@ -62,13 +63,13 @@
 
                 <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                     replaceable
-                    class="dd-dealer-document-upload" :view-action="! $readOnlyDnd"
+                    class="dd-dealer-document-upload" :document-row="! $readOnlyDnd"
                     id="bp_final_file_input"
                     :file-error="$readOnlyDnd ? null : 'documentFileErrors.bp_final_file_input'"
                     title="Final Business Plan"
                     model="documents.business_plan.final_plan_file"
                     accept=".pdf,.ppt,.pptx,.xlsx,.doc,.docx"
-                    formats="PDF, PowerPoint, Excel or Word"
+                    formats="{{ $readOnlyDnd ? 'PDF, PowerPoint, Excel or Word' : 'PDF, PowerPoint, XLSX or Word up to 10 MB' }}"
                     :readonly="$readOnlyDnd"
                     on-change="onDocumentFileSelected('business_plan', 'final_plan_file', $event)"
                     on-remove="clearDocumentFile('business_plan', 'final_plan_file', 'bp_final_file_input')"
@@ -76,9 +77,10 @@
             </div>
         </section>
 
-        <section class="dd-part dd-part-flat" aria-labelledby="part-b-notice-of-award">
-            <div class="dd-part-head">
+        <section @class(['dd-part dd-part-flat' => $readOnlyDnd, 'dd-document-row' => ! $readOnlyDnd]) aria-labelledby="part-b-notice-of-award">
+            <div @class(['dd-part-head' => $readOnlyDnd, 'dd-document-heading' => ! $readOnlyDnd])>
                 <h3 id="part-b-notice-of-award" class="dd-part-title">{{ $readOnlyDnd ? 'Part B. Notice of Award' : 'Notice of Award' }}</h3>
+                @unless ($readOnlyDnd)<p class="dd-document-detail">Issued by the distributor</p>@endunless
             </div>
 
             <div class="dd-part-box">
@@ -107,23 +109,25 @@
                 @endif
 
                 @unless ($readOnlyDnd)
-                    <div class="dd-dropzone dd-dropzone-locked w-full" x-show="!isNoticeOfAwardUnlocked" x-cloak aria-disabled="true">
-                        <span class="dd-dropzone-icon" aria-hidden="true"><x-icons.lock-keyhole width="20" height="20" /></span>
-                        <span class="dd-dropzone-title">Upload locked</span>
-                        <span class="dd-dropzone-sub">Upload the final Business Plan to unlock the Notice of Award upload.</span>
+                    <div class="dd-document-control" x-show="!isNoticeOfAwardUnlocked" x-cloak aria-disabled="true">
+                        <x-icons.file-text class="dd-document-icon" width="20" height="20" />
+                        <div class="dd-document-control-copy">
+                            <span class="dd-document-name">Upload locked</span>
+                            <span class="dd-document-detail">Upload the final Business Plan to unlock the Notice of Award upload.</span>
+                        </div>
                     </div>
                     <fieldset class="min-w-0 w-full" x-show="isNoticeOfAwardUnlocked" x-bind:disabled="!isNoticeOfAwardUnlocked" x-cloak
                         aria-label="Notice of Award upload" @disabled(blank($formState['documents']['business_plan']['final_plan_file'] ?? null))>
                 @endunless
                     <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                         replaceable
-                        class="dd-dealer-document-upload" :view-action="! $readOnlyDnd"
+                        class="dd-dealer-document-upload" :document-row="! $readOnlyDnd"
                         id="noa_award_file_input"
                         :file-error="$readOnlyDnd ? null : 'documentFileErrors.noa_award_file_input'"
                         title="{{ $readOnlyDnd ? 'Notice of Award' : 'Upload Notice of Award' }}"
                         model="documents.notice_of_award.award_file"
                         accept=".pdf,.png,.jpg,.jpeg"
-                        formats="PDF, PNG or JPEG"
+                        formats="{{ $readOnlyDnd ? 'PDF, PNG or JPEG' : 'PDF, PNG or JPEG up to 10 MB' }}"
                         :readonly="$readOnlyDnd"
                         on-change="onDocumentFileSelected('notice_of_award', 'award_file', $event)"
                         on-remove="clearDocumentFile('notice_of_award', 'award_file', 'noa_award_file_input')"
@@ -134,9 +138,10 @@
             </div>
         </section>
 
-        <section class="dd-part dd-part-flat" aria-labelledby="part-c-secretary-certificate">
-            <div class="dd-part-head">
+        <section @class(['dd-part dd-part-flat' => $readOnlyDnd, 'dd-document-row' => ! $readOnlyDnd]) aria-labelledby="part-c-secretary-certificate">
+            <div @class(['dd-part-head' => $readOnlyDnd, 'dd-document-heading' => ! $readOnlyDnd])>
                 <h3 id="part-c-secretary-certificate" class="dd-part-title">{{ $readOnlyDnd ? 'Part C. Secretary Certificate' : 'Secretary Certificate or Board Resolution' }}</h3>
+                @unless ($readOnlyDnd)<p class="dd-document-detail">Signed and notarized</p>@endunless
             </div>
 
             <div class="dd-part-box">
@@ -166,7 +171,7 @@
 
                 <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                     replaceable
-                    class="dd-dealer-document-upload" :view-action="! $readOnlyDnd"
+                    class="dd-dealer-document-upload" :document-row="! $readOnlyDnd"
                     id="sc_notarized_file_input"
                     :file-error="$readOnlyDnd ? null : 'documentFileErrors.sc_notarized_file_input'"
                     title="{{ $readOnlyDnd ? 'Secretary Certificate' : 'Upload Secretary Certificate or Board Resolution' }}"
@@ -185,7 +190,7 @@
         @else
             @include('dnd.dealer-development.partials.company-documents')
 
-            <section class="dd-part dd-part-flat dd-section-anchor" aria-labelledby="part-e-dispatch-heading"
+            <section class="dd-part dd-part-flat dd-section-anchor dd-document-rule" aria-labelledby="part-e-dispatch-heading"
                 id="part-e-dispatch" tabindex="-1">
                 <div class="dd-part-head">
                     <h3 id="part-e-dispatch-heading" class="dd-part-title">Requirement Submission to Distributor</h3>
@@ -195,9 +200,10 @@
             </section>
         @endif
 
-        <section class="dd-part dd-part-flat" aria-labelledby="part-e-dealer-agreement">
-            <div class="dd-part-head">
+        <section @class(['dd-part dd-part-flat' => $readOnlyDnd, 'dd-document-row' => ! $readOnlyDnd]) aria-labelledby="part-e-dealer-agreement">
+            <div @class(['dd-part-head' => $readOnlyDnd, 'dd-document-heading' => ! $readOnlyDnd])>
                 <h3 id="part-e-dealer-agreement" class="dd-part-title">{{ $readOnlyDnd ? 'Part E. Dealer Agreement' : 'Dealer Agreement' }}</h3>
+                @unless ($readOnlyDnd)<p class="dd-document-detail">Executed agreement</p>@endunless
             </div>
 
             <div class="dd-part-box">
@@ -227,13 +233,13 @@
 
                 <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                     replaceable
-                    class="dd-dealer-document-upload" :view-action="! $readOnlyDnd"
+                    class="dd-dealer-document-upload" :document-row="! $readOnlyDnd"
                     id="da_executed_file_input"
                     :file-error="$readOnlyDnd ? null : 'documentFileErrors.da_executed_file_input'"
                     title="{{ $readOnlyDnd ? 'Executed Dealer Agreement' : 'Upload Executed Dealer Agreement' }}"
                     model="documents.dealer_agreement.executed_file"
                     accept=".pdf,.png,.jpg,.jpeg"
-                    formats="PDF, PNG or JPEG"
+                    formats="{{ $readOnlyDnd ? 'PDF, PNG or JPEG' : 'PDF, PNG or JPEG up to 10 MB' }}"
                     :readonly="$readOnlyDnd"
                     on-change="onDocumentFileSelected('dealer_agreement', 'executed_file', $event)"
                     on-remove="clearDocumentFile('dealer_agreement', 'executed_file', 'da_executed_file_input')"
