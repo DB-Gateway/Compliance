@@ -13,7 +13,8 @@
         <p class="dd-document-detail" x-text="'Maintained by ' + doc.owner">{{ isset($companyDocument) ? 'Maintained by '.$companyDocument['owner'] : '' }}</p>
     </div>
 
-    <div class="dd-document-control" :class="{ 'is-available': doc.available }">
+    <div class="dd-document-control" :class="{ 'is-available': doc.available }"
+        @unless (isset($companyDocument)) x-show="areRemainingDocumentsUnlocked" x-cloak @endunless>
         <x-icons.file-text class="dd-document-icon" width="20" height="20" x-show="!doc.available" x-cloak />
 
         <div class="dd-document-control-copy" x-show="!doc.available" x-cloak>
@@ -39,4 +40,10 @@
             <x-ui.badge variant="pending" size="sm" x-show="!doc.available" x-cloak>Pending</x-ui.badge>
         </div>
     </div>
+    @unless (isset($companyDocument))
+        <div class="dd-document-control" x-show="!areRemainingDocumentsUnlocked" x-cloak aria-disabled="true">
+            <x-icons.file-text class="dd-document-icon" width="20" height="20" />
+            <span class="dd-document-name">Request locked</span>
+        </div>
+    @endunless
 </section>

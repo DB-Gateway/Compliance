@@ -21,11 +21,20 @@ function soaHasDetails(row) {
 }
 
 const projectPermitLabels = { building: 'Building Permit', occupancy: 'Occupancy Permit' };
+const documentFileInputs = ['bp_final_file_input', 'noa_award_file_input', 'sc_notarized_file_input', 'da_executed_file_input'];
+const leaseFileInputs = ['lease_contract_file_input', 'tax_declaration_file_input', 'rpt_file_input', 'lease_site_plan_input'];
 const biddingFields = {
     name: ['name', 'Enter contractor name.'],
     inspection_report_file: ['inspection', 'Upload site report.'],
     proposal_file: ['proposal', 'Upload bid proposal.'],
 };
+
+function fileBelongsToSection(inputId, section) {
+    return section === 'all'
+        || (section === 'documents' && documentFileInputs.includes(inputId))
+        || (section === 'lease-details' && leaseFileInputs.includes(inputId))
+        || (section === 'project-plan-billing' && inputId.startsWith('pp_'));
+}
 
 export function registerDealerDevelopmentEntry(Alpine) {
     Alpine.data('dealerDevelopmentEntry', (config) => ({
@@ -34,6 +43,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
         companyDocumentsByCompany: config.companyDocumentsByCompany || {},
         dealerReference: config.dealerReference || '',
         dealerApplicationId: config.dealerApplicationId || null,
+        editUrl: config.editUrl || '',
+        sectionRevisions: config.sectionRevisions || {},
+        saveConflict: '',
         storeUrl: config.storeUrl || '',
         companyStoreUrl: config.companyStoreUrl || '',
         facilityOptionStoreUrl: config.facilityOptionStoreUrl || '',
@@ -377,8 +389,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         documentUploadDateRules: {
-            business_plan: { fileField: 'final_plan_file', uploadStatuses: ['approved'], statusOnUpload: 'approved', statusOnRemove: '' },
-            notice_of_award: { fileField: 'award_file', uploadStatuses: ['signed_and_notarized'], statusOnUpload: 'signed_and_notarized', statusOnRemove: 'pending' },
+            business_plan: { fileField: 'final_plan_file', uploadStatuses: ['approved'], statusOnRemove: '' },
+            notice_of_award: { fileField: 'award_file', uploadStatuses: ['signed_and_notarized'], statusOnRemove: 'pending' },
             secretary_certificate: {
                 fileField: 'notarized_file',
                 uploadStatuses: ['pending_notarization', 'notarized'],
@@ -449,6 +461,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
             const fields = config.statusDates[group];
             const uploadRule = this.documentUploadDateRules[group];
+            if (['business_plan', 'notice_of_award'].includes(group)) {
+                this.documents[group][fields.status] = uploadRule.statusOnRemove;
+                this.clearDocumentDate(group);
+                return;
+            }
             if (uploadRule?.statusOnUpload && uploadRule.fileField === fileField) {
                 this.documents[group][fields.status] = uploadRule.statusOnUpload;
             }
@@ -550,16 +567,34 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         get isBusinessPlanApproved() {
-            return this.documents?.business_plan?.status === 'approved';
+            return this.documents.business_plan.status === 'approved' && Boolean(this.documents.business_plan.final_plan_file);
         },
 
         get isNoticeOfAwardUnlocked() {
-            return String(this.documents?.business_plan?.final_plan_file || '').trim() !== '';
+            return this.isBusinessPlanApproved;
         },
 
         get isNoticeOfAwardComplete() {
             const award = this.documents.notice_of_award;
-            return String(award.award_file || '').trim() !== '';
+            return award.status === 'signed_and_notarized' && Boolean(award.award_file);
+        },
+
+        get areRemainingDocumentsUnlocked() {
+            return this.isNoticeOfAwardUnlocked && this.isNoticeOfAwardComplete;
+        },
+
+        confirmDocument(group, confirmed) {
+            const rule = this.documentUploadDateRules[group];
+            if (!this.documents[group][rule.fileField] || (group === 'notice_of_award' && !this.isNoticeOfAwardUnlocked)) return;
+
+            this.documents[group].status = confirmed ? rule.uploadStatuses[0] : rule.statusOnRemove;
+            this.isDirty = true;
+            if (confirmed) {
+                this.stampDocumentDateNow(group);
+                if (this.areRemainingDocumentsUnlocked) this.autosaveChanges();
+            } else {
+                this.clearDocumentDate(group);
+            }
         },
 
         get hasSecretaryCertFile() {
@@ -600,8 +635,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         get remainingDocumentMilestones() {
             const remaining = [];
-            if (!this.isBusinessPlanApproved) remaining.push('Upload the final Business Plan.');
-            if (!this.isNoticeOfAwardComplete) remaining.push('Confirm receipt and attach the Notice of Award.');
+            if (!this.isBusinessPlanApproved) remaining.push('Upload the Business Plan and confirm it is final and approved.');
+            if (!this.isNoticeOfAwardComplete) remaining.push('Upload the Notice of Award and confirm it is signed and notarized.');
             if (!this.isSecretaryCertComplete) remaining.push('Upload the signed and notarized Secretary Certificate or Board Resolution.');
             const missing = this.corporateDocumentsList.filter(doc => !doc.available);
             if (missing.length) remaining.push('Waiting for ' + missing.map(doc => doc.title).join(', ') + '.');
@@ -2742,8 +2777,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 return;
             }
             if (this.editingSection === section) {
-                // Let the award radio change before an autosave can temporarily lock the table.
-                if (event?.type === 'focusin' && isField && !target.matches('input[name="project-award"]')
+                // Let the upload picker and gated choices act before autosave locks the control.
+                if (event?.type === 'focusin' && isField && !target.matches('input[name="project-award"], [data-dd-document-confirmation]')
+                    && !(section === 'documents' && target.type === 'file')
                     && this.isDirty && event.relatedTarget?.matches('input, select, textarea')) {
                     await this.autosaveChanges();
                     this.restoreEditingFocus(target);
@@ -2865,15 +2901,17 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }
 
             const isAutosave = action === 'autosave';
+            const scope = !this.dealerApplicationId || this.isCompletedEntry ? 'all' : section;
+            const includesSection = id => scope === 'all' || scope === id;
             if (section === 'project-plan-billing' && !this.validateBidding(isAutosave)) return false;
-            if (!this.validateProjectPermits(isAutosave) || !this.validateSoas(isAutosave)) return false;
+            if (includesSection('project-plan-billing') && (!this.validateProjectPermits(isAutosave) || !this.validateSoas(isAutosave))) return false;
 
             if (action === 'continue' && this.canCompleteSavedEntry) {
                 this.openCompletionDialog();
                 return;
             }
 
-            if (this.documents.secretary_certificate.notarization_status === 'notarized' && !this.hasSecretaryCertFile) {
+            if (includesSection('documents') && this.documents.secretary_certificate.notarization_status === 'notarized' && !this.hasSecretaryCertFile) {
                 this.documentFileErrors.sc_notarized_file_input = 'Attach the signed and notarized Secretary Certificate or Board Resolution before saving.';
                 this.focusDocumentError('sc_notarized_file_input');
                 return;
@@ -2900,22 +2938,27 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 formData.append('payload', JSON.stringify({
                     submit_action: action === 'continue' || isAutosave ? 'progress' : action,
                     section,
-                    company_id: this.companyId,
-                    company_name: this.companyName.trim(),
-                    dealer_name: this.dealerName.trim(),
-                    proposed_location: this.proposedLocation.trim(),
-                    facility_classification: this.facilityClassification.trim(),
-                    facility_type: this.facilityType.trim(),
-                    facility_hub: submittedFacilityHub,
-                    remarks: this.remarks.trim(),
-                    documents: this.documents,
-                    lease,
-                    project_plan: { ...this.projectPlan, soas: this.projectPlan.soas.map(({ rowKey, ...row }) => row) },
-                    status_changed_at: this.statusChangedAt,
+                    section_scope: scope,
+                    section_revision: this.sectionRevisions[scope],
+                    ...(includesSection('dealer-information') && {
+                        company_id: this.companyId,
+                        company_name: this.companyName.trim(),
+                        dealer_name: this.dealerName.trim(),
+                        proposed_location: this.proposedLocation.trim(),
+                        facility_classification: this.facilityClassification.trim(),
+                        facility_type: this.facilityType.trim(),
+                        facility_hub: submittedFacilityHub,
+                        remarks: this.remarks.trim(),
+                    }),
+                    ...(includesSection('documents') && { documents: this.documents, status_changed_at: this.statusChangedAt }),
+                    ...(includesSection('lease-details') && { lease }),
+                    ...(includesSection('project-plan-billing') && {
+                        project_plan: { ...this.projectPlan, soas: this.projectPlan.soas.map(({ rowKey, ...row }) => row) },
+                    }),
                 }));
 
                 for (const [inputId, entry] of Object.entries(this.uploadedFileRegistry)) {
-                    if (entry?.file instanceof File) {
+                    if (entry?.file instanceof File && fileBelongsToSection(inputId, scope)) {
                         formData.append(`files[${inputId}]`, entry.file);
                     }
                 }
@@ -2931,6 +2974,13 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
                 const payload = await response.json().catch(() => ({}));
 
+                if (response.status === 409) {
+                    this.saveConflict = payload.message || 'This entry changed. Review the latest version before saving your edits.';
+                    if (isAutosave) this.showToast('Changes could not be saved', this.saveConflict, 'warning');
+                    else this.$nextTick(() => this.$refs.saveConflictBanner?.focus());
+                    return false;
+                }
+
                 if (response.status === 422 && payload?.errors) {
                     if (isAutosave) {
                         const message = Object.values(payload.errors)[0]?.[0] || 'Review the current section and try again.';
@@ -2945,6 +2995,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         'files.sc_notarized_file_input': 'sc_notarized_file_input',
                         'documents.secretary_certificate.notarized_file': 'sc_notarized_file_input',
                         'files.da_executed_file_input': 'da_executed_file_input',
+                        'documents.other_documents.dispatched': 'noa_award_file_input',
                     };
                     for (const [key, inputId] of Object.entries(documentErrorFields)) {
                         const message = payload.errors[key]?.[0];
@@ -3067,12 +3118,24 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     return;
                 }
 
-                this.projectPlan.soas.forEach((row, index) => { row.source_index = index; });
-                if (Array.isArray(payload.contractor_ids)) {
-                    payload.contractor_ids.forEach((id, index) => { this.projectPlan.contractors[index].id = id; });
+                this.saveConflict = '';
+                if (includesSection('project-plan-billing')) {
+                    this.projectPlan.soas.forEach((row, index) => { row.source_index = index; });
+                    if (Array.isArray(payload.contractor_ids)) {
+                        payload.contractor_ids.forEach((id, index) => { this.projectPlan.contractors[index].id = id; });
+                    }
+                }
+                if (payload.section_revisions) {
+                    if (scope === 'all') this.sectionRevisions = payload.section_revisions;
+                    else this.sectionRevisions[scope] = payload.section_revisions[scope];
+                }
+                if (payload.documents_after_company_change) {
+                    this.documents = payload.documents_after_company_change;
+                    this.statusChangedAt = {};
+                    if (payload.section_revisions) this.sectionRevisions.documents = payload.section_revisions.documents;
                 }
                 this.savedCompleteSections = payload.saved_complete_sections ?? this.savedCompleteSections;
-                this.savedFacilityHub = submittedFacilityHub;
+                if (includesSection('dealer-information')) this.savedFacilityHub = submittedFacilityHub;
                 this.recordStatus = payload.status || 'incomplete';
                 this.completionUrl = payload.completion_url || this.completionUrl;
                 this.readyToComplete = payload.ready_to_complete === true;
@@ -3088,12 +3151,17 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 if (payload.update_url) {
                     this.storeUrl = payload.update_url;
                 }
+                if (payload.edit_url) this.editUrl = payload.edit_url;
                 if (payload.edit_url && window.location.pathname.endsWith('/create')) {
                     window.history.replaceState({}, '', payload.edit_url);
                 }
                 if (payload.files && typeof payload.files === 'object') {
-                    this.savedCompletionCertificate = payload.files.pp_certificate_of_completion_input || null;
+                    if (includesSection('project-plan-billing')) {
+                        this.savedCompletionCertificate = payload.files.pp_certificate_of_completion_input || null;
+                    }
                     for (const [inputId, fileMeta] of Object.entries(payload.files)) {
+                        if (!fileBelongsToSection(inputId, scope)
+                            && !(payload.documents_after_company_change && documentFileInputs.includes(inputId))) continue;
                         const prev = this.uploadedFileRegistry[inputId];
                         if (prev?.isObjectUrl && prev.url) {
                             URL.revokeObjectURL(prev.url);
@@ -3101,19 +3169,23 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         this.uploadedFileRegistry[inputId] = fileMeta;
                     }
                 }
-                for (const [group, date] of Object.entries(payload.document_dates || {})) {
-                    const fields = config.statusDates[group];
-                    const value = submittedStatuses[group];
-                    this.savedStatuses[group] = { value, date };
-                    if ((this.documents[group][fields.status] || '') === value) {
-                        this.documents[group][fields.date] = date;
-                        delete this.statusChangedAt[group];
-                    } else {
-                        this.isDirty = true;
+                if (includesSection('documents') || payload.documents_after_company_change) {
+                    for (const [group, date] of Object.entries(payload.document_dates || {})) {
+                        const fields = config.statusDates[group];
+                        const value = payload.documents_after_company_change ? this.documents[group][fields.status] || '' : submittedStatuses[group];
+                        this.savedStatuses[group] = { value, date };
+                        if ((this.documents[group][fields.status] || '') === value) {
+                            this.documents[group][fields.date] = date;
+                            delete this.statusChangedAt[group];
+                        } else {
+                            this.isDirty = true;
+                        }
                     }
                 }
 
-                this.$root?.querySelectorAll('input[type=file]').forEach(input => { input.value = ''; });
+                this.$root?.querySelectorAll('input[type=file]').forEach(input => {
+                    if (fileBelongsToSection(input.id, scope)) input.value = '';
+                });
                 if (isAutosave) {
                     if (this.isDirty) return false;
                     this.editSnapshot = this.captureSectionSnapshot();

@@ -20,7 +20,7 @@
     ];
     $accDefaults = ['accreditation-number' => '', 'validity-date' => ''];
     $accSaveAction = $isRenewal
-        ? route('sales-support.renewals.save', [$accreditation, $accKey])
+        ? route('sales-support.renewals.save', [$accreditation, $accKey, 'cycle' => $renewalCycle])
         : route('sales-support.applications.save', ['item' => $accKey, 'dealer' => $dealership['reference_code']]);
     $accLockMessage = $isRenewal
         ? 'Complete all four renewal checklist sections to unlock the upload and validity date.'

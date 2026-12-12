@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\PermitsLicenses\PermitComplianceStorage;
 use App\Services\PermitsLicenses\PermitReferenceSequence;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -173,16 +174,25 @@ class BusinessPermitApplication extends Model
         return $this->ctc_status === self::CTC_OBTAINED && filled($this->ctc_file_path);
     }
 
+    public function hasValidIssuedPermit(?CarbonInterface $asOf = null): bool
+    {
+        return $this->isIssued()
+            && $this->confirmed_expiry_date !== null
+            && ! $this->isExpired($asOf)
+            && $this->isAddressCleared()
+            && PermitComplianceStorage::hasFile($this->permit_file_path);
+    }
+
     /**
      * Downstream handoff contract for Sales Support / LTO checklist (SPEC-001 §5):
      * Complete only when the permit is issued, valid (unexpired), has its official receipt, and has its CTC on file.
      */
     public function isLtoBusinessPermitReady(?CarbonInterface $asOf = null): bool
     {
-        return $this->isIssued()
-            && ! $this->isExpired($asOf)
-            && $this->isAddressCleared()
+        return $this->hasValidIssuedPermit($asOf)
             && $this->hasReceipt()
-            && $this->hasCtc();
+            && $this->hasCtc()
+            && PermitComplianceStorage::hasFile($this->receipt_file_path)
+            && PermitComplianceStorage::hasFile($this->ctc_file_path);
     }
 }

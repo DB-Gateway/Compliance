@@ -26,7 +26,7 @@
     </x-slot:actions>
 
     <div @class(['dd-parts-stack' => $readOnlyDnd, 'dd-document-list' => ! $readOnlyDnd])>
-        <section @class(['dd-part dd-part-flat' => $readOnlyDnd, 'dd-document-row' => ! $readOnlyDnd]) aria-labelledby="part-a-business-plan">
+        <section @class(['dd-part dd-part-flat' => $readOnlyDnd, 'dd-document-row dd-approval-document-row' => ! $readOnlyDnd]) aria-labelledby="part-a-business-plan">
             <div @class(['dd-part-head' => $readOnlyDnd, 'dd-document-heading' => ! $readOnlyDnd])>
                 <h3 id="part-a-business-plan" class="dd-part-title">{{ $readOnlyDnd ? 'Part A. Business Plan' : 'Business Plan' }}</h3>
                 @unless ($readOnlyDnd)<p class="dd-document-detail">Final business plan</p>@endunless
@@ -74,10 +74,18 @@
                     on-change="onDocumentFileSelected('business_plan', 'final_plan_file', $event)"
                     on-remove="clearDocumentFile('business_plan', 'final_plan_file', 'bp_final_file_input')"
                 />
+                @unless ($readOnlyDnd)
+                    <label class="dd-radio-label dd-document-confirmation" for="bp_confirmed">
+                        <input type="checkbox" id="bp_confirmed" data-dd-document-confirmation
+                            :checked="isBusinessPlanApproved" :disabled="sectionLocked || !documents.business_plan.final_plan_file"
+                            @change="confirmDocument('business_plan', $event.target.checked)">
+                        <span>I confirm that the Business Plan is final and approved.</span>
+                    </label>
+                @endunless
             </div>
         </section>
 
-        <section @class(['dd-part dd-part-flat' => $readOnlyDnd, 'dd-document-row' => ! $readOnlyDnd]) aria-labelledby="part-b-notice-of-award">
+        <section @class(['dd-part dd-part-flat' => $readOnlyDnd, 'dd-document-row dd-approval-document-row' => ! $readOnlyDnd]) aria-labelledby="part-b-notice-of-award">
             <div @class(['dd-part-head' => $readOnlyDnd, 'dd-document-heading' => ! $readOnlyDnd])>
                 <h3 id="part-b-notice-of-award" class="dd-part-title">{{ $readOnlyDnd ? 'Part B. Notice of Award' : 'Notice of Award' }}</h3>
                 @unless ($readOnlyDnd)<p class="dd-document-detail">Issued by the distributor</p>@endunless
@@ -94,7 +102,7 @@
                                 x-model="documents.notice_of_award.status"
                             >
                                 <option value="pending">Pending</option>
-                                <option value="signed_and_notarized" @selected(filled($formState['documents']['notice_of_award']['award_file'] ?? null))>Signed and Notarized</option>
+                                <option value="signed_and_notarized">Signed and Notarized</option>
                             </x-ui.select>
                         </div>
 
@@ -113,11 +121,11 @@
                         <x-icons.file-text class="dd-document-icon" width="20" height="20" />
                         <div class="dd-document-control-copy">
                             <span class="dd-document-name">Upload locked</span>
-                            <span class="dd-document-detail">Upload the final Business Plan to unlock the Notice of Award upload.</span>
+                            <span class="dd-document-detail">Upload and confirm the approved Business Plan to unlock this upload.</span>
                         </div>
                     </div>
                     <fieldset class="min-w-0 w-full" x-show="isNoticeOfAwardUnlocked" x-bind:disabled="!isNoticeOfAwardUnlocked" x-cloak
-                        aria-label="Notice of Award upload" @disabled(blank($formState['documents']['business_plan']['final_plan_file'] ?? null))>
+                        aria-label="Notice of Award upload" @disabled(($formState['documents']['business_plan']['status'] ?? '') !== 'approved' || blank($formState['documents']['business_plan']['final_plan_file'] ?? null))>
                 @endunless
                     <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                         replaceable
@@ -134,9 +142,21 @@
                     />
                 @unless ($readOnlyDnd)
                     </fieldset>
+                    <label class="dd-radio-label dd-document-confirmation" for="noa_confirmed">
+                        <input type="checkbox" id="noa_confirmed" data-dd-document-confirmation
+                            :checked="isNoticeOfAwardComplete" :disabled="sectionLocked || !isNoticeOfAwardUnlocked || !documents.notice_of_award.award_file"
+                            @change="confirmDocument('notice_of_award', $event.target.checked)">
+                        <span>I confirm that the Notice of Award is signed and notarized.</span>
+                    </label>
                 @endunless
             </div>
         </section>
+
+        @unless ($readOnlyDnd)
+            <p class="dd-document-rule ui-field-hint" x-show="!areRemainingDocumentsUnlocked" x-cloak>
+                Upload and confirm the Notice of Award to unlock the remaining documents.
+            </p>
+        @endunless
 
         <section @class(['dd-part dd-part-flat' => $readOnlyDnd, 'dd-document-row' => ! $readOnlyDnd]) aria-labelledby="part-c-secretary-certificate">
             <div @class(['dd-part-head' => $readOnlyDnd, 'dd-document-heading' => ! $readOnlyDnd])>
@@ -169,7 +189,7 @@
                     </div>
                 @endif
 
-                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked || !areRemainingDocumentsUnlocked'"
                     replaceable
                     class="dd-dealer-document-upload" :document-row="! $readOnlyDnd"
                     id="sc_notarized_file_input"
@@ -196,7 +216,9 @@
                     <h3 id="part-e-dispatch-heading" class="dd-part-title">Requirement Submission to Distributor</h3>
                 </div>
 
-                @include('dnd.dealer-development.partials.corporate-dispatch')
+                <fieldset :disabled="!areRemainingDocumentsUnlocked">
+                    @include('dnd.dealer-development.partials.corporate-dispatch')
+                </fieldset>
             </section>
         @endif
 
@@ -231,7 +253,7 @@
                     </div>
                 @endif
 
-                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked || !areRemainingDocumentsUnlocked'"
                     replaceable
                     class="dd-dealer-document-upload" :document-row="! $readOnlyDnd"
                     id="da_executed_file_input"

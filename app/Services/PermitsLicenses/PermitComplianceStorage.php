@@ -51,12 +51,18 @@ class PermitComplianceStorage
         ];
     }
 
+    public static function hasFile(?string $filePath): bool
+    {
+        return filled($filePath)
+            && Str::startsWith($filePath, self::ROOT_DIRECTORY.'/')
+            && ! str_contains($filePath, '..')
+            && Storage::disk('local')->fileExists($filePath);
+    }
+
     public function download(string $filePath, string $originalName, ?string $mimeType = null): StreamedResponse
     {
         abort_unless(
-            Str::startsWith($filePath, self::ROOT_DIRECTORY.'/')
-            && ! str_contains($filePath, '..')
-            && Storage::disk('local')->exists($filePath),
+            self::hasFile($filePath),
             404,
             'The requested compliance document could not be found.'
         );
@@ -80,9 +86,7 @@ class PermitComplianceStorage
     public function inline(string $filePath, string $originalName, ?string $mimeType = null): StreamedResponse
     {
         abort_unless(
-            Str::startsWith($filePath, self::ROOT_DIRECTORY.'/')
-            && ! str_contains($filePath, '..')
-            && Storage::disk('local')->exists($filePath),
+            self::hasFile($filePath),
             404,
             'The requested compliance document could not be found.'
         );

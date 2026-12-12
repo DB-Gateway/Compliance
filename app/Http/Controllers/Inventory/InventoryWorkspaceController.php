@@ -76,27 +76,41 @@ class InventoryWorkspaceController extends Controller
     {
         $today = today(config('compliance.sla.timezone'));
 
-        return LtoAccreditation::with(['site.company', 'inventoryTask'])->whereHas('site')
-            ->where(fn ($query) => $query->dueForRenewal($today)->orWhereHas('inventoryTask'))
+        return LtoAccreditation::with(['site.company', 'inventoryTasks'])->whereHas('site')
+            ->where(fn ($query) => $query->dueForRenewal($today)->orWhereHas('inventoryTasks'))
             ->orderBy('expires_on')->orderBy('id')->get()
-            ->map(fn (LtoAccreditation $record) => [
-                'id' => $record->id,
-                'reference_code' => $record->site->reference_code,
-                'operating_name' => $record->site->operating_name,
-                'legal_name' => $record->site->company?->legal_name,
-                'unit_count' => count($record->inventoryTask?->units ?? []),
-                'status' => $record->inventoryTask?->completed_at ? 'completed' : 'pending',
-            ]);
+            ->flatMap(function (LtoAccreditation $record): array {
+                $tasks = $record->inventoryTasks->keyBy('renewal_cycle');
+                $next = $record->nextRenewalCycle();
+                if ($record->isDueForRenewal() && ! $tasks->has($next)) {
+                    $tasks->put($next, null);
+                }
+
+                return $tasks->sortKeysDesc()->map(fn (?LtoInventoryTask $task, int $cycle) => [
+                    'id' => $record->id,
+                    'url' => $this->taskUrl($record, $cycle),
+                    'cycle' => $record->completed_renewal_cycle ? $cycle : null,
+                    'reference_code' => $record->site->reference_code,
+                    'operating_name' => $record->site->operating_name,
+                    'legal_name' => $record->site->company?->legal_name,
+                    'unit_count' => count($task?->units ?? []),
+                    'status' => $cycle < $next || $task?->hasSignedFile() ? 'completed' : 'pending',
+                ])->values()->all();
+            });
     }
 
-    public function show(LtoAccreditation $accreditation): View
+    public function show(Request $request, LtoAccreditation $accreditation): View
     {
-        $task = $this->availableTask($accreditation);
+        $default = $accreditation->defaultRenewalCycle($accreditation->inventoryTask($accreditation->nextRenewalCycle())->exists());
+        $cycle = $this->requestedCycle($request, $accreditation, $default);
+        $task = $this->availableTask($accreditation, $cycle);
 
         return view('inventory.tasks.show', [
             'accreditation' => $accreditation->load('site.company'),
             'task' => $task,
             'hasSignedFile' => $task->hasSignedFile(),
+            'historicalTask' => $cycle < $accreditation->nextRenewalCycle(),
+            'taskParameters' => ['accreditation' => $accreditation, ...($cycle > 1 ? ['cycle' => $cycle] : [])],
             'headers' => UnsoldUnitWorkbook::HEADERS,
             'maxUnits' => UnsoldUnitWorkbook::MAX_UNITS,
         ]);
@@ -104,6 +118,7 @@ class InventoryWorkspaceController extends Controller
 
     public function save(Request $request, LtoAccreditation $accreditation): RedirectResponse
     {
+        $cycle = $this->requestedCycle($request, $accreditation);
         $data = $request->validate([
             'version' => ['required', 'integer', 'min:0'],
             'submitter_name' => ['nullable', 'string', 'max:120', 'not_regex:/[\x00-\x1F\x7F]/'],
@@ -129,7 +144,7 @@ class InventoryWorkspaceController extends Controller
             $seen[$key] = true;
         }
 
-        $this->update($accreditation, $data['version'], function (LtoInventoryTask $task) use ($units, $data): void {
+        $this->update($accreditation, $cycle, $data['version'], function (LtoInventoryTask $task) use ($units, $data): void {
             $task->fill([
                 'units' => $units,
                 'submitter_name' => $data['submitter_name'] ?? null,
@@ -142,19 +157,20 @@ class InventoryWorkspaceController extends Controller
             }
         });
 
-        return to_route('inventory.tasks.show', $accreditation)->with('success', 'Unsold-unit worksheet saved.');
+        return redirect($this->taskUrl($accreditation, $cycle))->with('success', 'Unsold-unit worksheet saved.');
     }
 
     public function import(Request $request, LtoAccreditation $accreditation, UnsoldUnitWorkbook $workbook): RedirectResponse
     {
-        $this->availableTask($accreditation);
+        $cycle = $this->requestedCycle($request, $accreditation);
+        $this->availableTask($accreditation, $cycle);
         $data = $request->validate([
             'version' => ['required', 'integer', 'min:0'],
             'workbook' => ['required', 'file', 'extensions:xlsx', 'mimes:xlsx', 'max:5120'],
         ]);
         [$rows, $skipped] = $workbook->read($data['workbook']->getPathname());
 
-        $imported = $this->update($accreditation, $data['version'], function (LtoInventoryTask $task) use ($rows, &$skipped): int {
+        $imported = $this->update($accreditation, $cycle, $data['version'], function (LtoInventoryTask $task) use ($rows, &$skipped): int {
             $units = $task->units ?? [];
             $seen = array_fill_keys(array_map(fn ($unit) => strtoupper($unit['chassis_number']), $units), true);
             $imported = 0;
@@ -179,14 +195,15 @@ class InventoryWorkspaceController extends Controller
         });
         ksort($skipped);
 
-        return to_route('inventory.tasks.show', $accreditation)->with('success', "{$imported} vehicle rows imported.")
+        return redirect($this->taskUrl($accreditation, $cycle))->with('success', "{$imported} vehicle rows imported.")
             ->with('skippedRows', $skipped);
     }
 
     public function export(Request $request, LtoAccreditation $accreditation, UnsoldUnitPdf $pdf): Response
     {
+        $cycle = $this->requestedCycle($request, $accreditation);
         $version = $request->validate(['version' => ['required', 'integer', 'min:0']])['version'];
-        $contents = $this->update($accreditation, $version, function (LtoInventoryTask $task) use ($pdf): string {
+        $contents = $this->update($accreditation, $cycle, $version, function (LtoInventoryTask $task) use ($pdf): string {
             $signerErrors = array_filter([
                 'submitter_name' => blank($task->submitter_name) ? 'Enter the submitter name before exporting.' : null,
                 'designation' => blank($task->designation) ? 'Enter the designation before exporting.' : null,
@@ -210,6 +227,7 @@ class InventoryWorkspaceController extends Controller
 
     public function upload(Request $request, LtoAccreditation $accreditation): RedirectResponse
     {
+        $cycle = $this->requestedCycle($request, $accreditation);
         $data = $request->validate([
             'version' => ['required', 'integer', 'min:0'],
             'signed_pdf' => ['required', 'file', 'extensions:pdf', 'mimes:pdf', 'max:10240'],
@@ -218,7 +236,7 @@ class InventoryWorkspaceController extends Controller
         $disk = Storage::disk('local');
         $path = null;
         try {
-            $this->update($accreditation, $data['version'], function (LtoInventoryTask $task) use ($request, $accreditation, $data, $disk, &$path): void {
+            $this->update($accreditation, $cycle, $data['version'], function (LtoInventoryTask $task, bool $historical) use ($request, $accreditation, $data, $disk, &$path): void {
                 if ($task->exported_version !== $task->version) {
                     throw ValidationException::withMessages(['signed_pdf' => 'Export the current worksheet before uploading the signed PDF.']);
                 }
@@ -230,15 +248,19 @@ class InventoryWorkspaceController extends Controller
                 $task->update([
                     'signed_path' => $path,
                     'signed_name' => Str::limit(basename(str_replace('\\', '/', $file->getClientOriginalName())), 240, ''),
-                    'completed_by' => $request->user()->id,
-                    'completed_at' => now(),
+                    ...($historical ? [] : ['completed_by' => $request->user()->id, 'completed_at' => now()]),
                 ]);
+                if ($historical) {
+                    $this->audit('lto_inventory_signed_file_restored', 'Restored the signed unsold-unit PDF for a completed renewal.', $task);
+
+                    return;
+                }
                 $this->audit('lto_inventory_completed', 'Uploaded the signed unsold-unit PDF.', $task);
                 $requester = $task->requester;
                 if ($requester?->isSalesSupport() && $requester->isActive()) {
-                    $requester->notify(new LtoInventoryNotification($accreditation, completed: true));
+                    $requester->notify(new LtoInventoryNotification($accreditation, $task->renewal_cycle, completed: true));
                 }
-            });
+            }, allowHistoricalFileRestore: true);
         } catch (Throwable $error) {
             if ($path) {
                 $disk->delete($path);
@@ -246,35 +268,54 @@ class InventoryWorkspaceController extends Controller
             throw $error;
         }
 
-        return to_route('inventory.tasks.show', $accreditation)->with('success', 'Signed PDF uploaded. Sales Support can now view the completed document.');
+        return redirect($this->taskUrl($accreditation, $cycle))->with('success', 'Signed PDF uploaded. Sales Support can now view the completed document.');
     }
 
     public function file(Request $request, LtoAccreditation $accreditation): StreamedResponse
     {
-        return $this->availableTask($accreditation)->signedResponse($request->boolean('preview'));
+        return $this->availableTask($accreditation, $this->requestedCycle($request, $accreditation))
+            ->signedResponse($request->boolean('preview'));
     }
 
-    private function availableTask(LtoAccreditation $accreditation): LtoInventoryTask
+    private function availableTask(LtoAccreditation $accreditation, int $cycle): LtoInventoryTask
     {
         abort_unless($accreditation->site, 404);
-        $task = $accreditation->inventoryTask;
-        $today = today(config('compliance.sla.timezone'));
-        abort_unless($task || $accreditation->expires_on->toDateString() <= $today->addDays(LtoAccreditation::RENEWAL_NOTICE_DAYS)->toDateString(), 404);
+        $task = $accreditation->inventoryTask($cycle)->first();
+        abort_unless($task || ($cycle === $accreditation->nextRenewalCycle() && $accreditation->isDueForRenewal()), 404);
 
-        return $task ?? $accreditation->inventoryTask()->make();
+        return $task ?? $accreditation->inventoryTask($cycle)->make(['renewal_cycle' => $cycle]);
     }
 
-    private function update(LtoAccreditation $accreditation, int $version, Closure $change): mixed
+    private function update(LtoAccreditation $accreditation, int $cycle, int $version, Closure $change, bool $allowHistoricalFileRestore = false): mixed
     {
-        return DB::transaction(function () use ($accreditation, $version, $change) {
+        return DB::transaction(function () use ($accreditation, $cycle, $version, $change, $allowHistoricalFileRestore) {
             $locked = LtoAccreditation::whereKey($accreditation->id)->lockForUpdate()->firstOrFail();
-            $task = $this->availableTask($locked);
+            $historical = $cycle < $locked->nextRenewalCycle();
+            abort_if($historical && ! $allowHistoricalFileRestore, 409, 'This renewal cycle has closed. Open the current task.');
+            $task = $this->availableTask($locked, $cycle);
+            abort_if($historical && ! $task->completed_at, 409, 'Only a previously signed worksheet can be restored.');
             $task->version ??= 0;
-            abort_if($task->completed_at, 409, 'This task is already completed.');
+            abort_if($task->hasSignedFile(), 409, 'This task is already completed.');
             abort_if($task->version !== $version, 409, 'This worksheet has changed. Reload to see the latest version.');
 
-            return $change($task);
+            return $change($task, $historical);
         });
+    }
+
+    private function requestedCycle(Request $request, LtoAccreditation $accreditation, int $default = 1): int
+    {
+        $cycle = filter_var($request->query('cycle', $default), FILTER_VALIDATE_INT);
+        abort_unless($cycle >= 1 && $cycle <= $accreditation->nextRenewalCycle(), 404);
+
+        return $cycle;
+    }
+
+    private function taskUrl(LtoAccreditation $accreditation, int $cycle): string
+    {
+        return route('inventory.tasks.show', [
+            'accreditation' => $accreditation,
+            ...($cycle > 1 || $accreditation->completed_renewal_cycle ? ['cycle' => $cycle] : []),
+        ]);
     }
 
     private function audit(string $action, string $description, LtoInventoryTask $task): void

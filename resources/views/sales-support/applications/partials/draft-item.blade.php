@@ -2,6 +2,7 @@
     $key = $item['key'];
     $isRenewal = $isRenewal ?? false;
     $isSignedForm = in_array($key, ['signed-form', 'renewal-signed-form'], true);
+    $closedRenewal = $isRenewal && $completedRenewal;
     $printable = $key === 'signed-form';
     $allowsUpload = \App\Models\LtoDraftItem::allowsUpload($key);
     $editing = $isSignedForm ? 'editing' : "panelEditing('{$id}')";
@@ -17,7 +18,7 @@
         default => '',
     });
     $saveAction = $isRenewal
-        ? route('sales-support.renewals.save', [$accreditation, $key])
+        ? route('sales-support.renewals.save', [$accreditation, $key, 'cycle' => $renewalCycle])
         : route('sales-support.applications.save', ['item' => $key, 'dealer' => $dealership['reference_code']]);
 @endphp
 <section class="pl-permit-subpart" aria-label="{{ $item['label'] }}"
@@ -107,6 +108,7 @@
                     </div>
                 </div>
             </template>
+            @unless ($closedRenewal)
             <div class="pl-permit-actions-row">
                 <div class="pl-permit-actions-end">
                     <x-ui.button type="button" variant="secondary" size="sm" x-show="hasSignedFile && !editing"
@@ -119,7 +121,7 @@
                     </x-ui.button>
                         <x-ui.button type="button" variant="secondary" size="sm" x-show="!hasSignedFile" x-bind:disabled="busy"
                             :data-print-url="$isRenewal
-                                ? route('sales-support.renewals.printable-form', $accreditation)
+                                ? route('sales-support.renewals.printable-form', ['accreditation' => $accreditation, 'cycle' => $renewalCycle])
                                 : route('sales-support.applications.printable-form', ['dealer' => $dealership['reference_code']])"
                             @click="exportPrintable($el.form, $el.dataset.printUrl)">
                             <x-slot:icon><x-icons.printer width="14" height="14" /></x-slot:icon>
@@ -132,9 +134,10 @@
                     </x-ui.button>
                 </div>
             </div>
+            @endunless
         @endif
     </form>
-    @if ($isSignedForm)
+    @if ($isSignedForm && ! $closedRenewal)
         <x-ui.dialog id="ltoSignedFormDialog" title="Upload Signed & Notarized Form" size="lg" :dismissible="false"
             :description="$isRenewal ? 'Upload the signed and notarized copy of the LTO renewal form.' : 'Upload the signed and notarized copy of the LTO application form.'"
             @cancel="if (busy) $event.preventDefault()"

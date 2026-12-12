@@ -1,8 +1,9 @@
 @php
     $site = $accreditation->site;
-    $completed = (bool) $task->completed_at;
+    $completed = $historicalTask || $hasSignedFile;
+    $canRestoreFile = $historicalTask && ! $hasSignedFile && $task->completed_at;
+    $version = $task->version ?? 0;
     if (! $completed) {
-        $version = $task->version ?? 0;
         $templateRows = 40;
         $blank = array_fill_keys(array_keys($headers), '');
         $placeholders = [
@@ -49,6 +50,9 @@
                         <div class="flex flex-wrap items-center gap-2">
                             <h2 class="pl-overview-title">{{ $site->operating_name }}</h2>
                             <span class="dr-site-chip">{{ $site->reference_code }}</span>
+                            @if ($task->renewal_cycle > 1 || $historicalTask)
+                                <span class="dr-site-chip">Renewal cycle {{ $task->renewal_cycle }}</span>
+                            @endif
                             <x-ui.badge :variant="$completed ? 'approved' : 'in-progress'" size="sm" dot>{{ $completed ? 'Completed' : 'Pending' }}</x-ui.badge>
                         </div>
                         <p>{{ $site->company?->legal_name }}</p>
@@ -62,7 +66,7 @@
                             <x-slot:icon><x-icons.upload width="15" height="15" /></x-slot:icon>
                             Import Data
                         </x-ui.button>
-                        <form method="POST" action="{{ route('inventory.tasks.export', $accreditation) }}"
+                        <form method="POST" action="{{ route('inventory.tasks.export', $taskParameters) }}"
                             @submit.prevent="exportPdf($el)" x-bind:aria-busy="exporting">
                             @csrf
                             <input type="hidden" name="version" value="{{ $version }}">
@@ -78,6 +82,10 @@
                             Upload Signed Form
                         </x-ui.button>
                     </div>
+                @elseif ($canRestoreFile)
+                    <x-ui.button type="button" variant="secondary" data-dialog-open="inventory-upload-signed" aria-haspopup="dialog">
+                        Restore Signed PDF
+                    </x-ui.button>
                 @endunless
             </div>
             @unless ($completed)
@@ -106,11 +114,16 @@
         @if ($completed)
             @include('inventory.tasks.completed-summary')
         @else
+            @if ($task->completed_at)
+                <x-ui.alert variant="warning" title="Signed PDF unavailable">
+                    Upload the signed PDF again to restore the completed document.
+                </x-ui.alert>
+            @endif
             @include('sales-support.applications.partials.feedback-toast', ['toastSource' => 'pageToast'])
             @include('inventory.tasks.worksheet')
 
             <x-ui.dialog id="inventory-import" title="Import Data">
-                <form method="POST" action="{{ route('inventory.tasks.import', $accreditation) }}"
+                <form method="POST" action="{{ route('inventory.tasks.import', $taskParameters) }}"
                     enctype="multipart/form-data" id="inventory-import-form">
                     @csrf
                     <input type="hidden" name="version" value="{{ $version }}">
@@ -122,9 +135,11 @@
                     <x-ui.button type="submit" form="inventory-import-form">Import Data</x-ui.button>
                 </x-slot:footer>
             </x-ui.dialog>
+        @endif
 
+        @if (! $completed || $canRestoreFile)
             <x-ui.dialog id="inventory-upload-signed" title="Upload Signed Form">
-                <form method="POST" action="{{ route('inventory.tasks.upload', $accreditation) }}"
+                <form method="POST" action="{{ route('inventory.tasks.upload', $taskParameters) }}"
                     enctype="multipart/form-data" id="inventory-upload-form" class="grid gap-3">
                     @csrf
                     <input type="hidden" name="version" value="{{ $version }}">
@@ -142,7 +157,6 @@
                     <x-ui.button type="submit" variant="danger" form="inventory-upload-form">Upload Signed Form</x-ui.button>
                 </x-slot:footer>
             </x-ui.dialog>
-
         @endif
 
         @if (! $completed || $hasSignedFile)

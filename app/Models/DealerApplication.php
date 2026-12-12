@@ -102,26 +102,23 @@ class DealerApplication extends Model
 
     public function canRequestCompanyDocuments(): bool
     {
-        return $this->hasUploadedBusinessPlan();
+        return $this->hasApprovedBusinessPlan()
+            && $this->noa_status === 'signed_and_notarized'
+            && $this->noa_file_id && $this->hasUploadedDocument($this->noaFile);
     }
 
     public function hasApprovedBusinessPlan(): bool
     {
-        return $this->bp_status === 'approved' && $this->hasUploadedBusinessPlan();
+        return $this->bp_status === 'approved'
+            && $this->bp_file_id && $this->hasUploadedDocument($this->bpFile);
     }
 
-    private function hasUploadedBusinessPlan(): bool
+    private function hasUploadedDocument(?SiteFile $file): bool
     {
-        if (! $this->bp_file_id) {
-            return false;
-        }
-
-        $plan = $this->bpFile;
-
-        return $plan !== null
-            && $plan->site_id === $this->site_id
-            && filled($plan->file_path)
-            && Storage::disk('local')->fileExists($plan->file_path);
+        return $file !== null
+            && $file->site_id === $this->site_id
+            && filled($file->file_path)
+            && Storage::disk('local')->fileExists($file->file_path);
     }
 
     public function bpFile(): BelongsTo

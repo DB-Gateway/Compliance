@@ -9,6 +9,7 @@ use App\Models\Site;
 use App\Models\SitePermit;
 use App\Models\SitePrerequisiteDecision;
 use App\Models\User;
+use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -88,7 +89,7 @@ class BusinessPermitLifecycleTest extends TestCase
         $bfp->update(['expiry_date' => now()->subDay()]);
         $this->post($record, $data)->assertSessionHasErrors('business_permit', null, 'recordBusinessPermit');
         $this->assertDatabaseCount('business_permit_applications', 0);
-        $this->assertEmpty(Storage::disk('local')->allFiles());
+        $this->assertEmpty(Storage::disk('local')->allFiles('compliance-evidence/business-permits'));
 
         $bfp->update(['expiry_date' => now()->addMonth()]);
         $this->post($record, [...$data, 'ctc_file' => null, 'receipt_file' => null])
@@ -103,7 +104,7 @@ class BusinessPermitLifecycleTest extends TestCase
             Storage::disk('local')->assertExists($path);
         }
         $this->post($record, $data)->assertSessionHasErrors('business_permit', null, 'recordBusinessPermit');
-        $this->assertCount(3, Storage::disk('local')->allFiles());
+        $this->assertCount(3, Storage::disk('local')->allFiles('compliance-evidence/business-permits'));
         $this->get($show)->assertOk()->assertSee('BUS-1638')->assertSee('OR-628');
     }
 
@@ -138,7 +139,7 @@ class BusinessPermitLifecycleTest extends TestCase
         $update = route('permits-licenses.sites.prerequisites.update', [$site, SitePermit::TYPE_SANITARY_PERMIT]);
         $optional = ['applicability' => 'not_applicable', 'not_applicable_reason' => 'Marked optional in the Compliance checklist.', 'return_section' => 'business-permit'];
         $this->actingAs($user)->get($show)->assertOk()
-            ->assertSee('Set as optional — Sanitary Permit')
+            ->assertSeeInOrder(['id="sanitary-heading"', 'Set as optional — Sanitary Permit', 'id="permit-panel-actions-sanitary"'], false)
             ->assertDontSee('Confirm required')
             ->assertSee('data-bp-locked="true"', false)
             ->assertSee('<fieldset class="pl-permit-fieldset" disabled :disabled="!packageReady">', false)
@@ -366,6 +367,8 @@ class BusinessPermitLifecycleTest extends TestCase
             SitePermit::TYPE_SANITARY_PERMIT => $future,
             SitePermit::TYPE_DTI_PERMIT => $future,
         ] as $type => $expiry) {
+            $path = "compliance-evidence/site-permits/{$type}.pdf";
+            Storage::disk('local')->put($path, $type);
             SitePermit::create([
                 'site_id' => $site->id,
                 'permit_type' => $type,
@@ -375,7 +378,7 @@ class BusinessPermitLifecycleTest extends TestCase
                 'issued_date' => now('Asia/Manila')->subMonth()->toDateString(),
                 'expiry_date' => $expiry,
                 'dti_star_rating' => $type === SitePermit::TYPE_DTI_PERMIT ? 4 : null,
-                'file_path' => "compliance-evidence/site-permits/{$type}.pdf",
+                'file_path' => $path,
                 'original_file_name' => "{$type}.pdf",
                 'mime_type' => 'application/pdf',
                 'file_size' => 1024,
@@ -403,6 +406,45 @@ class BusinessPermitLifecycleTest extends TestCase
         }
 
         return $site;
+    }
+
+    public function test_missing_prerequisite_file_blocks_recording_an_issued_business_permit(): void
+    {
+        $officer = User::factory()->permitsLicenses()->create();
+        $site = $this->createReadySite($officer);
+        $path = $site->currentPermits()->where('permit_type', SitePermit::TYPE_BFP_FSIC)->sole()->file_path;
+        Storage::disk('local')->delete($path);
+
+        $item = app(GreenPrerequisiteEvaluator::class)->evaluate($site)['items'][SitePermit::TYPE_BFP_FSIC];
+        $this->assertSame('missing', $item['status']);
+        $this->assertFalse($item['passes_gate']);
+
+        $this->actingAs($officer)->post(route('permits-licenses.sites.business-permits.record', $site), [
+            'issued_permit_number' => 'BP-101',
+            'permit_file' => UploadedFile::fake()->createWithContent('permit.pdf', "%PDF-1.4\nPermit\n%%EOF"),
+            'ctc_status' => BusinessPermitApplication::CTC_PENDING,
+        ])->assertSessionHasErrors('business_permit', null, 'recordBusinessPermit');
+        $this->assertDatabaseMissing('business_permit_applications', ['site_id' => $site->id]);
+    }
+
+    public function test_submission_rejects_prerequisite_bytes_that_do_not_match_the_uploaded_version(): void
+    {
+        $officer = User::factory()->permitsLicenses()->create();
+        $site = $this->createReadySite($officer);
+        $this->actingAs($officer)->post(route('permits-licenses.sites.business-permits.store', $site), [
+            'application_type' => BusinessPermitApplication::TYPE_NEW,
+            'permit_year' => now('Asia/Manila')->year,
+        ])->assertSessionHasNoErrors();
+        $application = $site->businessPermitApplications()->sole();
+        $path = $site->currentPermits()->where('permit_type', SitePermit::TYPE_BFP_FSIC)->sole()->file_path;
+        Storage::disk('local')->put($path, 'Different document contents');
+
+        $this->post(route('permits-licenses.sites.business-permits.submit', [$site, $application]), [
+            'submitted_at' => now()->toDateString(),
+        ])->assertSessionHasErrors('business_permit');
+
+        $this->assertSame(BusinessPermitApplication::STATUS_PREPARING, $application->fresh()->status);
+        $this->assertFalse($application->submissions()->exists());
     }
 
     public function test_business_permit_submission_captures_all_five_dnd_uploads_and_rechecks_the_lease_term(): void

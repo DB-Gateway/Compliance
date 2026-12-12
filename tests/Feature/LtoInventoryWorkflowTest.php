@@ -140,9 +140,16 @@ class LtoInventoryWorkflowTest extends TestCase
 
         Storage::disk('local')->delete($accreditation->inventoryTask()->sole()->signed_path);
         $this->actingAs($inventory)->get($taskPage)->assertOk()
-            ->assertSee('Document Summary')->assertSee('Signed PDF unavailable')
+            ->assertSee('Signed PDF unavailable')->assertSee('Upload Signed Form')
             ->assertDontSee('View signed PDF')->assertDontSee('Download signed PDF');
         $this->get($inventoryFile)->assertNotFound();
+        $this->actingAs($sales)->get($salesPage)->assertOk()->assertSee('Waiting for document')
+            ->assertSee('data-lto-accreditation-locked="true"', false);
+        $this->actingAs($inventory)->post($upload, [
+            'version' => 2, 'signed_confirmation' => '1',
+            'signed_pdf' => UploadedFile::fake()->createWithContent('restored.pdf', $pdf),
+        ])->assertRedirect($taskPage)->assertSessionHasNoErrors();
+        $this->get($inventoryFile)->assertDownload('restored.pdf');
     }
 
     private function workbook(): UploadedFile

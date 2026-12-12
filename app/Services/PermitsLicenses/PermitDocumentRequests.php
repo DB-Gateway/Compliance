@@ -5,7 +5,6 @@ namespace App\Services\PermitsLicenses;
 use App\Models\CorporateDocument;
 use App\Models\Site;
 use App\Models\SitePermit;
-use Illuminate\Support\Facades\Storage;
 
 final class PermitDocumentRequests
 {
@@ -16,9 +15,11 @@ final class PermitDocumentRequests
     public const FILTER_OPTIONS = ['all' => 'All open requests'] + self::TYPES;
 
     public const RELATIONS = [
-        'dealerApplication:id,site_id,reference_code,updated_at,status,bp_status,bp_file_id,other_docs_dispatched',
+        'dealerApplication:id,site_id,reference_code,updated_at,status,bp_status,bp_file_id,noa_status,noa_file_id,other_docs_dispatched',
         'dealerApplication.bpFile:id,site_id,file_path',
+        'dealerApplication.noaFile:id,site_id,file_path',
         'company:id,legal_name,is_active',
+        'company.currentCompanyWideCorporateDocuments:id,company_id,document_type,file_path',
         'currentCorporateDocuments:id,site_id,company_id,document_type,file_path',
     ];
 
@@ -58,11 +59,10 @@ final class PermitDocumentRequests
             return [];
         }
 
-        $current = $site->currentCorporateDocuments->keyBy('document_type');
+        $current = $site->company->currentApplicantDocuments($site);
 
         return collect(CorporateDocument::SHARED_TYPES)->map(function (string $label, string $type) use ($current): array {
-            $path = $current->get($type)?->file_path;
-            $available = filled($path) && Storage::disk('local')->exists($path);
+            $available = $current->get($type)?->hasStoredFile() ?? false;
 
             return ['label' => $label, 'status' => $available ? 'valid' : 'missing', 'passes_gate' => $available];
         })->values()->all();

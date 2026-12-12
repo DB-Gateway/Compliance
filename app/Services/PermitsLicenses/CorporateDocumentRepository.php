@@ -35,6 +35,13 @@ class CorporateDocumentRepository
         $writtenPaths = [];
         try {
             return DB::transaction(function () use ($company, $uploads, $request, $site, &$writtenPaths) {
+                if ($site !== null) {
+                    $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+                    if ((int) $site->company_id !== (int) $company->id) {
+                        throw ValidationException::withMessages(['files' => 'The applicant company changed. Reload the dealer before uploading.'])
+                            ->errorBag('uploadSupportingDocuments');
+                    }
+                }
                 $company = Company::query()->lockForUpdate()->findOrFail($company->id);
                 if (! $company->is_active) {
                     throw ValidationException::withMessages(['company_id' => 'Archived companies are read-only.'])->errorBag('uploadCorporateDocument');
@@ -140,26 +147,37 @@ class CorporateDocumentRepository
         }
 
         $requiredTypes = CorporateDocument::SHARED_TYPES + CorporateDocument::BIR_TYPES;
-        $documents = array_values(array_filter($documents, fn (CorporateDocument $document) => isset($requiredTypes[$document->document_type])));
+        $documents = array_values(array_filter($documents, fn (CorporateDocument $document) => isset($requiredTypes[$document->document_type])
+            && $document->hasStoredFile()));
         if ($documents === []) {
             return;
         }
 
         $applications = DealerApplication::query()
-            ->when(
-                $site !== null,
-                fn ($query) => $query->where('site_id', $site->id),
-                fn ($query) => $query->whereHas('site', fn ($q) => $q->where('company_id', $company->id))
-            )
+            ->when($site !== null, fn ($query) => $query->where('site_id', $site->id))
+            ->whereHas('site', fn ($query) => $query->where('company_id', $company->id))
+            ->with(['site:id,company_id', 'site.currentCorporateDocuments:id,site_id,company_id,document_type'])
             ->withWhereHas('creator', fn ($query) => $query
                 ->where('system_role', User::ROLE_DND)
                 ->where('account_status', User::STATUS_ACTIVE))
             ->latest('id')
-            ->get(['id', 'created_by'])
-            ->unique('created_by');
+            ->get(['id', 'site_id', 'created_by'])
+            ->groupBy('created_by');
 
-        foreach ($applications as $application) {
-            $application->creator?->notify(new DndSupportingDocumentNotification($documents, $company, $application));
+        foreach ($applications as $entries) {
+            foreach ($entries as $application) {
+                if ((int) $application->site?->company_id !== (int) $company->id) {
+                    continue;
+                }
+
+                $current = $company->currentApplicantDocuments($application->site);
+                $effective = array_values(array_filter($documents, fn (CorporateDocument $document) =>
+                    $current->get($document->document_type)?->is($document)));
+                if ($effective !== []) {
+                    $application->creator?->notify(new DndSupportingDocumentNotification($effective, $company, $application));
+                    break;
+                }
+            }
         }
     }
 }

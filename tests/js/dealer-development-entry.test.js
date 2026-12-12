@@ -523,6 +523,55 @@ test('Save and Continue confirms saved progress without closing or navigating aw
     assert.deepEqual(entry.showToast.mock.calls[0].arguments, ['Section Saved', 'Documents saved.', 'success']);
 });
 
+test('lease autosave submits only lease changes and advances only the lease revision', async (context) => {
+    const entry = newEntry(identifiedDealer);
+    entry.dealerApplicationId = 123;
+    entry.sectionRevisions = { 'dealer-information': 'old-identity', 'lease-details': 'old-lease' };
+    entry.lease.site_address = 'Saved lease address';
+    entry.isDirty = true;
+    entry.uploadedFileRegistry.bp_final_file_input = { file: new File(['plan'], 'plan.pdf') };
+    entry.uploadedFileRegistry.lease_contract_file_input = { file: new File(['lease'], 'lease.pdf') };
+    entry.projectPlan.contractors = [];
+    context.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+        const payload = JSON.parse(body.get('payload'));
+        assert.equal(payload.section_revision, 'old-lease');
+        assert.equal(payload.lease.site_address, 'Saved lease address');
+        assert.equal(payload.remarks, undefined);
+        assert.equal(payload.documents, undefined);
+        assert.equal(payload.project_plan, undefined);
+        assert.equal(body.get('files[bp_final_file_input]'), null);
+        assert.equal(body.get('files[lease_contract_file_input]').name, 'lease.pdf');
+        return Response.json({
+            ok: true,
+            section_revisions: { 'dealer-information': 'newer-identity', 'lease-details': 'new-lease' },
+            contractor_ids: [777],
+        });
+    });
+
+    assert.equal(await entry.submitSection('autosave', 'lease-details'), true);
+    assert.deepEqual(entry.sectionRevisions, { 'dealer-information': 'old-identity', 'lease-details': 'new-lease' });
+    assert.equal(entry.uploadedFileRegistry.bp_final_file_input.file.name, 'plan.pdf');
+    assert.deepEqual(entry.projectPlan.contractors, []);
+});
+
+test('a draft conflict leaves local edits and the original section revision available for review', async (context) => {
+    const entry = newEntry(identifiedDealer);
+    entry.dealerApplicationId = 123;
+    entry.sectionRevisions = { 'dealer-information': 'original-revision' };
+    entry.editingSection = 'dealer-information';
+    entry.remarks = 'Keep my unsaved remarks.';
+    entry.isDirty = true;
+    context.mock.method(entry, 'showToast', () => {});
+    context.mock.method(globalThis, 'fetch', async () => Response.json({ message: 'This entry changed.' }, { status: 409 }));
+
+    assert.equal(await entry.submitSection('autosave', 'dealer-information'), false);
+    assert.equal(entry.remarks, 'Keep my unsaved remarks.');
+    assert.equal(entry.sectionRevisions['dealer-information'], 'original-revision');
+    assert.equal(entry.editingSection, 'dealer-information');
+    assert.equal(entry.saveConflict, 'This entry changed.');
+    assert.equal(entry.isDirty, true);
+});
+
 test('saving completed dealer information returns it to view mode in place', async (context) => {
     const entry = newEntry();
     entry.steps = [
@@ -744,6 +793,7 @@ test('Documents progress requires the selected company’s four available files 
     const entry = newEntry();
     entry.companyId = '1';
     entry.documents.business_plan.status = 'approved';
+    entry.documents.business_plan.final_plan_file = 'plan.pdf';
     entry.documents.notice_of_award = { status: 'signed_and_notarized', award_file: 'award.pdf' };
     entry.documents.secretary_certificate = { notarization_status: 'notarized', notarized_file: 'certificate.pdf' };
     entry.documents.dealer_agreement = { status: 'executed', executed_file: 'agreement.pdf' };
@@ -798,7 +848,7 @@ test('a saved signed status without a certificate focuses the upload error in De
     assert.equal(entry.isSecretaryCertComplete, false);
 });
 
-test('attaching the final Business Plan sets the status to Approved and records the date', () => {
+test('the Business Plan must be uploaded and explicitly approved to unlock the Notice of Award', () => {
     const entry = newEntry(identifiedDealer);
     const plan = entry.documents.business_plan;
     plan.status = 'revise';
@@ -812,9 +862,14 @@ test('attaching the final Business Plan sets the status to Approved and records 
     try {
         selectFile();
         assert.equal(plan.final_plan_file, 'Final_Plan.pdf');
+        assert.equal(plan.status, '');
+        assert.equal(entry.isNoticeOfAwardUnlocked, false);
+        entry.confirmDocument('business_plan', true);
         assert.equal(plan.status, 'approved');
         assert.ok(entry.statusChangedAt.business_plan);
         assert.equal(entry.isNoticeOfAwardUnlocked, true);
+        selectFile();
+        assert.equal(entry.isNoticeOfAwardUnlocked, false);
     } finally {
         entry.revokeUploadedFile(input.id);
     }
@@ -841,17 +896,23 @@ test('attaching a Secretary Certificate selects Signed and Notarized without cha
     }
 });
 
-test('attaching and removing a Notice of Award updates its status and date', () => {
+test('confirming an uploaded Notice of Award unlocks the remaining documents until it is removed', () => {
     const entry = newEntry();
+    Object.assign(entry.documents.business_plan, { status: 'approved', final_plan_file: 'Business Plan.pdf' });
     const input = { id: 'noa_award_file_input', files: [new File(['award'], 'Award.pdf')] };
     entry.onDocumentFileSelected('notice_of_award', 'award_file', { target: input });
+    assert.equal(entry.documents.notice_of_award.status, 'pending');
+    assert.equal(entry.areRemainingDocumentsUnlocked, false);
+    entry.confirmDocument('notice_of_award', true);
     assert.equal(entry.documents.notice_of_award.status, 'signed_and_notarized');
+    assert.equal(entry.areRemainingDocumentsUnlocked, true);
     assert.ok(entry.documents.notice_of_award.date);
     const previousDocument = globalThis.document;
     try {
         globalThis.document = { getElementById: () => null };
         entry.clearDocumentFile('notice_of_award', 'award_file', input.id);
         assert.equal(entry.documents.notice_of_award.status, 'pending');
+        assert.equal(entry.areRemainingDocumentsUnlocked, false);
         assert.equal(entry.documents.notice_of_award.date, '');
     } finally {
         globalThis.document = previousDocument;

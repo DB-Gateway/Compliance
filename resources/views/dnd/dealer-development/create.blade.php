@@ -26,6 +26,8 @@
         'initialFiles' => $initialFiles ?? [],
         'dealerReference' => $dealerReference,
         'dealerApplicationId' => $dealerApplicationId ?? null,
+        'editUrl' => $dealerApplicationId ? route('dnd.dealer-development.edit', $dealerApplicationId) : null,
+        'sectionRevisions' => $sectionRevisions,
         'storeUrl' => $storeUrl ?? route('dnd.dealer-development.store'),
         'completionUrl' => $dealerApplicationId ? route('dnd.dealer-development.complete', $dealerApplicationId) : null,
         'readyToComplete' => $dealerApplicationId && $initialCompletedCount === count($steps) && $formState['status'] !== 'completed' && !$errors->any(),
@@ -93,6 +95,10 @@
             </p>
             <x-ui.validation-banner id="dealer-identity-alert" hidden x-ref="dealerIdentityAlert" x-bind:hidden="!showDealerIdentityAlert" tabindex="-1">
                 Enter the dealer name and select a company in Dealer Information to start the other sections.
+            </x-ui.validation-banner>
+            <x-ui.validation-banner hidden x-ref="saveConflictBanner" x-bind:hidden="!saveConflict" tabindex="-1">
+                <span x-text="saveConflict"></span>
+                <a class="underline" x-bind:href="editUrl" target="_blank" rel="noopener">Open latest entry in a new tab</a>
             </x-ui.validation-banner>
         </header>
 

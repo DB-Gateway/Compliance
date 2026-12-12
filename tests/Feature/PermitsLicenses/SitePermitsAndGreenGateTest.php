@@ -305,7 +305,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         $decision = route('permits-licenses.sites.prerequisites.update', [$site, $key]);
         $evaluator = app(GreenPrerequisiteEvaluator::class);
         $this->actingAs($user)->get($show)->assertOk()
-            ->assertSeeInOrder(['data-lifecycle-step="insurance"', 'Insurance - CGLI', 'Set as optional — CGLI Insurance Policy'], false)
+            ->assertSeeInOrder(['id="insurance-heading"', 'Set as optional — CGLI Insurance Policy', 'data-lifecycle-step="insurance"'], false)
             ->assertDontSee('id="rail-doc-cgli_insurance"', false)
             ->assertDontSee('id="rail-doc-performance_bond"', false);
 

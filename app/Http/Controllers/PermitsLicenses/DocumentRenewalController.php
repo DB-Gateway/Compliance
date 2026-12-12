@@ -165,6 +165,7 @@ class DocumentRenewalController extends Controller
             : CarbonImmutable::now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
         $permitYear = $expiry->year;
         $printedAddress = $data['printed_address'] ?? null;
+        $destination = route('permits-licenses.renewals.document.show', [$site, DocumentRenewalService::TYPE_BUSINESS_PERMIT]);
         $writtenPath = null;
 
         try {
@@ -176,6 +177,7 @@ class DocumentRenewalController extends Controller
                 $issued,
                 $permitYear,
                 $printedAddress,
+                $destination,
                 $evaluator,
                 $comparator,
                 $storage,
@@ -184,7 +186,6 @@ class DocumentRenewalController extends Controller
             ): BusinessPermitApplication {
                 $site = Site::query()->lockForUpdate()->findOrFail($site->id);
                 $check = $evaluator->evaluateForStart($site, BusinessPermitApplication::TYPE_RENEWAL);
-                $destination = route('permits-licenses.renewals.document.show', [$site, DocumentRenewalService::TYPE_BUSINESS_PERMIT]);
                 if (! $check['allowed']) {
                     throw ValidationException::withMessages(['prerequisites' => $check['message']])
                         ->errorBag('renewalUpload')->redirectTo($destination);
@@ -262,6 +263,9 @@ class DocumentRenewalController extends Controller
             });
         } catch (Throwable $exception) {
             $storage->deleteStored($writtenPath);
+            if ($exception instanceof ValidationException) {
+                $exception->errorBag('renewalUpload')->redirectTo($destination);
+            }
             throw $exception;
         }
 
@@ -316,19 +320,25 @@ class DocumentRenewalController extends Controller
                     throw ValidationException::withMessages(['permit_type' => GreenPrerequisiteEvaluator::BOND_ELIGIBILITY_MESSAGE])
                         ->errorBag('renewalUpload')->redirectTo(route('permits-licenses.renewals.document.show', [$site, $permitType]));
                 }
-                $storedFile = $storage->store($request->file('permit_file'), "site-permits/site-{$site->id}/{$permitType}");
-                $writtenPath = $storedFile['file_path'];
-
-                $addressComparison = $printedAddress !== null
-                    ? $comparator->compare($site->lease_reference_address, $printedAddress)
-                    : null;
-
                 $previousCurrent = SitePermit::query()
                     ->where('site_id', $site->id)
                     ->where('permit_type', $permitType)
                     ->where('is_current', true)
                     ->lockForUpdate()
                     ->get();
+                $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->toDateString();
+                $expiry = isset($data['expiry_date']) ? CarbonImmutable::parse($data['expiry_date'])->toDateString() : null;
+                if ($expiry !== null && $expiry < $today
+                    && $previousCurrent->contains(fn (SitePermit $previous) => $previous->expiry_date !== null && $previous->expiry_date->toDateString() >= $today)) {
+                    throw ValidationException::withMessages(['expiry_date' => 'An expired renewal cannot replace the current valid document.'])
+                        ->errorBag('renewalUpload')->redirectTo(route('permits-licenses.renewals.document.show', [$site, $permitType]));
+                }
+
+                $storedFile = $storage->store($request->file('permit_file'), "site-permits/site-{$site->id}/{$permitType}");
+                $writtenPath = $storedFile['file_path'];
+                $addressComparison = $printedAddress !== null
+                    ? $comparator->compare($site->lease_reference_address, $printedAddress)
+                    : null;
 
                 $maxVersion = (int) SitePermit::query()
                     ->where('site_id', $site->id)
@@ -346,7 +356,7 @@ class DocumentRenewalController extends Controller
                     'version_number' => $maxVersion + 1,
                     'is_current' => true,
                     'permit_number' => trim((string) $data['permit_number']),
-                    'issued_date' => $data['issued_date'] ?? now(config('compliance.sla.timezone', 'Asia/Manila'))->toDateString(),
+                    'issued_date' => $data['issued_date'] ?? $today,
                     'expiry_date' => $data['expiry_date'] ?? null,
                     'dti_star_rating' => $permitType === SitePermit::TYPE_DTI_PERMIT ? $rating : null,
                     'pco_name' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION

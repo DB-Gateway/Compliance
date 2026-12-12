@@ -62,7 +62,7 @@
                     <span class="dd-document-name">No file uploaded</span>
                     <span id="{{ $id }}-hint" class="dd-document-detail">{{ $formats }}</span>
                 </span>
-                <span class="ui-btn ui-btn-primary ui-btn-sm dd-document-action" aria-hidden="true"
+                <span class="dd-document-action dd-document-upload-action" aria-hidden="true"
                     @if ($lockedWhen) x-show="!({{ $lockedWhen }})" @endif>
                     <x-icons.upload width="16" height="16" />
                     Upload File

@@ -1,6 +1,18 @@
 @php
     $uploadErrors = $errors->getBag('uploadSitePermit');
     $dndHandoffTypes = array_intersect(\App\Models\SitePermit::DND_HANDOFF_TYPES, array_column($businessPrerequisites, 'key'));
+    $panelDecisions = collect($businessPrerequisites)
+        ->filter(fn ($doc) => $doc['eval']['can_decide'] && $doc['eval']['can_mark_na'])
+        ->keyBy('key');
+    $cgli = $evaluation['dti_renewal']['cgli'];
+    if ($cgli['required']) {
+        $cgliKey = \App\Models\SitePermit::TYPE_CGLI_INSURANCE;
+        $panelDecisions->put($cgliKey, [
+            'key' => $cgliKey,
+            'label' => \App\Models\SitePermit::TYPES[$cgliKey],
+            'is_not_applicable' => $cgli['optional'],
+        ]);
+    }
     $businessPermitPackage = $site->currentBusinessPermitPackage();
     $recordedBusinessPermitStatus = \App\Services\PermitsLicenses\PermitLifecycle::recordedBusinessPermitStatus($site);
     $lifecycleStatusExpression = static function (string $id, string $status) use ($recordedBusinessPermitStatus): string {
@@ -104,6 +116,13 @@
                     </x-slot:icon>
 
                     <x-slot:actions>
+                        @if ($singleItem && ($decision = $panelDecisions->get($singleItem['key'])))
+                            @include('permits-licenses.sites.partials.checklist-decision', [
+                                'doc' => $decision,
+                                'optional' => $decision['is_not_applicable'],
+                                'decisionReturnSection' => $section['id'],
+                            ])
+                        @endif
                         <div class="pl-permit-panel-badges pl-permit-header-badges" id="permit-panel-actions-{{ $section['id'] }}">
                             @if ($singlePermit && $singlePermit->requiresAddressCheck() && filled($singlePermit->printed_address))
                                 @if ($singlePermit->isAddressCleared())
@@ -161,7 +180,16 @@
                             >
                                 @if ($multipleItems)
                                     <div class="pl-permit-subpart-head">
-                                        <h3 class="pl-permit-subpart-title">{{ $item['title'] }}</h3>
+                                        <div class="flex min-w-0 flex-wrap items-center gap-2">
+                                            <h3 class="pl-permit-subpart-title">{{ $item['title'] }}</h3>
+                                            @if ($decision = $panelDecisions->get($reqKey))
+                                                @include('permits-licenses.sites.partials.checklist-decision', [
+                                                    'doc' => $decision,
+                                                    'optional' => $decision['is_not_applicable'],
+                                                    'decisionReturnSection' => $section['id'],
+                                                ])
+                                            @endif
+                                        </div>
                                         <div class="pl-permit-panel-badges">
                                             @unless ($reqKey === \App\Models\SitePermit::TYPE_CGLI_INSURANCE && $item['status'] === 'missing')
                                                 <x-ui.badge

@@ -1,11 +1,11 @@
 @php
     $documentTitle = 'Signed Unsold-Unit Document';
     $fileName = $task->signed_name ?: 'Signed Unsold Units.pdf';
-    $downloadUrl = route('inventory.tasks.file', $accreditation);
+    $downloadUrl = route('inventory.tasks.file', $taskParameters);
     $preview = [
         'title' => $documentTitle,
         'file_name' => $fileName,
-        'preview_url' => route('inventory.tasks.file', ['accreditation' => $accreditation, 'preview' => 1]),
+        'preview_url' => route('inventory.tasks.file', $taskParameters + ['preview' => 1]),
         'download_url' => $downloadUrl,
     ];
 @endphp

@@ -371,6 +371,30 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->assertSee('bp-2027.pdf');
     }
 
+    public function test_renewal_cannot_replace_a_valid_permit_with_expired_evidence(): void
+    {
+        $officer = User::factory()->permitsLicenses()->create();
+        $this->seed(SampleDocumentRenewalSeeder::class);
+        $site = Site::query()->where('reference_code', 'TEST-2026-001')->firstOrFail();
+        $current = $site->currentPermits()->where('permit_type', SitePermit::TYPE_BFP_FSIC)->sole();
+        $today = today('Asia/Manila');
+        $current->update(['expiry_date' => $today->copy()->addMonth()]);
+        $url = route('permits-licenses.renewals.document.store', [$site, SitePermit::TYPE_BFP_FSIC]);
+        $data = [
+            'permit_number' => 'FSIC-EXPIRED',
+            'expiry_date' => $today->copy()->subDay()->toDateString(),
+            'permit_file' => UploadedFile::fake()->createWithContent('fsic.pdf', "%PDF-1.4\nFSIC\n%%EOF"),
+        ];
+
+        $this->actingAs($officer)->post($url, $data)
+            ->assertSessionHasErrors('expiry_date', null, 'renewalUpload');
+        $this->post($url, [...$data, 'issued_date' => $today->copy()->subYear()->toDateString()])
+            ->assertSessionHasErrors('expiry_date', null, 'renewalUpload');
+
+        $this->assertTrue($current->fresh()->is_current);
+        $this->assertDatabaseMissing('site_permits', ['site_id' => $site->id, 'permit_number' => 'FSIC-EXPIRED']);
+    }
+
     public function test_renewal_rechecks_prerequisites_after_acquiring_the_site_lock(): void
     {
         $this->actingAs(User::factory()->permitsLicenses()->create());

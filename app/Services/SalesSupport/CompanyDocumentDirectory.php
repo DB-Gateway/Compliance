@@ -39,7 +39,7 @@ class CompanyDocumentDirectory
             ->map(fn (Site $site) => LtoDraftItem::renewalReference($site->reference_code));
         $drafts = LtoDraftItem::where('user_id', $user->id)
             ->whereIn('reference', $applicationReferences->merge($renewalReferences))
-            ->get(['id', 'reference', 'item_key', 'version', 'files', 'updated_at'])
+            ->get(['id', 'reference', 'item_key', 'renewal_cycle', 'version', 'files', 'updated_at'])
             ->groupBy('reference');
 
         $applicationLabels = $this->itemLabels(LtoDraftItem::sections());
@@ -108,6 +108,7 @@ class CompanyDocumentDirectory
 
             $presentation = $draft->presentation($accreditation ? fn (int $index) => route('sales-support.renewals.file', [
                 $accreditation, $draft->item_key, $index, 'version' => $draft->version,
+                ...($draft->renewal_cycle > 1 ? ['cycle' => $draft->renewal_cycle] : []),
             ]) : null);
 
             $attachments = array_values($draft->files ?? []);

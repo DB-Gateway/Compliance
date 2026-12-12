@@ -707,6 +707,10 @@
         transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
 
+    .dd-dealer-form .dd-section-panel {
+        border-bottom-width: 2px;
+    }
+
     .dd-dealer-form .dd-section-panel > .ui-disclosure {
         transition: none;
         /* Keep positioned fields inside the disclosure's clipping boundary. */
@@ -3602,17 +3606,39 @@
     align-items: center;
     gap: 20px;
     padding-block: 20px;
+    transition: background-color 150ms ease;
 }
 
-.dd-document-list > .dd-document-row + .dd-document-row,
-.dd-document-list > .dd-document-group,
-.dd-document-list > .dd-document-rule,
-.dd-document-list > .dd-document-rule + .dd-document-row {
-    border-top: 1px solid var(--ui-divider);
+.dd-document-row:hover {
+    background-color: var(--ui-surface-subtle);
+}
+
+.dd-document-list > :is(.dd-document-row, .dd-document-rule) {
+    border-bottom: 1px solid var(--ui-divider);
+}
+
+.dd-approval-document-row {
+    padding-block: 10px;
+}
+
+.dd-approval-document-row > .dd-part-box {
+    gap: 0;
 }
 
 .dd-document-rule {
     padding-block: 14px;
+}
+
+.dd-document-confirmation {
+    display: flex;
+    width: fit-content;
+    min-height: 24px;
+    white-space: normal;
+}
+
+.dd-document-confirmation:has(input:disabled) {
+    color: var(--ui-ink-muted);
+    cursor: default;
 }
 
 .dd-document-list > .dd-dispatch-summary-bar {
@@ -3645,10 +3671,15 @@
     min-width: 0;
     min-height: 68px;
     padding: 10px 14px;
-    border: 1px solid var(--ui-input-border);
+    border: 1px dashed var(--ui-input-border);
     border-radius: var(--ui-radius-md);
     background: var(--ui-surface);
     text-align: start;
+}
+
+.dd-approval-document-row .dd-document-control {
+    min-height: 56px;
+    padding: 5px 12px;
 }
 
 .dd-document-control.is-available:hover {
@@ -3763,6 +3794,25 @@ label.dd-document-control:has(.dd-dropzone-input:disabled) {
 
 .dd-document-control .dd-document-action.ui-btn-ghost {
     color: var(--ui-cobalt-700);
+}
+
+.dd-document-control .dd-document-upload-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding-inline: 16px;
+    border: 1px dashed color-mix(in srgb, var(--ui-crimson-500) 30%, var(--ui-input-border));
+    border-radius: var(--ui-radius-md);
+    background: color-mix(in srgb, var(--ui-crimson-soft) 45%, var(--ui-surface));
+    color: var(--ui-ink-strong);
+    font-size: var(--ui-type-body);
+    font-weight: 400;
+    pointer-events: none;
+}
+
+.dd-document-upload-action svg {
+    color: var(--ui-crimson-500);
 }
 
 @container (max-width: 27rem) {

@@ -46,47 +46,26 @@ final class DealerDevelopmentPersistence
     }
 
     /**
-     * @return array<int, array<int, array<string, mixed>>>
+     * @return array<int, array<string, mixed>>
      */
-    public function corporateDocumentsBySite(?int $siteId = null): array
+    public function corporateDocumentsForApplicant(?Company $company, ?Site $site = null): array
     {
-        if (! config('compliance.features.permits_licenses', true)) {
+        if ($company === null || ! config('compliance.features.permits_licenses', true)) {
             return [];
         }
 
-        $packageTypes = array_keys(CorporateDocument::SHARED_TYPES + CorporateDocument::BIR_TYPES);
-
-        return CorporateDocument::query()
-            ->whereNotNull('site_id')
-            ->when($siteId !== null, fn ($query) => $query->where('site_id', $siteId))
-            ->where('is_current', true)
-            ->whereIn('document_type', $packageTypes)
-            ->orderBy('document_type')
-            ->get()
-            ->groupBy('site_id')
-            ->map(fn ($documents) => $documents->map(fn (CorporateDocument $doc) => [
-                'id' => (string) $doc->id,
-                'type' => $doc->document_type,
-                'title' => $doc->typeLabel(),
-                'subtitle' => $doc->downloadName(),
-                'file_name' => $doc->downloadName(),
-                'mime_type' => $doc->mime_type,
-                'size' => $doc->file_size,
-                'version_number' => $doc->version_number,
-                'uploaded_at' => $doc->created_at?->toDateString(),
-                'owner' => $doc->document_type === CorporateDocument::TYPE_FINANCIAL_STATEMENT ? 'BIR' : 'Permits & Licenses',
-                'updated_at' => $doc->updated_at?->format('M d, Y'),
-                'available' => Storage::disk('local')->exists($doc->file_path),
-                'preview_url' => route('corporate-documents.download', [$doc, 'preview' => 1]),
-                'download_url' => route('corporate-documents.download', $doc),
-            ])->all())
+        return $company->currentApplicantDocuments($site)
+            ->only(array_keys(CorporateDocument::SHARED_TYPES + CorporateDocument::BIR_TYPES))
+            ->sortKeys()
+            ->map($this->corporateDocumentData(...))
+            ->values()
             ->all();
     }
 
     /**
      * @return array<int, array<int, array<string, mixed>>>
      */
-    public function corporateDocumentsByCompany(?int $companyId = null): array
+    public function corporateDocumentsByCompany(): array
     {
         if (! config('compliance.features.permits_licenses', true)) {
             return [];
@@ -95,29 +74,34 @@ final class DealerDevelopmentPersistence
         $packageTypes = array_keys(CorporateDocument::SHARED_TYPES + CorporateDocument::BIR_TYPES);
 
         return CorporateDocument::query()
-            ->when($companyId !== null, fn ($query) => $query->where('company_id', $companyId))
+            ->whereNull('site_id')
             ->where('is_current', true)
             ->whereIn('document_type', $packageTypes)
             ->orderBy('document_type')
             ->get()
             ->groupBy('company_id')
-            ->map(fn ($documents) => $documents->map(fn (CorporateDocument $doc) => [
-                'id' => (string) $doc->id,
-                'type' => $doc->document_type,
-                'title' => $doc->typeLabel(),
-                'subtitle' => $doc->downloadName(),
-                'file_name' => $doc->downloadName(),
-                'mime_type' => $doc->mime_type,
-                'size' => $doc->file_size,
-                'version_number' => $doc->version_number,
-                'uploaded_at' => $doc->created_at?->toDateString(),
-                'owner' => $doc->document_type === CorporateDocument::TYPE_FINANCIAL_STATEMENT ? 'BIR' : 'Permits & Licenses',
-                'updated_at' => $doc->updated_at?->format('M d, Y'),
-                'available' => Storage::disk('local')->exists($doc->file_path),
-                'preview_url' => route('corporate-documents.download', [$doc, 'preview' => 1]),
-                'download_url' => route('corporate-documents.download', $doc),
-            ])->all())
+            ->map(fn ($documents) => $documents->map($this->corporateDocumentData(...))->all())
             ->all();
+    }
+
+    private function corporateDocumentData(CorporateDocument $document): array
+    {
+        return [
+            'id' => (string) $document->id,
+            'type' => $document->document_type,
+            'title' => $document->typeLabel(),
+            'subtitle' => $document->downloadName(),
+            'file_name' => $document->downloadName(),
+            'mime_type' => $document->mime_type,
+            'size' => $document->file_size,
+            'version_number' => $document->version_number,
+            'uploaded_at' => $document->created_at?->toDateString(),
+            'owner' => $document->document_type === CorporateDocument::TYPE_FINANCIAL_STATEMENT ? 'BIR' : 'Permits & Licenses',
+            'updated_at' => $document->updated_at?->format('M d, Y'),
+            'available' => $document->hasStoredFile(),
+            'preview_url' => route('corporate-documents.download', [$document, 'preview' => 1]),
+            'download_url' => route('corporate-documents.download', $document),
+        ];
     }
 
     public function isDocumentsSectionComplete(array $documents, array $companyDocuments): bool
@@ -135,6 +119,8 @@ final class DealerDevelopmentPersistence
     public function isApplicationDocumentsComplete(array $documents): bool
     {
         return ($documents['business_plan']['status'] ?? '') === 'approved'
+            && filled($documents['business_plan']['final_plan_file'] ?? '')
+            && ($documents['notice_of_award']['status'] ?? '') === 'signed_and_notarized'
             && filled($documents['notice_of_award']['award_file'] ?? '')
             && in_array($documents['secretary_certificate']['notarization_status'] ?? '', ['notarized', 'reused'], true)
             && filled($documents['secretary_certificate']['notarized_file'] ?? '')
@@ -183,6 +169,7 @@ final class DealerDevelopmentPersistence
     ): DealerApplication {
         return DB::transaction(function () use ($existing, $company, $data, $uploadedFiles, $user): DealerApplication {
             $site = $existing ? Site::query()->lockForUpdate()->findOrFail($existing->site_id) : null;
+            $applicantChanged = $site !== null && (string) $site->company_id !== (string) $company?->id;
             $existing?->refresh();
             $status = $existing?->status === 'completed' && $data['requirements_complete'] ? 'completed' : 'incomplete';
             $leaseData = $data['lease'];
@@ -456,9 +443,10 @@ final class DealerDevelopmentPersistence
                 }
             }
 
-            if (isset($storedFiles['bp_final_file_input'])) {
+            if ($applicantChanged || $application->wasRecentlyCreated
+                || $application->wasChanged(['bp_file_id', 'bp_status', 'noa_file_id', 'noa_status'])) {
                 DB::afterCommit(static fn () => rescue(static fn () => app(DndFileRequestInbox::class)
-                    ->refreshForUploadedBusinessPlan($application->id)));
+                    ->refreshForDealer($application->id)));
             }
 
             return $application->fresh([
@@ -494,13 +482,13 @@ final class DealerDevelopmentPersistence
                 'status' => (string) ($application->bp_status ?? ''),
                 'distributor' => (string) ($application->bp_distributor ?? ''),
                 'date' => $application->bp_date?->toDateString() ?? '',
-                'final_plan_file' => $fileName($application->bp_file_id),
+                'final_plan_file' => $uploadedFileName($application->bp_file_id),
                 'notes' => (string) ($application->bp_notes ?? ''),
             ],
             'notice_of_award' => [
-                'status' => $fileName($application->noa_file_id) !== '' ? 'signed_and_notarized' : 'pending',
+                'status' => $application->noa_status ?? 'pending',
                 'date' => $application->noa_file_id ? ($application->noa_date?->toDateString() ?? '') : '',
-                'award_file' => $fileName($application->noa_file_id),
+                'award_file' => $uploadedFileName($application->noa_file_id),
             ],
             'secretary_certificate' => [
                 'notarization_status' => DealerApplication::normalizeSecretaryCertificateStatus($application->sec_cert_status),

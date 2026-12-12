@@ -145,6 +145,8 @@ class DndDashboardTest extends TestCase
                 'submit_action' => 'progress',
                 'section' => 'documents',
                 'documents' => [
+                    'business_plan' => ['status' => 'approved'],
+                    'notice_of_award' => ['status' => 'signed_and_notarized'],
                     'other_documents' => ['dispatched' => 'yes'],
                     'dealer_agreement' => ['status' => 'executed'],
                 ],
@@ -222,9 +224,15 @@ class DndDashboardTest extends TestCase
                 'payload' => json_encode([
                     'submit_action' => 'progress',
                     'section' => 'documents',
-                    'documents' => ['business_plan' => ['status' => 'approved']],
+                    'documents' => [
+                        'business_plan' => ['status' => 'approved'],
+                        'notice_of_award' => ['status' => 'signed_and_notarized'],
+                    ],
                 ], JSON_THROW_ON_ERROR),
-                'files' => ['bp_final_file_input' => UploadedFile::fake()->createWithContent('plan.pdf', "%PDF-1.4\nPlan\n%%EOF")],
+                'files' => [
+                    'bp_final_file_input' => UploadedFile::fake()->createWithContent('plan.pdf', "%PDF-1.4\nPlan\n%%EOF"),
+                    'noa_award_file_input' => UploadedFile::fake()->createWithContent('award.pdf', "%PDF-1.4\nAward\n%%EOF"),
+                ],
             ], ['Accept' => 'application/json'])->assertOk();
         }
         $sent->update(['other_docs_dispatched' => 'yes']);
@@ -287,7 +295,7 @@ class DndDashboardTest extends TestCase
             ->assertSeeInOrder(['Dealer development (Sent)', '4 files', 'Business Permit (Received)', '5 files']);
     }
 
-    public function test_directory_makes_the_sent_request_available_after_the_business_plan_upload(): void
+    public function test_directory_makes_the_sent_request_available_after_both_confirmed_uploads(): void
     {
         Storage::fake('local');
         $this->actingAs(User::factory()->dnd()->create());
@@ -298,8 +306,17 @@ class DndDashboardTest extends TestCase
         $this->get($directory)->assertOk()->assertDontSee($trigger, false);
 
         $this->post(route('dnd.dealer-development.update', $dealer), [
-            'payload' => json_encode(['submit_action' => 'progress', 'section' => 'documents'], JSON_THROW_ON_ERROR),
+            'payload' => json_encode(['submit_action' => 'progress', 'section' => 'documents',
+                'documents' => ['business_plan' => ['status' => 'approved']],
+            ], JSON_THROW_ON_ERROR),
             'files' => ['bp_final_file_input' => UploadedFile::fake()->createWithContent('plan.pdf', "%PDF-1.4\nPlan\n%%EOF")],
+        ], ['Accept' => 'application/json'])->assertOk();
+        $this->get($directory)->assertOk()->assertDontSee($trigger, false);
+        $this->post(route('dnd.dealer-development.update', $dealer), [
+            'payload' => json_encode(['submit_action' => 'progress', 'section' => 'documents',
+                'documents' => ['notice_of_award' => ['status' => 'signed_and_notarized']],
+            ], JSON_THROW_ON_ERROR),
+            'files' => ['noa_award_file_input' => UploadedFile::fake()->createWithContent('award.pdf', "%PDF-1.4\nAward\n%%EOF")],
         ], ['Accept' => 'application/json'])->assertOk();
         $this->get($directory)->assertOk()->assertSee($trigger, false)
             ->assertSeeInOrder(['Dealer development (Sent) -', '4 files']);

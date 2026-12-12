@@ -5,9 +5,12 @@ namespace Tests\Feature;
 use App\Models\AuditLog;
 use App\Models\BusinessPermitApplication;
 use App\Models\Company;
+use App\Models\DealerApplication;
 use App\Models\LtoAccreditation;
 use App\Models\LtoDraftItem;
+use App\Models\LtoInventoryTask;
 use App\Models\Site;
+use App\Models\SitePermit;
 use App\Models\User;
 use App\Services\SalesSupport\LtoPrintableApplication;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -19,6 +22,52 @@ use Tests\TestCase;
 class LtoRenewalTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_cycle_migration_preserves_legacy_drafts_tasks_and_completed_expiry(): void
+    {
+        $migration = require database_path('migrations/2026_12_12_000001_scope_lto_evidence_to_renewal_cycles.php');
+        $migration->down();
+        $owner = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
+        $company = Company::create(['legal_name' => 'Legacy Renewal Corporation', 'legal_address' => 'Cebu']);
+        $finishedSite = $this->site($company, 'Previous Renewal');
+        $pendingSite = $this->site($company, 'Draft Renewal');
+        $finished = LtoAccreditation::create(['site_id' => $finishedSite->id, 'expires_on' => '2027-12-31']);
+        $pending = LtoAccreditation::create(['site_id' => $pendingSite->id, 'expires_on' => '2026-12-31']);
+        $finishedDraft = LtoDraftItem::create([
+            'user_id' => $owner->id,
+            'reference' => LtoDraftItem::renewalReference($finishedSite->reference_code),
+            'item_key' => LtoDraftItem::ACCREDITATION_KEY,
+            'fields' => ['prior-expiry-date' => '2026-12-31', 'validity-date' => '2027-12-31'],
+            'files' => [['path' => 'previous.pdf', 'name' => 'previous.pdf']],
+            'version' => 2,
+        ]);
+        $pendingDraft = LtoDraftItem::create([
+            'user_id' => $owner->id,
+            'reference' => LtoDraftItem::renewalReference($pendingSite->reference_code),
+            'item_key' => 'secretary_certificate',
+            'fields' => [],
+            'files' => [['path' => 'draft.pdf', 'name' => 'draft.pdf']],
+            'version' => 1,
+        ]);
+        $finishedTask = LtoInventoryTask::create(['lto_accreditation_id' => $finished->id, 'signed_path' => 'signed.pdf', 'completed_at' => now()]);
+        $pendingTask = LtoInventoryTask::create(['lto_accreditation_id' => $pending->id, 'requested_by' => $owner->id, 'requested_at' => now()]);
+
+        $migration->up();
+
+        $this->assertSame(1, $finished->refresh()->completed_renewal_cycle);
+        $this->assertSame(2, $finished->nextRenewalCycle());
+        $this->assertSame('2027-12-31', $finished->expires_on->toDateString());
+        $this->assertSame(0, $pending->refresh()->completed_renewal_cycle);
+        $this->assertSame(1, $pending->nextRenewalCycle());
+        $this->assertSame(1, $finishedDraft->refresh()->renewal_cycle);
+        $this->assertSame('previous.pdf', $finishedDraft->files[0]['path']);
+        $this->assertSame(1, $pendingDraft->refresh()->renewal_cycle);
+        $this->assertSame('draft.pdf', $pendingDraft->files[0]['path']);
+        $this->assertSame(1, $finishedTask->refresh()->renewal_cycle);
+        $this->assertSame('signed.pdf', $finishedTask->signed_path);
+        $this->assertSame(1, $pendingTask->refresh()->renewal_cycle);
+        $this->assertSame($owner->id, $pendingTask->requested_by);
+    }
 
     public function test_queue_uses_recorded_accreditation_expiry_and_includes_both_window_boundaries(): void
     {
@@ -271,8 +320,9 @@ class LtoRenewalTest extends TestCase
             'attachments' => [UploadedFile::fake()->create('ctc.pdf', 4, 'application/pdf')],
         ])->assertForbidden();
 
-        Storage::disk('local')->put('business-permits/renewal-ctc.pdf', "%PDF-1.4\nCTC\n%%EOF");
-        Storage::disk('local')->put('business-permits/renewal-receipt.pdf', "%PDF-1.4\nReceipt\n%%EOF");
+        Storage::disk('local')->put('compliance-evidence/business-permits/renewal-ctc.pdf', "%PDF-1.4\nCTC\n%%EOF");
+        Storage::disk('local')->put('compliance-evidence/business-permits/renewal-receipt.pdf', "%PDF-1.4\nReceipt\n%%EOF");
+        Storage::disk('local')->put('compliance-evidence/business-permits/renewal-issued.pdf', "%PDF-1.4\nPermit\n%%EOF");
         BusinessPermitApplication::create([
             'site_id' => $dueSite->id,
             'application_reference' => 'BP-2026-0100',
@@ -280,11 +330,13 @@ class LtoRenewalTest extends TestCase
             'confirmed_expiry_date' => today('Asia/Manila')->toDateString(),
             'application_type' => BusinessPermitApplication::TYPE_RENEWAL,
             'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'permit_file_path' => 'compliance-evidence/business-permits/renewal-issued.pdf',
+            'address_check_status' => SitePermit::ADDRESS_MATCHED,
             'receipt_number' => 'OR-2026-0100',
-            'receipt_file_path' => 'business-permits/renewal-receipt.pdf',
+            'receipt_file_path' => 'compliance-evidence/business-permits/renewal-receipt.pdf',
             'receipt_original_file_name' => 'renewal-receipt.pdf',
             'ctc_status' => BusinessPermitApplication::CTC_OBTAINED,
-            'ctc_file_path' => 'business-permits/renewal-ctc.pdf',
+            'ctc_file_path' => 'compliance-evidence/business-permits/renewal-ctc.pdf',
             'ctc_original_file_name' => 'renewal-ctc.pdf',
         ]);
 
@@ -334,6 +386,7 @@ class LtoRenewalTest extends TestCase
         $owner = User::factory()->create(['system_role' => 'sales_support']);
         $company = Company::create(['legal_name' => 'Gateway Motors', 'legal_address' => 'Cebu City']);
         $site = $this->site($company, 'Cebu Dealer');
+        $dealer = DealerApplication::create(['site_id' => $site->id, 'reference_code' => DealerApplication::nextReferenceCode()]);
         $accreditation = LtoAccreditation::create([
             'site_id' => $site->id,
             'accreditation_number' => 'ACC-Original-104',
@@ -342,7 +395,7 @@ class LtoRenewalTest extends TestCase
         Storage::disk('local')->put('original.pdf', 'Original certificate');
         $original = LtoDraftItem::create([
             'user_id' => $owner->id,
-            'reference' => LtoDraftItem::REFERENCE,
+            'reference' => $dealer->reference_code,
             'item_key' => LtoDraftItem::ACCREDITATION_KEY,
             'fields' => ['accreditation-number' => 'ACC-Original-104', 'validity-date' => '2026-12-31'],
             'files' => [['path' => 'original.pdf', 'name' => 'original.pdf']],
@@ -356,6 +409,12 @@ class LtoRenewalTest extends TestCase
         $fields = ['validity-date' => '2027-12-31'];
         $certificate = fn () => UploadedFile::fake()->create('renewed.pdf', 4, 'application/pdf');
         $finalPayload = fn () => ['version' => 0, 'fields' => $fields, 'attachments' => [$certificate()]];
+        $originalSave = route('sales-support.applications.save', [
+            'dealer' => $dealer->reference_code, 'item' => LtoDraftItem::ACCREDITATION_KEY,
+        ]);
+        $this->postJson($originalSave, [
+            'version' => 1, 'fields' => $original->fields, 'remove_indices' => [0],
+        ])->assertUnprocessable()->assertJsonValidationErrors('remove_indices');
 
         $this->get($show)->assertOk()
             ->assertSee('data-lto-accreditation-locked="true"', false)
@@ -410,13 +469,25 @@ class LtoRenewalTest extends TestCase
             'confirmed_expiry_date' => '2026-12-31',
             'application_type' => BusinessPermitApplication::TYPE_RENEWAL,
             'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'permit_file_path' => 'compliance-evidence/permit.pdf',
+            'address_check_status' => SitePermit::ADDRESS_MATCHED,
             'receipt_number' => 'OR-2026-0101',
-            'receipt_file_path' => 'receipt.pdf',
+            'receipt_file_path' => 'compliance-evidence/receipt.pdf',
             'ctc_status' => BusinessPermitApplication::CTC_OBTAINED,
-            'ctc_file_path' => 'ctc.pdf',
+            'ctc_file_path' => 'compliance-evidence/ctc.pdf',
         ]);
-        Storage::disk('local')->put('receipt.pdf', 'Receipt');
-        Storage::disk('local')->put('ctc.pdf', 'CTC');
+        Storage::disk('local')->put('compliance-evidence/receipt.pdf', 'Receipt');
+        Storage::disk('local')->put('compliance-evidence/ctc.pdf', 'CTC');
+        Storage::disk('local')->put('compliance-evidence/permit.pdf', 'Permit');
+
+        $permit->update(['status' => BusinessPermitApplication::STATUS_SUBMITTED]);
+        $this->get($show)->assertOk()->assertSee('data-lto-accreditation-locked="true"', false);
+        $this->postJson($final, $finalPayload())->assertForbidden();
+        $permit->update(['status' => BusinessPermitApplication::STATUS_ISSUED]);
+        Storage::disk('local')->delete('compliance-evidence/permit.pdf');
+        $this->get($show)->assertOk()->assertSee('data-lto-accreditation-locked="true"', false);
+        $this->postJson($final, $finalPayload())->assertForbidden();
+        Storage::disk('local')->put('compliance-evidence/permit.pdf', 'Permit');
 
         $this->get($show)->assertOk()->assertSee('data-lto-accreditation-locked="false"', false);
         $this->get($index)->assertOk()
@@ -440,6 +511,25 @@ class LtoRenewalTest extends TestCase
             ->assertDontSeeText(['Prior Accreditation Number', 'Prior Expiry Date', 'Application Form Date', '2026-12-31', '2026-12-09']);
         $this->assertSame($original->fields, $original->fresh()->fields);
         Storage::disk('local')->assertExists('original.pdf');
+
+        $this->postJson($originalSave, [
+            'version' => 1, 'fields' => $original->fields,
+            'attachments' => [UploadedFile::fake()->create('corrected-original.pdf', 4, 'application/pdf')],
+        ])->assertOk()->assertJsonPath('files.0.name', 'corrected-original.pdf');
+        $this->assertSame('2027-12-31', $accreditation->refresh()->expires_on->toDateString());
+        $this->postJson($originalSave, [
+            'version' => 2, 'fields' => $original->fields, 'remove_indices' => [0],
+        ])->assertOk()->assertJsonPath('files', []);
+        $this->assertSame('2027-12-31', $accreditation->refresh()->expires_on->toDateString());
+
+        $savedCertificate = LtoDraftItem::where('reference', LtoDraftItem::renewalReference($site->reference_code))
+            ->where('item_key', LtoDraftItem::ACCREDITATION_KEY)->firstOrFail();
+        $certificatePath = $savedCertificate->files[0]['path'];
+        Storage::disk('local')->move($certificatePath, $certificatePath.'.held');
+        $this->postJson($final, ['version' => 1, 'fields' => ['validity-date' => '2028-01-15']])
+            ->assertUnprocessable()->assertJsonValidationErrors('attachments');
+        $this->assertSame('2027-12-31', $accreditation->refresh()->expires_on->toDateString());
+        Storage::disk('local')->move($certificatePath.'.held', $certificatePath);
 
         $this->postJson($final, ['version' => 1, 'fields' => ['validity-date' => '2028-01-15']])
             ->assertOk()->assertJsonPath('fields.prior-expiry-date', '2026-12-31')
@@ -468,6 +558,68 @@ class LtoRenewalTest extends TestCase
         $this->get($index)->assertOk()
             ->assertViewHas('rows', fn ($rows) => $rows->sole()['progress']['LTO Accreditation'] === 'Locked');
         $this->postJson($final, ['version' => 2, 'fields' => ['validity-date' => '2029-01-15']])->assertForbidden();
+
+        $this->travelTo(Carbon::parse('2027-12-12 09:00:00 Asia/Manila'));
+        $permit->update(['permit_year' => 2027, 'confirmed_expiry_date' => '2027-12-31']);
+        $secondCycle = ['accreditation' => $accreditation, 'cycle' => 2];
+        $this->get($show)->assertOk()->assertViewHas('renewalCycle', 2)
+            ->assertSee('data-lto-accreditation-locked="true"', false)
+            ->assertDontSee('signed-inventory.pdf')->assertDontSee('renewed.pdf');
+        $this->get($pendingUrl)->assertOk()->assertViewHas('rows', fn ($rows) => $rows->sole()['id'] === $accreditation->id);
+        $this->postJson($final, ['version' => 2, 'fields' => ['validity-date' => '2029-01-15']])->assertConflict();
+        $secondSave = fn ($item) => route('sales-support.renewals.save', $secondCycle + ['item' => $item]);
+        $nextCertificate = fn () => [
+            'version' => 0, 'fields' => ['validity-date' => '2029-01-15'],
+            'attachments' => [UploadedFile::fake()->create('second-renewal.pdf', 4, 'application/pdf')],
+        ];
+        $this->postJson($secondSave(LtoDraftItem::ACCREDITATION_KEY), $nextCertificate())->assertForbidden();
+        $this->postJson($secondSave('renewal-signed-form'), [
+            'version' => 0, 'signed_and_notarized' => '1', 'manual_override' => '1',
+            'attachments' => [UploadedFile::fake()->create('second-signed.pdf', 4, 'application/pdf')],
+        ])->assertOk();
+        foreach (['secretary_certificate', 'corporate_secretary_ids', 'authorized_signatory_ids'] as $item) {
+            $this->postJson($secondSave($item), [
+                'version' => 0, 'attachments' => [UploadedFile::fake()->create('second-'.$item.'.pdf', 4, 'application/pdf')],
+            ])->assertOk();
+        }
+        $this->completeInventoryTask($accreditation, $owner, 2);
+        $secondTask = $accreditation->inventoryTask(2)->firstOrFail();
+        Storage::disk('local')->delete($secondTask->signed_path);
+        $this->postJson($secondSave(LtoDraftItem::ACCREDITATION_KEY), $nextCertificate())->assertForbidden();
+        $this->assertSame('2028-01-15', $accreditation->refresh()->expires_on->toDateString());
+        $this->actingAs(User::factory()->inventory()->create())->post(route('inventory.tasks.upload', $secondCycle), [
+            'version' => $secondTask->version, 'signed_confirmation' => '1',
+            'signed_pdf' => UploadedFile::fake()->create('restored-second-inventory.pdf', 4, 'application/pdf'),
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->actingAs($owner);
+        $this->postJson($secondSave(LtoDraftItem::ACCREDITATION_KEY), $nextCertificate())
+            ->assertOk()->assertJsonPath('fields.prior-expiry-date', '2028-01-15');
+        $this->assertSame('2029-01-15', $accreditation->refresh()->expires_on->toDateString());
+        $this->assertDatabaseCount('lto_inventory_tasks', 2);
+        $previousFile = route('sales-support.renewals.file', [
+            $accreditation, LtoDraftItem::ACCREDITATION_KEY, 0, 'version' => 2,
+        ]);
+        $this->get($previousFile)->assertDownload('renewed.pdf');
+        $this->get(route('sales-support.renewals.inventory-file', $accreditation))->assertDownload('signed-inventory.pdf');
+        $this->get(route('sales-support.renewals.show', ['accreditation' => $accreditation, 'cycle' => 1]))
+            ->assertOk()->assertSee('Renewal 1 · Completed')->assertSee('renewed.pdf')->assertDontSee('second-renewal.pdf');
+        $this->get(route('sales-support.documents.show', $company))->assertOk()
+            ->assertSee('renewed.pdf')->assertSee('second-renewal.pdf')->assertSee('cycle=2', false);
+
+        $firstTask = $accreditation->inventoryTask(1)->firstOrFail();
+        Storage::disk('local')->delete($firstTask->signed_path);
+        $firstCycle = ['accreditation' => $accreditation, 'cycle' => 1];
+        $this->actingAs(User::factory()->inventory()->create())->get(route('inventory.tasks.show', $firstCycle))
+            ->assertOk()->assertSee('Restore Signed PDF')->assertDontSee('Save Changes');
+        $this->post(route('inventory.tasks.save', $firstCycle), ['version' => $firstTask->version])->assertConflict();
+        $this->post(route('inventory.tasks.upload', $firstCycle), [
+            'version' => $firstTask->version, 'signed_confirmation' => '1',
+            'signed_pdf' => UploadedFile::fake()->create('restored-first-inventory.pdf', 4, 'application/pdf'),
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame($firstTask->completed_by, $firstTask->fresh()->completed_by);
+        $this->assertEquals($firstTask->completed_at, $firstTask->fresh()->completed_at);
+        $this->actingAs($owner)->get(route('sales-support.renewals.inventory-file', $firstCycle))
+            ->assertDownload('restored-first-inventory.pdf');
     }
 
     public function test_printable_renewal_uses_the_local_date_or_the_existing_signed_form_date_while_locked(): void
@@ -502,18 +654,19 @@ class LtoRenewalTest extends TestCase
         $this->postJson($print, ['fields' => $fields])->assertOk()->assertHeader('Content-Type', 'application/pdf');
     }
 
-    private function completeInventoryTask(LtoAccreditation $accreditation, User $sales): void
+    private function completeInventoryTask(LtoAccreditation $accreditation, User $sales, int $cycle = 1): void
     {
-        $this->post(route('sales-support.renewals.notify-inventory', $accreditation))->assertRedirect();
+        $parameters = ['accreditation' => $accreditation, 'cycle' => $cycle];
+        $this->post(route('sales-support.renewals.notify-inventory', $parameters))->assertRedirect();
         $this->actingAs(User::factory()->inventory()->create());
-        $this->post(route('inventory.tasks.save', $accreditation), [
+        $this->post(route('inventory.tasks.save', $parameters), [
             'version' => 0,
             'submitter_name' => 'Inventory Tester',
             'designation' => 'Inventory Officer',
         ])->assertSessionHasNoErrors()->assertRedirect();
-        $this->post(route('inventory.tasks.export', $accreditation), ['version' => 1])
+        $this->post(route('inventory.tasks.export', $parameters), ['version' => 1])
             ->assertOk()->assertHeader('Content-Type', 'application/pdf');
-        $this->post(route('inventory.tasks.upload', $accreditation), [
+        $this->post(route('inventory.tasks.upload', $parameters), [
             'version' => 1,
             'signed_confirmation' => '1',
             'signed_pdf' => UploadedFile::fake()->create('signed-inventory.pdf', 4, 'application/pdf'),

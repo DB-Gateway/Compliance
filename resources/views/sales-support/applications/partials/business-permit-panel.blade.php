@@ -10,7 +10,7 @@
         @foreach ($businessPermitDocuments as $doc)
             @php
                 $expired = $doc['expired'] ?? false;
-                $completed = $doc['available'] && ! $expired;
+                $completed = $doc['completes_requirement'];
                 $previewPayload = $doc['available']
                     ? ['title' => $doc['title'], 'file_name' => $doc['file_name'], 'preview_url' => $doc['preview_url'], 'download_url' => $doc['download_url']]
                     : null;

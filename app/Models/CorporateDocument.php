@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
 
 class CorporateDocument extends Model
 {
@@ -116,5 +117,10 @@ class CorporateDocument extends Model
     public function downloadName(): string
     {
         return $this->stored_file_name ?? $this->original_file_name;
+    }
+
+    public function hasStoredFile(): bool
+    {
+        return filled($this->file_path) && Storage::disk('local')->fileExists($this->file_path);
     }
 }

@@ -16,6 +16,7 @@ class LtoInventoryTask extends Model
         return [
             'units' => 'array',
             'version' => 'integer',
+            'renewal_cycle' => 'integer',
             'exported_version' => 'integer',
             'requested_at' => 'datetime',
             'completed_at' => 'datetime',

@@ -38,7 +38,7 @@ Performance Bond uploads unlock for a current, address-cleared DTI permit with a
 
 Site permit entry and Business Permit issuance omit the issue date and printed address. New entries may leave both empty. Direct Business Permit recording uses the validity year, defaulting to the current Manila year. The Compliance checklist owns applicability changes.
 
-The Compliance checklist appears in the rail and starts with Requirements from DND, followed by Business Permit, BFP Permit, Sanitary Permit and the remaining applicable permit sections. Cards are unnumbered. When prerequisites block recording, the Business Permit card and its rail marker show lock icons. Documents that allow an applicability decision offer Set as optional. Staff can restore them with Set as required.
+The Compliance checklist appears in the rail and starts with Requirements from DND, followed by Business Permit, BFP Permit, Sanitary Permit and the remaining applicable permit sections. Cards are unnumbered. When prerequisites block recording, the Business Permit card and its rail marker show lock icons. Permit panels and certificate subsections show Set as optional beside the heading when an applicability decision is allowed. Staff can restore them with Set as required. DND prerequisites offer these actions next to their document names in the checklist.
 
 Checklist entries show Not Started before work begins and Pending with an orange clock once work is underway. Focusing an enabled document field marks that document Pending and the browser remembers the activity for the current user and site. Saved status and checklist completion continue to follow the recorded evidence. Locked entries use a dark gray marker. Applicability actions sit beside the title of the requirement they affect. Completed permit files appear below the title with preview and download actions.
 
@@ -88,7 +88,7 @@ Starting a Business Permit application (`new` or `renewal`) requires all 12 gree
 ### 4. Business Permit Lifecycle
 `preparing` -> `submitted` <-> `lgu_correction_required` -> `issued`
 - **Start (`preparing`):** Blocked if a required green item is missing, incomplete, pending address review, or expired, or if a recorded exception lacks a reason. Renewals reuse still-valid site permits and require replacement of expired items before starting.
-- **Submit (`submitted`):** Re-validates all applicable green items on the live date (`Asia/Manila`). If a requirement expired during preparation, the application is retained and submission is blocked until resolved. On submission, creates an immutable `business_permit_submissions` snapshot recording exact document IDs, file paths, SHA-256 hashes, dates, and applicability decisions/reasons.
+- **Submit (`submitted`):** Re-validates all applicable green items on the live date (`Asia/Manila`). Missing stored files block readiness. The server verifies stored site permit bytes against the SHA-256 recorded at upload before capturing the submission checklist. If a requirement expired or its file became unavailable during preparation, the application is retained until the issue is resolved. On submission, creates an immutable `business_permit_submissions` snapshot recording exact document IDs, file paths, SHA-256 hashes, dates, and applicability decisions/reasons.
 - **LGU Correction & Resubmission:** Flagging `lgu_correction_required` records LGU notes on the latest submission; resubmitting creates `submission_number + 1` with a fresh immutable snapshot under the same application.
 - **Issuance (`issued`):** Records `issued_permit_number`, `permit_file`, `printed_address` (+ address check), and `confirmed_expiry_date` defaulting to `{$permit_year}-12-31`. If `printed_expiry_date` differs from December 31, requires explicit confirmation (`expiry_override_confirmed = true`) and uses the confirmed date for validity checks.
 - **Receipt & CTC:** Recorded independently after issuance. A permit can be `issued` while Receipt or CTC is still pending. `isLtoBusinessPermitReady()` returns `true` only when status is `issued`, not expired, receipt is uploaded, and `ctc_status === 'obtained'` with CTC file uploaded.
@@ -142,6 +142,8 @@ The dashboard, site expiry filter, and reminders use the most recent issued Busi
 - Renewals activity shows Not Started for a permit due for renewal, In Progress for a saved business permit renewal awaiting issuance, and Completed for an issued renewal or a recorded site permit renewal. If the renewed document is due again, the next cycle takes precedence.
 
 A site can have one Business Permit application per permit year. Starting, recording, and renewing serialize on the site. Renewal issuance uses the readiness check made after acquiring the site lock for both authorization and the submission snapshot.
+
+A renewal expiry must be on or after the issue date. When staff omit the issue date the form uses the current Manila date. Expired evidence cannot supersede a valid current site permit.
 
 The Renew Document form omits the printed address. A renewal submitted without one records the address check as `not_applicable`. If an existing client supplies a printed address for a site-location permit, the normal address comparison still applies.
 

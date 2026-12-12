@@ -44,7 +44,7 @@
                     </tr>
                 </x-slot:head>
                 @forelse ($rows as $row)
-                    @php($taskUrl = route('inventory.tasks.show', $row['id']))
+                    @php($taskUrl = $row['url'])
                     <tr class="cursor-pointer" data-row-href="{{ $taskUrl }}">
                         <td>
                             <a class="dd-dealer-name underline underline-offset-2" href="{{ $taskUrl }}">{{ $row['operating_name'] }}</a>

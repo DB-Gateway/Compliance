@@ -16,7 +16,7 @@ class LtoDraftItem extends Model
 
     protected function casts(): array
     {
-        return ['fields' => 'array', 'files' => 'array', 'version' => 'integer'];
+        return ['fields' => 'array', 'files' => 'array', 'version' => 'integer', 'renewal_cycle' => 'integer'];
     }
 
     public static function renewalReference(string $siteReference): string

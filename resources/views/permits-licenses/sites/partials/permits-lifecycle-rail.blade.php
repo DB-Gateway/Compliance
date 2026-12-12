@@ -37,11 +37,7 @@
                     $items = $items->where('key', $cgliKey);
                 }
                 $singleItem = $items->count() === 1 ? $items->first() : null;
-                $singleDocument = $singleItem ? $byKey->get($singleItem['key']) : null;
                 $showItems = ! $cgli || (($singleItem['status'] ?? null) === 'valid' && $singleItem['has_stored_file']);
-                $headerDecision = $cgli && $cgli['required']
-                    ? ['key' => $cgliKey, 'label' => \App\Models\SitePermit::TYPES[$cgliKey], 'is_not_applicable' => $cgli['optional']]
-                    : (($singleDocument['eval']['can_decide'] ?? false) && $singleDocument['eval']['can_mark_na'] ? $singleDocument : null);
                 $nodeStatus = $lifecycleStatuses[$id] ?? match ($card['status']) {
                     'completed' => 'completed',
                     'incomplete' => 'pending',
@@ -49,7 +45,6 @@
                 };
             @endphp
             <li class="pl-lifecycle-item" data-lifecycle-step="{{ $id }}"
-                @if ($headerDecision) id="rail-decision-{{ $id }}" data-section="{{ $id }}" @endif
                 x-data="{ get nodeStatus() { return {{ $lifecycleStatusExpression($id, $nodeStatus) }} } }">
                 <span data-lifecycle-status="{{ $nodeStatus }}" :data-lifecycle-status="nodeStatus" class="pl-lifecycle-node is-{{ $nodeStatus === 'issued' ? 'completed' : $nodeStatus }}"
                     :class="{ 'is-not-started': nodeStatus === 'not-started', 'is-pending': nodeStatus === 'pending', 'is-locked': nodeStatus === 'locked' }" aria-hidden="true">
@@ -74,13 +69,6 @@
                             <button type="button" class="pl-lifecycle-card-trigger min-w-0 flex-1" @click="focusLifecycleStep('{{ $id }}', '{{ $card['anchor'] }}')">
                                 <span class="pl-lifecycle-step-title">{{ $title }}</span>
                             </button>
-                            @if ($headerDecision)
-                                @include('permits-licenses.sites.partials.checklist-decision', [
-                                    'doc' => $headerDecision,
-                                    'optional' => $headerDecision['is_not_applicable'],
-                                    'decisionReturnSection' => $id,
-                                ])
-                            @endif
                         </div>
                     @endif
                     @if ($id === 'business-permit')
@@ -136,8 +124,6 @@
                             @foreach ($items as $item)
                                 @php
                                     $doc = $byKey->get($item['key']);
-                                    $optional = $doc['is_not_applicable'] ?? false;
-                                    $canToggle = $items->count() > 1 && $doc && $doc['eval']['can_decide'] && $doc['eval']['can_mark_na'];
                                     $hasCompletedFile = $item['status'] === 'valid' && $item['has_stored_file'];
                                 @endphp
                                 @continue($item['status'] === 'valid' && ! $hasCompletedFile && $items->count() === 1)
@@ -145,9 +131,6 @@
                                     @if ($items->count() > 1)
                                         <div class="flex flex-wrap items-center justify-between gap-2">
                                             <span class="min-w-0 flex-1">{{ $item['document'] }}</span>
-                                            @if ($canToggle)
-                                                @include('permits-licenses.sites.partials.checklist-decision', ['decisionReturnSection' => $id])
-                                            @endif
                                         </div>
                                     @endif
                                     @if ($hasCompletedFile)

@@ -6,14 +6,13 @@ use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 final class DndFileRequestInbox
 {
     private const TYPE = 'dnd_company_files_needed';
 
-    public function refreshForUploadedBusinessPlan(int $dealerApplicationId): void
+    public function refreshForDealer(int $dealerApplicationId): void
     {
         if (! $this->enabled()) {
             return;
@@ -48,16 +47,23 @@ final class DndFileRequestInbox
             $entries = DealerApplication::query()
                 ->when($dealerApplicationId !== null, fn ($query) => $query->whereKey($dealerApplicationId))
                 ->whereNotNull('bp_file_id')
+                ->where('bp_status', 'approved')
+                ->whereNotNull('noa_file_id')
+                ->where('noa_status', 'signed_and_notarized')
                 ->whereHas('site.company', fn ($query) => $query->where('is_active', true))
                 ->with([
                     'bpFile:id,site_id,file_path',
+                    'noaFile:id,site_id,file_path',
                     'site:id,company_id,operating_name',
                     'site.company:id,legal_name',
+                    'site.company.currentCompanyWideCorporateDocuments' => fn ($query) => $query
+                        ->select('company_id', 'document_type', 'file_path')
+                        ->whereIn('document_type', array_keys($requiredTypes)),
                     'site.currentCorporateDocuments' => fn ($query) => $query
                         ->select('site_id', 'company_id', 'document_type', 'file_path')
                         ->whereIn('document_type', array_keys($requiredTypes)),
                 ])
-                ->get(['id', 'site_id', 'bp_file_id']);
+                ->get(['id', 'site_id', 'bp_file_id', 'bp_status', 'noa_file_id', 'noa_status']);
 
             foreach ($entries as $entry) {
                 if (! $entry->canRequestCompanyDocuments()) {
@@ -68,9 +74,8 @@ final class DndFileRequestInbox
                 $company = $site->company;
                 $missing = array_diff_key(
                     $requiredTypes,
-                    $site->currentCorporateDocuments
-                        ->filter(fn ($doc) => filled($doc->file_path) && Storage::disk('local')->exists($doc->file_path))
-                        ->keyBy('document_type')->all()
+                    $company->currentApplicantDocuments($site)
+                        ->filter(fn (CorporateDocument $document) => $document->hasStoredFile())->all()
                 );
                 if (! $missing) {
                     continue;

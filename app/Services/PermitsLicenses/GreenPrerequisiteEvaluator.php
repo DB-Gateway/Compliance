@@ -219,6 +219,14 @@ class GreenPrerequisiteEvaluator
             $permit = $item['permit'];
             $dndFile = $item['dnd_file'] ?? null;
             $dndEvidence = null;
+            if ($permit && $item['status'] === 'valid') {
+                $checksum = Storage::disk('local')->checksum($permit->file_path, ['checksum_algo' => 'sha256']);
+                if (! $checksum || ! hash_equals((string) $permit->file_sha256, $checksum)) {
+                    throw ValidationException::withMessages([
+                        'business_permit' => "The {$item['label']} attachment could not be verified. Upload the correct document and try again.",
+                    ]);
+                }
+            }
             if (! $permit && $dndFile && $item['status'] === 'valid') {
                 $hash = Storage::disk('local')->checksum($dndFile->file_path, ['checksum_algo' => 'sha256']);
                 if (! $hash) {
@@ -397,6 +405,24 @@ class GreenPrerequisiteEvaluator
                 'decision' => $decision,
                 'requires_address_check' => $requiresAddressCheck,
                 'expiring_soon' => $expiry !== null && ! $expired && $expiry <= $today->addMonthsNoOverflow($reminderMonths)->toDateString(),
+                'reminder_months' => $reminderMonths,
+            ]);
+        }
+
+        if (! PermitComplianceStorage::hasFile($permit->file_path)) {
+            return $this->makeItemResult($key, $label, $source, [
+                'applicability' => SitePrerequisiteDecision::APPLICABLE,
+                'is_auto_resolved' => false,
+                'can_decide' => $canMarkNa,
+                'can_mark_na' => $canMarkNa,
+                'not_applicable_reason' => null,
+                'status' => 'missing',
+                'passes_gate' => false,
+                'blocking_reason' => 'The saved attachment is unavailable. Upload the document again.',
+                'permit' => $permit,
+                'decision' => $decision,
+                'requires_address_check' => $requiresAddressCheck,
+                'expiring_soon' => false,
                 'reminder_months' => $reminderMonths,
             ]);
         }

@@ -36,7 +36,7 @@ final class CompletedDealerDossier
         $state = $this->persistence->toFormState($application);
         $site = $application->site;
         $filesById = $site->files->keyBy('id');
-        $companyDocs = $this->persistence->corporateDocumentsBySite($site->id)[$site->id] ?? [];
+        $companyDocs = $this->persistence->corporateDocumentsForApplicant($site->company, $site);
 
         $documentsData = $this->buildDocumentsSection($application, $state, $filesById, $companyDocs);
         $documentsRows = $documentsData['rows'];

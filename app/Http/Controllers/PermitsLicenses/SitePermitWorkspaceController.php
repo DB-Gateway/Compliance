@@ -90,7 +90,7 @@ class SitePermitWorkspaceController extends Controller
         GreenPrerequisiteEvaluator $evaluator,
     ): View {
         $site->load([
-            'company',
+            'company.currentCompanyWideCorporateDocuments',
             'currentCorporateDocuments',
             'area:id,name,code',
             'dealerApplication',
@@ -612,13 +612,13 @@ class SitePermitWorkspaceController extends Controller
      */
     private function buildSupportingCorporateDocs(Site $site): array
     {
-        $currentByType = $site->currentCorporateDocuments->keyBy('document_type');
+        $currentByType = $site->company?->currentApplicantDocuments($site);
 
         $rows = [];
         foreach (CorporateDocument::SHARED_TYPES as $key => $label) {
             /** @var CorporateDocument|null $doc */
-            $doc = $currentByType->get($key);
-            $available = $doc !== null && filled($doc->file_path) && Storage::disk('local')->exists($doc->file_path);
+            $doc = $currentByType?->get($key);
+            $available = $doc?->hasStoredFile() ?? false;
 
             $rows[] = [
                 'key' => $key,

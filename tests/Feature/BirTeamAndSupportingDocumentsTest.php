@@ -285,9 +285,15 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             'payload' => json_encode([
                 'submit_action' => 'progress',
                 'section' => 'documents',
-                'documents' => ['business_plan' => ['status' => 'approved']],
+                'documents' => [
+                    'business_plan' => ['status' => 'approved'],
+                    'notice_of_award' => ['status' => 'signed_and_notarized'],
+                ],
             ], JSON_THROW_ON_ERROR),
-            'files' => ['bp_final_file_input' => UploadedFile::fake()->createWithContent('plan.pdf', "%PDF-1.4\nPlan\n%%EOF")],
+            'files' => [
+                'bp_final_file_input' => UploadedFile::fake()->createWithContent('plan.pdf', "%PDF-1.4\nPlan\n%%EOF"),
+                'noa_award_file_input' => UploadedFile::fake()->createWithContent('award.pdf', "%PDF-1.4\nAward\n%%EOF"),
+            ],
         ], ['Accept' => 'application/json'])->assertOk();
 
         $this->actingAs($bir)

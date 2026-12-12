@@ -58,19 +58,22 @@ class SupportingDocumentsController extends Controller
             ->with([
                 'site.company',
                 'site.lease',
+                'site.company.currentCompanyWideCorporateDocuments' => fn ($query) => $query
+                    ->where('document_type', $type)->with('uploader:id,name'),
                 'site.currentCorporateDocuments' => fn ($query) => $query
                     ->where('document_type', $type)->with('uploader:id,name'),
                 'bpFile:id,site_id,file_path',
+                'noaFile:id,site_id,file_path',
                 'updater:id,name',
                 'creator:id,name',
             ])
             ->latest('updated_at')
             ->get()
-            ->map(function (DealerApplication $application) use ($timezone): array {
+            ->map(function (DealerApplication $application) use ($timezone, $type): array {
                 $site = $application->site;
                 $company = $site->company;
-                $statement = $site->currentCorporateDocuments->firstWhere('company_id', $site->company_id);
-                $available = $this->supportingDocumentAvailable($statement);
+                $statement = $company?->currentApplicantDocuments($site)->get($type);
+                $available = $statement?->hasStoredFile() ?? false;
                 $status = match (true) {
                     $available => 'completed',
                     $company?->is_active && $application->canRequestCompanyDocuments() => 'pending',
@@ -146,7 +149,7 @@ class SupportingDocumentsController extends Controller
     public function show(DealerApplication $dealerApplication): View
     {
         $dealerApplication->load([
-            'site.company',
+            'site.company.currentCompanyWideCorporateDocuments.uploader:id,name',
             'site.currentCorporateDocuments.uploader:id,name',
             'site.lease',
             'site.projectPlan.contractors',
@@ -175,7 +178,7 @@ class SupportingDocumentsController extends Controller
         $dealerInfoComplete = DealerDevelopmentController::hasCompleteDealerInformation($state);
 
         $docs = $state['documents'] ?? DealerDevelopmentController::defaultDocumentsState();
-        $siteDocs = $this->persistence->corporateDocumentsBySite($dealerApplication->site_id)[$dealerApplication->site_id] ?? [];
+        $siteDocs = $this->persistence->corporateDocumentsForApplicant($dealerApplication->site->company, $dealerApplication->site);
         $companyDocs = $state['company_id'] !== '' ? [$state['company_id'] => $siteDocs] : [];
         $documentsComplete = $this->persistence->isDocumentsSectionComplete($docs, $siteDocs);
 
@@ -302,13 +305,13 @@ class SupportingDocumentsController extends Controller
      */
     private function buildSupportingCorporateDocs(Site $site, string $timezone): array
     {
-        $currentByType = $site->currentCorporateDocuments->where('company_id', $site->company_id)->keyBy('document_type');
+        $currentByType = $site->company?->currentApplicantDocuments($site);
 
         $rows = [];
         foreach (CorporateDocument::BIR_TYPES as $key => $label) {
             /** @var CorporateDocument|null $doc */
-            $doc = $currentByType->get($key);
-            $available = $this->supportingDocumentAvailable($doc);
+            $doc = $currentByType?->get($key);
+            $available = $doc?->hasStoredFile() ?? false;
 
             $rows[] = [
                 'key' => $key,
@@ -325,11 +328,6 @@ class SupportingDocumentsController extends Controller
         }
 
         return $rows;
-    }
-
-    private function supportingDocumentAvailable(?CorporateDocument $document): bool
-    {
-        return filled($document?->file_path) && Storage::disk('local')->fileExists($document->file_path);
     }
 
     public function downloadFile(

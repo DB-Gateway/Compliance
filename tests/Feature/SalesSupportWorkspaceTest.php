@@ -244,6 +244,7 @@ class SalesSupportWorkspaceTest extends TestCase
 
         Storage::disk('local')->put('compliance-evidence/business-permits/ctc.pdf', "%PDF-1.4\nCTC\n%%EOF");
         Storage::disk('local')->put('compliance-evidence/business-permits/receipt.pdf', "%PDF-1.4\nReceipt\n%%EOF");
+        Storage::disk('local')->put('compliance-evidence/business-permits/issued.pdf', "%PDF-1.4\nPermit\n%%EOF");
 
         BusinessPermitApplication::create([
             'site_id' => $dealer->site_id,
@@ -251,6 +252,9 @@ class SalesSupportWorkspaceTest extends TestCase
             'permit_year' => 2026,
             'application_type' => BusinessPermitApplication::TYPE_NEW,
             'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'confirmed_expiry_date' => today('Asia/Manila')->addYear(),
+            'address_check_status' => 'not_applicable',
+            'permit_file_path' => 'compliance-evidence/business-permits/issued.pdf',
             'receipt_number' => 'OR-2026-0099',
             'receipt_file_path' => 'compliance-evidence/business-permits/receipt.pdf',
             'receipt_original_file_name' => 'official-receipt.pdf',
@@ -359,13 +363,18 @@ class SalesSupportWorkspaceTest extends TestCase
         ])->assertForbidden();
 
         // Complete all 7 checklist sections (5 Sales Support sections + Business Permit from Permits & Licenses).
-        BusinessPermitApplication::create([
+        foreach (['issued', 'ctc', 'receipt'] as $file) {
+            Storage::disk('local')->put("compliance-evidence/bp/{$file}.pdf", "%PDF-1.4\n{$file}\n%%EOF");
+        }
+        $permit = BusinessPermitApplication::create([
             'site_id' => $dealer->site_id,
             'application_reference' => 'BP-2026-0300',
             'permit_year' => 2026,
             'confirmed_expiry_date' => today('Asia/Manila')->toDateString(),
             'application_type' => BusinessPermitApplication::TYPE_NEW,
             'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'address_check_status' => 'not_applicable',
+            'permit_file_path' => 'compliance-evidence/bp/issued.pdf',
             'receipt_number' => 'OR-2026-0300',
             'receipt_file_path' => 'compliance-evidence/bp/receipt.pdf',
             'ctc_status' => BusinessPermitApplication::CTC_OBTAINED,
@@ -383,6 +392,23 @@ class SalesSupportWorkspaceTest extends TestCase
                 'files' => $itemKey === 'confirmation' ? [] : [['name' => $itemKey.'.pdf', 'path' => 'sales-support/lto/'.$itemKey.'.pdf']],
                 'version' => 1,
             ]);
+        }
+
+        foreach ([
+            ['status' => BusinessPermitApplication::STATUS_SUBMITTED],
+            ['address_check_status' => 'material_mismatch'],
+            ['ctc_file_path' => 'compliance-evidence/bp/missing-ctc.pdf'],
+            ['permit_file_path' => 'compliance-evidence/bp/missing-permit.pdf'],
+        ] as $unready) {
+            $original = $permit->only(array_keys($unready));
+            $permit->update($unready);
+            $this->get($createUrl)->assertOk()->assertSee('data-lto-accreditation-locked="true"', false);
+            $this->postJson($accUrl, [
+                'version' => 0,
+                'fields' => ['accreditation-number' => 'LTO-ACC-2026-0099', 'validity-date' => '2027-12-31'],
+                'attachments' => [UploadedFile::fake()->create('accreditation.pdf', 4, 'application/pdf')],
+            ])->assertForbidden();
+            $permit->update($original);
         }
 
         $this->travel(1)->day();
@@ -718,16 +744,22 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertDontSee('<th scope="col">Application</th>', false)
             ->assertSee('href="'.e($create).'">'.e($dealer->reference_code).'</a>', false);
 
+        foreach (['issued', 'ctc', 'receipt'] as $file) {
+            Storage::disk('local')->put("compliance-evidence/permits/{$file}.pdf", "%PDF-1.4\n{$file}\n%%EOF");
+        }
         BusinessPermitApplication::create([
             'site_id' => $dealer->site_id,
             'application_reference' => 'BP-2026-0001',
             'permit_year' => 2026,
             'application_type' => BusinessPermitApplication::TYPE_NEW,
             'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'confirmed_expiry_date' => today('Asia/Manila')->addYear(),
+            'address_check_status' => 'not_applicable',
+            'permit_file_path' => 'compliance-evidence/permits/issued.pdf',
             'receipt_number' => 'OR-2026-0001',
-            'receipt_file_path' => 'permits/receipt.pdf',
+            'receipt_file_path' => 'compliance-evidence/permits/receipt.pdf',
             'ctc_status' => BusinessPermitApplication::CTC_OBTAINED,
-            'ctc_file_path' => 'permits/ctc.pdf',
+            'ctc_file_path' => 'compliance-evidence/permits/ctc.pdf',
         ]);
         $this->get(route('sales-support.applications.index', ['status' => 'not-started']))
             ->assertOk()

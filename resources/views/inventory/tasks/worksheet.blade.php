@@ -6,7 +6,7 @@
     </x-slot:header>
 
     <form id="inventory-worksheet" class="inventory-worksheet"
-        method="POST" action="{{ route('inventory.tasks.save', $accreditation) }}"
+        method="POST" action="{{ route('inventory.tasks.save', $taskParameters) }}"
         x-ref="worksheet"
         x-effect="placeholderRow = rows.findLastIndex(row => hasUnitValues(row)) + 1"
         @input="worksheetInput($event.target)"

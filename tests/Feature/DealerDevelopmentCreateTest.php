@@ -538,13 +538,19 @@ class DealerDevelopmentCreateTest extends TestCase
         }
     }
 
-    private function uploadSecretaryCertificate(string $url, array $payload, string $filename): TestResponse
+    private function uploadSecretaryCertificate(string $url, array $payload, string $filename, bool $withPrerequisites = false): TestResponse
     {
+        $files = ['sc_notarized_file_input' => UploadedFile::fake()->createWithContent($filename, "%PDF-1.4\nTest Secretary Certificate\n%%EOF")];
+        if ($withPrerequisites) {
+            $payload['documents']['business_plan']['status'] = 'approved';
+            $payload['documents']['notice_of_award']['status'] = 'signed_and_notarized';
+            $files['bp_final_file_input'] = UploadedFile::fake()->createWithContent('Final_Business_Plan.pdf', "%PDF-1.4\nPlan\n%%EOF");
+            $files['noa_award_file_input'] = UploadedFile::fake()->createWithContent('Notice_of_Award.pdf', "%PDF-1.4\nAward\n%%EOF");
+        }
+
         return $this->post($url, [
             'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
-            'files' => [
-                'sc_notarized_file_input' => UploadedFile::fake()->createWithContent($filename, "%PDF-1.4\nTest Secretary Certificate\n%%EOF"),
-            ],
+            'files' => $files,
         ], ['Accept' => 'application/json']);
     }
 
@@ -678,7 +684,7 @@ class DealerDevelopmentCreateTest extends TestCase
         foreach (['Final Business Plan', 'Notice of Award', 'Secretary Certificate or Board Resolution', 'Executed Dealer Agreement'] as $title) {
             $response->assertSeeInOrder(['class="dd-document-preview" aria-label="View '.$title.'"', 'aria-label="Replace '.$title.'"'], false);
         }
-        $this->assertStringContainsString('ui-btn-primary ui-btn-sm dd-document-action', (string) $dealerDocuments);
+        $this->assertStringContainsString('dd-document-action dd-document-upload-action', (string) $dealerDocuments);
         $this->assertStringNotContainsString('dd-corporate-docs-table', (string) $dealerDocuments);
         $this->assertSame(1, substr_count((string) $dealerDocuments, 'data-dd-section-actions='));
         $this->assertStringContainsString('data-dd-section-actions="documents"', (string) $dealerDocuments);
@@ -1068,7 +1074,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertJsonMissingValidationErrors('remarks');
     }
 
-    public function test_documents_require_a_status_to_save_but_allow_an_incomplete_draft(): void
+    public function test_documents_can_save_an_incomplete_draft(): void
     {
         $this->actingAs(User::factory()->dnd()->create());
         $company = $this->createCompany();
@@ -1079,7 +1085,7 @@ class DealerDevelopmentCreateTest extends TestCase
         $updateUrl = $draftResponse->json('update_url');
 
         $this->postJson($updateUrl, ['section' => 'documents', 'submit_action' => 'continue'])
-            ->assertJsonValidationErrors('documents.business_plan.status');
+            ->assertOk()->assertJsonPath('documents_completed', false);
         $this->postJson($updateUrl, [
             'section' => 'documents',
             'submit_action' => 'continue',
@@ -1503,7 +1509,7 @@ class DealerDevelopmentCreateTest extends TestCase
                         'executed_file' => 'Dealer_Agreement_Executed.pdf',
                     ],
                 ],
-            ], 'Secretary_Certificate_Notarized.pdf')
+            ], 'Secretary_Certificate_Notarized.pdf', withPrerequisites: true)
             ->assertOk()
             ->assertJson([
                 'ok' => true,
@@ -1552,7 +1558,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ]);
 
         // All four sections are ready, and final confirmation is still pending.
-        $projectPlanFiles = [
+        $projectPlanFiles = $this->bidderUploads(1) + [
             'pp_certificate_of_completion_input' => UploadedFile::fake()->createWithContent('Certificate_of_Completion_Lipa.pdf', "%PDF-1.4\nCertificate\n%%EOF"),
             'pp_building_permit_file_input' => UploadedFile::fake()->createWithContent('BP_2026_0042.pdf', "%PDF-1.4\n%%EOF"),
             'pp_occupancy_permit_file_input' => UploadedFile::fake()->createWithContent('OP_2026_0099.pdf', "%PDF-1.4\n%%EOF"),
@@ -1672,9 +1678,9 @@ class DealerDevelopmentCreateTest extends TestCase
                 'notice_of_award' => '2026-11-27T15:59:59.000Z',
                 'secretary_certificate' => '2026-11-27T15:59:59.000Z',
             ],
-        ], 'Secretary_Certificate_Notarized.pdf')->assertOk()
+        ], 'Secretary_Certificate_Notarized.pdf', withPrerequisites: true)->assertOk()
             ->assertJsonPath('document_dates.business_plan', '2026-11-27')
-            ->assertJsonPath('document_dates.notice_of_award', '')
+            ->assertJsonPath('document_dates.notice_of_award', '2026-11-27')
             ->assertJsonPath('document_dates.secretary_certificate', '2026-11-27')
             ->assertJsonPath('document_dates.other_documents', '2026-11-28')
             ->assertJsonPath('document_dates.dealer_agreement', '2026-11-28');
@@ -1690,7 +1696,7 @@ class DealerDevelopmentCreateTest extends TestCase
             'dealer_agreement' => ['status' => 'pending'],
         ]])->assertOk()
             ->assertJsonPath('document_dates.business_plan', '2026-11-27')
-            ->assertJsonPath('document_dates.notice_of_award', '2026-11-28')
+            ->assertJsonPath('document_dates.notice_of_award', '2026-11-27')
             ->assertJsonPath('document_dates.secretary_certificate', '2026-11-27')
             ->assertJsonPath('document_dates.other_documents', '')
             ->assertJsonPath('document_dates.dealer_agreement', '');
@@ -1707,7 +1713,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertJsonPath('document_dates.secretary_certificate', '2026-11-28');
     }
 
-    public function test_uploading_the_final_business_plan_approves_it_and_records_the_date(): void
+    public function test_confirming_the_final_business_plan_records_the_approval_date(): void
     {
         Storage::fake('local');
         $this->actingAs(User::factory()->dnd()->create());
@@ -1731,23 +1737,21 @@ class DealerDevelopmentCreateTest extends TestCase
             'files' => [
                 'bp_final_file_input' => UploadedFile::fake()->create('Final Plan.pptx', 10,
                     'application/vnd.openxmlformats-officedocument.presentationml.presentation'),
-                'noa_award_file_input' => UploadedFile::fake()->createWithContent('Award.pdf', "%PDF-1.4\nAward\n%%EOF"),
-                'sc_notarized_file_input' => UploadedFile::fake()->createWithContent('Certificate.pdf', "%PDF-1.4\nCertificate\n%%EOF"),
-                'da_executed_file_input' => UploadedFile::fake()->createWithContent('Agreement.pdf', "%PDF-1.4\nAgreement\n%%EOF"),
             ],
-        ], ['Accept' => 'application/json'])->assertOk()
+        ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('document_dates.business_plan', '');
+        $this->assertNull($entry->refresh()->bp_status);
+        $this->postJson($saved->json('update_url'), ['submit_action' => 'progress', 'section' => 'documents',
+            'documents' => ['business_plan' => ['status' => 'approved']],
+        ])->assertOk()
             ->assertJsonPath('document_dates.business_plan', now(config('compliance.sla.timezone'))->toDateString());
 
         $entry->refresh();
         $this->assertSame('approved', $entry->bp_status);
-        $this->assertSame('signed_and_notarized', $entry->noa_status);
-        $this->assertSame('notarized', $entry->sec_cert_status);
-        $this->assertSame('executed', $entry->da_status);
         $this->assertSame('Final Plan.pptx', $entry->bpFile->original_file_name);
         Storage::disk('local')->assertExists($entry->bpFile->file_path);
     }
 
-    public function test_notice_of_award_upload_requires_a_business_plan_file_and_sets_the_status(): void
+    public function test_notice_of_award_and_remaining_documents_unlock_in_sequence(): void
     {
         Storage::fake('local');
         $this->actingAs(User::factory()->dnd()->create());
@@ -1756,31 +1760,28 @@ class DealerDevelopmentCreateTest extends TestCase
         $url = route('dnd.dealer-development.store');
         $base = $identity + ['submit_action' => 'continue', 'section' => 'documents'];
 
-        $this->postJson($url, $base + ['documents' => [
-            'business_plan' => ['status' => 'submitted'],
-            'notice_of_award' => ['status' => 'received', 'award_file' => 'Notice_of_Award.pdf'],
-        ]])->assertJsonValidationErrors('documents.notice_of_award.award_file');
-
-        $this->postJson($url, $base + ['documents' => [
-            'business_plan' => ['status' => 'approved', 'final_plan_file' => ''],
-            'notice_of_award' => ['status' => 'received', 'award_file' => 'Notice_of_Award.pdf'],
-        ]])->assertJsonValidationErrors('documents.notice_of_award.award_file');
-
-        $receipt = $this->postJson($url, $base + ['documents' => [
-            'business_plan' => ['status' => 'submitted'],
-            'notice_of_award' => ['status' => 'received'],
-        ]])->assertOk()->assertJsonPath('documents_completed', false);
-        $this->get($receipt->json('edit_url'))->assertOk()
-            ->assertSee('aria-label="Notice of Award upload" disabled', false);
-
-        $this->post($receipt->json('update_url'), [
+        $receipt = $this->post($url, [
             'payload' => json_encode($base),
-            'files' => ['noa_award_file_input' => UploadedFile::fake()->create('notice.pdf', 10, 'application/pdf')],
-        ], ['Accept' => 'application/json'])->assertJsonValidationErrors('documents.notice_of_award.award_file');
+            'files' => ['bp_final_file_input' => UploadedFile::fake()->createWithContent('plan.pdf', "%PDF-1.4\nPlan\n%%EOF")],
+        ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('documents_completed', false);
+        $this->get($receipt->json('edit_url'))->assertOk()
+            ->assertSee('aria-label="Notice of Award upload" disabled', false)
+            ->assertSee('I confirm that the Business Plan is final and approved.')
+            ->assertSee('I confirm that the Notice of Award is signed and notarized.');
 
-        $first = $this->uploadSecretaryCertificate($receipt->json('update_url'), $base + ['documents' => [
-            'business_plan' => ['status' => 'submitted', 'final_plan_file' => 'Final_Business_Plan.pdf'],
-            'notice_of_award' => ['award_file' => 'Notice_of_Award.pdf'],
+        $updateUrl = $receipt->json('update_url');
+        $awardUpload = fn (array $documents) => $this->post($updateUrl, [
+            'payload' => json_encode($base + ['documents' => $documents]),
+            'files' => ['noa_award_file_input' => UploadedFile::fake()->createWithContent('notice.pdf', "%PDF-1.4\nAward\n%%EOF")],
+        ], ['Accept' => 'application/json']);
+        $awardUpload([])->assertJsonValidationErrors('documents.notice_of_award.award_file');
+        $awardUpload(['business_plan' => ['status' => 'approved']])->assertOk();
+        $this->uploadSecretaryCertificate($updateUrl, $base, 'Locked.pdf')->assertJsonValidationErrors('files.sc_notarized_file_input');
+        $this->postJson($updateUrl, $base + ['documents' => ['other_documents' => ['dispatched' => 'yes']]])
+            ->assertJsonValidationErrors('documents.other_documents.dispatched');
+
+        $first = $this->uploadSecretaryCertificate($updateUrl, $base + ['documents' => [
+            'notice_of_award' => ['status' => 'signed_and_notarized'],
             'secretary_certificate' => ['notarization_status' => 'notarized'],
             'other_documents' => ['dispatched' => 'yes'],
             'dealer_agreement' => ['status' => 'executed', 'executed_file' => 'Agreement.pdf'],
@@ -1794,7 +1795,7 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->fileCompanyDocuments($application, CorporateDocument::SHARED_TYPES);
         $this->postJson($updateUrl, ['submit_action' => 'continue', 'section' => 'documents', 'documents' => [
             'business_plan' => ['status' => 'approved'],
-            'notice_of_award' => ['status' => 'received'],
+            'notice_of_award' => ['status' => 'signed_and_notarized'],
         ]])->assertOk()->assertJsonPath('documents_completed', false);
 
         $documentsStep = fn () => collect($this->get($first->json('edit_url'))->assertOk()->viewData('steps'))
@@ -1868,6 +1869,7 @@ class DealerDevelopmentCreateTest extends TestCase
             route('dnd.dealer-development.store'),
             $this->identityPayload($this->createCompany()) + $base,
             'Signed_SecCert.pdf',
+            withPrerequisites: true,
         )->assertOk()->assertJsonPath('document_dates.secretary_certificate', '2026-12-01');
 
         $app = DealerApplication::query()->with('secCertFile')->findOrFail($upload->json('dealer_application_id'));
@@ -1904,7 +1906,7 @@ class DealerDevelopmentCreateTest extends TestCase
         $response = $this->uploadSecretaryCertificate(route('dnd.dealer-development.store'), $identity + [
             'submit_action' => 'draft',
             'section' => 'documents',
-        ], 'Existing_Certificate.pdf')->assertOk();
+        ], 'Existing_Certificate.pdf', withPrerequisites: true)->assertOk();
 
         $app = DealerApplication::query()->with('secCertFile')->findOrFail($response->json('dealer_application_id'));
         $app->update([
@@ -2139,7 +2141,7 @@ class DealerDevelopmentCreateTest extends TestCase
                     'final_plan_file' => 'business_plan.pdf',
                 ],
                 'notice_of_award' => [
-                    'status' => 'received',
+                    'status' => 'signed_and_notarized',
                     'award_file' => 'notice_of_award.pdf',
                 ],
             ],

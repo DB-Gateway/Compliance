@@ -42,6 +42,10 @@
                     @endif
                 </div>
                 <nav aria-label="LTO renewal navigation" class="ml-auto flex flex-wrap items-center justify-end gap-2">
+                    @if ($completedRenewal)
+                        <x-ui.button :href="route('sales-support.renewals.show', ['accreditation' => $accreditation, 'cycle' => $nextRenewalCycle])"
+                            variant="secondary" size="sm">{{ $historicalRenewal ? 'Current Renewal' : 'Start Next Renewal' }}</x-ui.button>
+                    @endif
                     <x-ui.button :href="route('sales-support.renewals.index')" variant="secondary" size="sm">
                         <x-slot:icon><x-icons.arrow-left width="14" height="14" /></x-slot:icon>
                         Renewals
@@ -56,7 +60,27 @@
             @endif
         </header>
 
+        @if ($renewalHistory->isNotEmpty())
+            <nav aria-label="Previous renewals" class="flex flex-wrap items-center gap-2">
+                @foreach ($renewalHistory as $previousCycle)
+                    <x-ui.button :href="route('sales-support.renewals.show', ['accreditation' => $accreditation, 'cycle' => $previousCycle])"
+                        variant="secondary" size="sm">View Renewal {{ $previousCycle }}</x-ui.button>
+                @endforeach
+            </nav>
+        @endif
+
         @include('sales-support.applications.partials.feedback-toast', ['toastSource' => 'pageToast'])
+        @if ($historicalRenewal)
+            <x-ui.panel title="Renewal {{ $renewalCycle }} · Completed">
+                <ul class="grid gap-3">
+                    @foreach ($saved->except(['business_permit_ctc', 'business_permit_receipt']) as $item)
+                        @foreach ($item['files'] ?? [] as $file)
+                            <li><x-ui.button :href="$file['url']" variant="secondary" size="sm">Download {{ $file['name'] }}</x-ui.button></li>
+                        @endforeach
+                    @endforeach
+                </ul>
+            </x-ui.panel>
+        @else
         <div class="pl-permits-workspace">
             <div class="pl-permits-main">
                 @foreach ($sections as $id => $section)
@@ -94,7 +118,7 @@
                                 @foreach ($section['items'] as $item)
                                     @include('sales-support.applications.partials.draft-item', ['isRenewal' => true])
                                 @endforeach
-                                @if ($id !== 'renewal-form')
+                                @if ($id !== 'renewal-form' && ! $completedRenewal)
                                     <div class="pl-permit-actions-row mt-4">
                                         <div class="pl-permit-actions-end">
                                             <x-ui.button type="button" variant="secondary" size="sm" x-cloak
@@ -123,6 +147,7 @@
                 'accreditationStepLast' => true,
             ])
         </div>
+        @endif
         <x-ui.dialog
             id="cancelEntryDialog"
             x-ref="cancelEntryDialog"

@@ -402,6 +402,9 @@ class BusinessPermitController extends Controller
             foreach ($storedPaths as $path) {
                 $storage->deleteStored($path);
             }
+            if ($error instanceof ValidationException) {
+                $error->errorBag('recordBusinessPermit')->redirectTo($destination);
+            }
             throw $error;
         }
 

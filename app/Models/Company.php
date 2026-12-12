@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 class Company extends Model
@@ -98,5 +99,20 @@ class Company extends Model
     public function currentCorporateDocuments(): HasMany
     {
         return $this->hasMany(CorporateDocument::class)->where('is_current', true);
+    }
+
+    public function currentCompanyWideCorporateDocuments(): HasMany
+    {
+        return $this->currentCorporateDocuments()->whereNull('site_id');
+    }
+
+    /** @return Collection<string, CorporateDocument> */
+    public function currentApplicantDocuments(?Site $site = null): Collection
+    {
+        $companyDocuments = $this->currentCompanyWideCorporateDocuments->toBase()->keyBy('document_type');
+
+        return $site === null ? $companyDocuments : $companyDocuments->replace(
+            $site->currentCorporateDocuments->where('company_id', $this->id)->keyBy('document_type')
+        );
     }
 }
