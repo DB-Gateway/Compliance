@@ -42,6 +42,8 @@ The Compliance checklist appears in the rail and starts with Requirements from D
 
 Checklist entries show Not Started before work begins and Pending with an orange clock once work is underway. Focusing an enabled document field marks that document Pending and the browser remembers the activity for the current user and site. Saved status and checklist completion continue to follow the recorded evidence. Locked entries use a dark gray marker. Applicability actions sit beside the title of the requirement they affect. Completed permit files appear below the title with preview and download actions.
 
+The Validity column shows the recorded validity for Building and Occupancy Permits, including dates supplied with DND project-plan files. It shows a dash when the validity date has not been recorded. The Business Permit checklist card shows a dash until the permit is issued and its uploaded file is on record, then shows the confirmed validity beside the permit file.
+
 The Permits tab opens with Business Permit. Its checklist includes all applicable DND and licensing prerequisites. The checklist groups fixed and adjustable requirements. A single click marks an eligible document optional or restores it to required. The decision records the actor and the checklist action in the audit history. A ready checklist unlocks direct recording of an issued permit with its number, permit file, validity date (December 31 by default), optional receipt number and matching file, and CTC secured Yes/No with evidence required for Yes. Existing applications retain their submission, correction, and issuance workflow.
 
 ### 1. Site Origin & Baseline Document Ownership
@@ -81,7 +83,7 @@ Starting a Business Permit application (`new` or `renewal`) requires all 12 gree
 
 #### Separate Non-Gate Trackers
 - **DTI Renewal Requirements:**
-  - `cgli_insurance` (policy number, file, 1-year validity, 2-month reminder). The Insurance - CGLI card can record a site-specific exception for CGLI.
+  - `cgli_insurance` (policy number, file, 1-year validity, 2-month reminder). The Insurance - CGLI subsection can record a site-specific exception for CGLI.
   - `performance_bond` (policy number, file, 1-year validity, 2-month reminder) — required for DTI renewal when DTI `star_rating === 5`. Displays `Rating needed` when DTI star rating is not yet recorded.
 - **Site BIR OCN / Registration Certificate / TIN:** `bir_registration_ocn` — site-level record capturing OCN, branch TIN, registration certificate upload, and address check; no expiry for OCN; separate from corporate VAT Form 2303.
 
@@ -102,6 +104,8 @@ Starting a Business Permit application (`new` or `renewal`) requires all 12 gree
 Reset and cleanup retries preserve private compliance evidence, including historical versions used in submission snapshots. Submission, correction, and issuance check the current application state under a row lock. Changing the lease reference address rechecks issued Business Permits and clears prior address overrides.
 
 The dashboard, site expiry filter, and reminders use the most recent issued Business Permit by permit year, breaking ties by application ID. Reminder delivery requires both feature flags and commits the database notifications and deduplication record together.
+
+The Business Permit dashboard card links to the Business Permit stage in the Permits directory. Pending counts sites with a started permit package. Completed counts sites whose current permit package is issued. Each count links to the matching stage and status filter.
 
 ## Data Model & Migrations
 - `2026_11_27_000001_create_compliance_companies_and_sites_tables.php`: `companies`, `sites`.

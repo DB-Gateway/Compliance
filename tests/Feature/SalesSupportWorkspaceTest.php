@@ -13,6 +13,7 @@ use App\Notifications\SalesSupportBusinessPermitNotification;
 use Database\Seeders\SalesSupportUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -89,6 +90,7 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->get(route('sales-support.applications.create', ['dealer' => $dealer->reference_code]))
             ->assertOk()
             ->assertSee('MAIRDOE account number')
+            ->assertDontSee('Date Created')
             ->assertDontSee('aria-label="LTO workflow"', false)
             ->assertDontSee('id="lto-confirmation"', false)
             ->assertSee('id="lto-signed-form"', false)
@@ -125,12 +127,15 @@ class SalesSupportWorkspaceTest extends TestCase
         ])->assertUnprocessable();
         $this->postJson($confirmationUrl, [
             'version' => 0,
-            'fields' => ['account-number' => 'ABC-123'],
+            'fields' => ['account-number' => 'ABC-123', 'created-date' => '2026-12-01'],
         ])->assertOk()->assertJsonPath('version', 1)->assertJsonPath('files', []);
         $this->postJson($confirmationUrl, ['version' => 1, 'fields' => ['account-number' => 'UPDATED']])
-            ->assertOk()->assertJsonPath('version', 2)->assertJsonPath('files', []);
+            ->assertOk()->assertJsonPath('version', 2)->assertJsonPath('files', [])
+            ->assertJsonPath('fields.created-date', '2026-12-01');
         $this->postJson($confirmationUrl, ['version' => 1, 'fields' => ['account-number' => 'STALE']])->assertConflict();
-        $this->get(route('sales-support.applications.create', ['dealer' => $dealer->reference_code]))->assertSee('UPDATED');
+        $this->get(route('sales-support.applications.create', ['dealer' => $dealer->reference_code]))
+            ->assertSee('UPDATED')
+            ->assertDontSee('Date Created');
 
         $url = route('sales-support.applications.save', ['item' => 'signed-form', 'dealer' => $dealer->reference_code]);
         $fields = [
@@ -202,7 +207,7 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertOk()->assertJsonPath('version', 4);
     }
 
-    public function test_multi_document_panels_render_one_shared_upload_action(): void
+    public function test_document_panels_render_one_shared_upload_action(): void
     {
         Storage::fake('local');
         $dealer = $this->dealerWithBusinessPlan();
@@ -214,9 +219,10 @@ class SalesSupportWorkspaceTest extends TestCase
         $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new \DOMXPath($document);
 
-        foreach (['secretary-certificate' => 3, 'photos' => 4] as $section => $fileCount) {
+        foreach (['secretary-certificate' => 3, 'invoice' => 1, 'inspection-certificate' => 1, 'photos' => 4] as $section => $fileCount) {
             $panel = "//*[@id='section-{$section}']";
             $this->assertSame($fileCount, $xpath->query("{$panel}//input[@type='file']")->length);
+            $this->assertSame($fileCount, $xpath->query("{$panel}//*[contains(@class, 'dd-dealer-document-upload')]")->length);
             $this->assertSame(0, $xpath->query("{$panel}//button[@type='submit']")->length);
             $this->assertSame(1, $xpath->query("{$panel}//button[normalize-space(.)='Save & Upload']")->length);
             $this->assertSame(1, $xpath->query("{$panel}//button[normalize-space(.)='Edit']")->length);
@@ -226,8 +232,8 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->assertSame(0, $xpath->query("{$permitPanel}//input[@type='file']")->length);
         $this->assertSame(0, $xpath->query("{$permitPanel}//button[normalize-space(.)='Save & Upload']")->length);
         $this->assertSame(0, $xpath->query("{$permitPanel}//button[normalize-space(.)='Edit']")->length);
-        $this->assertSame(1, $xpath->query("{$permitPanel}//*[contains(@class, 'dd-corporate-docs-table')]//table")->length);
-        $this->assertSame(2, $xpath->query("{$permitPanel}//tr[@data-business-permit-doc]")->length);
+        $this->assertSame(0, $xpath->query("{$permitPanel}//table")->length);
+        $this->assertSame(2, $xpath->query("{$permitPanel}//*[@data-business-permit-doc]//*[contains(@class, 'dd-company-document-label')]")->length);
     }
 
     public function test_business_permit_section_auto_reflects_permits_uploads_and_blocks_direct_upload(): void
@@ -239,8 +245,10 @@ class SalesSupportWorkspaceTest extends TestCase
 
         $this->actingAs($user)->get($createUrl)
             ->assertOk()
-            ->assertSeeInOrder(['Documents', 'Status', 'Actions'])
-            ->assertSeeInOrder(['Business Permit CTC', 'Pending', 'Business Permit Receipt', 'Pending']);
+            ->assertSeeInOrder([
+                'Business Permit CTC', 'Waiting for Permits & Licenses Team to upload', 'Pending',
+                'Business Permit Receipt', 'Waiting for Permits & Licenses Team to upload', 'Pending',
+            ]);
 
         Storage::disk('local')->put('compliance-evidence/business-permits/ctc.pdf', "%PDF-1.4\nCTC\n%%EOF");
         Storage::disk('local')->put('compliance-evidence/business-permits/receipt.pdf', "%PDF-1.4\nReceipt\n%%EOF");
@@ -268,7 +276,7 @@ class SalesSupportWorkspaceTest extends TestCase
 
         $this->get($createUrl)
             ->assertOk()
-            ->assertSeeInOrder(['Business Permit CTC', 'Completed', 'PDF', 'Business Permit Receipt', 'Completed', 'PDF'])
+            ->assertSeeInOrder(['Business Permit CTC', 'business-permit-ctc.pdf', 'Completed', 'Download', 'Business Permit Receipt', 'official-receipt.pdf', 'Completed', 'Download'])
             ->assertSee($ctcDownload, false)
             ->assertSee($receiptDownload, false);
 
@@ -334,6 +342,8 @@ class SalesSupportWorkspaceTest extends TestCase
 
     public function test_lto_accreditation_section_is_locked_until_checklist_is_complete_and_syncs_record(): void
     {
+        $now = Carbon::parse('2026-12-09 01:00:00 Asia/Manila');
+        $this->travelTo($now);
         Storage::fake('local');
         $dealer = $this->dealerWithBusinessPlan();
         $user = User::factory()->create(['system_role' => 'sales_support']);
@@ -346,7 +356,9 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertSeeInOrder(['section-lto-accreditation', 'section-mairdoe'], false)
             ->assertSee('data-lto-accreditation-locked="true"', false)
             ->assertSee('data-lifecycle-step="lto-accreditation"', false)
-            ->assertSee('pl-lockable-input is-locked', false)
+            ->assertSeeInOrder(['LTO Accreditation</span>', '>Validity</span>', 'data-lto-accreditation-validity', 'No validity date', '—'], false)
+            ->assertSee('class="dd-part-grid-2" x-show="!accreditationLocked"  x-cloak', false)
+            ->assertSee('dd-company-document dd-dropzone-locked', false)
             ->assertDontSee('data-lto-accreditation-locked-info', false)
             ->assertSee('LTO Accreditation Number')
             ->assertSee('Validity Date')
@@ -421,12 +433,15 @@ class SalesSupportWorkspaceTest extends TestCase
             'attachments' => [UploadedFile::fake()->create('accreditation.pdf', 4, 'application/pdf')],
         ])->assertForbidden();
         $this->assertDatabaseCount('lto_accreditations', 0);
-        $this->travelBack();
+        $this->travelTo($now);
 
         // Now unlocked on the page and accepted by the server.
         $this->get($createUrl)
             ->assertOk()
-            ->assertSee('data-lto-accreditation-locked="false"', false);
+            ->assertSee('data-lto-accreditation-locked="false"', false)
+            ->assertDontSee('class="dd-part-grid-2" x-show="!accreditationLocked"  x-cloak', false)
+            ->assertSee('class="dd-part-grid-2" x-show="!accreditationLocked"', false)
+            ->assertSeeInOrder(['data-lto-accreditation-validity', 'No validity date', '—'], false);
 
         $this->postJson($accUrl, [
             'version' => 0,
@@ -439,7 +454,11 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertJsonPath('version', 1)
             ->assertJsonPath('fields.accreditation-number', 'LTO-ACC-2026-0099')
             ->assertJsonPath('fields.validity-date', '2027-12-31')
+            ->assertJsonPath('validity', ['date' => '2027-12-31', 'state' => 'current', 'label' => '12.9 mos. left'])
             ->assertJsonPath('files.0.name', 'accreditation.pdf');
+
+        $this->get($createUrl)->assertOk()
+            ->assertSeeInOrder(['data-lto-accreditation-validity', 'datetime="2027-12-31"', '12.9 mos. left'], false);
 
         $this->assertDatabaseHas('lto_accreditations', [
             'site_id' => $dealer->site_id,
@@ -452,6 +471,25 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertOk()
             ->assertSee('LTO-ACC-2026-0099')
             ->assertSee('Up to date');
+
+        $this->postJson($accUrl, [
+            'version' => 1,
+            'fields' => ['accreditation-number' => 'LTO-ACC-2026-0099', 'validity-date' => '2028-12-31'],
+            'attachments' => [UploadedFile::fake()->create('replacement-accreditation.pdf', 4, 'application/pdf')],
+        ])->assertOk()
+            ->assertJsonPath('files.0.name', 'replacement-accreditation.pdf')
+            ->assertJsonPath('document_history.0.name', 'accreditation.pdf')
+            ->assertJsonPath('document_history.0.validity_date', '2027-12-31')
+            ->assertJsonPath('document_history.0.status', 'Superseded');
+
+        $this->postJson($accUrl, [
+            'version' => 2,
+            'fields' => ['accreditation-number' => 'LTO-ACC-2026-0099', 'validity-date' => '2028-11-30'],
+        ])->assertOk()->assertJsonCount(1, 'document_history');
+
+        $this->get($createUrl)->assertOk()
+            ->assertSeeInOrder(['id="lto-lto_accreditation"', 'Document History', 'Validity End Date'], false)
+            ->assertSee('accreditation.pdf');
 
     }
 

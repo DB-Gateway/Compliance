@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -498,6 +499,16 @@ class LtoWorkspaceController extends Controller
                 $replaced = $uploaded ? $existing : array_intersect_key($existing, array_flip($indices));
                 $files = $uploaded ?: array_values(array_diff_key($existing, $replaced));
                 $fields = $signedForm && $files === [] ? [] : ($data['fields'] ?? $row->fields ?? []);
+                if ($item === 'confirmation') {
+                    $fields += Arr::only($row->fields ?? [], ['created-date']);
+                }
+                if ($isAccreditation && $replaced !== []) {
+                    $previous = array_values($replaced)[0];
+                    $row->document_history = [
+                        ['name' => $previous['name'], 'validity_date' => $row->fields['validity-date'] ?? null],
+                        ...($row->document_history ?? []),
+                    ];
+                }
                 $row->fill([
                     'user_id' => $request->user()->id, 'reference' => $reference,
                     'fields' => $fields, 'files' => $files,

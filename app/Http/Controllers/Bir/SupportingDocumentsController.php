@@ -7,9 +7,7 @@ use App\Http\Controllers\Dnd\DealerDevelopmentController;
 use App\Http\Requests\Bir\StoreBirSupportingDocumentRequest;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
-use App\Models\Site;
 use App\Models\SiteFile;
-use App\Services\Dnd\DealerDevelopmentPersistence;
 use App\Services\PermitsLicenses\CorporateDocumentRepository;
 use App\Support\DndDashboard;
 use Carbon\CarbonImmutable;
@@ -23,10 +21,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SupportingDocumentsController extends Controller
 {
-    public function __construct(
-        private readonly DealerDevelopmentController $dealerDevelopment,
-        private readonly DealerDevelopmentPersistence $persistence,
-    ) {}
+    public function __construct(private readonly DealerDevelopmentController $dealerDevelopment) {}
 
     public function dashboard(Request $request): View
     {
@@ -148,122 +143,35 @@ class SupportingDocumentsController extends Controller
 
     public function show(DealerApplication $dealerApplication): View
     {
+        $type = CorporateDocument::TYPE_FINANCIAL_STATEMENT;
         $dealerApplication->load([
-            'site.company.currentCompanyWideCorporateDocuments.uploader:id,name',
-            'site.currentCorporateDocuments.uploader:id,name',
-            'site.lease',
-            'site.projectPlan.contractors',
-            'site.files',
-            'updater:id,name',
-            'creator:id,name',
+            'site.company.currentCompanyWideCorporateDocuments' => fn ($query) => $query->where('document_type', $type),
+            'site.currentCorporateDocuments' => fn ($query) => $query->where('document_type', $type),
         ]);
 
-        $timezone = config('compliance.sla.timezone', 'Asia/Manila');
-        $state = $this->persistence->toFormState($dealerApplication);
-        unset($state['lease']['site_plan_file']);
-        $initialFiles = $this->persistence->initialFilesMap(
-            $dealerApplication,
-            fn (SiteFile $file): string => route('bir.supporting-documents.files.download', [
-                'dealerApplication' => $dealerApplication,
-                'siteFile' => $file,
-                'preview' => 1,
-            ])
-        );
-
-        $steps = array_values(array_filter(
-            DealerDevelopmentController::workflowSteps(),
-            fn (array $step) => (bool) ($step['implemented'] ?? false)
-        ));
-
-        $dealerInfoComplete = DealerDevelopmentController::hasCompleteDealerInformation($state);
-
-        $docs = $state['documents'] ?? DealerDevelopmentController::defaultDocumentsState();
-        $siteDocs = $this->persistence->corporateDocumentsForApplicant($dealerApplication->site->company, $dealerApplication->site);
-        $companyDocs = $state['company_id'] !== '' ? [$state['company_id'] => $siteDocs] : [];
-        $documentsComplete = $this->persistence->isDocumentsSectionComplete($docs, $siteDocs);
-
-        $lease = $state['lease'] ?? DealerDevelopmentController::defaultLeaseState();
-        $leaseComplete = filled($lease['lease_contract_file'] ?? '')
-            && filled($lease['tax_declaration_file'] ?? '')
-            && filled($lease['rpt_file'] ?? '')
-            && filled($lease['site_address'] ?? '')
-            && filled($lease['city'] ?? '')
-            && filled($lease['region'] ?? '')
-            && is_numeric($lease['lot_area'] ?? null) && (float) $lease['lot_area'] > 0
-            && filled($lease['start_date'] ?? '')
-            && filled($lease['end_date'] ?? '')
-            && is_numeric($lease['monthly_rent'] ?? null) && (float) $lease['monthly_rent'] > 0;
-
-        $plan = $state['project_plan'] ?? DealerDevelopmentController::defaultProjectPlanState();
-        $projectPlanComplete = filled($plan['project_type'] ?? '')
-            && filled($plan['turnover_date'] ?? '')
-            && filled($plan['building_permit_file'] ?? '')
-            && DealerDevelopmentController::hasCompletedGatewayAcceptance($plan);
-
-        $completedCount = ($dealerInfoComplete ? 1 : 0)
-            + ($documentsComplete ? 1 : 0)
-            + ($leaseComplete ? 1 : 0)
-            + ($projectPlanComplete ? 1 : 0);
-        $completionPercent = DealerApplication::completionPercent($completedCount, count($steps), $dealerApplication->status === 'completed');
-
-        $steps = array_map(function (array $step) use ($dealerInfoComplete, $documentsComplete, $leaseComplete, $projectPlanComplete): array {
-            $step['status'] = match ($step['id']) {
-                'dealer-information' => $dealerInfoComplete ? 'completed' : 'pending',
-                'documents' => $documentsComplete ? 'completed' : 'active',
-                'lease-details' => $leaseComplete ? 'completed' : 'pending',
-                'project-plan-billing' => $projectPlanComplete ? 'completed' : 'pending',
-                default => 'pending',
-            };
-
-            return $step;
-        }, $steps);
-
-        $dndSupportingData = [
-            'steps' => $steps,
-            'initialCompletedCount' => $completedCount,
-            'initialCompletion' => $completionPercent,
-            'companies' => $this->persistence->activeCompanies(),
-            'distributors' => DealerDevelopmentController::distributorOptions(),
-            'companyDocumentsByCompany' => $companyDocs,
-            'initialFiles' => $initialFiles,
-            'dealerApplicationId' => $dealerApplication->id,
-            'formState' => $state,
-            'statusDates' => [
-                'business_plan' => ['status' => 'status', 'date' => 'date', 'empty' => ''],
-                'notice_of_award' => ['status' => 'status', 'date' => 'date', 'empty' => 'pending'],
-                'secretary_certificate' => ['status' => 'notarization_status', 'date' => 'date', 'empty' => ''],
-                'other_documents' => ['status' => 'dispatched', 'date' => 'dispatched_date', 'empty' => 'not_yet'],
-                'dealer_agreement' => ['status' => 'status', 'date' => 'date', 'empty' => 'pending'],
-            ],
-            'todayDate' => now($timezone)->toDateString(),
-            'facilityClassificationOptions' => DealerDevelopmentController::facilityClassificationOptions(),
-            'facilityTypeOptions' => DealerDevelopmentController::facilityTypeOptions(),
-            'regionOptions' => DealerDevelopmentController::regionOptions(),
-            'projectTypeOptions' => DealerDevelopmentController::projectTypeOptions(),
-            'ocularInspectionCompleted' => DealerDevelopmentController::isOcularInspectionCompleted($plan['ocular_inspection_status'] ?? null),
-            'architecturalApprovalOptions' => DealerDevelopmentController::architecturalApprovalOptions(),
-            'engineeringDisciplines' => DealerDevelopmentController::engineeringDisciplines(),
-        ];
-
-        $dealerName = $state['dealer_name'] ?: 'Untitled Dealer Entry';
         $site = $dealerApplication->site;
-        $supportingCorporateDocs = $site ? $this->buildSupportingCorporateDocs($site, $timezone) : [];
-        $lackingSupportingDocKeys = $site?->company?->is_active
-            && $dealerApplication->canRequestCompanyDocuments()
-            ? collect($supportingCorporateDocs)
-                ->where('available', false)
-                ->pluck('key')
-                ->values()
-                ->all()
+        $company = $site?->company;
+        $statement = $company?->currentApplicantDocuments($site)->get($type);
+        $savedFile = $statement?->hasStoredFile() ? [
+            'file_name' => $statement->downloadName(),
+            'version' => $statement->version_number,
+            'preview_url' => route('corporate-documents.download', [$statement, 'preview' => 1]),
+            'download_url' => route('corporate-documents.download', $statement),
+        ] : null;
+
+        $dealerName = $site?->operating_name ?: 'Untitled Dealer Entry';
+        $lackingSupportingDocKeys = ! $savedFile && $company?->is_active && $dealerApplication->canRequestCompanyDocuments()
+            ? [$type]
             : [];
 
         return view('bir.supporting-documents.show', [
             'pageTitle' => "{$dealerName} — DND Documents",
             'dealerApplication' => $dealerApplication,
-            'site' => $site,
             'dealerName' => $dealerName,
-            'dndSupportingData' => $dndSupportingData,
-            'supportingCorporateDocs' => $supportingCorporateDocs,
+            'company' => $company,
+            'documentKey' => $type,
+            'documentLabel' => CorporateDocument::BIR_TYPES[$type],
+            'savedFile' => $savedFile,
             'lackingSupportingDocKeys' => $lackingSupportingDocKeys,
         ]);
     }
@@ -295,39 +203,6 @@ class SupportingDocumentsController extends Controller
         return redirect()
             ->route('bir.supporting-documents.show', $dealerApplication)
             ->with('success', "Uploaded {$document->typeLabel()} (v{$document->version_number}) for {$company->legal_name}.");
-    }
-
-    /**
-     * Build the company-level Financial Statement document owned by the BIR team
-     * (shown inside Documents -> Part D. Other Documents).
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    private function buildSupportingCorporateDocs(Site $site, string $timezone): array
-    {
-        $currentByType = $site->company?->currentApplicantDocuments($site);
-
-        $rows = [];
-        foreach (CorporateDocument::BIR_TYPES as $key => $label) {
-            /** @var CorporateDocument|null $doc */
-            $doc = $currentByType?->get($key);
-            $available = $doc?->hasStoredFile() ?? false;
-
-            $rows[] = [
-                'key' => $key,
-                'label' => $label,
-                'document' => $doc,
-                'available' => $available,
-                'file_name' => $doc?->downloadName(),
-                'version' => $doc?->version_number,
-                'updated_at' => $doc?->updated_at?->timezone($timezone)->format('M d, Y'),
-                'uploader' => $doc?->uploader?->name,
-                'preview_url' => $available ? route('corporate-documents.download', [$doc, 'preview' => 1]) : null,
-                'download_url' => $available ? route('corporate-documents.download', $doc) : null,
-            ];
-        }
-
-        return $rows;
     }
 
     public function downloadFile(

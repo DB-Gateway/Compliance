@@ -96,6 +96,31 @@ test('renewal accreditation unlocks after the checklist and counts as its own st
     assert.equal(state.accreditationStatus, 'locked');
 });
 
+test('accreditation validity follows the successful certificate save', async t => {
+    const state = components.salesSupportLtoApplication({}, {}, true);
+    const key = 'lto_accreditation';
+    const item = components.ltoItem(key, null, { 'validity-date': '' });
+    Object.assign(item, { saved: state.saved, dirty: state.dirty });
+    const NativeFormData = globalThis.FormData;
+    t.mock.method(globalThis, 'FormData', class extends NativeFormData {
+        constructor() { super(); }
+    });
+    const validity = { date: '2027-12-31', state: 'current', label: '12.9 mos. left' };
+    let response = Response.json({ errors: { attachments: ['Invalid document.'] } }, { status: 422 });
+    t.mock.method(globalThis, 'fetch', async () => response);
+    const form = { reportValidity: () => true, querySelector: () => null, action: '/save' };
+
+    item.values['validity-date'] = validity.date;
+    item.selectAttachment({ files: [new File(['sample'], 'certificate.pdf')] });
+    assert.equal(state.accreditationValidity, undefined);
+    await item.save(form, false);
+    assert.equal(state.accreditationValidity, undefined);
+
+    response = Response.json({ version: 1, fields: item.values, files: [file('certificate.pdf')], validity });
+    assert.equal(await item.save(form, false), true);
+    assert.deepEqual(state.accreditationValidity, validity);
+});
+
 test('switching panels waits for the dirty panel, and a failed save keeps it active', async () => {
     const state = components.salesSupportLtoApplication({ invoice: ['invoice'], photos: ['showroom'] }, {});
     state.dirty.invoice = true;

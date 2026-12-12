@@ -171,6 +171,7 @@ class DashboardController extends Controller
         $evaluations = [];
         $documentRequestCounts = array_fill_keys(array_keys(PermitDocumentRequests::TYPES), 0);
         $permitStatusCounts = ['not_started' => 0, 'completed' => 0];
+        $businessPermitStatusCounts = ['pending' => 0, 'completed' => 0];
         $readyCount = 0;
         $blockedCount = 0;
         $expiringCount = 0;
@@ -182,6 +183,10 @@ class DashboardController extends Controller
             $permitStatus = PermitLifecycle::overallStatus($site, $eval);
             if (isset($permitStatusCounts[$permitStatus])) {
                 $permitStatusCounts[$permitStatus]++;
+            }
+            $businessPermitStatus = PermitLifecycle::filterStatuses($site, $eval)->get('business-permit');
+            if (isset($businessPermitStatusCounts[$businessPermitStatus])) {
+                $businessPermitStatusCounts[$businessPermitStatus]++;
             }
             foreach (PermitDocumentRequests::forSite($site, $eval) as $type => $documentRequest) {
                 if ($documentRequest['count'] > 0) {
@@ -229,6 +234,7 @@ class DashboardController extends Controller
             'activity' => $activity->build($request, $sites, $evaluations, $today),
             'documentRequestCounts' => $documentRequestCounts,
             'permitStatusCounts' => $permitStatusCounts,
+            'businessPermitStatusCounts' => $businessPermitStatusCounts,
         ]);
     }
 

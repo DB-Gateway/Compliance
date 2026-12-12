@@ -12,6 +12,8 @@ class DealerApplication extends Model
 {
     use HasFactory;
 
+    public const ADDITIONAL_DOCUMENT_FILE_PREFIX = 'dd_additional_document_';
+
     public const LIFECYCLE_SECTIONS = [
         'dealer-information' => 'Dealer Information',
         'documents' => 'Dealer Documents',
@@ -41,6 +43,7 @@ class DealerApplication extends Model
         'sec_cert_file_id',
         'other_docs_dispatched',
         'other_docs_dispatched_date',
+        'additional_documents',
         'selected_fs_id',
         'selected_vat_id',
         'selected_sec_id',
@@ -60,6 +63,7 @@ class DealerApplication extends Model
             'sec_cert_date' => 'date',
             'sec_cert_reused' => 'boolean',
             'other_docs_dispatched_date' => 'date',
+            'additional_documents' => 'array',
             'da_date' => 'date',
         ];
     }

@@ -37,7 +37,7 @@
             </thead>
             <tbody>
                 <template x-for="(row, index) in projectPlan.soas" :key="row.rowKey">
-                    <tr @unless ($readOnlyDnd) x-show="canStartSoa || soaHasDetails(row)" x-cloak @endunless>
+                    <tr>
                         <td>
                             <span class="whitespace-nowrap" x-text="'SOA ' + (index + 1)"></span>
                         </td>

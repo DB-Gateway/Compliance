@@ -27,11 +27,12 @@
         </header>
 
         @include('sales-support.applications.partials.feedback-toast', ['toastSource' => 'pageToast'])
-        <div class="pl-permits-workspace">
+        <div class="pl-permits-workspace pl-lto-workspace">
             <div class="pl-permits-main">
                 @include('sales-support.applications.partials.accreditation-panel')
                 @foreach ($sections as $id => $section)
                     @php($incompleteExpr = $id === 'business-permit' ? "status('{$id}') !== 'Completed'" : "status('{$id}') === 'In progress' || status('{$id}') === 'Pending'")
+                    @php($usesDndDocumentStyle = in_array($id, ['secretary-certificate', 'invoice', 'inspection-certificate', 'photos'], true))
                     <x-ui.panel variant="dossier" id="section-{{ $id }}" class="dd-section-anchor dd-section-panel" x-bind:class="{
                             'is-selected': activeSection === '{{ $id }}',
                             'is-completed-section': status('{{ $id }}') === 'Completed',
@@ -59,7 +60,8 @@
                         @if ($id === 'business-permit')
                             @include('sales-support.applications.partials.business-permit-panel')
                         @else
-                            <div class="dd-parts-stack" :aria-busy="Boolean(savingPanels['{{ $id }}'])">
+                            <div @class(['dd-parts-stack', 'dd-company-document-list lto-document-panel' => $usesDndDocumentStyle])
+                                :aria-busy="Boolean(savingPanels['{{ $id }}'])">
                                 @foreach ($section['items'] as $item)
                                     @include('sales-support.applications.partials.draft-item')
                                 @endforeach

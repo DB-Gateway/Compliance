@@ -12,19 +12,30 @@ final class DndFileRequestInbox
 {
     private const TYPE = 'dnd_company_files_needed';
 
-    public function refreshForDealer(int $dealerApplicationId): void
+    /** @return list<string> */
+    public function refreshForDealer(int $dealerApplicationId): array
     {
         if (! $this->enabled()) {
-            return;
+            return [];
         }
 
+        $notifiedRoles = [];
         User::query()
             ->whereIn('system_role', [User::ROLE_PERMITS_LICENSES, User::ROLE_BIR])
             ->where('account_status', User::STATUS_ACTIVE)
-            ->eachById(fn (User $recipient) => $this->refresh($recipient, $dealerApplicationId));
+            ->eachById(function (User $recipient) use ($dealerApplicationId, &$notifiedRoles): void {
+                if (rescue(fn () => $this->refresh($recipient, $dealerApplicationId), false)) {
+                    $notifiedRoles[$recipient->system_role] = true;
+                }
+            });
+
+        return array_values(array_intersect_key([
+            User::ROLE_BIR => 'BIR',
+            User::ROLE_PERMITS_LICENSES => 'Permits & Licenses',
+        ], $notifiedRoles));
     }
 
-    public function refresh(User $recipient, ?int $dealerApplicationId = null): void
+    public function refresh(User $recipient, ?int $dealerApplicationId = null): bool
     {
         $inbox = $recipient->notifications()->where('type', self::TYPE);
         if ($dealerApplicationId !== null) {
@@ -34,13 +45,13 @@ final class DndFileRequestInbox
             // A role change or disabled module also withdraws outstanding requests.
             $inbox->delete();
 
-            return;
+            return false;
         }
 
         $isBir = $recipient->isBir();
         $requiredTypes = $isBir ? CorporateDocument::BIR_TYPES : CorporateDocument::SHARED_TYPES;
 
-        DB::transaction(function () use ($recipient, $inbox, $isBir, $requiredTypes, $dealerApplicationId) {
+        return DB::transaction(function () use ($recipient, $inbox, $isBir, $requiredTypes, $dealerApplicationId): bool {
             // The same account may poll from several tabs.
             User::whereKey($recipient->id)->lockForUpdate()->firstOrFail(['id']);
             $previous = $inbox->get()->keyBy('data.dealer_application_id');
@@ -65,6 +76,7 @@ final class DndFileRequestInbox
                 ])
                 ->get(['id', 'site_id', 'bp_file_id', 'bp_status', 'noa_file_id', 'noa_status']);
 
+            $requestSent = false;
             foreach ($entries as $entry) {
                 if (! $entry->canRequestCompanyDocuments()) {
                     continue;
@@ -94,10 +106,12 @@ final class DndFileRequestInbox
                 $item = $previous->pull($entry->id);
                 if (! $item) {
                     $recipient->notifications()->create(['id' => (string) Str::uuid(), 'type' => self::TYPE, 'data' => $data]);
+                    $requestSent = true;
                 } elseif ($item->data !== $data) {
                     if ($item->data['company_id'] !== $company->id || array_diff($data['file_types'], $item->data['file_types'])) {
                         $item->read_at = null;
                         $item->created_at = now();
+                        $requestSent = true;
                     }
                     $item->data = $data;
                     $item->save();
@@ -107,6 +121,8 @@ final class DndFileRequestInbox
             if ($previous->isNotEmpty()) {
                 $inbox->whereKey($previous->pluck('id'))->delete();
             }
+
+            return $requestSent;
         }, 3);
     }
 

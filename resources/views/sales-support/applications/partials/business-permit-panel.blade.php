@@ -1,62 +1,47 @@
-<div class="grid gap-4">
-    <x-ui.table :caption="$documentTableCaption ?? 'Business Permit'" class="dd-corporate-docs-table">
-        <x-slot:head>
-            <tr>
-                <th scope="col">Documents</th>
-                <th scope="col">Status</th>
-                <th scope="col">Actions</th>
-            </tr>
-        </x-slot:head>
-        @foreach ($businessPermitDocuments as $doc)
-            @php
-                $expired = $doc['expired'] ?? false;
-                $completed = $doc['completes_requirement'];
-                $previewPayload = $doc['available']
-                    ? ['title' => $doc['title'], 'file_name' => $doc['file_name'], 'preview_url' => $doc['preview_url'], 'download_url' => $doc['download_url']]
-                    : null;
-            @endphp
-            <tr data-business-permit-doc="{{ $doc['key'] }}"
-                @class(['cursor-pointer' => $doc['available']])
-                @if ($previewPayload) x-on:click='$dispatch("company-document-preview", @json($previewPayload))' @endif>
-                <td data-label="Documents">
-                    <div class="dd-corporate-doc-cell">
-                        <span class="dd-repo-check {{ $completed ? '' : 'is-pending' }}" aria-hidden="true">
-                            @if ($completed)
-                                <x-icons.circle-check width="15" height="15" />
-                            @else
-                                <x-icons.clock width="15" height="15" />
-                            @endif
-                        </span>
-                        @if ($previewPayload)
-                            <button type="button"
-                                class="dd-corporate-doc-title text-left underline underline-offset-2 hover:text-[var(--ui-cobalt-700)]"
-                                x-on:click.stop='$dispatch("company-document-preview", @json($previewPayload))'
-                                aria-label="Preview {{ $doc['title'] }}">
-                                {{ $doc['title'] }}
-                            </button>
-                        @else
-                            <span class="dd-corporate-doc-title">{{ $doc['title'] }}</span>
-                        @endif
-                    </div>
-                </td>
-                <td data-label="Status">
-                    <span class="ui-badge ui-badge-sm {{ $completed ? 'ui-badge-resolved' : 'ui-badge-pending' }}">
-                        {{ $completed ? 'Completed' : ($expired && $doc['available'] ? 'Expired' : ($doc['pending_label'] ?? 'Pending')) }}
-                    </span>
-                </td>
-                <td data-label="Actions">
-                    <div class="dd-corporate-doc-actions">
+<div class="dd-parts-stack dd-company-document-list lto-document-panel">
+    @foreach ($businessPermitDocuments as $doc)
+        @php
+            $status = match (true) {
+                $doc['completes_requirement'] => 'Completed',
+                $doc['available'] && $doc['expired'] => 'Expired',
+                default => $doc['pending_label'] ?? 'Pending',
+            };
+        @endphp
+        <section class="dd-part dd-part-flat dd-document-entry" data-business-permit-doc="{{ $doc['key'] }}"
+            aria-labelledby="{{ $doc['key'] }}-heading">
+            <div class="dd-part-head">
+                <h3 class="dd-part-title" id="{{ $doc['key'] }}-heading">{{ $doc['title'] }}</h3>
+            </div>
+            <div @class(['dd-dropzone dd-company-document', 'has-file' => $doc['available']])>
+                <div class="dd-company-document-file">
+                    <span class="dd-dropzone-icon" aria-hidden="true">
                         @if ($doc['available'])
-                            <a class="dd-view-pdf-btn" href="{{ $doc['download_url'] }}" x-on:click.stop aria-label="Download {{ $doc['title'] }}">
-                                <x-icons.download width="13" height="13" class="text-[var(--ui-crimson-600)]" aria-hidden="true" />
-                                <span>{{ str_ends_with(strtolower((string) $doc['file_name']), '.pdf') ? 'PDF' : 'Download' }}</span>
-                            </a>
+                            <x-icons.file-text width="20" height="20" />
                         @else
-                            <span class="text-[var(--ui-ink-subtle)]">—</span>
+                            <x-icons.clock width="16" height="16" />
                         @endif
-                    </div>
-                </td>
-            </tr>
-        @endforeach
-    </x-ui.table>
+                    </span>
+                    @if ($doc['available'])
+                        @php($preview = Illuminate\Support\Arr::only($doc, ['title', 'file_name', 'preview_url', 'download_url']))
+                        <button type="button" class="dd-company-document-preview" aria-label="Preview {{ $doc['title'] }}"
+                            @click='$dispatch("company-document-preview", @json($preview))'>
+                            <span class="dd-dropzone-title">{{ $doc['title'] }}</span>
+                            <span class="dd-dropzone-filename" title="{{ $doc['file_name'] }}">{{ $doc['file_name'] }}</span>
+                        </button>
+                    @else
+                        <span class="dd-company-document-label">Waiting for Permits &amp; Licenses Team to upload</span>
+                    @endif
+                </div>
+                <div class="dd-company-document-status">
+                    <x-ui.badge :variant="$doc['completes_requirement'] ? 'resolved' : 'pending'" size="sm">{{ $status }}</x-ui.badge>
+                    @if ($doc['available'])
+                        <a class="dd-view-pdf-btn" href="{{ $doc['download_url'] }}" aria-label="Download {{ $doc['title'] }}">
+                            <x-icons.download width="13" height="13" aria-hidden="true" />
+                            <span>Download</span>
+                        </a>
+                    @endif
+                </div>
+            </div>
+        </section>
+    @endforeach
 </div>

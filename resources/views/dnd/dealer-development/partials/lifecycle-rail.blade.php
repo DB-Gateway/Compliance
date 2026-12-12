@@ -13,18 +13,46 @@
     </div>
     <ul class="pl-lifecycle-list">
         @foreach ($lifecycleSteps as $step)
+            @php
+                $validityExpression = match ($step['id']) {
+                    'lease-details' => 'this.describeDateRangeValidity(this.lease.start_date, this.lease.end_date)',
+                    'project-plan-billing' => 'this.describeDateRangeValidity(this.projectPlan.start_date, this.projectPlan.actual_end_date, true)',
+                    default => null,
+                };
+            @endphp
             <li class="pl-lifecycle-item" data-lifecycle-step="{{ $step['id'] }}"
-                x-data="{ get status() { return this.getStepStatus('{{ $step['id'] }}') } }">
+                x-data="{
+                    get status() { return this.getStepStatus('{{ $step['id'] }}') },
+                    @if ($validityExpression) get validity() { return {{ $validityExpression }} }, @endif
+                }">
                 <span class="pl-lifecycle-node" :class="'is-' + status" aria-hidden="true">
                     <x-icons.check x-show="status === 'completed'" x-cloak width="15" height="15" />
                     <x-icons.clock x-show="status === 'incomplete'" x-cloak width="15" height="15" />
                 </span>
                 <div class="pl-lifecycle-card" :class="{ 'is-selected': activeStepId === '{{ $step['id'] }}' }">
-                    <a class="pl-lifecycle-card-trigger pl-lifecycle-step-title" href="#{{ $step['anchor'] }}"
-                        :aria-current="activeStepId === '{{ $step['id'] }}' ? 'step' : null"
-                        @click.prevent="navigateToStep('{{ $step['id'] }}')">{{ $step['label'] }}</a>
-                    <span class="text-xs text-[var(--ui-ink-muted)]"
-                        x-text="({ completed: 'Completed', incomplete: 'Pending', active: 'Pending', pending: 'Not Started' })[status]"></span>
+                    <div class="{{ $validityExpression ? 'pl-rail-validity-row' : 'contents' }}">
+                        <a class="pl-lifecycle-card-trigger pl-lifecycle-step-title" href="#{{ $step['anchor'] }}"
+                            :aria-current="activeStepId === '{{ $step['id'] }}' ? 'step' : null"
+                            @click.prevent="navigateToStep('{{ $step['id'] }}')">{{ $step['label'] }}</a>
+                        @if ($validityExpression)
+                            <span class="pl-rail-validity font-semibold">Validity</span>
+                        @endif
+                    </div>
+                    <div class="{{ $validityExpression ? 'pl-rail-validity-row pl-rail-document' : 'contents' }}"
+                        @if ($validityExpression) data-validity-state="undated" :data-validity-state="validity.state" @endif>
+                        <span class="text-xs text-[var(--ui-ink-muted)]"
+                            x-text="({ completed: 'Completed', incomplete: 'Pending', active: 'Pending', pending: 'Not Started' })[status]"></span>
+                        @if ($validityExpression)
+                            <time class="pl-rail-validity font-medium tabular-nums" x-cloak x-show="validity.date"
+                                :datetime="validity.date" :title="validity.date">
+                                <span class="sr-only" x-show="validity.state === 'expiring'">Expiring soon. </span>
+                                <span x-text="validity.label"></span>
+                            </time>
+                            <span class="pl-rail-validity" x-show="!validity.date">
+                                <span class="sr-only">No validity date</span><span aria-hidden="true">—</span>
+                            </span>
+                        @endif
+                    </div>
                     <details x-show="status === 'incomplete'" x-cloak>
                         <summary class="cursor-pointer text-xs">Section checklist</summary>
                         <ul class="mt-1 grid gap-1">

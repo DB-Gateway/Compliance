@@ -3,6 +3,7 @@
     $ocularInspectionStatus = $formState['project_plan']['ocular_inspection_status'];
     $ocularInspectionYesValue = $ocularInspectionCompleted ? $ocularInspectionStatus : 'completed';
     $architecturalApprovalStatus = $formState['project_plan']['architectural_approval_status'];
+    $inspectionDealerName = trim($formState['dealer_name'] ?? '') ?: 'this dealer';
 @endphp
 
 <x-ui.panel :variant="$sectionPanelVariant ?? 'default'"
@@ -56,6 +57,7 @@
                     <x-ui.select
                         id="pp_project_type"
                         name="project_plan[project_type]"
+                        data-dd-coc-prerequisite
                         :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                         x-model="projectPlan.project_type"
                         x-on:change="onProjectPlanFieldChange('project_type', projectPlan.project_type)"
@@ -85,6 +87,7 @@
                     <x-ui.dnd-date-input
                         id="pp_start_date"
                         name="project_plan[start_date]"
+                        data-dd-coc-prerequisite
                         :value="$formState['project_plan']['start_date']"
                         :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                         model="projectPlan.start_date"
@@ -97,6 +100,7 @@
                     <x-ui.dnd-date-input
                         id="pp_actual_end_date"
                         name="project_plan[actual_end_date]"
+                        data-dd-coc-prerequisite
                         :value="$formState['project_plan']['actual_end_date']"
                         :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                         model="projectPlan.actual_end_date"
@@ -108,135 +112,89 @@
                     <p id="pp_actual_end_date-error" class="ui-field-error" role="alert"
                        x-show="projectPlanErrors.actual_end_date" x-text="projectPlanErrors.actual_end_date" x-cloak></p>
                 </div>
-
-                <div class="ui-field">
-                    <label for="pp_turnover_date" class="ui-field-label">Project Turnover Date</label>
-                    <x-ui.dnd-date-input
-                        id="pp_turnover_date"
-                        name="project_plan[turnover_date]"
-                        :value="$formState['project_plan']['turnover_date']"
-                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                        model="projectPlan.turnover_date"
-                        x-bind:min="projectPlan.actual_end_date || null"
-                        x-on:input="onProjectPlanFieldChange('turnover_date', projectPlan.turnover_date)"
-                        x-bind:aria-invalid="projectPlanErrors.turnover_date ? 'true' : null"
-                        aria-describedby="pp_turnover_date-error"
-                    />
-                    <p
-                        id="pp_turnover_date-error"
-                        class="ui-field-error"
-                        role="alert"
-                        x-show="projectPlanErrors.turnover_date !== ''"
-                        x-text="projectPlanErrors.turnover_date"
-                        x-cloak
-                    ></p>
-                    <label for="pp_punch_list_resolved" class="ui-field-label">
-                        <input id="pp_punch_list_resolved" type="checkbox" name="project_plan[punch_list_resolved]"
-                            value="1" @checked($formState['project_plan']['punch_list_resolved']) @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
-                            x-model="projectPlan.punch_list_resolved"
-                            @change="onProjectPlanFieldChange('punch_list_resolved', $event.target.checked)"
-                            :aria-invalid="projectPlanErrors.punch_list_resolved ? 'true' : null"
-                            aria-describedby="pp_punch_list_resolved-error">
-                        All punch-list items resolved
-                    </label>
-                    <p id="pp_punch_list_resolved-error" class="ui-field-error" role="alert"
-                       x-show="projectPlanErrors.punch_list_resolved" x-text="projectPlanErrors.punch_list_resolved" x-cloak></p>
-                </div>
             </div>
         </section>
 
         {{-- 2. SITE OCCULAR & ARCHITECTURAL PLANS --}}
-        <section class="dd-part" aria-label="Site Occular and Architectural Design">
-            <div class="dd-part-grid-2">
+        <div id="pp-site-design" class="dd-parts-stack dd-company-document-list" role="group" aria-label="Site Occular and Architectural Design">
+            <section class="dd-part dd-part-flat dd-document-entry" aria-labelledby="pp-site-occular-heading">
+                <div class="dd-part-head">
+                    <h3 class="dd-part-title" id="pp-site-occular-heading">Site Occular</h3>
+                </div>
                 <div class="dd-part-box">
-                    <h3 class="dd-part-title">Site Occular</h3>
-                    <div class="ui-field dd-project-plan-choice-field">
-                        <div class="dd-acceptance-row" role="radiogroup" aria-labelledby="pp_ocular_inspection_label">
-                            <span id="pp_ocular_inspection_label" class="dd-acceptance-question">Is Site Occular by Gateway and Architect Completed?</span>
+                    <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                        replaceable class="dd-dealer-document-upload" :view-action="! $readOnlyDnd"
+                        id="pp_ocular_inspection_report_input"
+                        title="Site Occular by Gateway & Architect"
+                        model="projectPlan.ocular_inspection_report_file"
+                        accept=".pdf,.png,.jpg,.jpeg"
+                        formats="PDF, PNG or JPEG"
+                        :readonly="$readOnlyDnd"
+                        :download-url="($readOnlyDnd ? '' : 'sectionLocked && ').'uploadedFileRegistry.pp_ocular_inspection_report_input?.url'"
+                    >
+                        <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
+                    </x-ui.file-dropzone>
+                    <label class="ui-confirmation-row bg-transparent" for="pp_ocular_inspection_completed">
+                        <input type="checkbox" id="pp_ocular_inspection_completed" class="rounded border-slate-400"
+                            @checked($ocularInspectionCompleted) @disabled($readOnlyDnd)
+                            :checked="isOcularInspectionCompleted" :disabled="sectionLocked"
+                            @change="confirmOcularInspection($event.target.checked, @js($ocularInspectionYesValue))">
+                        <span>I confirm that the site inspection for <strong x-text="dealerName.trim() || 'this dealer'">{{ $inspectionDealerName }}</strong> is complete.</span>
+                    </label>
+                </div>
+            </section>
 
-                            <div class="dd-choice-group">
-                                @foreach ([$ocularInspectionYesValue => 'Yes', 'pending' => 'No'] as $value => $label)
-                                    <label @class(['dd-choice-pill', 'is-yes' => $label === 'Yes'])>
-                                        <input
-                                            type="radio"
-                                            name="project_plan[ocular_inspection_status]"
-                                            value="{{ $value }}"
-                                            class="dd-choice-input"
-                                            @checked($ocularInspectionStatus === $value)
-                                            @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
-                                            x-model="projectPlan.ocular_inspection_status"
-                                            @change="onProjectPlanFieldChange('ocular_inspection_status', $event.target.value)"
-                                        >
-                                        <span class="dd-ocular-check" aria-hidden="true"><x-icons.check width="14" height="14" /></span>
-                                        <span>{{ $label }}</span>
-                                    </label>
-                                @endforeach
-                            </div>
+            <section class="dd-part dd-part-flat dd-document-entry" aria-labelledby="pp-architectural-design-heading">
+                <div class="dd-part-head">
+                    <h3 class="dd-part-title" id="pp-architectural-design-heading">Architectural Design</h3>
+                </div>
+                <div class="dd-part-box">
+                    <div class="dd-part-box dd-dispatch-bar dd-tinted-question dd-tinted-question-neutral">
+                        <div class="dd-dispatch-label">
+                            <strong id="pp_architectural_approval_label">Who Approved the Architectural Design?</strong>
+                            @if ($architecturalApprovalStatus === 'approved_both')
+                                <small class="dd-project-plan-choice-note" x-show="projectPlan.architectural_approval_status === 'approved_both'"
+                                    title="{{ $architecturalApprovalOptions['approved_both'] }}">Both approved</small>
+                            @endif
+                        </div>
+                        <div class="dd-dispatch-controls" role="radiogroup" aria-labelledby="pp_architectural_approval_label">
+                            @foreach (['approved_gateway' => 'Gateway', 'approved_distributor' => 'Distributor'] as $value => $label)
+                                <label class="dd-choice-pill">
+                                    <input type="radio" name="project_plan[architectural_approval_status]" value="{{ $value }}"
+                                        class="dd-choice-input" @checked($architecturalApprovalStatus === $value)
+                                        @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
+                                        x-model="projectPlan.architectural_approval_status"
+                                        @change="onProjectPlanFieldChange('architectural_approval_status', $event.target.value)">
+                                    <span>{{ $label }}</span>
+                                </label>
+                            @endforeach
                         </div>
                     </div>
 
-                    <div class="ui-field">
-                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
-                            replaceable
-                            id="pp_ocular_inspection_report_input"
-                            title="Site Occular by Gateway & Architect"
-                            model="projectPlan.ocular_inspection_report_file"
-                            accept=".pdf,.png,.jpg,.jpeg"
-                            formats="PDF, PNG or JPEG"
-                            :readonly="$readOnlyDnd"
-                        />
-                    </div>
+                    @unless ($readOnlyDnd)
+                        @include('dnd.dealer-development.partials.locked-document-field', [
+                            'visibleWhen' => '!isArchitecturalDesignApproved && !projectPlan.final_architectural_plan_file',
+                            'label' => 'Upload Locked',
+                        ])
+                    @endunless
+
+                    <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked || !isArchitecturalDesignApproved'"
+                        replaceable class="dd-dealer-document-upload" :view-action="! $readOnlyDnd"
+                        id="pp_final_architectural_plan_input"
+                        x-show="{{ $readOnlyDnd ? 'true' : 'isArchitecturalDesignApproved || Boolean(projectPlan.final_architectural_plan_file)' }}" x-cloak
+                        title="{{ $readOnlyDnd ? 'Architectural Design' : 'Upload Architectural Design' }}"
+                        model="projectPlan.final_architectural_plan_file"
+                        accept=".pdf,.dwg,.dxf,.zip,.png,.jpg,.jpeg"
+                        formats="PDF, DWG, DXF, ZIP, PNG or JPEG"
+                        :readonly="$readOnlyDnd"
+                        :download-url="($readOnlyDnd ? '' : '(sectionLocked || !isArchitecturalDesignApproved) && ').'uploadedFileRegistry.pp_final_architectural_plan_input?.url'"
+                        :file-error="$readOnlyDnd ? null : 'projectPlanErrors.final_architectural_plan_file'"
+                    >
+                        <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
+                    </x-ui.file-dropzone>
                 </div>
-
-                <div class="dd-part-box">
-                    <h3 class="dd-part-title">Architectural Design</h3>
-                    <div class="ui-field dd-project-plan-choice-field">
-                        <div class="dd-acceptance-row dd-architectural-approval" role="radiogroup" aria-labelledby="pp_architectural_approval_label">
-                            <div>
-                                <span id="pp_architectural_approval_label" class="dd-acceptance-question">Who Approved the Architectural Design?</span>
-                                @if ($architecturalApprovalStatus === 'approved_both')
-                                    <small
-                                        class="dd-project-plan-choice-note"
-                                        title="{{ $architecturalApprovalOptions['approved_both'] }}"
-                                        x-show="projectPlan.architectural_approval_status === 'approved_both'"
-                                    >Both approved</small>
-                                @endif
-                            </div>
-
-                            <div class="dd-choice-group">
-                                @foreach (['approved_gateway' => 'Gateway', 'approved_distributor' => 'Distributor'] as $value => $label)
-                                    <label class="dd-choice-pill">
-                                        <input
-                                            type="radio"
-                                            name="project_plan[architectural_approval_status]"
-                                            value="{{ $value }}"
-                                            class="dd-choice-input"
-                                            @checked($architecturalApprovalStatus === $value)
-                                            @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
-                                            x-model="projectPlan.architectural_approval_status"
-                                            @change="onProjectPlanFieldChange('architectural_approval_status', $event.target.value)"
-                                        >
-                                        <span>{{ $label }}</span>
-                                    </label>
-                                @endforeach
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="ui-field">
-                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
-                            replaceable
-                            id="pp_final_architectural_plan_input"
-                            title="{{ $readOnlyDnd ? 'Architectural Design' : 'Upload Architectural Design' }}"
-                            model="projectPlan.final_architectural_plan_file"
-                            accept=".pdf,.dwg,.dxf,.zip,.png,.jpg,.jpeg"
-                            formats="PDF, DWG, DXF, ZIP, PNG or JPEG"
-                            :readonly="$readOnlyDnd"
-                        />
-                    </div>
-                </div>
-            </div>
-        </section>
+            </section>
+        </div>
 
         <section id="pp-contractors" class="dd-part dd-part-flat" aria-labelledby="pp-contractors-heading">
             <div class="dd-escalation-card">
@@ -510,45 +468,71 @@
                     x-text="projectPlanErrors.engineering_plans" x-cloak></p>
             </div>
 
-            {{-- Gateway Acceptance & Certificate of Completion (SPEC-001) --}}
-            <div class="dd-part-box">
-                <div class="dd-acceptance-row dd-tinted-question" role="radiogroup" aria-labelledby="pp_gateway_acceptance_label">
-                    <span id="pp_gateway_acceptance_label" class="dd-acceptance-question">Accepted by Gateway?</span>
-
-                    <div class="dd-choice-group">
-                        @foreach (['accepted' => 'Yes', 'pending' => 'No'] as $value => $label)
-                            <label class="dd-choice-pill {{ $value === 'accepted' ? 'is-yes' : 'is-no' }}"
-                                :class="{ 'is-selected': projectPlan.gateway_acceptance_status === @js($value) }">
-                                <input
-                                    type="radio"
-                                    name="project_plan[gateway_acceptance_status]"
-                                    value="{{ $value }}"
-                                    class="dd-choice-input"
-                                    @checked($formState['project_plan']['gateway_acceptance_status'] === $value)
-                                    @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
-                                    x-model="projectPlan.gateway_acceptance_status"
-                                    @change="onGatewayAcceptanceChange($event.target.value)"
-                                >
-                                <span>{{ $label }}</span>
-                            </label>
-                        @endforeach
-                    </div>
+            {{-- Turnover & Certificate of Completion --}}
+            <div id="pp-turnover" class="dd-part-box dd-part-flat dd-document-entry">
+                <div class="ui-field">
+                    <label for="pp_turnover_date" class="ui-field-label">Project Turnover Date</label>
+                    <x-ui.dnd-date-input
+                        id="pp_turnover_date"
+                        name="project_plan[turnover_date]"
+                        :value="$formState['project_plan']['turnover_date']"
+                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
+                        model="projectPlan.turnover_date"
+                        x-bind:min="projectPlan.actual_end_date || null"
+                        x-on:input="onProjectPlanFieldChange('turnover_date', projectPlan.turnover_date)"
+                        x-bind:aria-invalid="projectPlanErrors.turnover_date ? 'true' : null"
+                        aria-describedby="pp_turnover_date-error"
+                    />
+                    <p
+                        id="pp_turnover_date-error"
+                        class="ui-field-error"
+                        role="alert"
+                        x-show="projectPlanErrors.turnover_date !== ''"
+                        x-text="projectPlanErrors.turnover_date"
+                        x-cloak
+                    ></p>
                 </div>
 
-                <div class="ui-field dd-coc-field">
-                    <span class="ui-field-label">Certificate of Completion</span>
-                    @unless ($readOnlyDnd)
-                        <div class="dd-dropzone dd-dropzone-locked w-full" x-show="!isGatewayAccepted" x-cloak aria-disabled="true">
-                            <span class="dd-dropzone-icon" aria-hidden="true"><x-icons.lock-keyhole width="20" height="20" /></span>
-                            <span class="dd-dropzone-title">Upload locked</span>
-                            <span class="dd-dropzone-sub">Select Yes to unlock the upload.</span>
+                <div>
+                    <div class="dd-part-box dd-dispatch-bar dd-tinted-question dd-tinted-question-neutral">
+                        <div class="dd-dispatch-label">
+                            <strong id="pp_punch_list_question">Are all punch-list items resolved?</strong>
                         </div>
-                        <fieldset class="min-w-0 w-full" x-show="isGatewayAccepted" x-bind:disabled="!isGatewayAccepted" x-cloak
-                            aria-label="Certificate of Completion upload" @disabled($formState['project_plan']['gateway_acceptance_status'] !== 'accepted')>
+                        <div class="dd-dispatch-controls" role="radiogroup" aria-labelledby="pp_punch_list_question">
+                            @foreach ([1 => 'Yes', 0 => 'No'] as $value => $label)
+                                <label class="dd-choice-pill">
+                                    <input type="radio" id="{{ $value ? 'pp_punch_list_resolved' : 'pp_punch_list_unresolved' }}"
+                                        name="project_plan[punch_list_resolved]" value="{{ $value }}" class="dd-choice-input"
+                                        @checked($formState['project_plan']['punch_list_resolved'] === (bool) $value)
+                                        @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
+                                        :checked="projectPlan.punch_list_resolved === {{ $value ? 'true' : 'false' }}"
+                                        @change="setPunchListResolved({{ $value ? 'true' : 'false' }})"
+                                        :aria-invalid="projectPlanErrors.punch_list_resolved ? 'true' : null"
+                                        aria-describedby="pp_punch_list_resolved-error">
+                                    <span>{{ $label }}</span>
+                                </label>
+                            @endforeach
+                        </div>
+                    </div>
+                    <p id="pp_punch_list_resolved-error" class="ui-field-error" role="alert"
+                        x-show="projectPlanErrors.punch_list_resolved" x-text="projectPlanErrors.punch_list_resolved" x-cloak></p>
+                </div>
+
+                <section class="dd-part dd-part-flat dd-document-entry" aria-labelledby="pp-coc-heading">
+                    <div class="dd-part-head">
+                        <h4 id="pp-coc-heading" class="dd-part-title">Certificate of Completion</h4>
+                    </div>
+                    @unless ($readOnlyDnd)
+                        @include('dnd.dealer-development.partials.locked-document-field', [
+                            'visibleWhen' => '!canUploadCompletionCertificate',
+                            'label' => 'Upload Locked',
+                            'lockDescription' => 'Enter the project type, start date, end date, and turnover date. Then select Yes for the punch list.',
+                        ])
                     @endunless
-                    <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
-                        replaceable
+                    <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked || !canUploadCompletionCertificate'"
+                        replaceable class="dd-dealer-document-upload"
                         id="pp_certificate_of_completion_input"
+                        x-show="{{ $readOnlyDnd ? 'true' : 'canUploadCompletionCertificate || Boolean(projectPlan.certificate_of_completion_file)' }}" x-cloak
                         title="{{ $readOnlyDnd ? 'Certificate of Completion' : 'Upload Certificate of Completion' }}"
                         model="projectPlan.certificate_of_completion_file"
                         accept=".pdf,.png,.jpg,.jpeg"
@@ -556,10 +540,10 @@
                         :readonly="$readOnlyDnd"
                         on-change="onProjectPlanFileSelected('certificate_of_completion_file', $event)"
                         on-remove="clearProjectPlanFile('certificate_of_completion_file', 'pp_certificate_of_completion_input')"
-                    />
-                    @unless ($readOnlyDnd)
-                        </fieldset>
-                    @endunless
+                        :download-url="($readOnlyDnd ? '' : '(sectionLocked || !canUploadCompletionCertificate) && ').'uploadedFileRegistry.pp_certificate_of_completion_input?.url'"
+                    >
+                        <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
+                    </x-ui.file-dropzone>
                     <p
                         id="pp_certificate_of_completion_file-error"
                         class="ui-field-error"
@@ -568,7 +552,7 @@
                         x-text="projectPlanErrors.certificate_of_completion_file"
                         x-cloak
                     ></p>
-                </div>
+                </section>
             </div>
         </section>
     </div>

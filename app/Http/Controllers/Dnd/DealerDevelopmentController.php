@@ -62,6 +62,8 @@ class DealerDevelopmentController extends Controller
 
     private const COMPLETED_OCULAR_INSPECTION_STATUSES = ['completed', 'completed_gateway', 'completed_architect'];
 
+    private const APPROVED_ARCHITECTURAL_DESIGN_STATUSES = ['approved_gateway', 'approved_distributor', 'approved_both'];
+
     private const PROJECT_PERMITS = [
         'building' => 'Building Permit',
         'occupancy' => 'Occupancy Permit',
@@ -892,7 +894,7 @@ class DealerDevelopmentController extends Controller
         }
         $state['disciplines'] = $disciplines;
         $savedCertificate = $base['certificate_of_completion_file'] ?? '';
-        $state['certificate_of_completion_file'] = $state['gateway_acceptance_status'] === 'accepted'
+        $state['certificate_of_completion_file'] = self::canUploadCompletionCertificate($state)
             ? $this->projectEvidenceName($incoming, 'certificate_of_completion_file', $savedCertificate, $uploadedFiles['pp_certificate_of_completion_input'] ?? null)
             : $savedCertificate;
 
@@ -916,10 +918,24 @@ class DealerDevelopmentController extends Controller
         return $plan;
     }
 
-    public static function hasCompletedGatewayAcceptance(array $plan): bool
+    public static function canUploadCompletionCertificate(array $plan): bool
     {
-        return ($plan['gateway_acceptance_status'] ?? null) === 'accepted'
-            && filled($plan['certificate_of_completion_file'] ?? '')
+        foreach (['start_date', 'actual_end_date', 'turnover_date'] as $field) {
+            if (! preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $plan[$field] ?? '', $date)
+                || ! checkdate((int) $date[2], (int) $date[3], (int) $date[1])) {
+                return false;
+            }
+        }
+
+        return array_key_exists($plan['project_type'] ?? '', self::projectTypeOptions())
+            && ! empty($plan['punch_list_resolved'])
+            && $plan['start_date'] <= $plan['actual_end_date']
+            && $plan['actual_end_date'] <= $plan['turnover_date'];
+    }
+
+    public static function hasCompletionEvidence(array $plan): bool
+    {
+        return filled($plan['certificate_of_completion_file'] ?? '')
             && collect(array_keys(self::engineeringDisciplines()))->every(fn (string $key): bool =>
                 ($plan['disciplines'][$key]['status'] ?? null) === 'not_applicable'
                 || filled($plan['disciplines'][$key]['plan_file'] ?? '')
@@ -983,7 +999,7 @@ class DealerDevelopmentController extends Controller
         $hasInspection = self::isOcularInspectionCompleted($projectPlan['ocular_inspection_status'] ?? null)
             && filled($projectPlan['ocular_inspection_report_file'] ?? '');
 
-        $hasArchitectural = in_array($projectPlan['architectural_approval_status'] ?? '', ['approved_gateway', 'approved_distributor', 'approved_both'], true)
+        $hasArchitectural = in_array($projectPlan['architectural_approval_status'] ?? '', self::APPROVED_ARCHITECTURAL_DESIGN_STATUSES, true)
             && filled($projectPlan['final_architectural_plan_file'] ?? '');
 
         $contractors = is_array($projectPlan['contractors'] ?? null) ? $projectPlan['contractors'] : [];
@@ -1003,7 +1019,7 @@ class DealerDevelopmentController extends Controller
             && $hasAward
             && $hasBuildingPermit
             && $this->projectPermitErrors($projectPlan) === []
-            && self::hasCompletedGatewayAcceptance($projectPlan)
+            && self::hasCompletionEvidence($projectPlan)
             && $this->soaBillingErrors($projectPlan) === [];
     }
 
@@ -1347,6 +1363,61 @@ class DealerDevelopmentController extends Controller
         });
     }
 
+    public function destroyAdditionalDocuments(Request $request, DealerApplication $dealerApplication, DealerDevelopmentDeletion $deletion): JsonResponse
+    {
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'list', 'min:1'],
+            'ids.*' => ['required', 'string', 'regex:/\A[a-f0-9]{32}\z/', 'distinct'],
+            'section_revision' => ['required', 'string', 'size:64'],
+            'section_scope' => ['nullable', Rule::in(['documents', 'all'])],
+        ]);
+
+        [$documents, $revisions, $paths] = DB::transaction(function () use ($request, $dealerApplication, $data): array {
+            $site = Site::query()->lockForUpdate()->findOrFail($dealerApplication->site_id);
+            $dealerApplication->refresh();
+            $dealerApplication->setRelation('site', $site->load(['lease', 'projectPlan.contractors']));
+
+            $scope = $dealerApplication->status === 'completed' || ($data['section_scope'] ?? null) === 'all' ? 'all' : 'documents';
+            abort_unless(hash_equals($this->sectionRevisions($dealerApplication)[$scope], $data['section_revision']), 409,
+                'This entry changed. Reload it before removing documents.');
+
+            $additional = collect($dealerApplication->additional_documents ?? [])->keyBy('id');
+            $removed = $additional->only($data['ids']);
+            if ($removed->count() !== count($data['ids'])) {
+                throw ValidationException::withMessages(['ids' => 'Select documents added to this dealer.']);
+            }
+
+            $contexts = $removed->keys()->map(fn (string $id): string => DealerApplication::ADDITIONAL_DOCUMENT_FILE_PREFIX.$id);
+            $files = $site->files()->whereIn('context', $contexts)->get(['id', 'file_path']);
+            $site->files()->whereKey($files->modelKeys())->delete();
+            $dealerApplication->update([
+                'additional_documents' => $additional->except($data['ids'])->values()->all(),
+                'updated_by' => $request->user()->id,
+            ]);
+
+            app(AuditLogger::class)->record(
+                action: 'dealer_development.additional_documents_removed',
+                module: AuditLog::MODULE_DEALER_DEVELOPMENT,
+                description: "Removed additional documents from dealer application {$dealerApplication->reference_code}.",
+                subject: $dealerApplication,
+                oldValues: ['document_ids' => $data['ids'], 'document_names' => $removed->pluck('name')->all()],
+                request: $request,
+            );
+
+            $paths = $files->pluck('file_path')
+                ->filter(fn ($path): bool => is_string($path) && str_starts_with($path, "dnd-sites/{$site->id}/"))
+                ->unique()->values()->all();
+
+            return [$this->persistence->additionalDocumentsForForm($dealerApplication), $this->sectionRevisions($dealerApplication), $paths];
+        }, 3);
+
+        return response()->json([
+            'additional_documents' => $documents,
+            'section_revisions' => $revisions,
+            'files_cleaned' => $deletion->removeUnreferencedFiles($paths),
+        ]);
+    }
+
     /** @return array<string, string> */
     private function sectionRevisions(DealerApplication $application): array
     {
@@ -1382,7 +1453,9 @@ class DealerDevelopmentController extends Controller
     private function sectionFiles(array $files, string $section): array
     {
         return match ($section) {
-            'documents' => Arr::only($files, ['bp_final_file_input', 'noa_award_file_input', 'sc_notarized_file_input', 'da_executed_file_input']),
+            'documents' => Arr::where($files, fn ($file, $name) => in_array($name, [
+                'bp_final_file_input', 'noa_award_file_input', 'sc_notarized_file_input', 'da_executed_file_input',
+            ], true) || str_starts_with($name, DealerApplication::ADDITIONAL_DOCUMENT_FILE_PREFIX)),
             'lease-details' => Arr::only($files, ['lease_contract_file_input', 'tax_declaration_file_input', 'rpt_file_input', 'lease_site_plan_input']),
             'project-plan-billing' => Arr::where($files, fn ($file, $name) => str_starts_with($name, 'pp_')),
             default => [],
@@ -1465,6 +1538,15 @@ class DealerDevelopmentController extends Controller
             'documents.secretary_certificate' => ['sometimes', 'array'],
             'documents.secretary_certificate.notarization_status' => ['sometimes', 'required', Rule::in(['pending_notarization', 'notarized'])],
             'documents.secretary_certificate.notarized_file' => ['nullable', 'string', 'max:255'],
+            'documents.additional_documents' => ['sometimes', 'array', 'list'],
+            'documents.additional_documents.*' => ['required', 'array:id,name,has_validity,has_document_number,validity,document_number,file_name'],
+            'documents.additional_documents.*.id' => ['required', 'string', 'regex:/\A[a-f0-9]{32}\z/', 'distinct'],
+            'documents.additional_documents.*.name' => ['required', 'string', 'max:160'],
+            'documents.additional_documents.*.has_validity' => ['required', 'boolean'],
+            'documents.additional_documents.*.has_document_number' => ['required', 'boolean'],
+            'documents.additional_documents.*.validity' => ['nullable', 'date_format:Y-m-d'],
+            'documents.additional_documents.*.document_number' => ['nullable', 'string', 'max:100'],
+            'documents.additional_documents.*.file_name' => ['nullable', 'string', 'max:255'],
             'lease' => ['nullable', 'array'],
             'lease.renewal_intent' => ['nullable', Rule::in(['renew', 'extend', 'end'])],
             'lease.renewal_duration_months' => ['nullable', 'integer'],
@@ -1478,9 +1560,14 @@ class DealerDevelopmentController extends Controller
             'files.pp_occupancy_permit_file_input' => ['nullable', 'file', 'max:10240', 'mimes:pdf,png,jpg,jpeg'],
             'files.pp_bid_comparison_input' => ['nullable', 'file', 'max:10240', 'mimes:pdf,xls,xlsx,doc,docx'],
             'files.pp_contractor_comparison_*' => ['nullable', 'file', 'max:10240', 'mimes:pdf,xls,xlsx,doc,docx'],
+            'files.'.DealerApplication::ADDITIONAL_DOCUMENT_FILE_PREFIX.'*' => ['nullable', 'file', 'max:10240', 'mimes:pdf,png,jpg,jpeg'],
             'files.*' => Rule::forEach(fn ($file, string $attribute) => preg_match('/^files\.pp_soa_(?:statement|voucher)_/', $attribute)
                 ? ['file', 'max:10240', 'mimes:pdf,png,jpg,jpeg']
-                : ['nullable', 'file', 'max:10240', 'mimes:'.$uploadMimes.($attribute === 'files.bp_final_file_input' ? ',ppt,pptx' : '')]),
+                : ['nullable', 'file', 'max:10240', 'mimes:'.$uploadMimes.match ($attribute) {
+                    'files.bp_final_file_input' => ',ppt,pptx',
+                    'files.pp_final_architectural_plan_input' => ',zip',
+                    default => '',
+                }]),
         ];
         foreach (array_keys(self::engineeringDisciplines()) as $key) {
             $rules["files.pp_discipline_{$key}_file"] = ['nullable', 'file', 'max:10240', 'mimes:pdf,dwg,dxf,png,jpg,jpeg'];
@@ -1498,7 +1585,7 @@ class DealerDevelopmentController extends Controller
             'lease.renewal_duration_months.required' => 'Enter the proposed duration in months.',
             'lease.renewal_duration_months.integer' => 'Enter a whole number of months.',
             'lease.renewal_duration_months.between' => 'Enter a positive duration in months.',
-            'lease.site_address.required' => 'Physical Site Address is required before saving Lease Details.',
+            'lease.site_address.required' => 'Site Address is required before saving Lease Details.',
             'lease.lot_area.required' => 'Total Lot Area (sqm) is required before saving Lease Details.',
             'lease.lot_area.numeric' => 'Total Lot Area must be a valid number.',
             'lease.lot_area.gt' => 'Total Lot Area must be greater than zero.',
@@ -1614,6 +1701,16 @@ class DealerDevelopmentController extends Controller
         $documentsState = $hasDealerIdentity
             ? array_replace_recursive($previousDocuments, $this->normalizeDocumentStatuses($input['documents'] ?? []))
             : $previousDocuments;
+        $documentsState['additional_documents'] = $hasDealerIdentity ? ($validated['documents']['additional_documents'] ?? []) : [];
+        $additionalInputIds = array_map(
+            fn (array $document): string => DealerApplication::ADDITIONAL_DOCUMENT_FILE_PREFIX.$document['id'],
+            $documentsState['additional_documents'],
+        );
+        foreach (array_keys($uploadedFiles) as $inputId) {
+            if (str_starts_with($inputId, DealerApplication::ADDITIONAL_DOCUMENT_FILE_PREFIX) && ! in_array($inputId, $additionalInputIds, true)) {
+                throw ValidationException::withMessages(['files.'.$inputId => 'Add the document row before attaching a file.']);
+            }
+        }
         foreach ([
             'business_plan' => ['final_plan_file', 'bp_final_file_input', ''],
             'notice_of_award' => ['award_file', 'noa_award_file_input', 'pending'],
@@ -1756,7 +1853,10 @@ class DealerDevelopmentController extends Controller
 
         $validateBidding = $section === 'project-plan-billing'
             || $projectPlanState['contractors'] !== $this->normalizeProjectPlanState($savedProjectPlan)['contractors'];
-        $sectionValidator->after(function ($v) use ($documentsState, $previousDocuments, $certificateUpload, $previousCertificateName, $requireProjectPlan, $validateBidding, $projectPlanState, $incomingProjectPlan, $uploadedFiles): void {
+        $architecturalFileAdded = isset($uploadedFiles['pp_final_architectural_plan_input'])
+            || (filled($projectPlanState['final_architectural_plan_file'])
+                && $projectPlanState['final_architectural_plan_file'] !== ($savedProjectPlan['final_architectural_plan_file'] ?? ''));
+        $sectionValidator->after(function ($v) use ($documentsState, $previousDocuments, $certificateUpload, $previousCertificateName, $requireProjectPlan, $validateBidding, $projectPlanState, $incomingProjectPlan, $uploadedFiles, $architecturalFileAdded): void {
             $soas = $projectPlanState['soas'];
             $contractors = $projectPlanState['contractors'];
             foreach (array_keys($uploadedFiles) as $inputId) {
@@ -1807,8 +1907,12 @@ class DealerDevelopmentController extends Controller
                 $v->errors()->add('documents.secretary_certificate.notarized_file', 'Attach a PDF, PNG, or JPEG of the Secretary Certificate.');
             }
 
-            if (isset($uploadedFiles['pp_certificate_of_completion_input']) && $projectPlanState['gateway_acceptance_status'] !== 'accepted') {
-                $v->errors()->add('files.pp_certificate_of_completion_input', 'Select Yes for Gateway acceptance before uploading the Certificate of Completion.');
+            if (isset($uploadedFiles['pp_certificate_of_completion_input']) && ! self::canUploadCompletionCertificate($projectPlanState)) {
+                $v->errors()->add('files.pp_certificate_of_completion_input', 'Enter the project type and dates, then confirm the punch list is resolved before uploading the Certificate of Completion.');
+            }
+
+            if ($architecturalFileAdded && ! in_array($projectPlanState['architectural_approval_status'], self::APPROVED_ARCHITECTURAL_DESIGN_STATUSES, true)) {
+                $v->errors()->add('files.pp_final_architectural_plan_input', 'Select who approved the Architectural Design before uploading the file.');
             }
 
             if (! $requireProjectPlan) {
@@ -1894,6 +1998,7 @@ class DealerDevelopmentController extends Controller
             default => 'dealer-information',
         };
 
+        $documentRequestDepartments = [];
         $savedApplication = $this->persistence->save(
             $dealerApplication,
             $company,
@@ -1912,7 +2017,10 @@ class DealerDevelopmentController extends Controller
                 'project_plan' => $projectPlanState,
             ],
             $uploadedFiles,
-            $request->user()
+            $request->user(),
+            onDocumentRequestsSent: static function (array $departments) use (&$documentRequestDepartments): void {
+                $documentRequestDepartments = $departments;
+            },
         );
 
         if ($dealerApplication === null) {
@@ -1954,7 +2062,8 @@ class DealerDevelopmentController extends Controller
         };
 
         if ($request->expectsJson()) {
-            return response()->json([
+            $additionalDocuments = $this->persistence->additionalDocumentsForForm($savedApplication);
+            $response = response()->json([
                 'ok' => true,
                 'dealer_application_id' => $savedApplication->id,
                 'reference_code' => $savedApplication->reference_code,
@@ -1964,7 +2073,10 @@ class DealerDevelopmentController extends Controller
                 'ready_to_complete' => $requirementsComplete && $savedApplication->status !== 'completed',
                 'section_revisions' => $this->sectionRevisions($savedApplication),
                 'documents_after_company_change' => $dealerApplication && (string) $company?->id !== $existingDraft['company_id']
-                    ? $documentsState : null,
+                    ? [...$documentsState, 'additional_documents' => $additionalDocuments] : null,
+                'additional_documents' => $additionalDocuments,
+                'additional_document_removal_url' => $request->user()->isSystemAdministrator()
+                    ? route('dnd.dealer-development.additional-documents.destroy', $savedApplication) : null,
                 'files' => $this->persistence->initialFilesMap($savedApplication),
                 'contractor_ids' => $savedApplication->site->projectPlan->contractors->modelKeys(),
                 'company_id' => $company?->id,
@@ -1974,6 +2086,7 @@ class DealerDevelopmentController extends Controller
                 'message' => $feedbackMessage,
                 'saved_at' => $savedAt,
                 'document_dates' => $documentDates,
+                'document_request_departments' => [],
                 'status' => $savedApplication->status,
                 'saved_complete_sections' => $completedSections,
                 'dealer_information_completed' => $dealerInfoComplete,
@@ -1984,6 +2097,15 @@ class DealerDevelopmentController extends Controller
                 'completion_percent' => DealerApplication::completionPercent($completedCount, $totalSteps, $savedApplication->status === 'completed'),
                 'next_section' => $nextSection,
             ]);
+
+            // For updates, the inbox is refreshed after the outer transaction commits.
+            DB::afterCommit(static function () use ($response, &$documentRequestDepartments): void {
+                if ($documentRequestDepartments !== []) {
+                    $response->setData([...$response->getData(true), 'document_request_departments' => $documentRequestDepartments]);
+                }
+            });
+
+            return $response;
         }
 
         return redirect()

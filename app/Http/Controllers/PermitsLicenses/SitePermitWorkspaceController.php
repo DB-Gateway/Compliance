@@ -25,9 +25,11 @@ use App\Services\PermitsLicenses\PermitLifecycle;
 use App\Services\PermitsLicenses\PermitAddressComparator;
 use App\Services\PermitsLicenses\PermitComplianceStorage;
 use App\Services\PermitsLicenses\PermitsAuditLogger;
+use App\Support\ChecklistValidity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -648,6 +650,7 @@ class SitePermitWorkspaceController extends Controller
         string $rawTab = ''
     ): array {
         $businessPrerequisites = [];
+        $today = now($timezone)->startOfDay();
 
         foreach ($evaluation['items'] as $key => $evalItem) {
             if ($evalItem['status'] === 'not_applicable' && $evalItem['is_auto_resolved']) {
@@ -661,6 +664,16 @@ class SitePermitWorkspaceController extends Controller
             $hasPermitFile = $permit !== null && filled($permit->file_path) && Storage::disk('local')->exists($permit->file_path);
             $isAvailable = $hasPermitFile || $hasDndFile || $permit !== null;
             $isNa = ($evalItem['status'] ?? null) === 'not_applicable';
+            $hasNoValidity = in_array($key, [SitePermit::TYPE_LEASE_CONTRACT, SitePermit::TYPE_RPT_DOCUMENT], true);
+            $validUntil = $isNa || $hasNoValidity ? null : $permit?->expiry_date?->toDateString();
+            if (! $isNa && ! $hasNoValidity && $validUntil === null && $hasDndFile) {
+                $validUntil = match ($key) {
+                    SitePermit::TYPE_BUILDING_PERMIT => $site->projectPlan?->building_permit_date?->toDateString(),
+                    SitePermit::TYPE_OCCUPANCY_PERMIT => $site->projectPlan?->occupancy_permit_date?->toDateString(),
+                    default => null,
+                };
+            }
+            $permanent = $hasNoValidity || (! $isNa && $key === SitePermit::TYPE_TAX_DECLARATION);
 
             $fileName = $permit?->original_file_name ?: $dndFile?->original_file_name;
             $uploadedAt = $permit?->created_at?->timezone($timezone)->format('F j, Y')
@@ -683,6 +696,7 @@ class SitePermitWorkspaceController extends Controller
                 'available' => $isAvailable,
                 'is_not_applicable' => $isNa,
                 'file_name' => $fileName,
+                'validity' => ChecklistValidity::describe($validUntil, $today, $permanent),
                 'uploaded_at' => $uploadedAt,
                 'preview_url' => $previewUrl,
                 'download_url' => $downloadUrl,
@@ -771,14 +785,14 @@ class SitePermitWorkspaceController extends Controller
             ],
             [
                 'id' => 'insurance',
-                'step_label' => 'Insurance - CGLI',
-                'title' => 'Insurance - CGLI',
+                'step_label' => 'Insurance',
+                'title' => 'Insurance',
                 'icon' => 'shield',
                 'items' => [
                     [
                         'key' => SitePermit::TYPE_CGLI_INSURANCE,
-                        'title' => 'Comprehensive General Liability Insurance (CGLI)',
-                        'document' => 'CGLI Policy',
+                        'title' => 'Insurance - CGLI',
+                        'document' => 'Insurance - CGLI',
                         'number_label' => 'CGLI Policy Number',
                         'has_expiry' => true,
                         'expiry_required' => true,
@@ -829,7 +843,7 @@ class SitePermitWorkspaceController extends Controller
                 'items' => [
                     [
                         'key' => SitePermit::TYPE_DEALER_DENR,
-                        'title' => 'Dealer DENR Certificate',
+                        'title' => 'For Dealer: DENR Certificate',
                         'document' => 'Dealer DENR Certificate',
                         'number_label' => 'DENR Certificate Number',
                         'has_expiry' => true,
@@ -839,8 +853,19 @@ class SitePermitWorkspaceController extends Controller
                         'icon' => 'award',
                     ],
                     [
+                        'key' => SitePermit::TYPE_DEALER_HWGR,
+                        'title' => 'For Dealer: DENR HWGR Certificate',
+                        'document' => 'DENR HWGR Certificate',
+                        'number_label' => 'HWGR Registration Number',
+                        'has_expiry' => true,
+                        'expiry_required' => false,
+                        'address_checked' => true,
+                        'is_green_gate' => true,
+                        'icon' => 'compass',
+                    ],
+                    [
                         'key' => SitePermit::TYPE_PCO_DENR_ACCREDITATION,
-                        'title' => 'PCO DENR Certificate of Accreditation (COA)',
+                        'title' => 'For PCO: DENR COA',
                         'document' => 'PCO DENR COA',
                         'number_label' => 'PCO COA Number',
                         'has_expiry' => true,
@@ -849,17 +874,6 @@ class SitePermitWorkspaceController extends Controller
                         'is_green_gate' => true,
                         'is_pco' => true,
                         'icon' => 'award',
-                    ],
-                    [
-                        'key' => SitePermit::TYPE_DEALER_HWGR,
-                        'title' => 'Dealer DENR Hazardous Waste Generator Registration (HWGR)',
-                        'document' => 'DENR HWGR Certificate',
-                        'number_label' => 'HWGR Registration Number',
-                        'has_expiry' => true,
-                        'expiry_required' => false,
-                        'address_checked' => true,
-                        'is_green_gate' => true,
-                        'icon' => 'compass',
                     ],
                 ],
             ],
@@ -918,6 +932,14 @@ class SitePermitWorkspaceController extends Controller
                 $item['uploader_name'] = $permit?->uploader?->name;
                 $item['preview_url'] = $permit ? route('permits-licenses.sites.permits.download', [$site, $permit, 'preview' => 1]) : null;
                 $item['download_url'] = $permit ? route('permits-licenses.sites.permits.download', [$site, $permit]) : null;
+                $permanent = in_array($key, [
+                    SitePermit::TYPE_BIR_REGISTRATION_OCN,
+                    SitePermit::TYPE_DEALER_DENR,
+                    SitePermit::TYPE_DEALER_HWGR,
+                ], true);
+                $item['validity'] = $item['status'] === 'not_applicable'
+                    ? ChecklistValidity::describe(null, $today)
+                    : ChecklistValidity::describe($permit?->expiry_date?->toDateString(), $today, $permanent);
 
                 if ($uploadedAt !== null && ($latestTimestamp === null || $uploadedAt->gt($latestTimestamp))) {
                     $latestTimestamp = $uploadedAt;
@@ -1042,6 +1064,11 @@ class SitePermitWorkspaceController extends Controller
                         'uploader_name' => $latestBp->issuer?->name ?? $latestBp->starter?->name,
                         'preview_url' => route('permits-licenses.sites.business-permits.download', [$site, $latestBp, $fileKey, 'preview' => 1]),
                         'download_url' => route('permits-licenses.sites.business-permits.download', [$site, $latestBp, $fileKey]),
+                        'validity' => ChecklistValidity::describe(
+                            $fileKey === 'permit' ? $latestBp->confirmed_expiry_date?->toDateString() : null,
+                            $today,
+                            $fileKey !== 'permit',
+                        ),
                     ];
                 }
             }
@@ -1060,7 +1087,7 @@ class SitePermitWorkspaceController extends Controller
         array_unshift($steps, [
             'id' => 'business-permit',
             'label' => 'Business Permit',
-            'title' => 'Business Permit & Checklist',
+            'title' => 'Business Permit',
             'anchor' => 'section-business-permit',
             'status_label' => $permitStatusLabel,
             'status' => $bpStatus,

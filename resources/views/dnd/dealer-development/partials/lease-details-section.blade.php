@@ -100,7 +100,7 @@
             <div class="dd-form-grid dd-site-location-fields">
                 <div class="ui-field">
                     <label for="lease_site_address" class="ui-field-label">
-                        <span>Physical Site Address</span>
+                        <span>Site Address</span>
                         <span class="ui-field-required" aria-hidden="true">*</span>
                         <span class="sr-only">(Required)</span>
                     </label>

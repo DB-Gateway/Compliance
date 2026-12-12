@@ -3,6 +3,10 @@
 @php
     $documentRequestUrl = fn (string $type) => route('permits-licenses.dealer-compliance.index', ['document_request' => $type]);
     $permitStatusUrl = fn (string $status) => route('permits-licenses.dealer-compliance.index', ['status' => $status]);
+    $businessPermitUrl = fn (?string $status = null) => route('permits-licenses.dealer-compliance.index', [
+        'stage' => 'business-permit',
+        'status' => $status,
+    ]);
     $documentSubstats = collect(PermitDocumentRequests::TYPES)->map(fn (string $label, string $type) => [
         'label' => $label,
         'count' => $documentRequestCounts[$type],
@@ -25,11 +29,15 @@
             <x-ui.alert variant="success" :dismissible="true">{{ session('success') }}</x-ui.alert>
         @endif
 
-        <x-ui.dashboard-cards :columns="3" aria-label="Permits and Licenses summary">
+        <x-ui.dashboard-cards :columns="4" aria-label="Permits and Licenses summary">
             <x-ui.dashboard-card title="Permits" icon="clipboard-check" tone="review"
                 :href="route('permits-licenses.dealer-compliance.index')"
                 :pending="['count' => $permitStatusCounts['not_started'], 'href' => $permitStatusUrl('not_started')]"
                 :completed="['count' => $permitStatusCounts['completed'], 'href' => $permitStatusUrl('completed')]" />
+            <x-ui.dashboard-card title="Business Permit" icon="file-text" tone="neutral"
+                :href="$businessPermitUrl()"
+                :pending="['count' => $businessPermitStatusCounts['pending'], 'href' => $businessPermitUrl('pending')]"
+                :completed="['count' => $businessPermitStatusCounts['completed'], 'href' => $businessPermitUrl('completed')]" />
             <x-ui.dashboard-card title="Renewal" icon="calendar" tone="warning"
                 :href="route('permits-licenses.renewals.index')"
                 :substats="[

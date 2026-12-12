@@ -5,12 +5,15 @@
     $closedRenewal = $isRenewal && $completedRenewal;
     $printable = $key === 'signed-form';
     $allowsUpload = \App\Models\LtoDraftItem::allowsUpload($key);
+    $hasItemHeading = count($section['items']) > 1;
     $editing = $isSignedForm ? 'editing' : "panelEditing('{$id}')";
     $locked = $isSignedForm ? '!editing || busy' : "panelLocked('{$id}')";
     $inputs = $fields[$key] ?? [];
-    if ($key === 'renewal-signed-form') {
-        $inputs = Illuminate\Support\Arr::except($inputs, ['prior-accreditation-number', 'prior-expiry-date', 'date']);
-    }
+    $inputs = match ($key) {
+        'confirmation' => Illuminate\Support\Arr::except($inputs, ['created-date']),
+        'renewal-signed-form' => Illuminate\Support\Arr::except($inputs, ['prior-accreditation-number', 'prior-expiry-date', 'date']),
+        default => $inputs,
+    };
     $defaults = collect($inputs)->map(fn ($field, $name) => match ($name) {
         'date' => $autoDate,
         'business-name' => $dealership['legal_name'],
@@ -21,9 +24,14 @@
         ? route('sales-support.renewals.save', [$accreditation, $key, 'cycle' => $renewalCycle])
         : route('sales-support.applications.save', ['item' => $key, 'dealer' => $dealership['reference_code']]);
 @endphp
-<section class="pl-permit-subpart" aria-label="{{ $item['label'] }}"
+<section @class(['pl-permit-subpart' => ! $usesDndDocumentStyle, 'dd-part dd-part-flat dd-document-entry' => $usesDndDocumentStyle])
+    @if ($usesDndDocumentStyle && $hasItemHeading) aria-labelledby="lto-{{ $key }}-heading" @else aria-label="{{ $item['label'] }}" @endif
     x-data="ltoItem(@js($key), @js($saved->get($key)), @js($defaults))">
-    @if (count($section['items']) > 1)
+    @if ($usesDndDocumentStyle && $hasItemHeading)
+        <div class="dd-part-head">
+            <h3 class="dd-part-title" id="lto-{{ $key }}-heading">{{ $item['label'] }}</h3>
+        </div>
+    @elseif ($hasItemHeading)
         <div class="pl-permit-subpart-head">
             <h3 class="pl-permit-subpart-title">{{ $item['label'] }}</h3>
         </div>
@@ -70,12 +78,19 @@
         @if ($allowsUpload && ! $isSignedForm)
             <x-ui.file-dropzone id="lto-{{ $key }}" name="attachments[]" model="attachmentName"
                 :title="'Upload '.$item['label']" :formats="$item['hint']"
+                :upload-label="$usesDndDocumentStyle ? 'Upload File' : null"
                 :multiple="$key === 'showroom'" :accept="$id === 'photos' ? '.jpg,.jpeg,.png' : '.pdf,.jpg,.jpeg,.png'"
-                class="permit-document-upload" :replaceable="true" :locked-when="$locked"
+                :class="$usesDndDocumentStyle ? 'dd-dealer-document-upload' : 'permit-document-upload'"
+                :replaceable="true" :locked-when="$locked"
+                :download-url="$usesDndDocumentStyle ? $locked.' && '.($key === 'showroom' ? 'row.url' : 'attachmentRows[0]?.url') : null"
                 :rows="$key === 'showroom' ? 'attachmentRows' : null" file-error="error"
                 on-change="selectAttachment($event.target)"
                 :on-preview="'previewAttachment('.Illuminate\Support\Js::from($item['label']).($key === 'showroom' ? ', row)' : ')')"
-                :on-remove="$key === 'showroom' ? 'removeAttachment(row)' : 'removeAttachment()'" />
+                :on-remove="$key === 'showroom' ? 'removeAttachment(row)' : 'removeAttachment()'">
+                @if ($usesDndDocumentStyle)
+                    <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
+                @endif
+            </x-ui.file-dropzone>
         @elseif (! $isSignedForm)
             <p class="ui-field-error" role="alert" x-show="error" x-text="error" x-cloak></p>
         @endif

@@ -15,5 +15,4 @@
         accept=".pdf,.jpg,.jpeg,.png" formats="PDF, PNG or JPEG up to 10 MB"
         :$onPreview :$onChange :$onRemove
     />
-    <p class="ui-field-hint truncate" x-text="{{ $model }} || 'No file uploaded'" :title="{{ $model }} || null"></p>
 </div>

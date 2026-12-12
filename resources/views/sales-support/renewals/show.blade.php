@@ -73,18 +73,33 @@
         @if ($historicalRenewal)
             <x-ui.panel title="Renewal {{ $renewalCycle }} · Completed">
                 <ul class="grid gap-3">
-                    @foreach ($saved->except(['business_permit_ctc', 'business_permit_receipt']) as $item)
+                    @foreach ($saved->except(['business_permit_ctc', 'business_permit_receipt']) as $key => $item)
                         @foreach ($item['files'] ?? [] as $file)
-                            <li><x-ui.button :href="$file['url']" variant="secondary" size="sm">Download {{ $file['name'] }}</x-ui.button></li>
+                            <li @class(['pl-rail-validity-row' => $key === \App\Models\LtoDraftItem::ACCREDITATION_KEY])>
+                                <x-ui.button :href="$file['url']" variant="secondary" size="sm" class="justify-self-start">Download {{ $file['name'] }}</x-ui.button>
+                                @if ($key === \App\Models\LtoDraftItem::ACCREDITATION_KEY)
+                                    <span class="text-xs text-[var(--ui-ink)]" data-lto-accreditation-validity>
+                                        <span class="font-semibold">Validity</span>
+                                        @if ($item['validity']['date'] ?? null)
+                                            <time datetime="{{ $item['validity']['date'] }}" class="tabular-nums">
+                                                {{ \Illuminate\Support\Carbon::parse($item['validity']['date'])->format('M j, Y') }}
+                                            </time>
+                                        @else
+                                            <span class="sr-only">No validity date</span><span aria-hidden="true">—</span>
+                                        @endif
+                                    </span>
+                                @endif
+                            </li>
                         @endforeach
                     @endforeach
                 </ul>
             </x-ui.panel>
         @else
-        <div class="pl-permits-workspace">
+        <div class="pl-permits-workspace pl-lto-workspace">
             <div class="pl-permits-main">
                 @foreach ($sections as $id => $section)
                     @php($incompleteExpr = $id === 'business-permit' ? "status('{$id}') !== 'Completed'" : "status('{$id}') === 'In progress' || status('{$id}') === 'Pending'")
+                    @php($usesDndDocumentStyle = $id === 'secretary-certificate')
                     <x-ui.panel variant="dossier" id="section-{{ $id }}" class="dd-section-anchor dd-section-panel" x-bind:class="{
                             'is-selected': activeSection === '{{ $id }}',
                             'is-completed-section': status('{{ $id }}') === 'Completed',
@@ -114,7 +129,8 @@
                         @elseif ($id === 'unsold-units')
                             @include('sales-support.renewals.partials.unsold-units')
                         @else
-                            <div class="dd-parts-stack" :aria-busy="Boolean(savingPanels['{{ $id }}'])">
+                            <div @class(['dd-parts-stack', 'dd-company-document-list lto-document-panel' => $usesDndDocumentStyle])
+                                :aria-busy="Boolean(savingPanels['{{ $id }}'])">
                                 @foreach ($section['items'] as $item)
                                     @include('sales-support.applications.partials.draft-item', ['isRenewal' => true])
                                 @endforeach

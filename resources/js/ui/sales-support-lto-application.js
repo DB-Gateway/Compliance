@@ -73,6 +73,10 @@ export function registerSalesSupportLtoApplication(Alpine) {
             return Boolean(this.saved.lto_accreditation?.files?.length);
         },
 
+        get accreditationValidity() {
+            return this.saved.lto_accreditation?.validity;
+        },
+
         get accreditationReady() {
             return this.checklistComplete || (!isRenewal && this.accreditationIssued);
         },

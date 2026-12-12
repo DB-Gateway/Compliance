@@ -5,7 +5,8 @@
         ? 'documents' : 'dealer-information';
     $readOnlyDnd = false;
     $sectionPanelVariant = 'dossier';
-    $canRemoveFacilityOptions = auth()->user()->isSystemAdministrator();
+    $isSystemAdministrator = auth()->user()->isSystemAdministrator();
+    $canRemoveFacilityOptions = $isSystemAdministrator;
     $stepsById = array_column($steps, null, 'id');
     $lifecycleSteps = [];
     foreach (\App\Models\DealerApplication::LIFECYCLE_SECTIONS as $id => $label) {
@@ -27,6 +28,8 @@
         'dealerReference' => $dealerReference,
         'dealerApplicationId' => $dealerApplicationId ?? null,
         'editUrl' => $dealerApplicationId ? route('dnd.dealer-development.edit', $dealerApplicationId) : null,
+        'additionalDocumentRemovalUrl' => $isSystemAdministrator && $dealerApplicationId
+            ? route('dnd.dealer-development.additional-documents.destroy', $dealerApplicationId) : null,
         'sectionRevisions' => $sectionRevisions,
         'storeUrl' => $storeUrl ?? route('dnd.dealer-development.store'),
         'completionUrl' => $dealerApplicationId ? route('dnd.dealer-development.complete', $dealerApplicationId) : null,
@@ -415,6 +418,10 @@
         </div>
 
         <x-ui.file-preview-dialog />
+        @include('dnd.dealer-development.partials.additional-document-dialog')
+        @if ($isSystemAdministrator)
+            @include('dnd.dealer-development.partials.additional-document-remove-dialog')
+        @endif
         @include('dnd.dealer-development.partials.facility-option-dialog')
         @if ($canRemoveFacilityOptions)
             @include('dnd.dealer-development.partials.facility-option-remove-dialog')
@@ -540,31 +547,24 @@
             class="dd-toast-stack"
             role="status"
             aria-live="polite"
-            aria-atomic="true"
-            x-show="toast.visible"
+            aria-atomic="false"
+            x-show="toasts.length > 0"
             x-transition.opacity.duration.180ms
             x-cloak
         >
-            <div
-                class="dd-toast-card"
-                :class="{
-                    'is-info': toast.tone === 'info',
-                    'is-warning': toast.tone === 'warning'
-                }"
-            >
-                <div style="flex: 1 1 auto; min-width: 0;">
-                    <strong x-text="toast.title"></strong>
-                    <span x-text="toast.message"></span>
+            <template x-for="toast in toasts" :key="toast.id">
+                <div class="dd-toast-card"
+                    :class="{ 'is-info': toast.tone === 'info', 'is-warning': toast.tone === 'warning' }">
+                    <div style="flex: 1 1 auto; min-width: 0;">
+                        <strong x-text="toast.title"></strong>
+                        <span x-text="toast.message"></span>
+                    </div>
+                    <button type="button" class="ui-combobox-icon-btn" aria-label="Dismiss notification"
+                        @click="dismissToast(toast.id)">
+                        <x-icons.x width="14" height="14" />
+                    </button>
                 </div>
-                <button
-                    type="button"
-                    class="ui-combobox-icon-btn"
-                    aria-label="Dismiss notification"
-                    @click="dismissToast()"
-                >
-                    <x-icons.x width="14" height="14" />
-                </button>
-            </div>
+            </template>
         </div>
     </div>
 </x-app-layout>

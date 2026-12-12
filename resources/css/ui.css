@@ -252,6 +252,27 @@
         font-weight: 800;
     }
 
+    .ui-confirmation-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        border-radius: var(--ui-radius-md);
+        border: 1px solid var(--ui-divider);
+        background: var(--ui-surface-subtle);
+        font-size: 0.78125rem;
+        color: var(--ui-ink);
+        cursor: pointer;
+    }
+
+    .ui-confirmation-row > input {
+        flex-shrink: 0;
+    }
+
+    .ui-confirmation-row:has(> input:disabled) {
+        cursor: default;
+    }
+
     .ui-input,
     .ui-select,
     .ui-textarea {

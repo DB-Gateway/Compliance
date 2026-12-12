@@ -133,7 +133,8 @@ final class DealerDevelopmentDeletion
         return $paths;
     }
 
-    private function removeUnreferencedFiles(array $paths): bool
+    /** @param list<string> $paths */
+    public function removeUnreferencedFiles(array $paths): bool
     {
         $remaining = array_fill_keys(array_filter($paths, fn (string $path) => ! str_contains($path, '\\')
             && ! array_intersect(['', '.', '..'], explode('/', $path))), true);

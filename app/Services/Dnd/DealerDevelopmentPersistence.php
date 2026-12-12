@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Notifications\BusinessPermitFilesReceived;
 use App\Services\AuditLogger;
 use App\Services\PermitsLicenses\PermitAddressComparator;
+use Closure;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -159,6 +160,7 @@ final class DealerDevelopmentPersistence
     /**
      * @param  array<string, mixed>  $data
      * @param  array<string, UploadedFile>  $uploadedFiles
+     * @param  (Closure(list<string>): void)|null  $onDocumentRequestsSent
      */
     public function save(
         ?DealerApplication $existing,
@@ -166,8 +168,9 @@ final class DealerDevelopmentPersistence
         array $data,
         array $uploadedFiles,
         ?User $user,
+        ?Closure $onDocumentRequestsSent = null,
     ): DealerApplication {
-        return DB::transaction(function () use ($existing, $company, $data, $uploadedFiles, $user): DealerApplication {
+        return DB::transaction(function () use ($existing, $company, $data, $uploadedFiles, $user, $onDocumentRequestsSent): DealerApplication {
             $site = $existing ? Site::query()->lockForUpdate()->findOrFail($existing->site_id) : null;
             $applicantChanged = $site !== null && (string) $site->company_id !== (string) $company?->id;
             $existing?->refresh();
@@ -300,6 +303,26 @@ final class DealerDevelopmentPersistence
                 'da_file_id' => $this->resolveFileId($site, $user, $storedFiles, 'da_executed_file_input', $documentsData['dealer_agreement']['executed_file'] ?? '', $existing?->da_file_id),
                 'updated_by' => $user?->id,
             ];
+
+            if (! empty($documentsData['additional_documents'])) {
+                $additional = collect($existing?->additional_documents ?? [])->keyBy('id');
+                foreach ($documentsData['additional_documents'] as $document) {
+                    $id = $document['id'];
+                    $inputId = DealerApplication::ADDITIONAL_DOCUMENT_FILE_PREFIX.$id;
+                    $previousFileId = $additional->get($id)['file_id'] ?? null;
+                    $removeFile = array_key_exists('file_name', $document) && blank($document['file_name']);
+                    $additional->put($id, [
+                        'id' => $id,
+                        'name' => trim($document['name']),
+                        'has_validity' => (bool) $document['has_validity'],
+                        'has_document_number' => (bool) $document['has_document_number'],
+                        'validity' => $document['has_validity'] ? ($document['validity'] ?? null) : null,
+                        'document_number' => $document['has_document_number'] ? $this->nullIfEmpty($document['document_number'] ?? '') : null,
+                        'file_id' => $storedFiles[$inputId]->id ?? ($removeFile ? null : $previousFileId),
+                    ]);
+                }
+                $appPayload['additional_documents'] = $additional->values()->all();
+            }
 
             if ($existing === null) {
                 $application = DealerApplication::create($appPayload + [
@@ -445,8 +468,10 @@ final class DealerDevelopmentPersistence
 
             if ($applicantChanged || $application->wasRecentlyCreated
                 || $application->wasChanged(['bp_file_id', 'bp_status', 'noa_file_id', 'noa_status'])) {
-                DB::afterCommit(static fn () => rescue(static fn () => app(DndFileRequestInbox::class)
-                    ->refreshForDealer($application->id)));
+                DB::afterCommit(static function () use ($application, $onDocumentRequestsSent): void {
+                    $departments = rescue(static fn () => app(DndFileRequestInbox::class)->refreshForDealer($application->id), []);
+                    $onDocumentRequestsSent?->__invoke($departments);
+                });
             }
 
             return $application->fresh([
@@ -478,6 +503,7 @@ final class DealerDevelopmentPersistence
         };
 
         $documents = array_replace_recursive(DealerDevelopmentController::defaultDocumentsState(), [
+            'additional_documents' => $this->additionalDocumentsForForm($application),
             'business_plan' => [
                 'status' => (string) ($application->bp_status ?? ''),
                 'distributor' => (string) ($application->bp_distributor ?? ''),
@@ -617,6 +643,11 @@ final class DealerDevelopmentPersistence
             'sc_notarized_file_input' => $application->sec_cert_file_id,
             'da_executed_file_input' => $application->da_file_id,
         ];
+        if ($urlBuilder === null) {
+            foreach ($application->additional_documents ?? [] as $document) {
+                $documentPairs[DealerApplication::ADDITIONAL_DOCUMENT_FILE_PREFIX.$document['id']] = $document['file_id'] ?? null;
+            }
+        }
 
         $pairs = $documentPairs + [
             'lease_contract_file_input' => $lease?->lease_contract_file_id,
@@ -665,6 +696,26 @@ final class DealerDevelopmentPersistence
         }
 
         return $result;
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function additionalDocumentsForForm(DealerApplication $application): array
+    {
+        $documents = $application->additional_documents ?? [];
+        if ($documents === []) {
+            return [];
+        }
+
+        $filesById = $application->site->files->keyBy('id');
+
+        return array_map(function (array $document) use ($filesById): array {
+            $file = $filesById->get($document['file_id'] ?? null);
+            unset($document['file_id']);
+            $document['file_name'] = filled($file?->file_path) && Storage::disk('local')->exists($file->file_path)
+                ? $file->original_file_name : '';
+
+            return $document;
+        }, $documents);
     }
 
     /**

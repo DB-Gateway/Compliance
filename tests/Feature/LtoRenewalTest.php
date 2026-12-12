@@ -342,7 +342,7 @@ class LtoRenewalTest extends TestCase
 
         $this->get($showUrl)
             ->assertOk()
-            ->assertSeeInOrder(['Documents', 'Status', 'Actions', 'Business Permit CTC', 'Completed', 'PDF', 'Business Permit Receipt', 'Completed', 'PDF']);
+            ->assertSeeInOrder(['Business Permit CTC', 'renewal-ctc.pdf', 'Completed', 'Download', 'Business Permit Receipt', 'renewal-receipt.pdf', 'Completed', 'Download']);
 
         // Renewal main page syncs progress from the checklist and Permits & Licenses.
         $this->get(route('sales-support.renewals.index', ['status' => 'expiring']))
@@ -363,7 +363,7 @@ class LtoRenewalTest extends TestCase
         $this->get(route('sales-support.renewals.index'))->assertOk()
             ->assertViewHas('rows', fn ($rows) => $rows->firstWhere('id', $due->id)['progress']['Business Permit'] === 'Not Started');
         $this->get($showUrl)->assertOk()
-            ->assertSeeInOrder(['Business Permit CTC', 'Expired', 'PDF', 'Business Permit Receipt', 'Expired', 'PDF']);
+            ->assertSeeInOrder(['Business Permit CTC', 'Expired', 'Download', 'Business Permit Receipt', 'Expired', 'Download']);
 
         // Renewal drafts must not appear on the New LTO Applications list or be reachable via ?dealer=RENEWAL:...
         $this->get(route('sales-support.applications.index'))
@@ -418,6 +418,9 @@ class LtoRenewalTest extends TestCase
 
         $this->get($show)->assertOk()
             ->assertSee('data-lto-accreditation-locked="true"', false)
+            ->assertSee('class="dd-part-grid-2" x-show="!accreditationLocked"  x-cloak', false)
+            ->assertSeeInOrder(['LTO Accreditation</span>', '>Validity</span>', 'data-lto-accreditation-validity', 'No validity date', '—'], false)
+            ->assertDontSee('datetime="2026-12-31"', false)
             ->assertSee('id="lto-accreditation-number"', false)
             ->assertSee('value="ACC-Original-104"', false)
             ->assertDontSeeText(['Prior Accreditation Number', 'Prior Expiry Date', 'Application Form Date'])
@@ -502,12 +505,14 @@ class LtoRenewalTest extends TestCase
             ->assertJsonPath('fields.accreditation-number', 'ACC-Original-104')
             ->assertJsonPath('fields.prior-expiry-date', '2026-12-31')
             ->assertJsonPath('fields.validity-date', '2027-12-31')
+            ->assertJsonPath('validity', ['date' => '2027-12-31', 'state' => 'current', 'label' => '12.9 mos. left'])
             ->assertJsonPath('renewal_overview.status', 'active')
             ->assertJsonPath('renewal_overview.label', 'Active · Dec 31, 2027');
         $this->get($issued->json('files.0.url').'&preview=1')->assertOk()
             ->assertHeader('Content-Disposition', 'inline; filename=renewed.pdf');
         $this->get($show)->assertOk()
             ->assertSee('data-lto-accreditation-status="issued"', false)
+            ->assertSeeInOrder(['data-lto-accreditation-validity', 'datetime="2027-12-31"', '12.9 mos. left'], false)
             ->assertDontSeeText(['Prior Accreditation Number', 'Prior Expiry Date', 'Application Form Date', '2026-12-31', '2026-12-09']);
         $this->assertSame($original->fields, $original->fresh()->fields);
         Storage::disk('local')->assertExists('original.pdf');
@@ -519,7 +524,7 @@ class LtoRenewalTest extends TestCase
         $this->assertSame('2027-12-31', $accreditation->refresh()->expires_on->toDateString());
         $this->postJson($originalSave, [
             'version' => 2, 'fields' => $original->fields, 'remove_indices' => [0],
-        ])->assertOk()->assertJsonPath('files', []);
+        ])->assertOk()->assertJsonPath('files', [])->assertJsonPath('validity', ['date' => null, 'state' => 'undated', 'label' => '—']);
         $this->assertSame('2027-12-31', $accreditation->refresh()->expires_on->toDateString());
 
         $savedCertificate = LtoDraftItem::where('reference', LtoDraftItem::renewalReference($site->reference_code))
@@ -564,6 +569,8 @@ class LtoRenewalTest extends TestCase
         $secondCycle = ['accreditation' => $accreditation, 'cycle' => 2];
         $this->get($show)->assertOk()->assertViewHas('renewalCycle', 2)
             ->assertSee('data-lto-accreditation-locked="true"', false)
+            ->assertSeeInOrder(['data-lto-accreditation-validity', 'No validity date', '—'], false)
+            ->assertDontSee('datetime="2028-01-15"', false)
             ->assertDontSee('signed-inventory.pdf')->assertDontSee('renewed.pdf');
         $this->get($pendingUrl)->assertOk()->assertViewHas('rows', fn ($rows) => $rows->sole()['id'] === $accreditation->id);
         $this->postJson($final, ['version' => 2, 'fields' => ['validity-date' => '2029-01-15']])->assertConflict();
@@ -602,7 +609,9 @@ class LtoRenewalTest extends TestCase
         $this->get($previousFile)->assertDownload('renewed.pdf');
         $this->get(route('sales-support.renewals.inventory-file', $accreditation))->assertDownload('signed-inventory.pdf');
         $this->get(route('sales-support.renewals.show', ['accreditation' => $accreditation, 'cycle' => 1]))
-            ->assertOk()->assertSee('Renewal 1 · Completed')->assertSee('renewed.pdf')->assertDontSee('second-renewal.pdf');
+            ->assertOk()->assertSee('Renewal 1 · Completed')->assertSee('renewed.pdf')->assertDontSee('second-renewal.pdf')
+            ->assertSeeInOrder(['data-lto-accreditation-validity', 'datetime="2028-01-15"', 'Jan 15, 2028'], false)
+            ->assertDontSee('datetime="2029-01-15"', false);
         $this->get(route('sales-support.documents.show', $company))->assertOk()
             ->assertSee('renewed.pdf')->assertSee('second-renewal.pdf')->assertSee('cycle=2', false);
 

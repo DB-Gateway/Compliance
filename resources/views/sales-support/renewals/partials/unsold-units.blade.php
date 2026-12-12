@@ -12,10 +12,7 @@
     ]];
 @endphp
 
-@include('sales-support.applications.partials.business-permit-panel', [
-    'businessPermitDocuments' => $documents,
-    'documentTableCaption' => 'Unsold Units (Inventory)',
-])
+@include('sales-support.renewals.partials.unsold-units-table')
 
 @if (! $completedRenewal && ! $signedFile && config('compliance.features.inventory'))
     <div class="pl-permit-actions-row mt-4">

@@ -28,16 +28,12 @@
         @foreach ($cards as $card)
             @php
                 $id = $card['id'];
-                $title = \App\Services\PermitsLicenses\PermitLifecycle::STAGES[$id] ?? $card['title'];
+                $title = $card['title'];
                 $items = collect($sectionsById->get($id)['items'] ?? []);
                 $isLocked = $id === 'business-permit' && $recordingLocked;
-                $cgliKey = $id === 'insurance' ? \App\Models\SitePermit::TYPE_CGLI_INSURANCE : null;
-                $cgli = $cgliKey ? $evaluation['dti_renewal']['cgli'] : null;
-                if ($cgliKey) {
-                    $items = $items->where('key', $cgliKey);
+                if ($id === 'insurance') {
+                    $items = $items->where('key', \App\Models\SitePermit::TYPE_CGLI_INSURANCE);
                 }
-                $singleItem = $items->count() === 1 ? $items->first() : null;
-                $showItems = ! $cgli || (($singleItem['status'] ?? null) === 'valid' && $singleItem['has_stored_file']);
                 $nodeStatus = $lifecycleStatuses[$id] ?? match ($card['status']) {
                     'completed' => 'completed',
                     'incomplete' => 'pending',
@@ -63,7 +59,10 @@
                 </span>
                 <div class="pl-lifecycle-card" :class="{ 'is-selected': activeLifecycleStep === '{{ $id }}' }">
                     @if ($id === 'dnd-requirements')
-                        <h3 class="pl-lifecycle-step-title">{{ $title }}</h3>
+                        <div class="pl-rail-validity-row">
+                            <h3 class="pl-lifecycle-step-title">{{ $title }}</h3>
+                            <span class="pl-rail-validity font-semibold">Validity</span>
+                        </div>
                     @else
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <button type="button" class="pl-lifecycle-card-trigger min-w-0 flex-1" @click="focusLifecycleStep('{{ $id }}', '{{ $card['anchor'] }}')">
@@ -72,20 +71,25 @@
                         </div>
                     @endif
                     @if ($id === 'business-permit')
-                        <span class="inline-flex items-center gap-1.5 text-xs text-[var(--ui-ink-muted)]">
-                            @if ($isLocked)
-                                <span x-show="nodeStatus === 'locked'"><x-icons.lock-keyhole width="13" height="13" aria-hidden="true" data-bp-locked-card /></span>
-                                <span x-text="nodeStatus === 'locked' ? 'Locked' : (nodeStatus === 'pending' ? 'Pending' : 'Not Started')">Locked</span>
-                            @elseif ($businessPermitPackage?->isIssued())
-                                Issued
-                            @else
-                                <span x-text="nodeStatus === 'pending' ? 'Pending' : 'Not Started'">{{ $nodeStatus === 'pending' ? 'Pending' : 'Not Started' }}</span>
+                        <div class="pl-rail-validity-row">
+                            <span class="inline-flex items-center gap-1.5 text-xs text-[var(--ui-ink-muted)]">
+                                @if ($isLocked)
+                                    <span x-show="nodeStatus === 'locked'"><x-icons.lock-keyhole width="13" height="13" aria-hidden="true" data-bp-locked-card /></span>
+                                    <span x-text="nodeStatus === 'locked' ? 'Locked' : (nodeStatus === 'pending' ? 'Pending' : 'Not Started')">Locked</span>
+                                @elseif ($businessPermitPackage?->isIssued())
+                                    Issued
+                                @else
+                                    <span x-text="nodeStatus === 'pending' ? 'Pending' : 'Not Started'">{{ $nodeStatus === 'pending' ? 'Pending' : 'Not Started' }}</span>
+                                @endif
+                            </span>
+                            @if ($recordedBusinessPermitStatus !== 'issued' || ! isset($card['documents']['permit']))
+                                @include('permits-licenses.sites.partials.checklist-validity', ['validity' => ['date' => null, 'label' => '—']])
                             @endif
-                        </span>
+                        </div>
                         @if ($recordedBusinessPermitStatus === 'issued' && $card['documents'])
                             <ul>
                                 @foreach ($card['documents'] as $key => $file)
-                                    <li id="rail-doc-business-permit-{{ $key }}">
+                                    <li id="rail-doc-business-permit-{{ $key }}" class="pl-rail-document" data-validity-state="{{ $file['validity']['state'] }}">
                                         @include('permits-licenses.sites.partials.checklist-file-row', ['doc' => $file + ['label' => $file['title']]])
                                     </li>
                                 @endforeach
@@ -94,21 +98,17 @@
                     @elseif ($id === 'dnd-requirements')
                         <ul class="pl-rail-dnd-documents">
                             @foreach ($dndRequirements as $doc)
-                                <li id="rail-doc-{{ $doc['key'] }}" data-section="{{ $doc['section'] }}" class="pl-checklist-row">
+                                <li id="rail-doc-{{ $doc['key'] }}" data-section="{{ $doc['section'] }}" class="pl-checklist-row pl-rail-validity-row pl-rail-document"
+                                    data-validity-state="{{ $doc['validity']['state'] }}">
+                                    @include('permits-licenses.sites.partials.checklist-document-label', ['previewName' => true])
+                                    @include('permits-licenses.sites.partials.checklist-validity', ['validity' => $doc['validity']])
                                     @if ($doc['eval']['can_decide'] && $doc['eval']['can_mark_na'])
-                                        @include('permits-licenses.sites.partials.checklist-document-label')
-                                        @include('permits-licenses.sites.partials.checklist-decision', ['optional' => $doc['is_not_applicable']])
-                                        @if ($doc['preview_url'] || $doc['download_url'])
-                                            <div class="w-full">
-                                                @include('permits-licenses.sites.partials.checklist-file-row')
-                                            </div>
-                                        @endif
-                                    @else
-                                        @include('permits-licenses.sites.partials.checklist-document-label', ['previewName' => true])
-                                        @include('permits-licenses.sites.partials.checklist-download')
+                                        <div class="col-span-2 pl-5">
+                                            @include('permits-licenses.sites.partials.checklist-decision', ['optional' => $doc['is_not_applicable']])
+                                        </div>
                                     @endif
                                     @if ($canManageBaseline && ! $doc['eval']['is_auto_resolved'])
-                                        <div class="w-full pl-5">
+                                        <div class="col-span-2 pl-5">
                                             <x-ui.button type="button" variant="secondary" size="sm" @click="openUpload('{{ $doc['key'] }}')"
                                                 aria-label="{{ $doc['permit'] ? 'Replace' : 'Upload' }} {{ $doc['label'] }}">
                                                 <x-slot:icon><x-icons.upload width="13" height="13" /></x-slot:icon>
@@ -119,35 +119,41 @@
                                 </li>
                             @endforeach
                         </ul>
-                    @elseif ($showItems && $items->isNotEmpty())
+                    @elseif ($items->isNotEmpty())
                         <ul class="grid gap-1">
                             @foreach ($items as $item)
                                 @php
                                     $doc = $byKey->get($item['key']);
-                                    $hasCompletedFile = $item['status'] === 'valid' && $item['has_stored_file'];
+                                    $hasFile = $item['has_stored_file'] && $item['status'] !== 'not_applicable';
                                 @endphp
-                                @continue($item['status'] === 'valid' && ! $hasCompletedFile && $items->count() === 1)
-                                <li id="rail-doc-{{ $item['key'] }}" data-section="{{ $doc['section'] ?? $id }}" class="grid min-w-0 gap-1 text-xs">
-                                    @if ($items->count() > 1)
-                                        <div class="flex flex-wrap items-center justify-between gap-2">
-                                            <span class="min-w-0 flex-1">{{ $item['document'] }}</span>
-                                        </div>
-                                    @endif
-                                    @if ($hasCompletedFile)
+                                <li id="rail-doc-{{ $item['key'] }}" data-section="{{ $doc['section'] ?? $id }}" class="pl-rail-document grid min-w-0 gap-1 text-xs"
+                                    data-validity-state="{{ $item['validity']['state'] }}">
+                                    @if ($hasFile)
                                         @include('permits-licenses.sites.partials.checklist-file-row', [
                                             'doc' => $item + ['label' => $item['document']],
                                             'showCompleteIcon' => ! in_array($id, ['sanitary', 'dti', 'bfp', 'insurance', 'bir', 'denr'], true),
                                         ])
-                                    @elseif (in_array($item['status'], ['missing', 'undecided', 'pending'], true))
-                                        <span class="text-[var(--ui-ink-muted)]"
-                                            x-text="checklistStatus('not-started', @js($id), @js($item['key'])) === 'pending' ? 'Pending' : 'Not Started'">Not Started</span>
-                                    @elseif ($item['status'] !== 'valid')
-                                        <span class="text-[var(--ui-ink-muted)]">{{ match ($item['status']) {
-                                            'not_applicable' => 'Optional', 'expired' => 'Expired',
-                                            'locked' => 'Locked', 'address_pending' => 'Address review',
-                                            'rating_needed' => 'Rating needed', default => 'Pending',
-                                        } }}</span>
+                                    @elseif ($items->count() > 1)
+                                        <div class="pl-rail-validity-row">
+                                            <span class="min-w-0 break-words pl-rail-document-name">{{ $item['document'] }}</span>
+                                            @include('permits-licenses.sites.partials.checklist-validity', ['validity' => $item['validity']])
+                                        </div>
                                     @endif
+                                    <div @class(['pl-rail-validity-row' => ! $hasFile && $items->count() === 1])>
+                                        @if (in_array($item['status'], ['missing', 'undecided', 'pending'], true))
+                                            <span class="text-[var(--ui-ink-muted)]"
+                                                x-text="checklistStatus('not-started', @js($id), @js($item['key'])) === 'pending' ? 'Pending' : 'Not Started'">Not Started</span>
+                                        @elseif (! $hasFile || ! in_array($item['status'], ['valid', 'expired'], true))
+                                            <span class="text-[var(--ui-ink-muted)]">{{ match ($item['status']) {
+                                                'not_applicable' => 'Optional', 'expired' => 'Expired',
+                                                'locked' => 'Locked', 'address_pending' => 'Address review',
+                                                'rating_needed' => 'Rating needed', 'valid' => 'Completed', default => 'Pending',
+                                            } }}</span>
+                                        @endif
+                                        @if (! $hasFile && $items->count() === 1)
+                                            @include('permits-licenses.sites.partials.checklist-validity', ['validity' => $item['validity']])
+                                        @endif
+                                    </div>
                                 </li>
                             @endforeach
                         </ul>

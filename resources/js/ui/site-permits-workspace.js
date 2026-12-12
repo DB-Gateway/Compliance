@@ -26,6 +26,7 @@ export function registerSitePermitsWorkspace(Alpine) {
         },
         toastTimer: null,
         savingPermitKey: '',
+        savingDenr: false,
 
         savingDecision: false,
         decisionError: '',
@@ -81,10 +82,74 @@ export function registerSitePermitsWorkspace(Alpine) {
             }
         },
 
-        async submitPermitForm(event, sectionId, permitKey) {
-            const form = event.currentTarget;
-            if (!form || this.savingPermitKey) return;
-            if (!form.reportValidity()) return;
+        resetPermitForm(form, editing = !Alpine.$data(form).hasSavedPermit) {
+            const state = Alpine.$data(form);
+            const input = form.elements.permit_file;
+            form.reset();
+            input.required = !state.hasStoredFile;
+            this.clearLocalPreview(input.id);
+            state.expiry = form.elements.expiry_date?.defaultValue || '';
+            state.pickedFile = state.savedFile;
+            state.keepExisting = state.hasStoredFile;
+            state.editing = editing;
+            form.querySelector('[data-permit-validation]')?.remove();
+        },
+
+        cancelDenrEdits(panel) {
+            const startNew = !panel.querySelector('form[data-saved-permit]');
+            for (const form of panel.querySelectorAll('.pl-permit-form:not(.is-readonly)')) {
+                this.resetPermitForm(form, startNew);
+            }
+        },
+
+        async submitDenrPanel(panel) {
+            if (this.savingDenr || this.savingPermitKey) return;
+            const changed = [...panel.querySelectorAll('.pl-permit-form:not(.is-readonly)')].filter(form => {
+                const { hasStoredFile, keepExisting } = Alpine.$data(form);
+                return [...form.querySelectorAll('input:not([type="hidden"]):enabled')].some(input => {
+                    if (input.type === 'file') return input.files.length > 0 || (hasStoredFile && !keepExisting);
+                    if (input.type === 'checkbox') return input.checked !== input.defaultChecked;
+                    return input.value !== input.defaultValue;
+                });
+            });
+
+            if (!changed.length) {
+                this.showToast('No changes to save', 'Enter the details or choose a file for a DENR certificate.', 'warning');
+                return;
+            }
+            if (!changed.every(form => form.reportValidity())) return;
+
+            this.dismissToast();
+            this.savingDenr = true;
+            let saved = 0;
+            let notice = '';
+            try {
+                for (const form of changed) {
+                    if (!await this.savePermitForm(form, 'denr', form.elements.permit_type.value, true)) {
+                        if (saved) this.showToast('Some DENR changes saved', this.toast.message || 'Review the remaining certificates and try again.', 'warning');
+                        return;
+                    }
+                    saved++;
+                    if (this.toast.visible && this.toast.tone === 'warning') notice = this.toast.message;
+                }
+
+                for (const form of panel.querySelectorAll('.pl-permit-form')) {
+                    Alpine.$data(form).editing = false;
+                }
+                this.showToast(notice ? 'Saved with notice' : 'DENR changes saved', notice, notice ? 'warning' : 'success');
+            } finally {
+                this.savingDenr = false;
+            }
+        },
+
+        submitPermitForm(event, sectionId, permitKey) {
+            if (this.savingDenr) return;
+            return this.savePermitForm(event.currentTarget, sectionId, permitKey);
+        },
+
+        async savePermitForm(form, sectionId, permitKey, grouped = false) {
+            if (!form || this.savingPermitKey) return false;
+            if (!grouped && !form.reportValidity()) return false;
 
             const submitBtn = form.querySelector('button[type="submit"]');
             const label = submitBtn?.querySelector('.ui-btn-label');
@@ -109,7 +174,7 @@ export function registerSitePermitsWorkspace(Alpine) {
                 if (response.status === 422 && response.headers.get('Content-Type')?.includes('application/json')) {
                     const { message } = await response.json();
                     this.showToast('Action required', message || 'Please check your entries and try again.', 'warning');
-                    return;
+                    return false;
                 }
 
                 const html = await response.text();
@@ -118,17 +183,17 @@ export function registerSitePermitsWorkspace(Alpine) {
 
                 if (!response.ok || !nextSection) {
                     this.showToast('Could not save permit', 'Please check your entries and try again.', 'warning');
-                    return;
+                    return false;
                 }
 
                 const packageError = isBusinessPermit && nextSection.querySelector('[data-business-permit-error]');
                 if (packageError) {
                     this.showToast('Action required', packageError.textContent.trim(), 'warning');
-                    return;
+                    return false;
                 }
 
                 // Keep sibling forms mounted so their pending edits and selected files survive.
-                const permitRegions = nextSection.querySelectorAll('.pl-permit-subpart').length > 1
+                const permitRegions = grouped || nextSection.querySelectorAll('.pl-permit-subpart').length > 1
                     ? ['permit-item-' + permitKey, 'permit-panel-actions-' + sectionId]
                     : ['section-' + sectionId];
                 const regions = isBusinessPermit
@@ -158,15 +223,18 @@ export function registerSitePermitsWorkspace(Alpine) {
                     if (!serverError.hasAttribute('data-ui-toast')) {
                         this.showToast('Action required', 'Please fix the highlighted fields in this section.', 'warning');
                     }
+                    return false;
                 } else if (serverWarning) {
                     this.showToast('Saved with notice', serverWarning.textContent.trim(), 'warning');
-                } else if (justUnlocked) {
+                } else if (justUnlocked && !grouped) {
                     this.showToast('Business Permit unlocked', 'All checklist requirements are complete. You can now fill out and upload the Business Permit.', 'success');
-                } else {
+                } else if (!grouped) {
                     this.showToast('Saved', serverSuccess ? serverSuccess.textContent.trim() : 'Permit changes saved.', 'success');
                 }
+                return true;
             } catch (error) {
                 this.showToast('Save failed', error?.message || 'Could not save changes. Please try again.', 'warning');
+                return false;
             } finally {
                 this.savingPermitKey = '';
                 if (submitBtn && submitBtn.isConnected) {

@@ -108,6 +108,10 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
             Route::post('/{dealerApplication}', [DealerDevelopmentController::class, 'update'])
                 ->whereNumber('dealerApplication')
                 ->name('update');
+            Route::delete('/{dealerApplication}/additional-documents', [DealerDevelopmentController::class, 'destroyAdditionalDocuments'])
+                ->whereNumber('dealerApplication')
+                ->middleware('role:system_admin')
+                ->name('additional-documents.destroy');
 
             Route::get('/files/{siteFile}/download', [DealerDevelopmentController::class, 'downloadFile'])
                 ->whereNumber('siteFile')

@@ -101,7 +101,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->assertSame($permit->file_path, $updated->file_path);
     }
 
-    public function test_denr_panel_has_one_edit_action_and_one_status_per_certificate_after_save(): void
+    public function test_denr_panel_has_one_edit_and_save_action_and_no_certificate_badges(): void
     {
         Storage::fake('local');
         $this->actingAs(User::factory()->permitsLicenses()->create());
@@ -117,7 +117,16 @@ class SitePermitsAndGreenGateTest extends TestCase
         $show = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']);
         $store = route('permits-licenses.sites.permits.store', $site);
         $types = [SitePermit::TYPE_DEALER_DENR, SitePermit::TYPE_PCO_DENR_ACCREDITATION, SitePermit::TYPE_DEALER_HWGR];
-        foreach ($types as $type) {
+        $assertEditingForms = function (int $expected) use ($show): void {
+            $html = $this->get($show)->assertOk()->getContent();
+            $document = new \DOMDocument;
+            $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+            $xpath = new \DOMXPath($document);
+            $this->assertSame($expected, $xpath->query('//*[@id="section-denr"]//form[contains(@class,"pl-permit-form") and not(contains(@class,"is-readonly"))]')->length);
+        };
+
+        $assertEditingForms(3);
+        foreach ($types as $index => $type) {
             $this->post($store, [
                 'permit_type' => $type,
                 'permit_number' => 'DENR-001',
@@ -125,9 +134,12 @@ class SitePermitsAndGreenGateTest extends TestCase
                 'pco_covered_site_confirmed' => '1',
                 'permit_file' => UploadedFile::fake()->create($type.'.pdf', 10, 'application/pdf'),
             ])->assertSessionHasNoErrors();
+            if ($index === 0) {
+                $assertEditingForms(0);
+            }
         }
 
-        $checkPanel = function ($response, string $expectedStatus) use ($types): void {
+        $checkPanel = function ($response) use ($types): void {
             $doc = new \DOMDocument;
             $doc->loadHTML($response->assertOk()->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
             $xpath = new \DOMXPath($doc);
@@ -136,23 +148,26 @@ class SitePermitsAndGreenGateTest extends TestCase
             $this->assertSame(1, $xpath->query($edit)->length);
             $this->assertSame(1, $xpath->query($edit.'/ancestor::div[contains(@class,"pl-permit-actions-end")]')->length);
             $this->assertSame(1, $xpath->query($edit.'/*[@class="ui-btn-icon"]')->length);
+            foreach (['Cancel', 'Save & Upload'] as $action) {
+                $this->assertSame(1, $xpath->query($panel.'//button[normalize-space(.)="'.$action.'"]/*[@class="ui-btn-icon"]')->length);
+            }
+            $this->assertSame(0, $xpath->query($panel.'//form[@class="pl-permit-form"]//button[@type="submit"]')->length);
+            $this->assertSame(1, $xpath->query($panel.'//*[@id="permit-panel-actions-denr"]')->length);
             foreach ($types as $type) {
                 $item = $panel.'//*[@id="permit-item-'.$type.'"]';
-                $group = $item.'//*[@class="pl-permit-panel-badges"]';
-                $this->assertSame(1, $xpath->query($group.'/*')->length);
-                $this->assertSame($type === SitePermit::TYPE_DEALER_DENR ? $expectedStatus : 'Expiring Soon',
-                    trim($xpath->evaluate('string('.$group.'/*[@data-permit-item-status="'.$type.'"])')));
+                $this->assertSame(0, $xpath->query($item.'//*[@class="pl-permit-panel-badges"]')->length);
                 foreach (['permit_number', 'expiry_date', 'permit_file'] as $name) {
                     $this->assertSame(1, $xpath->query($item.'//input[@name="'.$name.'"]')->length);
-                }
-                foreach (['Cancel', 'Save Changes'] as $action) {
-                    $this->assertSame(1, $xpath->query($item.'//button[normalize-space(.)="'.$action.'"]/*[@class="ui-btn-icon"]')->length);
                 }
             }
             $this->assertSame(1, $xpath->query($panel.'//input[@name="pco_covered_site_confirmed"]')->length);
         };
 
-        $checkPanel($this->get($show), 'Expiring Soon');
+        $checkPanel($this->get($show)->assertSeeInOrder([
+            'For Dealer: DENR Certificate',
+            'For Dealer: DENR HWGR Certificate',
+            'For PCO: DENR COA',
+        ]));
         $saved = $this->followingRedirects()->from($show)->post($store, [
             'permit_type' => SitePermit::TYPE_DEALER_DENR,
             'permit_number' => 'DENR-002',
@@ -160,7 +175,89 @@ class SitePermitsAndGreenGateTest extends TestCase
             'keep_existing_file' => '1',
         ]);
         $saved->assertSee('DENR-002');
-        $checkPanel($saved, 'Valid');
+        $checkPanel($saved);
+
+        $older = $site->currentPermit(SitePermit::TYPE_DEALER_DENR);
+        $oldPdf = "%PDF-1.4\n% Previous DENR certificate\n%%EOF";
+        Storage::disk('local')->put($older->file_path, $oldPdf);
+
+        $this->post($store, [
+            'permit_type' => SitePermit::TYPE_DEALER_DENR,
+            'permit_number' => 'DENR-003',
+            'permit_file' => UploadedFile::fake()->create('replacement.pdf', 10, 'application/pdf'),
+        ])->assertSessionHasNoErrors();
+
+        $preview = route('permits-licenses.sites.permits.download', [$site, $older, 'preview' => 1]);
+        $this->get($show)->assertOk()
+            ->assertSee('aria-label="Preview '.$older->original_file_name.'"', false)
+            ->assertSee($preview);
+
+        $this->get($preview)->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('Content-Disposition', 'inline; filename="'.$older->original_file_name.'"')
+            ->assertStreamedContent($oldPdf);
+    }
+
+    public function test_dnd_checklist_shows_document_validity_in_days_and_months(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        $site = Site::create([
+            'reference_code' => 'SITE-VALIDITY-001',
+            'company_id' => $this->createCompany()->id,
+            'operating_name' => 'Gateway Existing Site',
+            'origin_type' => Site::ORIGIN_EXISTING_OPERATING,
+            'facility_type' => Site::FACILITY_TYPE_MAIN,
+            'facility_classification' => '3S',
+        ]);
+        $today = now('Asia/Manila')->setDate(2027, 1, 31)->startOfDay();
+        $this->travelTo($today);
+        foreach ([
+            SitePermit::TYPE_LEASE_CONTRACT => 36,
+            SitePermit::TYPE_RPT_DOCUMENT => 36,
+            SitePermit::TYPE_BFP_FSIC => 12,
+            SitePermit::TYPE_TAX_DECLARATION => null,
+            SitePermit::TYPE_BUILDING_PERMIT => 15,
+            SitePermit::TYPE_OCCUPANCY_PERMIT => null,
+            SitePermit::TYPE_SANITARY_PERMIT => 59,
+            SitePermit::TYPE_DTI_PERMIT => 60,
+            SitePermit::TYPE_DEALER_DENR => -1,
+        ] as $type => $days) {
+            $this->post(route('permits-licenses.sites.permits.store', $site), [
+                'permit_type' => $type,
+                'permit_number' => 'VALIDITY-001',
+                'expiry_date' => $days === null ? null : $today->copy()->addDays($days)->toDateString(),
+                'permit_file' => UploadedFile::fake()->create('document.pdf', 100, 'application/pdf'),
+            ])->assertSessionHasNoErrors();
+        }
+        $response = $this->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))->assertOk()
+            ->assertSeeInOrder(['Requirements from DND', '>Validity</span>', 'aria-label="Preview Lease Contract"', '>n/a</span>', 'aria-label="Preview Tax Declaration"', '>n/a</span>', 'aria-label="Preview Real Property Tax (RPT) Document"', '>n/a</span>', 'No validity date', 'aria-label="Preview BFP / FSIC"', '12 days left'], false)
+            ->assertDontSee('1.2 mos. left')
+            ->assertDontSee('aria-label="Download Lease Contract"', false)
+            ->assertDontSee('aria-label="Download BFP / FSIC"', false);
+        foreach ([
+            SitePermit::TYPE_TAX_DECLARATION => 'undated',
+            SitePermit::TYPE_LEASE_CONTRACT => 'undated',
+            SitePermit::TYPE_RPT_DOCUMENT => 'undated',
+            SitePermit::TYPE_SANITARY_PERMIT => 'expiring',
+            SitePermit::TYPE_DTI_PERMIT => 'current',
+            SitePermit::TYPE_DEALER_DENR => 'expired',
+        ] as $type => $state) {
+            $this->assertMatchesRegularExpression('/id="rail-doc-'.$type.'"[^>]+data-validity-state="'.$state.'"/', $response->getContent());
+        }
+
+        $document = new \DOMDocument;
+        $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($document);
+        $this->assertSame('15 days left', $xpath->evaluate('normalize-space(//*[@id="rail-doc-building_permit"]//time[@datetime="2027-02-15"]/text()[last()])'));
+        $this->assertSame(1, $xpath->query('//*[@id="rail-doc-occupancy_permit"]//span[normalize-space(.)="No validity date"]')->length);
+
+        $site->currentPermit(SitePermit::TYPE_BUILDING_PERMIT)->update(['expiry_date' => null]);
+        $site->currentPermit(SitePermit::TYPE_OCCUPANCY_PERMIT)->update(['expiry_date' => '2027-02-15']);
+        $document->loadHTML($this->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))->assertOk()->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($document);
+        $this->assertSame(1, $xpath->query('//*[@id="rail-doc-building_permit"]//span[normalize-space(.)="No validity date"]')->length);
+        $this->assertSame('15 days left', $xpath->evaluate('normalize-space(//*[@id="rail-doc-occupancy_permit"]//time[@datetime="2027-02-15"]/text()[last()])'));
     }
 
     public function test_permits_team_can_onboard_existing_site_but_cannot_mutate_dnd_proposal_baseline_docs(): void
@@ -290,6 +387,7 @@ class SitePermitsAndGreenGateTest extends TestCase
 
     public function test_cgli_card_can_record_and_reverse_a_site_exception(): void
     {
+        Storage::fake('local');
         $user = User::factory()->permitsLicenses()->create();
         $site = Site::create([
             'reference_code' => 'SITE-CGLI-001',
@@ -304,10 +402,14 @@ class SitePermitsAndGreenGateTest extends TestCase
         $show = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits', 'section' => 'insurance']);
         $decision = route('permits-licenses.sites.prerequisites.update', [$site, $key]);
         $evaluator = app(GreenPrerequisiteEvaluator::class);
-        $this->actingAs($user)->get($show)->assertOk()
-            ->assertSeeInOrder(['id="insurance-heading"', 'Set as optional — CGLI Insurance Policy', 'data-lifecycle-step="insurance"'], false)
-            ->assertDontSee('id="rail-doc-cgli_insurance"', false)
+        $response = $this->actingAs($user)->get($show)->assertOk()
+            ->assertSeeInOrder([
+                'id="permit-item-cgli_insurance"', '>Insurance - CGLI</h3>', 'Set as optional — CGLI Insurance Policy',
+                'data-lifecycle-step="insurance"', 'class="pl-lifecycle-step-title">Insurance</span>',
+            ], false)
+            ->assertSeeInOrder(['id="rail-doc-cgli_insurance"', 'data-validity-state="undated"', 'Not Started', 'No validity date'], false)
             ->assertDontSee('id="rail-doc-performance_bond"', false);
+        $this->assertMatchesRegularExpression('/<h2\b[^>]*\bid="insurance-heading"[^>]*>\s*Insurance\s*<\/h2>/', $response->getContent());
 
         $this->put($decision, ['applicability' => 'not_applicable', 'not_applicable_reason' => 'Marked optional in the Compliance checklist.'])
             ->assertSessionHasNoErrors()->assertRedirect($show);
@@ -318,6 +420,68 @@ class SitePermitsAndGreenGateTest extends TestCase
 
         $this->put($decision, ['applicability' => 'applicable'])->assertSessionHasNoErrors()->assertRedirect($show);
         $this->assertSame('missing', $evaluator->evaluate($site->fresh())['dti_renewal']['cgli']['status']);
+
+        $this->freezeTime();
+        $expiry = now('Asia/Manila')->addDays(12)->toDateString();
+        $this->post(route('permits-licenses.sites.permits.store', $site), [
+            'permit_type' => $key,
+            'permit_number' => 'CGLI-001',
+            'expiry_date' => $expiry,
+            'permit_file' => UploadedFile::fake()->create('insurance.pdf', 100, 'application/pdf'),
+        ])->assertSessionHasNoErrors();
+
+        $this->get($show)->assertOk()->assertSeeInOrder([
+            'id="rail-doc-cgli_insurance"', 'data-validity-state="expiring"',
+            'aria-label="Preview Insurance - CGLI"', '>Insurance - CGLI</button>', 'datetime="'.$expiry.'"', '12 days left',
+        ], false);
+    }
+
+    public function test_cgli_history_lists_prior_uploads_newest_first_and_is_closed_by_default(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        $site = Site::create([
+            'reference_code' => 'SITE-CGLI-HISTORY',
+            'company_id' => $this->createCompany()->id,
+            'operating_name' => 'Gateway Insurance Site',
+            'origin_type' => Site::ORIGIN_EXISTING_OPERATING,
+            'facility_type' => Site::FACILITY_TYPE_MAIN,
+            'facility_classification' => '3S',
+        ]);
+        $this->travelTo(now('Asia/Manila')->setDate(2026, 12, 12));
+        $store = route('permits-licenses.sites.permits.store', $site);
+        $show = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']);
+        $this->get($show)->assertOk()->assertSeeInOrder([
+            'id="permit-item-cgli_insurance"', '<details class="pl-permit-history">', 'Document History',
+            '<span>0</span>', 'No previous uploads.',
+        ], false);
+        foreach ([2024, 2025, 2026] as $year) {
+            $this->post($store, [
+                'permit_type' => SitePermit::TYPE_CGLI_INSURANCE,
+                'permit_number' => 'CGLI-'.$year,
+                'expiry_date' => $year.'-12-31',
+                'permit_file' => UploadedFile::fake()->create('CGLI_Policy_'.$year.'.pdf', 100, 'application/pdf'),
+            ])->assertSessionHasNoErrors();
+        }
+        $this->post($store, [
+            'permit_type' => SitePermit::TYPE_CGLI_INSURANCE,
+            'permit_number' => 'CGLI-2026-EDITED',
+            'expiry_date' => '2026-12-31',
+            'keep_existing_file' => '1',
+        ])->assertSessionHasNoErrors();
+
+        $response = $this->get($show)->assertOk();
+        $dom = new \DOMDocument;
+        $dom->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($dom);
+        $history = '//*[@id="permit-item-cgli_insurance"]//details[@class="pl-permit-history" and not(@open)]';
+        $this->assertSame(1, $xpath->query($history)->length);
+        $this->assertSame(1, $xpath->query($history.'/preceding-sibling::div[contains(@class,"pl-permit-entry-row")]')->length);
+        $this->assertSame(1, $xpath->query($history.'/following-sibling::div[contains(@class,"pl-permit-actions-end")]')->length);
+        $this->assertSame('2', trim($xpath->evaluate('string('.$history.'/summary/span[contains(@class,"ui-badge")])')));
+        $this->assertSame(2, $xpath->query($history.'//tbody/tr')->length);
+        $response->assertSeeInOrder(['Document History', 'Filename', 'Status', 'Validity End Date',
+            'CGLI_Policy_2025.pdf', 'Expired', 'Dec 31, 2025', 'CGLI_Policy_2024.pdf', 'Expired', 'Dec 31, 2024']);
     }
 
     public function test_auto_na_rules_mandatory_waiver_blocks_and_dti_rating_bond_and_bir(): void
@@ -426,6 +590,25 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->assertSame('3RC0001999111', $bir->bir_ocn);
         $this->assertSame(SitePermit::ADDRESS_POSTAL_CODE_WARNING, $bir->address_check_status);
         $this->assertTrue($bir->isAddressCleared());
+
+        $response = $this->get(route('permits-licenses.sites.show', ['site' => $renovationWorkshop, 'tab' => 'permits']))->assertOk();
+        $document = new \DOMDocument;
+        $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($document);
+        foreach ([
+            SitePermit::TYPE_BFP_FSIC => 'Certificate File',
+            SitePermit::TYPE_BUILDING_INSPECTION => 'Certificate File',
+            SitePermit::TYPE_BIR_REGISTRATION_OCN => 'Certificate File',
+            SitePermit::TYPE_DEALER_DENR => 'Certificate File',
+            SitePermit::TYPE_DEALER_HWGR => 'Certificate File',
+            SitePermit::TYPE_PCO_DENR_ACCREDITATION => 'Certificate File',
+            SitePermit::TYPE_CGLI_INSURANCE => 'Policy File',
+            SitePermit::TYPE_PERFORMANCE_BOND => 'Policy File',
+            SitePermit::TYPE_SANITARY_PERMIT => 'Permit File',
+            SitePermit::TYPE_DTI_PERMIT => 'Permit File',
+        ] as $permitType => $expectedLabel) {
+            $this->assertSame($expectedLabel, $xpath->evaluate('normalize-space(//label[@for="permit-document-'.$permitType.'"]/text()[1])'), $permitType);
+        }
     }
 
     public function test_material_address_discrepancy_blocks_until_confirmed_with_reason_and_reviewer(): void

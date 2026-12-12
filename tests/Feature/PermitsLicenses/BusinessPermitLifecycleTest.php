@@ -24,22 +24,49 @@ class BusinessPermitLifecycleTest extends TestCase
         $user = User::factory()->permitsLicenses()->create();
         $site = $this->createReadySite($user);
         $record = route('permits-licenses.sites.business-permits.record', $site);
+        $show = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']);
         $data = ['save_progress' => 1, 'ctc_status' => 'pending'];
         $pdf = fn ($name) => UploadedFile::fake()->createWithContent($name, "%PDF-1.4\nPermit\n%%EOF");
-        $this->actingAs($user)->post($record, $data + ['permit_file' => $pdf('early.pdf')])->assertSessionHasNoErrors();
+        $plannedExpiry = now('Asia/Manila')->endOfYear()->subDay()->toDateString();
+        $this->actingAs($user)->post($record, $data + [
+            'permit_file' => $pdf('early.pdf'),
+            'printed_expiry_date' => $plannedExpiry,
+        ])->assertSessionHasNoErrors();
         $draft = $site->businessPermitApplications()->sole();
         $this->assertSame(BusinessPermitApplication::STATUS_PREPARING, $draft->status);
-        $this->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
-            ->assertOk()->assertSee('early.pdf')->assertSee('name="draft_id"', false);
+        $dashboard = route('permits-licenses.dashboard');
+        $directory = fn (string $status) => route('permits-licenses.dealer-compliance.index', [
+            'stage' => 'business-permit', 'status' => $status,
+        ]);
+        $this->get($dashboard)->assertOk()
+            ->assertViewHas('businessPermitStatusCounts', ['pending' => 1, 'completed' => 0]);
+        $this->get($directory('pending'))->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$site->id]);
+        $this->get($directory('completed'))->assertOk()->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
+        $bfp = $site->currentPermit(SitePermit::TYPE_BFP_FSIC);
+        $bfpExpiry = $bfp->expiry_date;
+        $bfp->update(['expiry_date' => now('Asia/Manila')->subDay()]);
+        $this->get($show)->assertOk()
+            ->assertSee('early.pdf')->assertSee('name="draft_id"', false)
+            ->assertSeeInOrder(['data-lifecycle-step="business-permit"', 'data-bp-locked-card', 'No validity date', 'data-lifecycle-step="bfp"'], false)
+            ->assertDontSee('datetime="'.$plannedExpiry.'"', false)
+            ->assertDontSee('Planned validity');
+        $bfp->update(['expiry_date' => $bfpExpiry]);
         $this->post($record, $data + ['draft_id' => $draft->id, 'issued_permit_number' => 'BP-12',
             'receipt_number' => 'OR-12', 'receipt_file' => $pdf('receipt.pdf')])->assertSessionHasNoErrors();
         $this->assertTrue($draft->fresh()->isIssued());
+        $this->get($dashboard)->assertOk()
+            ->assertViewHas('businessPermitStatusCounts', ['pending' => 0, 'completed' => 1]);
+        $this->get($directory('pending'))->assertOk()->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
+        $this->get($directory('completed'))->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$site->id]);
         $this->assertSame($draft->permit_file_path, $draft->fresh()->permit_file_path);
         $this->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
             ->assertOk()->assertSee('name="issued_id"', false)->assertSee('Save Changes')->assertSee('BP-12')
             ->assertSee('data-business-permit-status="issued"', false)
             ->assertSee('aria-label="Preview Business Permit"', false)
-            ->assertSee('aria-label="Download Official Receipt"', false)
+            ->assertDontSee('Planned validity')
+            ->assertSeeInOrder(['id="rail-doc-business-permit-permit"', 'datetime=', 'id="rail-doc-business-permit-receipt"', 'aria-label="Preview Official Receipt"', '>n/a</span>'], false)
             ->assertDontSee('Saved file ·')
             ->assertSee('savedFiles.receipt?.url', false);
         $site->currentPermits()->where('permit_type', SitePermit::TYPE_BFP_FSIC)->update(['expiry_date' => now()->subDay()]);
@@ -189,6 +216,8 @@ class BusinessPermitLifecycleTest extends TestCase
         // Locked state: all three sections show a single-line locked notice while fields stay hidden until checklist completes.
         $this->actingAs($user)->get($show)->assertOk()
             ->assertSee('data-bp-locked="true"', false)
+            ->assertSeeInOrder(['data-lifecycle-step="business-permit"', 'data-bp-locked-card', 'No validity date', 'data-lifecycle-step="bfp"'], false)
+            ->assertDontSee('Planned validity')
             ->assertSee('<fieldset class="pl-permit-fieldset" disabled :disabled="!packageReady">', false)
             ->assertSee('id="bp-section-permit"', false)
             ->assertSee('id="bp-section-receipt"', false)

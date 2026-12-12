@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Support\ChecklistValidity;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 
 class LtoDraftItem extends Model
 {
@@ -16,7 +18,13 @@ class LtoDraftItem extends Model
 
     protected function casts(): array
     {
-        return ['fields' => 'array', 'files' => 'array', 'version' => 'integer', 'renewal_cycle' => 'integer'];
+        return [
+            'fields' => 'array',
+            'files' => 'array',
+            'document_history' => 'array',
+            'version' => 'integer',
+            'renewal_cycle' => 'integer',
+        ];
     }
 
     public static function renewalReference(string $siteReference): string
@@ -205,6 +213,30 @@ class LtoDraftItem extends Model
             ];
         }
 
-        return ['version' => $this->version, 'fields' => $this->fields, 'files' => $files];
+        $presentation = ['version' => $this->version, 'fields' => $this->fields, 'files' => $files];
+        if ($this->item_key === self::ACCREDITATION_KEY) {
+            $date = $files === [] ? null : ($this->fields['validity-date'] ?? null);
+            $today = today(config('compliance.sla.timezone'));
+            $presentation['validity'] = ChecklistValidity::describe(
+                $date ?: null,
+                $today,
+                noticeThrough: $today->copy()->addDays(LtoAccreditation::RENEWAL_NOTICE_DAYS),
+            );
+            if (! str_starts_with($this->reference, self::RENEWAL_PREFIX)) {
+                $presentation['document_history'] = array_map(static function (array $entry) use ($today): array {
+                    $expiry = filled($entry['validity_date'] ?? null)
+                        ? Carbon::parse($entry['validity_date'], $today->timezone)
+                        : null;
+
+                    return [
+                        ...$entry,
+                        'status' => $expiry?->lt($today) ? 'Expired' : 'Superseded',
+                        'validity_label' => $expiry?->format('M j, Y') ?? '—',
+                    ];
+                }, $this->document_history ?? []);
+            }
+        }
+
+        return $presentation;
     }
 }

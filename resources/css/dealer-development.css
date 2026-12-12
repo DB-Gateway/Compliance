@@ -931,6 +931,8 @@
         bottom: 20px;
         right: 20px;
         z-index: 300;
+        display: grid;
+        gap: 8px;
         max-width: min(380px, calc(100vw - 32px));
     }
 
@@ -1221,7 +1223,7 @@
         font-weight: 700;
     }
 
-    :is(.dd-dealer-form, .dd-completed-page) h3.dd-part-title {
+    :is(.dd-dealer-form, .dd-completed-page, .lto-document-panel) h3.dd-part-title {
         font-weight: 600;
     }
 
@@ -1773,10 +1775,9 @@
         white-space: nowrap;
     }
 
-    .dd-dispatch-bar.dd-tinted-question,
-    .dd-acceptance-row.dd-tinted-question {
+    .dd-dispatch-bar.dd-tinted-question {
         border-radius: var(--ui-radius-md);
-        padding: 10px 12px;
+        padding: 14px 16px;
         border: 1px solid var(--ui-divider);
         background: var(--ui-cobalt-soft);
         justify-content: flex-start;
@@ -1784,43 +1785,42 @@
         row-gap: 8px;
     }
 
-    .dd-dispatch-bar.dd-tinted-question {
-        padding: 14px 16px;
-    }
-
     .dd-tinted-question .dd-dispatch-label {
         flex: 0 1 auto;
     }
 
-    .dd-tinted-question :is(.dd-dispatch-label strong, .dd-acceptance-question) {
+    .dd-tinted-question .dd-dispatch-label strong {
         font-size: var(--ui-type-control);
         font-weight: 600;
     }
 
-    .dd-tinted-question :is(.dd-dispatch-controls, .dd-choice-group) {
+    .dd-tinted-question .dd-dispatch-controls {
         flex: 0 0 auto;
         gap: 8px;
         max-width: 100%;
     }
 
     .dd-tinted-question .dd-choice-pill {
-        min-height: 36px;
-        padding-inline: 12px;
-        font-size: var(--ui-type-control);
-        font-weight: 600;
-    }
-
-    .dd-dispatch-bar.dd-tinted-question .dd-choice-pill,
-    .dd-acceptance-row.dd-tinted-question .dd-choice-pill {
         min-width: 48px;
         min-height: 28px;
         padding-inline: 10px;
         font-size: var(--ui-type-caption);
+        font-weight: 600;
     }
 
     .dd-tinted-question .dd-choice-pill:has(input:disabled),
     .dd-tinted-question .dd-choice-input:disabled {
         cursor: default;
+    }
+
+    .dd-dispatch-bar.dd-tinted-question-neutral {
+        background: var(--ui-surface-subtle);
+    }
+
+    .dd-tinted-question-neutral .dd-choice-pill:is(:has(.dd-choice-input:checked), :hover:not(:has(.dd-choice-input:disabled))) {
+        border-color: var(--ui-input-hover-border);
+        background: var(--ui-status-pending-bg);
+        color: var(--ui-ink-strong);
     }
 
     /* 6. Lease Details Section (Section 3 — Gateway Token Alignment) */
@@ -2353,7 +2353,8 @@
     }
 
     .dd-soa-cost,
-    .dd-soa-balances > div {
+    .dd-soa-balance-unbilled,
+    .dd-soa-balance-remaining {
         display: flex;
         align-items: baseline;
         justify-content: space-between;
@@ -2377,18 +2378,21 @@
 
     .dd-soa-balances {
         margin: 16px 4px 0;
+    }
+
+    .dd-soa-balance-summary {
         padding-inline: calc(var(--dd-soa-edge) - 4px);
         border-radius: var(--ui-radius-lg);
         background: var(--ui-surface-subtle);
     }
 
-    .dd-soa-balances > div {
+    .dd-soa-balance-unbilled,
+    .dd-soa-balance-remaining {
         padding-block: 16px;
     }
 
-    .dd-soa-balances > div + div {
-        border-top: 1px solid var(--ui-divider);
-        font-weight: 600;
+    .dd-soa-balance-unbilled {
+        border-bottom: 1px solid var(--ui-divider);
     }
 
     .dd-soa-balance-unbilled dt {
@@ -2397,6 +2401,10 @@
 
     .dd-soa-balance-unbilled dd {
         font-size: inherit;
+    }
+
+    .dd-soa-balance-remaining {
+        font-weight: 600;
     }
 
     .dd-soa-card > .ui-field-error {
@@ -3165,7 +3173,7 @@
         min-height: 44px;
     }
 
-    :is(#pp-permits-disciplines, #pp-bid-comparison) .dd-project-upload :is(.dd-dropzone, .dd-attached-file) {
+    #pp-permits-disciplines .dd-project-upload :is(.dd-dropzone, .dd-attached-file) {
         display: flex;
         align-items: center;
         gap: 6px;
@@ -3174,12 +3182,12 @@
         padding: 0 8px;
     }
 
-    :is(#pp-permits-disciplines, #pp-bid-comparison) .dd-project-upload .dd-dropzone {
+    #pp-permits-disciplines .dd-project-upload .dd-dropzone {
         flex-direction: row;
         justify-content: center;
     }
 
-    :is(#pp-permits-disciplines, #pp-bid-comparison) .dd-project-upload .dd-dropzone-icon {
+    #pp-permits-disciplines .dd-project-upload .dd-dropzone-icon {
         flex: 0 0 16px;
         width: 16px;
         height: 16px;
@@ -3190,7 +3198,7 @@
         place-items: center;
     }
 
-    :is(#pp-permits-disciplines, #pp-bid-comparison) .dd-project-upload .dd-dropzone-icon svg {
+    #pp-permits-disciplines .dd-project-upload .dd-dropzone-icon svg {
         display: block;
         width: 16px;
         height: 16px;
@@ -3200,7 +3208,7 @@
         @apply sr-only;
     }
 
-    :is(#pp-permits-disciplines, #pp-bid-comparison) .dd-project-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-title {
+    #pp-permits-disciplines .dd-project-upload :is(.dd-dropzone, .dd-attached-file) .dd-dropzone-title {
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -3209,7 +3217,7 @@
         font-weight: 600;
     }
 
-    :is(#pp-permits-disciplines, #pp-bid-comparison) .dd-project-upload .dd-attached-file .dd-dropzone-file-trigger {
+    #pp-permits-disciplines .dd-project-upload .dd-attached-file .dd-dropzone-file-trigger {
         display: flex;
         flex: 1 1 auto;
         align-items: center;
@@ -3321,53 +3329,11 @@
         color: var(--ui-ink-muted);
     }
 
-    .dd-acceptance-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        flex-wrap: wrap;
-    }
-
-    .dd-acceptance-question {
-        color: var(--ui-ink-strong);
-        font-size: var(--ui-type-control);
-        font-weight: 700;
-        line-height: 1.35;
-    }
-
-    .dd-project-plan-choice-field {
-        container-type: inline-size;
-    }
-
-    .dd-project-plan-choice-field .dd-acceptance-row {
-        min-height: calc(44px + 6px + 1.35 * var(--ui-type-caption));
-        flex-wrap: nowrap;
-        gap: 8px;
-    }
-
-    .dd-project-plan-choice-field .dd-acceptance-question {
-        display: block;
-        line-height: 1.25;
-    }
-
-    .dd-architectural-approval .dd-acceptance-question {
-        line-height: 1.35;
-        text-wrap: balance;
-        overflow-wrap: anywhere;
-    }
-
     .dd-project-plan-choice-note {
         display: block;
         color: var(--ui-ink-muted);
         font-size: var(--ui-type-caption);
         line-height: 1.4;
-    }
-
-    .dd-choice-group {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
     }
 
     .dd-choice-pill {
@@ -3389,10 +3355,6 @@
         transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
     }
 
-    .dd-architectural-approval .dd-choice-pill {
-        line-height: 1.35;
-    }
-
     .dd-choice-pill:hover:not(:has(.dd-choice-input:disabled)) {
         border-color: var(--ui-cobalt-600);
         color: var(--ui-cobalt-700);
@@ -3402,22 +3364,16 @@
         box-shadow: 0 0 0 3px var(--ui-focus-ring);
     }
 
-    .dd-choice-pill.is-selected.is-no,
-    .dd-project-plan-choice-field .dd-choice-pill:has(.dd-choice-input:checked) {
+    .dd-choice-pill.is-selected.is-no {
         border-color: var(--ui-cobalt-600);
         background: var(--ui-cobalt-soft);
         color: var(--ui-cobalt-700);
     }
 
-    .dd-choice-pill.is-selected.is-yes,
-    .dd-project-plan-choice-field .dd-choice-pill.is-yes:has(.dd-choice-input:checked) {
+    .dd-choice-pill.is-selected.is-yes {
         border-color: var(--ui-status-done-accent);
         background: var(--ui-status-done-bg);
         color: var(--ui-status-done);
-    }
-
-    .dd-choice-input:not(:checked) + .dd-ocular-check {
-        visibility: hidden;
     }
 
     .dd-choice-input {
@@ -3428,40 +3384,6 @@
         opacity: 0;
         margin: 0;
         cursor: pointer;
-    }
-
-    .dd-project-plan-choice-field .dd-choice-group {
-        flex: none;
-    }
-
-    .dd-project-plan-choice-field .dd-choice-pill:has(.dd-choice-input:disabled),
-    .dd-project-plan-choice-field .dd-choice-input:disabled {
-        cursor: default;
-    }
-
-    @container (max-width: 23rem) {
-        .dd-project-plan-choice-field .dd-choice-group {
-            display: grid;
-            gap: 4px;
-        }
-
-        .dd-project-plan-choice-field .dd-choice-pill {
-            min-height: 30px;
-            padding-inline: 8px;
-        }
-    }
-
-    .dd-coc-field {
-        width: 100%;
-        align-items: center;
-    }
-
-    .dd-coc-field > .ui-field-label {
-        align-self: center;
-    }
-
-    .dd-coc-field > .ui-field {
-        width: 100%;
     }
 
     @container project-form (min-width: 54rem) {
@@ -3595,235 +3517,168 @@
     outline: none;
 }
 
-.dd-document-list {
-    display: grid;
-    min-width: 0;
-}
-
-.dd-document-row {
-    display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 7fr);
-    align-items: center;
-    gap: 20px;
-    padding-block: 20px;
-    transition: background-color 150ms ease;
-}
-
-.dd-document-row:hover {
-    background-color: var(--ui-surface-subtle);
-}
-
-.dd-document-list > :is(.dd-document-row, .dd-document-rule) {
-    border-bottom: 1px solid var(--ui-divider);
-}
-
-.dd-approval-document-row {
-    padding-block: 10px;
-}
-
-.dd-approval-document-row > .dd-part-box {
+.dd-company-document-list {
     gap: 0;
 }
 
-.dd-document-rule {
-    padding-block: 14px;
+.dd-document-entry {
+    --dd-file-color: var(--ui-crimson-500);
+    --dd-file-tint: var(--ui-crimson-soft);
+    --dd-file-hover: var(--ui-crimson-soft);
+    --dd-file-border: var(--ui-crimson-border);
 }
 
-.dd-document-confirmation {
-    display: flex;
-    width: fit-content;
-    min-height: 24px;
-    white-space: normal;
+.lto-document-panel .dd-document-entry {
+    --dd-file-hover: color-mix(in srgb, var(--ui-crimson-soft) 40%, var(--ui-surface));
+    --dd-file-hover-border: var(--ui-crimson-border);
 }
 
-.dd-document-confirmation:has(input:disabled) {
-    color: var(--ui-ink-muted);
-    cursor: default;
+.dd-part.dd-document-entry {
+    row-gap: 2px;
 }
 
-.dd-document-list > .dd-dispatch-summary-bar {
-    margin-bottom: 14px;
+#section-documents .dd-parts-stack > .dd-part + .dd-part,
+#section-documents .dd-doc-row.dd-document-entry + .dd-doc-row {
+    border-top-width: 0;
 }
 
-.dd-document-row > .dd-part-box {
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
+:is(#section-documents, #completed-pp-bid-comparison) .dd-document-entry.dd-doc-row:hover {
+    background-color: var(--ui-surface);
 }
 
-.dd-document-heading,
-.dd-document-control-copy {
-    display: grid;
-    min-width: 0;
-    gap: 4px;
+.dd-document-entry.dd-row-clickable,
+.dd-document-entry :is(.dd-attached-file, .dd-company-document.has-file) {
+    --dd-file-color: var(--ui-status-done);
+    --dd-file-tint: var(--ui-status-done-bg);
+    --dd-file-hover: color-mix(in srgb, var(--ui-status-done-bg) 30%, var(--ui-surface));
+    --dd-file-hover-border: var(--ui-status-done-border);
+    --dd-file-border: var(--ui-status-done-border);
 }
 
-.dd-document-control-copy {
-    flex: 1;
+.dd-document-entry :is(.dd-dropzone:not(.dd-dropzone-locked), .dd-attached-file) .dd-dropzone-icon,
+:is(#section-documents, #completed-pp-bid-comparison) .dd-document-entry .dd-doc-icon {
+    color: var(--dd-file-color);
+    background-color: var(--dd-file-tint);
+    border-color: var(--dd-file-border);
 }
 
-.dd-document-control {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-    min-height: 68px;
-    padding: 10px 14px;
-    border: 1px dashed var(--ui-input-border);
-    border-radius: var(--ui-radius-md);
-    background: var(--ui-surface);
-    text-align: start;
+:is(#section-documents, #pp-bid-comparison, #pp-site-design, #pp-turnover, .pl-supporting-docs, .lto-document-panel) .dd-document-entry :is(.dd-dropzone, .dd-attached-file):not(.dd-dropzone-locked):hover {
+    background-color: var(--dd-file-hover);
 }
 
-.dd-approval-document-row .dd-document-control {
-    min-height: 56px;
-    padding: 5px 12px;
+:is(#section-documents, #pp-bid-comparison, #pp-site-design, #pp-turnover, .pl-supporting-docs, .lto-document-panel) .dd-document-entry :is(.dd-dropzone, .dd-attached-file):not(.dd-dropzone-locked):hover:not(:focus-within) {
+    border-color: var(--dd-file-hover-border, var(--dd-file-color));
+    box-shadow: none;
 }
 
-.dd-document-control.is-available:hover {
-    border-color: var(--ui-status-done-border);
-    background-color: color-mix(in srgb, var(--ui-status-done-bg) 38%, var(--ui-surface));
+:is(.dd-dealer-form :is(#section-documents, #pp-bid-comparison, #pp-site-design, #pp-turnover), .pl-supporting-docs, .lto-document-panel) .dd-dealer-document-upload :is(.dd-dropzone, .dd-attached-file) {
+    border-color: var(--ui-input-border);
+    background-color: var(--ui-surface);
 }
 
-label.dd-document-control {
-    cursor: pointer;
+:is(.dd-dealer-form :is(#section-documents, #pp-bid-comparison, #pp-site-design, #pp-turnover), .pl-supporting-docs, .lto-document-panel) .dd-dealer-document-upload :is(.dd-dropzone, .dd-attached-file):hover:not(:focus-within) {
+    box-shadow: none;
 }
 
-label.dd-document-control:where(:has(.dd-dropzone-input:enabled)):hover {
-    border-color: color-mix(in srgb, var(--ui-crimson-500) 30%, var(--ui-input-border));
-    background-color: color-mix(in srgb, var(--ui-crimson-soft) 45%, var(--ui-surface));
-}
-
-label.dd-document-control:focus-within {
+:is(.dd-dealer-form :is(#section-documents, #pp-bid-comparison, #pp-site-design, #pp-turnover), .pl-supporting-docs, .lto-document-panel) .dd-dealer-document-upload .dd-dropzone:focus-within {
     border-color: var(--ui-cobalt-600);
-    box-shadow: 0 0 0 3px var(--ui-focus-ring);
 }
 
-label.dd-document-control .dd-dropzone-input {
-    cursor: inherit;
+:is(.dd-dealer-form :is(#section-documents, #pp-bid-comparison, #pp-site-design, #pp-turnover), .pl-supporting-docs, .lto-document-panel) .dd-dealer-document-upload .dd-attached-file {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: auto;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
 }
 
-label.dd-document-control:has(.dd-dropzone-input:disabled) {
-    cursor: default;
+:is(.dd-dealer-form :is(#section-documents, #pp-bid-comparison, #pp-site-design, #pp-turnover), .pl-supporting-docs, .lto-document-panel) .dd-dealer-document-upload .dd-dropzone-remove {
+    color: var(--ui-ink-muted);
 }
 
-.dd-document-preview {
-    display: flex;
-    flex: 1;
-    align-items: center;
+:is(.dd-dealer-form :is(#section-documents, #pp-bid-comparison, #pp-site-design, #pp-turnover), .pl-supporting-docs, .lto-document-panel) .dd-dealer-document-upload .dd-dropzone-remove:hover {
+    background-color: var(--ui-surface-subtle);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :is(.dd-dealer-form :is(#section-documents, #pp-bid-comparison, #pp-site-design, #pp-turnover), .pl-supporting-docs, .lto-document-panel) .dd-dealer-document-upload :is(.dd-dropzone, .dd-attached-file) {
+        transition: none;
+    }
+}
+
+.dd-dropzone.dd-company-document {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 12px;
+    min-height: 58px;
+    padding: 10px 16px;
+    border-radius: 10px;
+    cursor: default;
+    text-align: start;
+}
+
+.dd-dropzone.dd-company-document:not(.has-file) {
+    --dd-file-hover: var(--ui-status-pending-bg);
+    --dd-file-hover-border: var(--ui-input-hover-border);
+    border-color: var(--ui-input-border);
+    background-color: var(--ui-surface);
+}
+
+.dd-company-document:not(.has-file, .dd-dropzone-locked) {
+    --dd-file-color: var(--ui-status-pending);
+    --dd-file-tint: var(--ui-status-pending-bg);
+    --dd-file-border: var(--ui-border);
+}
+
+.dd-dropzone.dd-company-document.has-file {
+    border: 1px solid var(--ui-input-border);
+    background-color: var(--ui-surface);
+}
+
+.dd-company-document-file {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.dd-company-document-file .dd-dropzone-icon {
+    flex: 0 0 34px;
+}
+
+.dd-company-document-preview {
+    display: grid;
+    gap: 2px;
     min-width: 0;
     text-align: start;
     cursor: pointer;
 }
 
-/* The preview covers the field, with the other actions layered above it. */
-.dd-document-preview::after {
-    position: absolute;
-    inset: 0;
-    border-radius: var(--ui-radius-md);
-    content: '';
+.dd-company-document-preview:hover .dd-dropzone-filename {
+    text-decoration: underline;
 }
 
-.dd-document-preview:focus-visible {
-    outline: none;
-}
-
-.dd-document-preview:focus-visible::after {
-    outline: 2px solid var(--ui-focus-outline);
-    outline-offset: 2px;
-}
-
-.dd-document-icon {
-    flex-shrink: 0;
+.dd-company-document-label {
     color: var(--ui-ink-muted);
-}
-
-.dd-document-icon.is-available {
-    color: var(--ui-status-done);
-}
-
-.dd-document-icon.is-available path:first-child {
-    fill: currentColor;
-}
-
-.dd-document-icon.is-available path + path {
-    stroke: var(--ui-surface);
-}
-
-.dd-document-name {
-    overflow: hidden;
-    color: var(--ui-ink-strong);
     font-size: var(--ui-type-control);
-    font-weight: 400;
-    line-height: 1.3;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.dd-document-detail {
-    margin: 0;
-    color: var(--ui-ink-muted);
-    font-size: var(--ui-type-body);
     line-height: 1.4;
-    overflow-wrap: anywhere;
+    text-wrap: pretty;
 }
 
-.dd-document-control-copy .dd-document-detail {
-    font-size: 0.78125rem;
-    line-height: 1.35;
-}
-
-.dd-document-actions {
-    position: relative;
+.dd-company-document-status {
     display: flex;
     align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
-}
-
-.dd-document-control .dd-document-action {
-    gap: 5px;
-    flex-shrink: 0;
-    min-height: 44px;
-    padding-inline: 8px;
-    white-space: nowrap;
-}
-
-.dd-document-control .dd-document-action.ui-btn-ghost {
-    color: var(--ui-cobalt-700);
-}
-
-.dd-document-control .dd-document-upload-action {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     gap: 8px;
-    padding-inline: 16px;
-    border: 1px dashed color-mix(in srgb, var(--ui-crimson-500) 30%, var(--ui-input-border));
-    border-radius: var(--ui-radius-md);
-    background: color-mix(in srgb, var(--ui-crimson-soft) 45%, var(--ui-surface));
-    color: var(--ui-ink-strong);
+}
+
+.dd-company-document .dd-company-document-status .ui-badge-cancelled {
+    background-color: var(--ui-status-pending-bg);
+}
+
+.dd-company-document-status .dd-view-pdf-btn {
+    gap: 5px;
+    min-height: 30px;
+    padding-inline: 8px;
     font-size: var(--ui-type-body);
-    font-weight: 400;
-    pointer-events: none;
-}
-
-.dd-document-upload-action svg {
-    color: var(--ui-crimson-500);
-}
-
-@container (max-width: 27rem) {
-    .dd-dealer-document-upload .dd-document-action-compact {
-        width: 36px;
-        padding-inline: 0;
-    }
-
-    .dd-dealer-document-upload .dd-document-action-compact .ui-btn-label {
-        display: none;
-    }
 }
 
 .pl-lifecycle-rail .dd-rail-corporate-docs .pl-checklist-row {
@@ -3868,21 +3723,21 @@ label.dd-document-control:has(.dd-dropzone-input:disabled) {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .pl-supporting-docs[data-upload-state="incomplete"]:is(:target, :hover, :focus-within) {
+    .pl-supporting-docs[data-upload-state="incomplete"]:target {
         animation: ddJumpHighlightIncomplete 3s ease-out forwards;
     }
 
-    .pl-supporting-docs[data-upload-state="completed"]:is(:target, :hover, :focus-within) {
+    .pl-supporting-docs[data-upload-state="completed"]:target {
         animation: ddJumpHighlightCompleted 3s ease-out forwards;
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .pl-supporting-docs[data-upload-state="incomplete"]:is(:target, :hover, :focus-within) {
+    .pl-supporting-docs[data-upload-state="incomplete"]:target {
         border-color: var(--ui-status-current-accent);
     }
 
-    .pl-supporting-docs[data-upload-state="completed"]:is(:target, :hover, :focus-within) {
+    .pl-supporting-docs[data-upload-state="completed"]:target {
         border-color: var(--ui-status-done-accent);
     }
 }

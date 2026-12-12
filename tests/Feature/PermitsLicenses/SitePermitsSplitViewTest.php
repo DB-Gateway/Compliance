@@ -438,6 +438,46 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertViewHas('companyDocumentsByCompany', fn (array $map): bool => count($map[$company->id] ?? []) === 3);
     }
 
+    public function test_dnd_documents_tab_uses_dealer_document_controls_for_uploads_and_saved_files(): void
+    {
+        Storage::fake('local');
+        $company = Company::create(['legal_name' => 'Gateway Document Controls Corp.', 'legal_address' => 'Manila']);
+        $site = Site::create([
+            'reference_code' => 'SITE-2026-951',
+            'company_id' => $company->id,
+            'operating_name' => 'Gateway Document Controls',
+            'origin_type' => Site::ORIGIN_EXISTING_OPERATING,
+            'facility_type' => Site::FACILITY_TYPE_MAIN,
+            'facility_classification' => '3S',
+            'lease_reference_address' => 'Manila',
+        ]);
+        $tabUrl = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']);
+
+        $this->actingAs(User::factory()->permitsLicenses()->create())
+            ->get($tabUrl)
+            ->assertOk()
+            ->assertSee('dd-parts-stack dd-company-document-list', false)
+            ->assertSee('dd-dealer-document-upload', false)
+            ->assertSee('Upload File')
+            ->assertSeeInOrder(['VAT Registration (Form 2303)', 'SEC Registration', 'General Information Sheet (GIS)']);
+
+        $this->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+            'files' => ['vat_2303' => UploadedFile::fake()->createWithContent('site-vat.pdf', "%PDF-1.4\nTest\n%%EOF")],
+        ])->assertSessionHasNoErrors()->assertRedirect($tabUrl);
+
+        $this->get($tabUrl)->assertOk()
+            ->assertSee('site-vat.pdf')
+            ->assertSee('aria-label="Download VAT Registration (Form 2303)"', false)
+            ->assertSee('aria-label="Replace VAT Registration (Form 2303)"', false);
+
+        $company->update(['is_active' => false]);
+        $this->get($tabUrl)->assertOk()
+            ->assertSee('This company is archived.')
+            ->assertSee('aria-label="Download VAT Registration (Form 2303)"', false)
+            ->assertDontSee('name="files[vat_2303]"', false)
+            ->assertDontSee('Upload Selected Documents');
+    }
+
     public function test_supporting_documents_upload_enforces_roles_allowed_keys_and_active_company(): void
     {
         Storage::fake('local');
@@ -502,11 +542,12 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertSee('id="permits-lifecycle-rail"', false)
             ->assertSeeInOrder(['id="sanitary-heading"', 'Set as optional — Sanitary Permit', 'id="permit-panel-actions-sanitary"'], false)
             ->assertSeeInOrder(['id="permits-lifecycle-rail"', 'Compliance checklist', 'Requirements from DND', 'Lease Contract', 'Business Permit', 'BFP Permit', 'Sanitary Permit', 'Not Started'], false)
-            ->assertSeeInOrder(['id="rail-doc-lease_contract"', 'dd-repo-check', 'Lease Contract', 'aria-label="Download Lease Contract"', '>PDF<', 'id="rail-doc-tax_declaration"'], false)
+            ->assertSeeInOrder(['Requirements from DND', 'Validity', 'id="rail-doc-lease_contract"', 'dd-repo-check', 'aria-label="Preview Lease Contract"', '>n/a</span>', 'id="rail-doc-tax_declaration"'], false)
+            ->assertDontSee('aria-label="Download Lease Contract"', false)
             ->assertDontSee('Processing Lifecycle')
             ->assertDontSee('Step 1:')
             ->assertDontSee('class="ui-sticky-stepper-wrap"', false)
-            ->assertSeeInOrder(['id="section-business-permit"', 'id="bp-record-controls"', 'id="section-bfp"', 'id="permits-lifecycle-rail"', 'Requirements from DND', 'aria-label="Preview Lease Contract"', 'aria-label="Download Lease Contract"'], false)
+            ->assertSeeInOrder(['id="section-business-permit"', 'id="bp-record-controls"', 'id="section-bfp"', 'id="permits-lifecycle-rail"', 'Requirements from DND', 'aria-label="Preview Lease Contract"'], false)
             ->assertDontSee('id="bp-checklist"', false)
             ->assertSee('data-bp-locked-node', false)
             ->assertSee('data-bp-locked-card', false)
@@ -525,13 +566,13 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertSee('Building Inspection Certificate')
             ->assertSee('DTI Permit')
             ->assertDontSee('DTI Permit &amp; Accreditation Rating', false)
-            ->assertSeeInOrder(['id="insurance-heading"', 'Insurance - CGLI', 'data-lifecycle-step="insurance"', 'Insurance - CGLI'], false)
+            ->assertSeeInOrder(['id="insurance-heading"', 'Insurance', 'data-lifecycle-step="insurance"', 'class="pl-lifecycle-step-title">Insurance</span>'], false)
             ->assertSeeInOrder(['id="bir-heading"', 'BIR Registration', 'id="section-denr"'], false)
             ->assertSee('DENR')
             ->assertSee('Business Permit')
             ->assertSee('lipa-lease.pdf')
             ->assertSee('dd-replaceable-upload', false)
-            ->assertSeeInOrder(['id="section-bfp"', 'pl-permit-entry-row', 'BFP / FSIC Number', 'Validity Date', 'Permit File', 'Upload File', 'View file'], false)
+            ->assertSeeInOrder(['id="section-bfp"', 'pl-permit-entry-row', 'BFP / FSIC Number', 'Validity Date', 'Certificate File', 'Upload File', 'View file'], false)
             ->assertSee('Upload BFP / FSIC')
             ->assertSee('Upload DTI Permit')
             ->assertDontSee('data-checklist-target=', false)
@@ -588,8 +629,9 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertSee('bfp-fsic.pdf')
             ->assertSee('dd-attached-file', false)
             ->assertSee('aria-label="Preview Lease Contract"', false)
-            ->assertSee('aria-label="Download Lease Contract"', false)
-            ->assertSeeInOrder(['data-lifecycle-step="bfp"', 'BFP Permit', 'aria-label="Preview BFP / FSIC"', 'aria-label="Download BFP / FSIC"'], false)
+            ->assertDontSee('aria-label="Download Lease Contract"', false)
+            ->assertSeeInOrder(['data-lifecycle-step="bfp"', 'BFP Permit', 'aria-label="Preview BFP / FSIC"', '<time datetime='], false)
+            ->assertDontSee('aria-label="Download BFP / FSIC"', false)
             ->assertDontSee('aria-label="View '.e(SitePermit::TYPES[SitePermit::TYPE_BFP_FSIC]).'"', false)
             ->assertDontSee('aria-label="Download '.e(SitePermit::TYPES[SitePermit::TYPE_BFP_FSIC]).'"', false)
             ->assertDontSee('Uploaded Verification Documents')

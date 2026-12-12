@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -465,7 +466,10 @@ class DndSupportingDocumentNotificationsTest extends TestCase
 
         $this->assertFalse($bir->notifications()->exists());
         $this->assertFalse($permits->notifications()->exists());
-        $this->saveRequestPrerequisites($dnd, $entry);
+        $this->saveRequestPrerequisites($dnd, $entry, confirmAward: false)
+            ->assertJsonPath('document_request_departments', []);
+        $this->saveRequestPrerequisites($dnd, $entry)
+            ->assertJsonPath('document_request_departments', ['BIR', 'Permits & Licenses']);
 
         $birRequest = $bir->notifications()->sole();
         $permitsRequest = $permits->notifications()->sole();
@@ -475,7 +479,8 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->assertFalse($inactivePermits->notifications()->exists());
 
         $birRequest->markAsRead();
-        $this->saveRequestPrerequisites($dnd, $entry);
+        $this->saveRequestPrerequisites($dnd, $entry)
+            ->assertJsonPath('document_request_departments', []);
         $this->assertNotNull($bir->notifications()->sole()->read_at);
         $this->assertSame($permitsRequest->id, $permits->notifications()->sole()->id);
 
@@ -486,6 +491,20 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->assertFalse($bir->notifications()->exists());
         $this->assertFalse($permits->notifications()->exists());
         $this->assertNotNull($entry->refresh()->noa_file_id);
+    }
+
+    public function test_request_feedback_names_only_departments_that_received_a_request(): void
+    {
+        Storage::fake('local');
+        $dnd = User::factory()->dnd()->create();
+        User::factory()->bir()->inactive()->create();
+        $permits = User::factory()->permitsLicenses()->create();
+        $company = Company::create(['legal_name' => 'Gateway Motors', 'legal_address' => 'Manila']);
+        $dealer = $this->createEntry($dnd, $company, 'Gateway Manila');
+
+        $this->saveRequestPrerequisites($dnd, $dealer)
+            ->assertJsonPath('document_request_departments', ['Permits & Licenses']);
+        $this->assertSame($dealer->id, $permits->notifications()->sole()->data['dealer_application_id']);
     }
 
     public function test_reassigning_the_applicant_withdraws_the_old_company_evidence_and_reopens_requests(): void
@@ -618,9 +637,9 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         return $entry->refresh();
     }
 
-    private function saveRequestPrerequisites(User $owner, DealerApplication $entry, bool $confirmAward = true): void
+    private function saveRequestPrerequisites(User $owner, DealerApplication $entry, bool $confirmAward = true): TestResponse
     {
-        $this->actingAs($owner)->post(route('dnd.dealer-development.update', $entry), [
+        return $this->actingAs($owner)->post(route('dnd.dealer-development.update', $entry), [
             'payload' => json_encode([
                 'submit_action' => 'progress',
                 'section' => 'documents',

@@ -189,12 +189,14 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         $this->actingAs($bir)
             ->get(route('bir.supporting-documents.show', $cebuApp))
             ->assertOk()
-            ->assertSee('aria-label="DND Documents sections"', false)
             ->assertSee('Gateway Cebu North')
             ->assertSee($cebuApp->reference_code)
-            ->assertSee('Dealer Information')
-            ->assertSee('Documents')
-            ->assertDontSee('Save and Continue');
+            ->assertSee('Alpha Motors Corp.')
+            ->assertSee('Financial Statement')
+            ->assertDontSee('aria-label="DND Documents sections"', false)
+            ->assertDontSee('section-dealer-information')
+            ->assertDontSee('section-lease-details')
+            ->assertDontSee('section-project-plan-billing');
 
         $leaseFile = $cebuApp->site->files()->where('context', 'lease_contract_file_input')->firstOrFail();
 
@@ -254,7 +256,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         $this->actingAs($admin)->get(route('bir.supporting-documents.index'))->assertOk();
     }
 
-    public function test_bir_supporting_documents_auto_focuses_part_d_with_toast_and_uploads_only_financial_statement(): void
+    public function test_bir_detail_shows_and_uploads_only_the_financial_statement(): void
     {
         Storage::fake('local');
 
@@ -302,30 +304,23 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->assertSee('Gateway BGC Flagship')
             ->assertViewHas('entries', fn ($entries) => $entries->sole()['status'] === 'pending');
 
-        // When Financial Statement is missing, Documents auto-opens with Part D toast + red border highlight
         $this->actingAs($bir)
             ->get(route('bir.supporting-documents.show', $application))
             ->assertOk()
             ->assertViewHas('lackingSupportingDocKeys', [CorporateDocument::TYPE_FINANCIAL_STATEMENT])
-            ->assertSee('id="bir_ro_facility_hub"', false)
-            ->assertSee('Standalone')
-            ->assertSeeInOrder([
-                'Part D. Other Documents',
-                'Have all corporate documents been dispatched to the Distributor?',
-                'Part E. Dealer Agreement',
-            ])
             ->assertSee('Financial Statement')
+            ->assertSee('Upload File')
+            ->assertDontSee('Part D. Other Documents')
+            ->assertDontSee('Have all corporate documents been dispatched to the Distributor?')
+            ->assertDontSee('Notice of Award')
+            ->assertDontSee('Dealer Agreement')
             ->assertDontSee('Official Site Plan Blueprint')
             ->assertSee('name="files[financial_statement]"', false)
             ->assertDontSee('name="files[vat_2303]"', false)
             ->assertDontSee('name="files[sec_registration]"', false)
             ->assertDontSee('name="files[gis]"', false)
-            ->assertSee('aria-controls="documents-content" aria-expanded="true"', false)
-            ->assertSee('aria-controls="dealer-information-content" aria-expanded="false"', false)
             ->assertSee('id="supporting-other-docs-upload"', false)
-            ->assertSee('class="pl-part-toast"', false)
-            ->assertSee('Lacking document:')
-            ->assertSee('data-lacking-upload="financial_statement"', false);
+            ->assertSee('data-upload-state="incomplete"', false);
 
         // Non-Financial Statement keys are rejected
         $pdfBytes = "%PDF-1.4\nFinancial Statement 2026\n%%EOF";
@@ -377,14 +372,15 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->assertOk()
             ->assertDontSee('Gateway BGC Flagship');
 
-        // Reloading now shows On File, no lacking toast, and no lacking red border highlight
         $this->actingAs($bir)
             ->get(route('bir.supporting-documents.show', $application))
             ->assertOk()
             ->assertViewHas('lackingSupportingDocKeys', [])
             ->assertSee('On File · v1')
-            ->assertDontSee('class="pl-part-toast"', false)
-            ->assertDontSee('data-lacking-upload=', false);
+            ->assertSee($document->downloadName())
+            ->assertSee('aria-label="Download Financial Statement"', false)
+            ->assertSee('aria-label="Replace Financial Statement"', false)
+            ->assertSee('data-upload-state="completed"', false);
 
         // BIR can preview/download the uploaded Financial Statement
         $this->actingAs($bir)
@@ -402,6 +398,12 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
 
         // Archived company is read-only
         $company->update(['is_active' => false]);
+        $this->actingAs($bir)
+            ->get(route('bir.supporting-documents.show', $application))
+            ->assertOk()
+            ->assertSee('aria-label="Download Financial Statement"', false)
+            ->assertDontSee('name="files[financial_statement]"', false);
+
         $this->actingAs($bir)
             ->post(route('bir.supporting-documents.store', $application), [
                 'files' => [

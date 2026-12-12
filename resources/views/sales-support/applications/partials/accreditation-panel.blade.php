@@ -64,7 +64,7 @@
         </span>
     </x-slot:actions>
 
-    <div class="dd-parts-stack" :aria-busy="Boolean(savingPanels['lto-accreditation'])"
+    <div class="dd-parts-stack lto-document-panel" :aria-busy="Boolean(savingPanels['lto-accreditation'])"
         x-data="ltoItem(@js($accKey), @js($accSaved), @js($accDefaults))">
         <form
             method="post"
@@ -85,86 +85,101 @@
             <fieldset class="pl-permit-fieldset" @disabled($accInitiallyLocked && ! $accIssued)
                 :disabled="accreditationLocked && !accreditationIssued">
                 <div class="pl-permit-form">
-                    <div class="pl-permit-grid-2">
+                    <div class="dd-part-grid-2" x-show="!accreditationLocked" @if ($accInitiallyLocked) x-cloak @endif>
                         @if ($isRenewal)
                             <x-ui.field label="LTO Accreditation Number" for="lto-accreditation-number">
                                 <x-ui.input id="lto-accreditation-number" :value="$accreditation->accreditation_number ?? 'Not recorded'" readonly />
                             </x-ui.field>
                         @else
-                        <x-ui.field label="LTO Accreditation Number" for="lto-accreditation-number" required>
-                            <div class="pl-lockable-input {{ $accInitiallyLocked ? 'is-locked' : '' }}" :class="{ 'is-locked': accreditationLocked }">
+                            <x-ui.field label="LTO Accreditation Number" for="lto-accreditation-number" required>
                                 <x-ui.input
                                     id="lto-accreditation-number"
                                     name="fields[accreditation-number]"
                                     maxlength="120"
                                     required
+                                    :disabled="$accInitiallyLocked"
                                     placeholder="e.g. LTO-ACC-2026-00412"
                                     x-model="values['accreditation-number']"
                                     x-bind:disabled="accreditationLocked || panelLocked('lto-accreditation')"
                                 />
-                                <span
-                                    class="pl-input-lock-icon"
-                                    x-show="accreditationLocked"
-                                    @if (! $accInitiallyLocked) x-cloak @endif
-                                    aria-hidden="true"
-                                >
-                                    <x-icons.lock-keyhole width="14" height="14" />
-                                </span>
-                            </div>
-                        </x-ui.field>
+                            </x-ui.field>
                         @endif
 
                         <x-ui.field label="Validity Date" for="lto-accreditation-validity" required>
-                            <div class="pl-lockable-input {{ $accInitiallyLocked ? 'is-locked' : '' }}" :class="{ 'is-locked': accreditationLocked }">
-                                <x-ui.input
-                                    id="lto-accreditation-validity"
-                                    type="date"
-                                    name="fields[validity-date]"
-                                    required
-                                    :disabled="$accInitiallyLocked"
-                                    x-model="values['validity-date']"
-                                    x-bind:disabled="accreditationLocked || panelLocked('lto-accreditation')"
-                                />
-                                <span
-                                    class="pl-input-lock-icon"
-                                    x-show="accreditationLocked"
-                                    @if (! $accInitiallyLocked) x-cloak @endif
-                                    aria-hidden="true"
-                                >
-                                    <x-icons.lock-keyhole width="14" height="14" />
-                                </span>
-                            </div>
+                            <x-ui.input
+                                id="lto-accreditation-validity"
+                                type="date"
+                                name="fields[validity-date]"
+                                required
+                                :disabled="$accInitiallyLocked"
+                                x-model="values['validity-date']"
+                                x-bind:disabled="accreditationLocked || panelLocked('lto-accreditation')"
+                            />
                         </x-ui.field>
                     </div>
 
-                    <div class="pl-lockable-dropzone" :class="{ 'is-locked': accreditationLocked }">
+                    <section class="dd-part dd-part-flat dd-document-entry" aria-labelledby="lto-accreditation-certificate-heading">
+                        <div class="dd-part-head">
+                            <h3 class="dd-part-title" id="lto-accreditation-certificate-heading">LTO Accreditation Certificate</h3>
+                        </div>
+                        @include('dnd.dealer-development.partials.locked-document-field', [
+                            'visibleWhen' => 'accreditationLocked && !accreditationIssued',
+                            'label' => 'Upload locked',
+                            'lockDescription' => $accLockMessage,
+                        ])
                         <x-ui.file-dropzone
                             id="lto-{{ $accKey }}"
                             name="attachments[]"
                             model="attachmentName"
                             title="Upload LTO Accreditation Certificate"
+                            upload-label="Upload File"
                             formats="PDF, JPG or PNG · max 10 MB"
                             accept=".pdf,.jpg,.jpeg,.png"
-                            class="permit-document-upload"
+                            class="dd-dealer-document-upload"
+                            x-show="!accreditationLocked || accreditationIssued" x-cloak
                             :replaceable="true"
                             :remove-when="$isRenewal ? 'selectedFiles.length' : null"
                             locked-when="accreditationLocked || panelLocked('lto-accreditation')"
+                            download-url="(accreditationLocked || panelLocked('lto-accreditation')) && attachmentRows[0]?.url"
                             file-error="error"
                             on-change="selectAttachment($event.target)"
                             on-preview="previewAttachment('LTO Accreditation Certificate')"
                             :on-remove="$isRenewal ? 'clearAttachment()' : 'removeAttachment()'"
-                        />
-                        <div
-                            class="pl-dropzone-lock-overlay"
-                            x-show="accreditationLocked && !accreditationIssued"
-                            x-transition.opacity.duration.200ms
-                            @if (! $accInitiallyLocked || $accIssued) x-cloak @endif
                         >
-                            <span class="dd-dropzone-icon" aria-hidden="true"><x-icons.lock-keyhole width="20" height="20" /></span>
-                            <span class="dd-dropzone-title">Upload locked</span>
-                            <span class="dd-dropzone-sub">{{ $accLockMessage }}</span>
-                        </div>
-                    </div>
+                            <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
+                        </x-ui.file-dropzone>
+                        @unless ($isRenewal)
+                            <x-permits-licenses.document-history title="LTO Accreditation Certificate"
+                                x-show="!accreditationLocked" :x-cloak="$accInitiallyLocked">
+                                <x-slot:count>
+                                    <span x-text="(saved.lto_accreditation?.document_history ?? []).length">{{ count($accSaved['document_history'] ?? []) }}</span>
+                                </x-slot:count>
+                                <template x-for="(entry, index) in (saved.lto_accreditation?.document_history ?? [])" :key="index">
+                                    <tr>
+                                        <td>
+                                            <span class="pl-permit-history-file">
+                                                <x-icons.file-text width="16" height="16" />
+                                                <span x-text="entry.name"></span>
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="ui-badge ui-badge-sm"
+                                                :class="entry.status === 'Expired' ? 'ui-badge-denied' : 'ui-badge-cancelled'">
+                                                <span x-text="entry.status"></span>
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <time x-show="entry.validity_date" :datetime="entry.validity_date" x-text="entry.validity_label"></time>
+                                            <span x-show="!entry.validity_date">—</span>
+                                        </td>
+                                    </tr>
+                                </template>
+                                <tr x-show="!(saved.lto_accreditation?.document_history ?? []).length">
+                                    <td colspan="3" class="text-[var(--ui-ink-muted)]">No previous uploads.</td>
+                                </tr>
+                            </x-permits-licenses.document-history>
+                        @endunless
+                    </section>
                     @if ($isRenewal)
                         <p class="ui-field-hint" x-show="accreditationLocked && accreditationIssued" x-cloak>{{ $accLockMessage }}</p>
                     @endif

@@ -98,6 +98,16 @@
             @foreach ($permitSections as $section)
                 @php
                     $multipleItems = count($section['items']) > 1;
+                    $groupedSave = $section['id'] === 'denr';
+                    $denrStartsEditing = $groupedSave && (
+                        ! collect($section['items'])->contains(fn ($item) => $item['permit'] !== null)
+                        || ($uploadErrors->any() && in_array(old('permit_type'), array_column($section['items'], 'key'), true))
+                    );
+                    $fileLabel = match ($section['id']) {
+                        'bfp', 'building-inspection', 'bir', 'denr' => 'Certificate File',
+                        'insurance' => 'Policy File',
+                        default => 'Permit File',
+                    };
                     $singleItem = ! $multipleItems ? $section['items'][0] : null;
                     /** @var \App\Models\SitePermit|null $singlePermit */
                     $singlePermit = $singleItem['permit'] ?? null;
@@ -139,7 +149,7 @@
                         </div>
                     </x-slot:actions>
 
-                    <div class="dd-parts-stack">
+                    <div class="dd-parts-stack" @if ($groupedSave) x-bind:inert="savingDenr" @endif>
                         @foreach ($section['items'] as $item)
                             @php
                                 $reqKey = $item['key'];
@@ -148,29 +158,16 @@
                                 $evalItem = $item['eval'];
                                 $dtiSub = $item['dti_sub'] ?? null;
                                 $isAutoNa = (bool) ($evalItem['is_auto_resolved'] ?? false);
+                                $hasUploadForm = ! $isAutoNa && ($dtiSub === null || $dtiSub['required']);
+                                $historyData = ['versions' => $permitHistory->get($reqKey, collect()), 'showEmpty' => $hasUploadForm];
                                 $isNotApplicable = ($item['status'] ?? '') === 'not_applicable';
                                 $isMatchingError = $uploadErrors->any() && old('permit_type') === $reqKey;
+                                $startsEditing = $groupedSave ? $denrStartsEditing : ($permit === null || $isMatchingError);
                                 $hasStoredFile = (bool) ($item['has_stored_file'] ?? false);
 
                                 $numberId = 'permit-number-'.$reqKey;
                                 $validityId = 'permit-validity-'.$reqKey;
                                 $fileId = 'permit-document-'.$reqKey;
-
-                                $expiringSoon = ($evalItem['expiring_soon'] ?? false) || ($dtiSub['expiring_soon'] ?? false);
-                                $denrExpiring = $section['id'] === 'denr' && $item['status'] === 'valid' && $expiringSoon;
-                                $itemBadge = match ($denrExpiring ? 'expiring_soon' : $item['status']) {
-                                    'expiring_soon' => ['variant' => 'in-progress', 'label' => 'Expiring Soon'],
-                                    'valid' => ['variant' => 'resolved', 'label' => 'Valid'],
-                                    'not_applicable' => ['variant' => 'neutral', 'label' => 'Optional'],
-                                    'expired' => ['variant' => 'danger', 'label' => 'Expired'],
-                                    'address_pending' => ['variant' => 'danger', 'label' => 'Pending Address Review'],
-                                    'locked' => ['variant' => 'neutral', 'label' => 'Locked until DTI is complete'],
-                                    'rating_needed' => ['variant' => 'danger', 'label' => 'Rating Needed'],
-                                    'missing' => ['variant' => 'danger', 'label' => 'Missing'],
-                                    'incomplete' => ['variant' => 'in-progress', 'label' => 'Incomplete'],
-                                    default => ['variant' => 'pending', 'label' => 'Undecided'],
-                                };
-
                             @endphp
 
                             <section
@@ -190,25 +187,9 @@
                                                 ])
                                             @endif
                                         </div>
-                                        <div class="pl-permit-panel-badges">
-                                            @unless ($reqKey === \App\Models\SitePermit::TYPE_CGLI_INSURANCE && $item['status'] === 'missing')
-                                                <x-ui.badge
-                                                    :variant="$itemBadge['variant']"
-                                                    size="sm"
-                                                    :dot="! $isNotApplicable && $item['status'] !== 'locked'"
-                                                    class="{{ $section['id'] === 'denr' && $item['status'] === 'missing' ? '!hidden' : '' }}"
-                                                    data-permit-item-status="{{ $reqKey }}"
-                                                >
-                                                    @if ($isNotApplicable)
-                                                        <x-icons.circle-minus width="13" height="13" class="inline-block align-middle text-[var(--ui-ink-muted)]" aria-hidden="true" />
-                                                    @endif
-                                                    {{ $itemBadge['label'] }}
-                                                </x-ui.badge>
-                                            @endunless
-                                            @if ($section['id'] !== 'denr' && $expiringSoon)
-                                                <x-ui.badge variant="in-progress" size="sm">Expiring Soon</x-ui.badge>
-                                            @endif
-                                        </div>
+                                        @if ($item['status'] === 'locked')
+                                            <span class="text-xs text-[var(--ui-ink-muted)]">Locked until DTI is complete</span>
+                                        @endif
                                     </div>
                                 @endif
 
@@ -237,19 +218,23 @@
                                 @endif
 
                                 {{-- Compact Inline Form + Exact Two-State Replaceable Upload Strip --}}
-                                @if (! $isAutoNa && ($dtiSub === null || $dtiSub['required']))
+                                @if ($hasUploadForm)
                                     <form
                                         method="POST"
                                         action="{{ route('permits-licenses.sites.permits.store', $site) }}"
                                         enctype="multipart/form-data"
-                                        class="pl-permit-form"
+                                        class="pl-permit-form{{ $groupedSave && ! $startsEditing ? ' is-readonly' : '' }}"
                                         :class="{ 'is-readonly': !editing }"
                                         @if ($permit) data-saved-permit @endif
                                         @focusin="startChecklistDocument($event, '{{ $section['id'] }}', '{{ $reqKey }}')"
                                         @change="startChecklistDocument($event, '{{ $section['id'] }}', '{{ $reqKey }}')"
-                                        @submit.prevent="submitPermitForm($event, '{{ $section['id'] }}', '{{ $reqKey }}')"
+                                        @if ($groupedSave)
+                                            @submit.prevent="submitDenrPanel($el.closest('.ui-panel'))"
+                                        @else
+                                            @submit.prevent="submitPermitForm($event, '{{ $section['id'] }}', '{{ $reqKey }}')"
+                                        @endif
                                         x-data="{
-                                            editing: @js($permit === null || $isMatchingError),
+                                            editing: @js($startsEditing),
                                             expiry: @js($isMatchingError ? old('expiry_date') : ($permit?->expiry_date?->toDateString() ?? '')),
                                             hasSavedPermit: @js($permit !== null),
                                             savedFile: @js($permit?->original_file_name ?? ''),
@@ -355,7 +340,7 @@
                                             @endif
 
                                             <x-permits-licenses.permit-file-field
-                                                label="Permit File"
+                                                :label="$fileLabel"
                                                 :id="$fileId"
                                                 name="permit_file"
                                                 required
@@ -369,7 +354,7 @@
                                         </div>
 
                                         @if (! empty($item['is_pco']))
-                                            <label class="pl-pco-confirm">
+                                            <label class="ui-confirmation-row">
                                                 <input
                                                     type="checkbox"
                                                     name="pco_covered_site_confirmed"
@@ -382,8 +367,9 @@
                                                 <span>I confirm this DENR PCO Certificate of Accreditation explicitly covers <strong>{{ $site->operating_name }}</strong>.</span>
                                             </label>
                                         @endif
+                                        @include('permits-licenses.sites.partials.permit-document-history', $historyData)
 
-
+                                        @unless ($groupedSave)
                                         <div class="pl-permit-actions-end" x-show="editing" x-cloak>
                                             <x-ui.button
                                                 type="button"
@@ -391,15 +377,7 @@
                                                 size="sm"
                                                 class="w-40"
                                                 x-show="hasSavedPermit"
-                                                @click="
-                                                    const form = $el.form;
-                                                    form.reset();
-                                                    form.elements.permit_file.required = !hasStoredFile;
-                                                    clearLocalPreview({{ \Illuminate\Support\Js::from($fileId) }});
-                                                    pickedFile = savedFile;
-                                                    keepExisting = hasStoredFile;
-                                                    editing = false;
-                                                "
+                                                @click="resetPermitForm($el.form)"
                                             >
                                                 <x-slot:icon><x-icons.x width="14" height="14" /></x-slot:icon>
                                                 Cancel
@@ -421,14 +399,33 @@
                                                 {{ $permit ? 'Save Changes' : 'Save & Upload' }}
                                             </x-ui.button>
                                         </div>
+                                        @endunless
                                     </form>
+                                @else
+                                    @include('permits-licenses.sites.partials.permit-document-history', $historyData)
                                 @endif
                             </section>
                         @endforeach
                     </div>
+                    @if ($groupedSave)
+                        <div class="pl-permit-actions-end pl-denr-actions mt-2">
+                            <x-ui.button type="button" variant="secondary" size="sm" class="w-40"
+                                x-bind:disabled="savingDenr" @click="cancelDenrEdits($el.closest('.ui-panel'))">
+                                <x-slot:icon><x-icons.x width="14" height="14" /></x-slot:icon>
+                                Cancel
+                            </x-ui.button>
+                            <x-ui.button type="button" variant="primary" size="sm" class="w-40"
+                                x-bind:disabled="savingDenr || Boolean(savingPermitKey)"
+                                @click="submitDenrPanel($el.closest('.ui-panel'))">
+                                <x-slot:icon><x-icons.upload width="14" height="14" /></x-slot:icon>
+                                <span x-text="savingDenr ? 'Saving…' : 'Save &amp; Upload'">Save &amp; Upload</span>
+                            </x-ui.button>
+                        </div>
+                    @endif
                     <div class="pl-permit-actions-end pl-permit-panel-edit mt-2">
                         <x-ui.button type="button" variant="secondary" size="sm" class="w-40"
                             aria-label="Edit {{ $section['title'] }}"
+                            x-bind:disabled="savingDenr"
                             @click="editPermitPanel($el.closest('.ui-panel'))">
                             <x-slot:icon><x-icons.pencil width="14" height="14" /></x-slot:icon>
                             Edit

@@ -49,16 +49,6 @@
                             required
                         />
                     </x-ui.field>
-
-                    <x-ui.field label="Date Created" for="lto-mairdoe-date">
-                        <x-ui.input
-                            id="lto-mairdoe-date"
-                            type="date"
-                            name="mairdoe_date_created"
-                            x-model="mairdoe.dateCreated"
-                            x-bind:disabled="!mairdoe.editing"
-                        />
-                    </x-ui.field>
                 </div>
 
                 <div x-show="mairdoe.editing || mairdoe.proofFile">

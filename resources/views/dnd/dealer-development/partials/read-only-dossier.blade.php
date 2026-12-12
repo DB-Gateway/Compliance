@@ -137,8 +137,8 @@
                     </div>
                 </div>
 
-                <div @class(['dd-completed-section-body', 'dd-completed-section-stack' => $embeddedForPermits, 'dd-document-list' => ! $embeddedForPermits])>
-                    <div class="{{ $embeddedForPermits ? 'dd-doc-list' : 'dd-document-list' }}" role="list">
+                <div class="dd-completed-section-body dd-completed-section-stack">
+                    <div class="dd-doc-list" role="list">
                         @foreach ($applicationDocuments as $row)
                             @include('dnd.dealer-development.partials.completed-document-row')
                         @endforeach
@@ -146,6 +146,13 @@
 
                     @unless ($embeddedForPermits)
                         @include('dnd.dealer-development.partials.company-documents', ['companyDocuments' => $documents['corporate_rows']])
+                        @if ($documents['additional_rows'] !== [])
+                            <div class="dd-doc-list" role="list" aria-label="Additional documents">
+                                @foreach ($documents['additional_rows'] as $row)
+                                    @include('dnd.dealer-development.partials.completed-document-row')
+                                @endforeach
+                            </div>
+                        @endif
                     @endunless
 
                     <div class="dd-dispatch-summary-bar">
@@ -164,7 +171,7 @@
                     </div>
 
                     @if ($dealerAgreement)
-                        <div class="dd-document-group dd-document-list" role="list">
+                        <div class="dd-doc-list" role="list">
                             @include('dnd.dealer-development.partials.completed-document-row', ['row' => $dealerAgreement])
                         </div>
                     @endif
@@ -648,28 +655,34 @@
                             $comparisonFiles = collect($project['contractors'])->pluck('comparison_file')
                                 ->prepend($project['bid_comparison_file'])->filter();
                         @endphp
-                        <section class="dd-bidding-step dd-part" aria-labelledby="completed-pp-bid-comparison-heading">
+                        <section id="completed-pp-bid-comparison" class="dd-bidding-step dd-part dd-document-entry" aria-labelledby="completed-pp-bid-comparison-heading">
                             <h4 id="completed-pp-bid-comparison-heading" class="dd-part-title">Bid Comparison Report</h4>
                             @if ($comparisonFiles->isNotEmpty())
                                 <div class="dd-doc-list dd-doc-list-compact" role="list">
                                     @foreach ($comparisonFiles as $file)
-                                        <div class="dd-doc-row" role="listitem">
+                                        <div @class(['dd-doc-row dd-document-entry', 'dd-row-clickable' => $file['available']]) role="listitem"
+                                            @if ($file['available']) @click='openFileGroup(@json($file["label"]), @json([$file]))' @endif>
                                             <div class="dd-doc-row-main">
                                                 <span class="dd-doc-icon {{ $file['available'] ? 'is-ready' : '' }}" aria-hidden="true">
                                                     <x-icons.file-text width="18" height="18" />
                                                 </span>
-                                                <span class="dd-doc-title">{{ $file['label'] }}</span>
+                                                <div class="dd-doc-info">
+                                                    <span class="dd-doc-title">{{ $file['label'] }}</span>
+                                                    @if (filled($file['name']))
+                                                        <span class="dd-completed-action-muted dd-dropzone-filename" title="{{ $file['name'] }}">{{ $file['name'] }}</span>
+                                                    @endif
+                                                </div>
                                             </div>
                                             <div class="dd-doc-row-actions">
                                                 @if ($file['available'])
                                                     <button type="button" class="dd-doc-action-btn dd-doc-action-view"
                                                         aria-label="View {{ $file['label'] }}"
-                                                        @click='openFileGroup(@json($file["label"]), @json([$file]))'>
+                                                        @click.stop='openFileGroup(@json($file["label"]), @json([$file]))'>
                                                         <x-icons.eye width="14" height="14" aria-hidden="true" />
                                                         <span>View</span>
                                                     </button>
                                                     <a href="{{ $file['download_url'] }}" download="{{ $file['name'] }}" class="dd-doc-action-btn"
-                                                        aria-label="Download {{ $file['label'] }}">
+                                                        aria-label="Download {{ $file['label'] }}" @click.stop>
                                                         <x-icons.download width="14" height="14" aria-hidden="true" />
                                                         <span>Download</span>
                                                     </a>
@@ -764,15 +777,15 @@
 
                         <div class="dd-dispatch-summary-bar">
                             <div class="dd-doc-subgroup-title-wrap">
-                                <span class="dd-dispatch-summary-label">Gateway Acceptance</span>
+                                <span class="dd-dispatch-summary-label">Project Turnover</span>
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
-                                <span class="dd-doc-status-pill {{ $project['gateway_accepted'] ? 'is-complete' : 'is-pending' }} dd-completed-tabular">
-                                    @if ($project['gateway_accepted'])
+                                @if ($project['gateway_accepted'])
+                                    <span class="dd-doc-status-pill is-complete dd-completed-tabular">
                                         <x-icons.circle-check width="14" height="14" aria-hidden="true" />
-                                    @endif
-                                    <span>{{ $project['gateway_acceptance_label'] }}</span>
-                                </span>
+                                        <span>Accepted by Gateway</span>
+                                    </span>
+                                @endif
                                 @if ($project['punch_list_resolved'])
                                     <span class="dd-doc-status-pill is-complete">
                                         <x-icons.circle-check width="14" height="14" aria-hidden="true" />

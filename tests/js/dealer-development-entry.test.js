@@ -4,7 +4,7 @@ import { registerDealerDevelopmentEntry } from '../../resources/js/ui/dealer-dev
 
 const identifiedDealer = { company_id: '1', company_name: 'Gateway Motors Corp.', dealer_name: 'Gateway Lipa Outlet' };
 
-function newEntry(initial = {}) {
+function newEntry(initial = {}, options = {}) {
     let createEntry;
     registerDealerDevelopmentEntry({
         data(_name, factory) {
@@ -14,6 +14,7 @@ function newEntry(initial = {}) {
     return createEntry({
         csrfToken: 'test',
         initial,
+        ...options,
         timezone: 'Asia/Manila',
         statusDates: {
             business_plan: { status: 'status', date: 'date', empty: '' },
@@ -30,6 +31,26 @@ test('dealer date fields show the full month name without changing the ISO date'
     assert.equal(entry.formatDealerDate(entry.lease.start_date), 'September 8, 2026');
     assert.equal(entry.lease.start_date, '2026-09-08');
     assert.equal(entry.formatDealerDate(''), '');
+});
+
+test('lifecycle validity requires both dates and spells out the time remaining', () => {
+    const entry = newEntry({}, { todayDate: '2026-12-12' });
+    const undated = { date: null, label: '—', state: 'undated' };
+    const describe = (start, end, allowSameDay) => entry.describeDateRangeValidity(start, end, allowSameDay);
+
+    assert.deepEqual(describe('', ''), undated);
+    assert.deepEqual(describe('', '2027-01-12'), undated);
+    assert.deepEqual(describe('2026-01-01', ''), undated);
+    assert.deepEqual(describe('2026-01-01', '2026-02-30'), undated);
+    assert.deepEqual(describe('2026-12-14', '2026-12-13', true), undated);
+    assert.deepEqual(describe('2026-12-12', '2026-12-12'), undated);
+    assert.deepEqual(describe('2026-12-12', '2026-12-12', true), { date: '2026-12-12', label: 'Due today', state: 'expiring' });
+    assert.deepEqual(describe('2026-01-01', '2026-12-11'), { date: '2026-12-11', label: 'Expired', state: 'expired' });
+    assert.deepEqual(describe('2026-01-01', '2026-12-13'), { date: '2026-12-13', label: '1 day left', state: 'expiring' });
+    assert.deepEqual(describe('2026-01-01', '2026-12-14'), { date: '2026-12-14', label: '2 days left', state: 'expiring' });
+    assert.deepEqual(describe('2026-01-01', '2027-01-11'), { date: '2027-01-11', label: '1 month left', state: 'expiring' });
+    assert.deepEqual(describe('2026-01-01', '2027-02-12'), { date: '2027-02-12', label: '2.1 months left', state: 'expiring' });
+    assert.deepEqual(describe('2026-01-01', '2027-02-13'), { date: '2027-02-13', label: '2.1 months left', state: 'current' });
 });
 
 test('started bidding requires both files for every contractor and exactly one award', () => {
@@ -268,6 +289,16 @@ test('dispatch uses the Dealer Documents editor and saves when leaving the panel
     assert.equal(autosave.mock.callCount(), 0);
     await entry.navigateToStep('lease-details');
     assert.equal(autosave.mock.callCount(), 1);
+});
+
+test('a saved dealer with no statements starts with a blank SOA 1', () => {
+    const entry = newEntry({ ...identifiedDealer, project_plan: { soas: [] } }, { dealerApplicationId: 123 });
+
+    assert.equal(entry.projectPlan.soas.length, 1);
+    assert.equal(entry.soaHasDetails(entry.projectPlan.soas[0]), false);
+    assert.equal(entry.projectPlan.soas[0].source_index, null);
+    assert.equal(entry.canStartSoa, false);
+    assert.equal(entry.isDirty, false);
 });
 
 test('Remove keeps the first SOA and removes the last added row', () => {
@@ -722,7 +753,7 @@ test('Other Documents opens the shared modal and downloads from the attachment U
     assert.deepEqual(entry.downloadFile.mock.calls[0].arguments, ['/document/1/download', 'Financial Statement.pdf']);
 });
 
-test('project plan uploads can be saved before Gateway acceptance is complete', (context) => {
+test('certificate upload unlocks with project dates and a resolved punch list', (context) => {
     const entry = newEntry();
     entry.projectPlan.project_type = 'renovation';
     const previousDocument = globalThis.document;
@@ -738,12 +769,13 @@ test('project plan uploads can be saved before Gateway acceptance is complete', 
         entry.onDisciplineFileSelected(key, { target: { id: `pp_discipline_${key}_file`, files: [file] } });
     }
     assert.deepEqual(entry.missingEngineeringPlans, []);
-    assert.equal(entry.isGatewayAccepted, false);
+    assert.equal(entry.canUploadCompletionCertificate, false);
     assert.equal(entry.validateProjectPlan(), true);
 
-    entry.projectPlan.gateway_acceptance_status = 'accepted';
-    entry.onGatewayAcceptanceChange('accepted');
-    assert.equal(entry.isGatewayAccepted, true);
+    Object.assign(entry.projectPlan, { start_date: '2026-11-01', actual_end_date: '2026-11-20', turnover_date: '2026-11-24' });
+    assert.equal(entry.canUploadCompletionCertificate, false);
+    entry.setPunchListResolved(true);
+    assert.equal(entry.canUploadCompletionCertificate, true);
     assert.ok(entry.remainingProjectPlanMilestones.includes('Upload the Certificate of Completion.'));
 
     const certificate = new File(['certificate'], 'certificate.pdf', { type: 'application/pdf' });
@@ -758,9 +790,8 @@ test('project plan uploads can be saved before Gateway acceptance is complete', 
     entry.projectPlan.disciplines.mechanical.status = 'not_applicable';
     assert.deepEqual(entry.missingEngineeringPlans, []);
 
-    entry.projectPlan.gateway_acceptance_status = 'pending';
-    entry.onGatewayAcceptanceChange('pending');
-    assert.equal(entry.isGatewayAccepted, false);
+    entry.setPunchListResolved(false);
+    assert.equal(entry.canUploadCompletionCertificate, false);
     assert.equal(entry.projectPlan.certificate_of_completion_file, '');
     assert.equal(entry.uploadedFileRegistry.pp_certificate_of_completion_input, undefined);
 });
@@ -848,8 +879,9 @@ test('a saved signed status without a certificate focuses the upload error in De
     assert.equal(entry.isSecretaryCertComplete, false);
 });
 
-test('the Business Plan must be uploaded and explicitly approved to unlock the Notice of Award', () => {
+test('the Business Plan must be uploaded and explicitly approved to unlock the Notice of Award', (context) => {
     const entry = newEntry(identifiedDealer);
+    context.mock.method(entry, 'showToast', () => {});
     const plan = entry.documents.business_plan;
     plan.status = 'revise';
     const input = { id: 'bp_final_file_input', files: [] };
@@ -868,6 +900,7 @@ test('the Business Plan must be uploaded and explicitly approved to unlock the N
         assert.equal(plan.status, 'approved');
         assert.ok(entry.statusChangedAt.business_plan);
         assert.equal(entry.isNoticeOfAwardUnlocked, true);
+        assert.equal(entry.showToast.mock.calls[0].arguments[0], 'Notice of Award ready to upload');
         selectFile();
         assert.equal(entry.isNoticeOfAwardUnlocked, false);
     } finally {
@@ -896,8 +929,9 @@ test('attaching a Secretary Certificate selects Signed and Notarized without cha
     }
 });
 
-test('confirming an uploaded Notice of Award unlocks the remaining documents until it is removed', () => {
+test('confirming an uploaded Notice of Award unlocks the remaining documents until it is removed', (context) => {
     const entry = newEntry();
+    context.mock.method(entry, 'showToast', () => {});
     Object.assign(entry.documents.business_plan, { status: 'approved', final_plan_file: 'Business Plan.pdf' });
     const input = { id: 'noa_award_file_input', files: [new File(['award'], 'Award.pdf')] };
     entry.onDocumentFileSelected('notice_of_award', 'award_file', { target: input });
@@ -916,6 +950,36 @@ test('confirming an uploaded Notice of Award unlocks the remaining documents unt
         assert.equal(entry.documents.notice_of_award.date, '');
     } finally {
         globalThis.document = previousDocument;
+    }
+});
+
+test('document unlock and saved request toasts stack and can be dismissed independently', async (context) => {
+    const entry = newEntry(identifiedDealer);
+    entry.storeUrl = '/dealer/123';
+    entry.beginSectionEdit('documents');
+    entry.documents.business_plan.final_plan_file = 'Business Plan.pdf';
+    context.mock.method(globalThis, 'fetch', async () => Response.json({
+        ok: true,
+        document_request_departments: ['BIR', 'Permits & Licenses'],
+    }));
+
+    try {
+        entry.confirmDocument('business_plan', true);
+        assert.deepEqual(entry.toasts.map(toast => toast.title), ['Notice of Award ready to upload']);
+        assert.equal(globalThis.fetch.mock.callCount(), 0);
+        entry.dismissToast(entry.toasts[0].id);
+
+        entry.documents.notice_of_award.award_file = 'Notice of Award.pdf';
+        entry.confirmDocument('notice_of_award', true);
+        assert.deepEqual(entry.toasts.map(toast => toast.title), ['Remaining uploads unlocked']);
+        assert.equal(await entry.autosaveRequest, true);
+        assert.deepEqual(entry.toasts.map(toast => toast.title), ['Remaining uploads unlocked', 'Company document request sent']);
+        assert.match(entry.toasts[1].message, /BIR and Permits & Licenses/);
+
+        entry.dismissToast(entry.toasts[0].id);
+        assert.deepEqual(entry.toasts.map(toast => toast.title), ['Company document request sent']);
+    } finally {
+        entry.toasts?.forEach(toast => clearTimeout(toast.timer));
     }
 });
 

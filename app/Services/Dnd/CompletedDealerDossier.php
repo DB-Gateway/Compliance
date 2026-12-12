@@ -50,6 +50,7 @@ final class CompletedDealerDossier
         $leaseFileCount = count(array_filter($leaseFiles, fn (array $row): bool => $row['has_file']));
 
         $projectPlan = $state['project_plan'];
+        $completionCertificate = $this->buildCompletionCertificateRow($application, $projectPlan, $filesById);
         $projectFiles = $this->buildProjectFileRows($application, $projectPlan, $filesById);
         $projectFileCount = array_sum(array_map(fn (array $row): int => count($row['files']), $projectFiles));
         $today = CarbonImmutable::createFromFormat('!Y-m-d', now($timezone)->toDateString(), 'UTC');
@@ -80,6 +81,7 @@ final class CompletedDealerDossier
                 'rows' => $documentsRows,
                 'dealer_rows' => $documentsData['dealer_rows'],
                 'corporate_rows' => $documentsData['corporate_rows'],
+                'additional_rows' => $documentsData['additional_rows'],
                 'dispatched' => $documentsData['dispatched'],
                 'dispatch_label' => $documentsData['dispatch_label'],
                 'approved_count' => $approvedDocsCount,
@@ -112,7 +114,7 @@ final class CompletedDealerDossier
                 'files' => $leaseFiles,
             ],
             'project' => [
-                'badge_label' => $this->buildProjectBadgeLabel($projectPlan['gateway_acceptance_status'] ?? 'pending', $projectFileCount),
+                'badge_label' => $this->buildProjectBadgeLabel($projectPlan['gateway_acceptance_status'] ?? 'pending', $completionCertificate['can_access'], $projectFileCount),
                 'project_type_label' => DealerDevelopmentController::projectTypeOptions()[$projectPlan['project_type'] ?? ''] ?? '—',
                 'project_dates_label' => $this->formatDateRange(
                     $projectPlan['start_date'] ?? '',
@@ -134,9 +136,6 @@ final class CompletedDealerDossier
                     $projectPlan['occupancy_permit_date'] ?? '',
                 ),
                 'gateway_accepted' => ($projectPlan['gateway_acceptance_status'] ?? 'pending') === 'accepted',
-                'gateway_acceptance_label' => ($projectPlan['gateway_acceptance_status'] ?? 'pending') === 'accepted'
-                    ? 'Accepted by Gateway'
-                    : 'Pending Gateway Acceptance',
                 'permits' => $this->buildProjectPermitRows($application, $projectPlan, $filesById, $today),
                 'soas' => $projectSoas['rows'],
                 'soa_totals' => $projectSoas['totals'],
@@ -144,7 +143,7 @@ final class CompletedDealerDossier
                 'bid_award' => $projectContractors['bid_award'],
                 'bid_comparison_file' => $projectContractors['bid_comparison_file'],
                 'engineering_plans' => $this->buildEngineeringPlanRows($application, $projectPlan, $filesById),
-                'completion_certificate' => $this->buildCompletionCertificateRow($application, $projectPlan, $filesById),
+                'completion_certificate' => $completionCertificate,
                 'files' => $projectFiles,
             ],
         ];
@@ -188,6 +187,7 @@ final class CompletedDealerDossier
      *     rows: array<int, array<string, mixed>>,
      *     dealer_rows: array<int, array<string, mixed>>,
      *     corporate_rows: array<int, array<string, mixed>>,
+     *     additional_rows: array<int, array<string, mixed>>,
      *     dispatched: bool,
      *     dispatch_label: string
      * }
@@ -320,10 +320,25 @@ final class CompletedDealerDossier
             ];
         }
 
+        $additionalRows = [];
+        foreach ($application->additional_documents ?? [] as $document) {
+            $file = $this->siteFileMeta($filesById->get($document['file_id'] ?? null), $document['name']);
+            $additionalRows[] = $this->makeSingleFileDocumentRow(
+                title: $document['name'],
+                statusDate: '',
+                fileMeta: $file,
+                isComplete: (bool) ($file['available'] ?? false),
+            ) + [
+                'validity' => $this->formatSingleDate($document['validity'] ?? ''),
+                'document_number' => $document['document_number'] ?? '',
+            ];
+        }
+
         return [
             'rows' => array_merge($dealerRows, $corporateRows),
             'dealer_rows' => $dealerRows,
             'corporate_rows' => $corporateRows,
+            'additional_rows' => $additionalRows,
             'dispatched' => $dispatched,
             'dispatch_label' => $dispatchLabel,
         ];
@@ -687,9 +702,13 @@ final class CompletedDealerDossier
         return $termShort !== '' ? "{$termShort} · {$filesPart}" : $filesPart;
     }
 
-    private function buildProjectBadgeLabel(string $acceptanceStatus, int $fileCount): string
+    private function buildProjectBadgeLabel(string $acceptanceStatus, bool $hasCertificate, int $fileCount): string
     {
-        $statusLabel = $acceptanceStatus === 'accepted' ? 'Accepted' : 'Pending';
+        $statusLabel = match (true) {
+            $acceptanceStatus === 'accepted' => 'Accepted',
+            $hasCertificate => 'Certificate on file',
+            default => 'Pending',
+        };
         $filesPart = $fileCount.' '.Str::plural('File', $fileCount);
 
         return "{$statusLabel} · {$filesPart}";

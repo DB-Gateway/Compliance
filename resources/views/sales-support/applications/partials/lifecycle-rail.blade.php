@@ -4,6 +4,7 @@
         $accreditationStep = ['lto-accreditation' => null];
         $steps = ($accreditationStepLast ?? false) ? $steps + $accreditationStep : $accreditationStep + $steps;
     }
+    $accreditationValidity = $saved->get(\App\Models\LtoDraftItem::ACCREDITATION_KEY)['validity'] ?? null;
 @endphp
 <aside id="lto-lifecycle-rail" class="pl-lifecycle-rail" aria-labelledby="lto-checklist-title">
     <div class="pl-lifecycle-head">
@@ -32,20 +33,41 @@
                     <span x-show="accreditationStatus === 'pending'" x-cloak><x-icons.clock width="15" height="15" /></span>
                 </span>
                 <div class="pl-lifecycle-card" :class="{ 'is-selected': activeSection === 'lto-accreditation' }">
-                    <a class="pl-lifecycle-card-trigger" href="#section-lto-accreditation" @click.prevent="focusSection('lto-accreditation')">
-                        <span class="pl-lifecycle-step-title">LTO Accreditation</span>
-                    </a>
-                    <span class="inline-flex items-center gap-1.5 text-xs text-[var(--ui-ink-muted)]">
-                        <template x-if="accreditationStatus === 'locked'">
-                            <span class="inline-flex items-center gap-1.5" data-lto-accreditation-locked-card>
-                                <x-icons.lock-keyhole width="13" height="13" aria-hidden="true" />
-                                Locked
-                            </span>
-                        </template>
-                        <span x-show="accreditationStatus === 'issued'" x-cloak>Issued</span>
-                        <span x-show="accreditationStatus === 'pending'" x-cloak>Pending</span>
-                        <span x-show="accreditationStatus === 'not-started'" x-cloak>Not Started</span>
-                    </span>
+                    <div class="pl-rail-validity-row">
+                        <a class="pl-lifecycle-card-trigger" href="#section-lto-accreditation" @click.prevent="focusSection('lto-accreditation')">
+                            <span class="pl-lifecycle-step-title">LTO Accreditation</span>
+                        </a>
+                        <span class="pl-rail-validity font-semibold">Validity</span>
+                    </div>
+                    <div class="pl-rail-validity-row pl-rail-document" data-lto-accreditation-validity
+                        data-validity-state="{{ $accreditationValidity['state'] ?? 'undated' }}"
+                        :data-validity-state="accreditationValidity?.state ?? 'undated'">
+                        <span class="inline-flex items-center gap-1.5 text-xs text-[var(--ui-ink-muted)]">
+                            <template x-if="accreditationStatus === 'locked'">
+                                <span class="inline-flex items-center gap-1.5" data-lto-accreditation-locked-card>
+                                    <x-icons.lock-keyhole width="13" height="13" aria-hidden="true" />
+                                    Locked
+                                </span>
+                            </template>
+                            <span x-show="accreditationStatus === 'issued'" x-cloak>Issued</span>
+                            <span x-show="accreditationStatus === 'pending'" x-cloak>Pending</span>
+                            <span x-show="accreditationStatus === 'not-started'" x-cloak>Not Started</span>
+                        </span>
+                        <time class="pl-rail-validity font-medium tabular-nums"
+                            @if ($accreditationValidity['date'] ?? null)
+                                datetime="{{ $accreditationValidity['date'] }}" title="{{ $accreditationValidity['date'] }}"
+                            @else
+                                x-cloak
+                            @endif
+                            x-show="accreditationValidity?.date" :datetime="accreditationValidity?.date" :title="accreditationValidity?.date">
+                            <span class="sr-only" x-show="accreditationValidity?.state === 'expiring'"
+                                @unless (($accreditationValidity['state'] ?? null) === 'expiring') x-cloak @endunless>Expiring soon. </span>
+                            <span x-text="accreditationValidity?.label">{{ $accreditationValidity['label'] ?? '' }}</span>
+                        </time>
+                        <span class="pl-rail-validity" x-show="!accreditationValidity?.date" @if ($accreditationValidity['date'] ?? null) x-cloak @endif>
+                            <span class="sr-only">No validity date</span><span aria-hidden="true">—</span>
+                        </span>
+                    </div>
                 </div>
             </li>
             @continue

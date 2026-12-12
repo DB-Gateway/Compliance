@@ -74,7 +74,7 @@ class DealerDevelopmentCompletedTest extends TestCase
                         'final_plan_file' => 'Final_Business_Plan_Fairview.pdf',
                     ],
                     'notice_of_award' => [
-                        'status' => 'received',
+                        'status' => 'signed_and_notarized',
                         'date' => '2026-10-18',
                         'award_file' => 'Notice_of_Award_Fairview.pdf',
                     ],
@@ -467,7 +467,9 @@ class DealerDevelopmentCompletedTest extends TestCase
             ]);
 
             $this->actingAs($dnd)->get(route('dnd.dealer-development.completed', $application))
-                ->assertOk()->assertSee('Not Yet Billed')->assertSee('Remaining Project Balance')
+                ->assertOk()
+                ->assertSee('aria-label="Not Yet Billed" aria-expanded="false"', false)
+                ->assertSee('Remaining Project Balance')
                 ->assertDontSee('Lowest compliant bid');
             $winner->update(['total_contract_cost' => '1000.00']);
 
@@ -486,7 +488,9 @@ class DealerDevelopmentCompletedTest extends TestCase
                     'Statement of Accounts', 'Total Project Cost', '₱1,000.00',
                     'SOA File', 'CV', 'SOA Amount', 'Gateway Paid', 'Outstanding',
                     'SOA 1', '<th scope="row" colspan="4">Total</th>', '₱800.00', '₱50.00', '₱750.00',
-                    'Not Yet Billed', '₱200.00', 'Remaining Project Balance', '₱950.00',
+                    'x-bind:inert="!(expanded)"', '<dl class="dd-soa-balance-unbilled">',
+                    '<dt>Not Yet Billed</dt>', '₱200.00',
+                    'Remaining Project Balance', '₱950.00',
                 ], false)
                 ->assertSeeInOrder([
                     '<h3 id="completed-pp-contractors-heading" class="dd-completed-subgroup-title">Bidding</h3>',
