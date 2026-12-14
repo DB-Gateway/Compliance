@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Support\ChecklistValidity;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 
 class LtoDraftItem extends Model
 {
@@ -22,6 +23,7 @@ class LtoDraftItem extends Model
             'fields' => 'array',
             'files' => 'array',
             'document_history' => 'array',
+            'permit_evidence' => 'array',
             'version' => 'integer',
             'renewal_cycle' => 'integer',
         ];
@@ -30,6 +32,15 @@ class LtoDraftItem extends Model
     public static function renewalReference(string $siteReference): string
     {
         return self::RENEWAL_PREFIX.strtoupper($siteReference);
+    }
+
+    /** @return list<string> */
+    public function uploadPaths(): array
+    {
+        return array_values(array_filter([
+            ...array_column($this->files ?? [], 'path'),
+            ...array_column($this->permit_evidence ?? [], 'path'),
+        ], 'is_string'));
     }
 
     public static function sections(): array
@@ -198,11 +209,39 @@ class LtoDraftItem extends Model
         return $fields;
     }
 
-    public function presentation(?callable $urlResolver = null): array
+    public function hasRequiredEvidence(): bool
+    {
+        if (! self::allowsUpload($this->item_key)) {
+            return true;
+        }
+
+        foreach ($this->files ?? [] as $file) {
+            if (self::fileIsAvailable($file)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function fileIsAvailable(array $file): bool
+    {
+        return filled($file['path'] ?? null) && Storage::disk('local')->fileExists($file['path']);
+    }
+
+    public function presentation(?callable $urlResolver = null, bool $includeUnavailable = false): array
     {
         $files = [];
+        $missing = 0;
         foreach ($this->files ?? [] as $index => $file) {
+            if (! $includeUnavailable && ! self::fileIsAvailable($file)) {
+                $missing++;
+
+                continue;
+            }
+
             $files[] = [
+                'index' => $index,
                 'name' => $file['name'],
                 'url' => $urlResolver
                     ? $urlResolver($index)
@@ -214,6 +253,9 @@ class LtoDraftItem extends Model
         }
 
         $presentation = ['version' => $this->version, 'fields' => $this->fields, 'files' => $files];
+        if ($missing > 0) {
+            $presentation['missing_files'] = $missing;
+        }
         if ($this->item_key === self::ACCREDITATION_KEY) {
             $date = $files === [] ? null : ($this->fields['validity-date'] ?? null);
             $today = today(config('compliance.sla.timezone'));

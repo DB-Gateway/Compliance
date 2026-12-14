@@ -67,4 +67,7 @@
     @if ($activity['rows']->isEmpty())
         <x-slot:empty>No activity matches these filters. <a class="ui-table-ref" href="{{ $activityUrl() }}">Show all activity</a></x-slot:empty>
     @endif
+    @if ($activity['pagination']->hasPages())
+        <x-slot:pagination>{{ $activity['pagination']->links() }}</x-slot:pagination>
+    @endif
 </x-ui.table>

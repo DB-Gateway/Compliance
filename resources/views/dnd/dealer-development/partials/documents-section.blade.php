@@ -94,7 +94,7 @@
                     @endunless
                 </x-ui.file-dropzone>
                 @unless ($readOnlyDnd)
-                    <label class="ui-confirmation-row bg-transparent" for="bp_confirmed">
+                    <label class="ui-confirmation-row bg-transparent border-0" for="bp_confirmed">
                         <input type="checkbox" id="bp_confirmed" class="rounded border-slate-400" data-dd-document-confirmation
                             :checked="isBusinessPlanApproved" :disabled="sectionLocked || !documents.business_plan.final_plan_file"
                             @change="confirmDocument('business_plan', $event.target.checked)">
@@ -161,7 +161,7 @@
                     </x-ui.file-dropzone>
                 @unless ($readOnlyDnd)
                     </fieldset>
-                    <label class="ui-confirmation-row bg-transparent" for="noa_confirmed">
+                    <label class="ui-confirmation-row bg-transparent border-0" for="noa_confirmed">
                         <input type="checkbox" id="noa_confirmed" class="rounded border-slate-400" data-dd-document-confirmation
                             :checked="isNoticeOfAwardComplete" :disabled="sectionLocked || !isNoticeOfAwardUnlocked || !documents.notice_of_award.award_file"
                             @change="confirmDocument('notice_of_award', $event.target.checked)">
@@ -277,14 +277,15 @@
                     </div>
                 @endif
 
-                @php($showAgreement = 'areRemainingDocumentsUnlocked || Boolean(documents.dealer_agreement.executed_file)')
+                @php($showAgreement = 'isDealerAgreementUnlocked || Boolean(documents.dealer_agreement.executed_file)')
                 @unless ($readOnlyDnd)
                     @include('dnd.dealer-development.partials.locked-document-field', [
-                        'visibleWhen' => "!({$showAgreement})",
+                        'visibleWhen' => '!isDealerAgreementUnlocked',
                         'label' => 'Upload Locked',
+                        'lockDescription' => 'Complete the documents above and confirm submission to the distributor.',
                     ])
                 @endunless
-                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked || !areRemainingDocumentsUnlocked'"
+                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked || !isDealerAgreementUnlocked'"
                     replaceable
                     class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" :download-when-locked="! $readOnlyDnd"
                     id="da_executed_file_input"

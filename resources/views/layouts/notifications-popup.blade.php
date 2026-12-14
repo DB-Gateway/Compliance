@@ -103,7 +103,15 @@ document.addEventListener('DOMContentLoaded', () => {
             time.style.marginTop = '4px';
             time.textContent = item.created_at_human || '';
 
-            link.append(title, msg, time);
+            link.append(title, msg);
+            if (item.dealer_name) {
+                const dealer = document.createElement('div');
+                dealer.style.fontSize = '12px';
+                dealer.style.color = 'var(--ui-ink-muted, #526482)';
+                dealer.textContent = `Dealer name · ${item.dealer_name}`;
+                link.append(dealer);
+            }
+            link.append(time);
             fragment.append(link);
         }
 

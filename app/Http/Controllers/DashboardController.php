@@ -176,6 +176,9 @@ class DashboardController extends Controller
         $blockedCount = 0;
         $expiringCount = 0;
         $expiredCount = 0;
+        $pendingAppsCount = 0;
+        $pendingCtcOrReceiptCount = 0;
+        $dueBySite = [];
         $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
 
         foreach ($sites as $site) {
@@ -199,26 +202,19 @@ class DashboardController extends Controller
                 $blockedCount++;
             }
 
-            foreach ($site->expiringPermits($today) as $permit) {
+            $dueBySite[$site->id] = $site->expiringPermits($today);
+            foreach ($dueBySite[$site->id] as $permit) {
                 $expiringCount++;
                 $expiredCount += (int) $permit->isExpired($today);
             }
+            foreach ($site->businessPermitApplications as $application) {
+                if ($application->isIssued()) {
+                    $pendingCtcOrReceiptCount += (int) (! $application->hasReceipt() || ! $application->hasCtc());
+                } elseif (array_key_exists($application->status, BusinessPermitApplication::STATUSES)) {
+                    $pendingAppsCount++;
+                }
+            }
         }
-
-        $applications = BusinessPermitApplication::query()
-            ->whereHas('site')
-            ->with('site:id,operating_name,reference_code')
-            ->orderByDesc('id')
-            ->get();
-
-        $pendingAppsCount = $applications->whereIn('status', [
-            BusinessPermitApplication::STATUS_PREPARING,
-            BusinessPermitApplication::STATUS_SUBMITTED,
-            BusinessPermitApplication::STATUS_LGU_CORRECTION,
-        ])->count();
-
-        $issuedApps = $applications->where('status', BusinessPermitApplication::STATUS_ISSUED);
-        $pendingCtcOrReceiptCount = $issuedApps->filter(fn (BusinessPermitApplication $app) => ! $app->hasReceipt() || ! $app->hasCtc())->count();
 
         return view('permits-licenses.dashboard', [
             'pageTitle' => 'Permits & Licenses Dashboard',
@@ -231,7 +227,7 @@ class DashboardController extends Controller
                 'active_applications' => $pendingAppsCount,
                 'issued_pending_post' => $pendingCtcOrReceiptCount,
             ],
-            'activity' => $activity->build($request, $sites, $evaluations, $today),
+            'activity' => $activity->build($request, $sites, $evaluations, $dueBySite, $today),
             'documentRequestCounts' => $documentRequestCounts,
             'permitStatusCounts' => $permitStatusCounts,
             'businessPermitStatusCounts' => $businessPermitStatusCounts,

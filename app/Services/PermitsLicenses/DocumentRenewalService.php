@@ -6,8 +6,11 @@ use App\Models\BusinessPermitApplication;
 use App\Models\Site;
 use App\Models\SitePermit;
 use App\Models\User;
+use App\Support\WorkflowPagination;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 
@@ -68,37 +71,48 @@ class DocumentRenewalService
     /**
      * Build the live renewal queue across all sites for the Renewals index screen.
      *
-     * @param  array{search?: string, permit_type?: string, window?: string, dealer?: string, document_request?: string}  $filters
+     * @param  array{search: string, permit_type: string, window: string, dealer: string, document_request: string}  $filters
      * @return Collection<int, array<string, mixed>>
      */
-    public function listQueue(array $filters = [], ?CarbonInterface $asOf = null): Collection
+    public function paginateQueue(Request $request, array $filters): LengthAwarePaginator
     {
-        $today = $this->resolveToday($asOf);
-        $dealer = $filters['dealer'] ?? '';
-        $requestType = PermitDocumentRequests::filterType($filters['document_request'] ?? '');
+        $today = $this->resolveToday(null);
+        $dealer = $filters['dealer'];
+        $requestType = $filters['document_request'];
+        $permitType = $filters['permit_type'];
+        $includeBusinessPermits = $permitType === '' || $permitType === self::TYPE_BUSINESS_PERMIT;
+        $sitePermitTypes = $permitType === ''
+            ? SitePermit::EXPIRING_TYPES_REQUIRING_DATE
+            : array_intersect(SitePermit::EXPIRING_TYPES_REQUIRING_DATE, [$permitType]);
 
-        $sites = Site::query()
-            ->with([
-                'company:id,legal_name',
-                'branch:id,name',
-                'currentPermits',
-                'prerequisiteDecisions',
-                'businessPermitApplications',
-            ])
+        $siteQuery = Site::query()
+            ->with('company:id,legal_name')
             ->when($dealer !== '', fn ($query) => $query->whereKey($dealer))
-            ->when($requestType !== '', fn ($query) => $query->with([
+            ->when($includeBusinessPermits, fn ($query) => $query->with([
+                'businessPermitApplications' => fn ($applications) => $applications
+                    ->where('status', BusinessPermitApplication::STATUS_ISSUED)
+                    ->select(['id', 'site_id', 'status', 'permit_year', 'issued_permit_number', 'application_reference',
+                        'confirmed_expiry_date', 'permit_original_file_name']),
+            ]));
+
+        if ($requestType !== '') {
+            $siteQuery->with([
                 ...PermitDocumentRequests::RELATIONS,
                 ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS),
                 'currentPermits.uploader:id,name',
                 'currentPermits.addressReviewer:id,name',
                 'prerequisiteDecisions.decider:id,name',
-            ]))
-            ->orderBy('operating_name')
-            ->get();
+            ]);
+        } elseif ($sitePermitTypes !== []) {
+            $siteQuery->with([
+                'currentPermits' => fn ($permits) => $permits->whereIn('permit_type', $sitePermitTypes)
+                    ->select(['id', 'site_id', 'permit_type', 'permit_number', 'expiry_date', 'original_file_name']),
+            ]);
+        }
 
         $rows = collect();
 
-        foreach ($sites as $site) {
+        foreach ($siteQuery->orderBy('operating_name')->get() as $site) {
             if ($requestType !== '' && ! PermitDocumentRequests::matchesFilter(
                 PermitDocumentRequests::forSite($site, $this->evaluator->evaluate($site, $today)),
                 $requestType,
@@ -106,7 +120,7 @@ class DocumentRenewalService
                 continue;
             }
 
-            $latestIssuedBp = $this->latestIssuedBusinessPermit($site);
+            $latestIssuedBp = $includeBusinessPermits ? $this->latestIssuedBusinessPermit($site) : null;
             if ($latestIssuedBp !== null) {
                 $rows->push($this->buildQueueRow(
                     $site,
@@ -118,8 +132,8 @@ class DocumentRenewalService
                 ));
             }
 
-            foreach ($site->currentPermits as $permit) {
-                if (! in_array($permit->permit_type, SitePermit::EXPIRING_TYPES_REQUIRING_DATE, true)) {
+            foreach ($sitePermitTypes === [] ? [] : $site->currentPermits as $permit) {
+                if (! in_array($permit->permit_type, $sitePermitTypes, true)) {
                     continue;
                 }
 
@@ -134,11 +148,10 @@ class DocumentRenewalService
             }
         }
 
-        $search = mb_strtolower(trim((string) ($filters['search'] ?? '')));
-        $permitType = trim((string) ($filters['permit_type'] ?? ''));
-        $window = trim((string) ($filters['window'] ?? ''));
+        $search = mb_strtolower($filters['search']);
+        $window = $filters['window'];
 
-        return $rows
+        $rows = $rows
             ->when($search !== '', function (Collection $items) use ($search): Collection {
                 return $items->filter(function (array $row) use ($search): bool {
                     $haystack = mb_strtolower(implode(' ', [
@@ -152,7 +165,6 @@ class DocumentRenewalService
                     return str_contains($haystack, $search);
                 });
             })
-            ->when($permitType !== '', fn (Collection $items) => $items->where('document_type', $permitType))
             ->when($window !== '', fn (Collection $items) => $items->where('state', $window))
             ->sortBy([
                 ['sort_priority', 'asc'],
@@ -160,6 +172,9 @@ class DocumentRenewalService
                 ['site_name', 'asc'],
             ])
             ->values();
+
+        return WorkflowPagination::fromRows($request, $rows, $filters)
+            ->through(fn (array $row) => $this->formatQueueRow($row, $today));
     }
 
     /**
@@ -652,16 +667,6 @@ class DocumentRenewalService
             $sortPriority = 2;
         }
 
-        $days = $expiry === null ? null : (int) $today->diffInDays($expiry, false);
-        $timing = match (true) {
-            $days === null => 'No expiry',
-            $days === 0 => 'Due today',
-            $days === 1 => '1 day left',
-            $days === -1 => '1 day overdue',
-            $days < 0 => abs($days).' days overdue',
-            default => $days.' days left',
-        };
-
         return [
             'site_id' => $site->id,
             'site_name' => $site->operating_name,
@@ -670,19 +675,35 @@ class DocumentRenewalService
             'document_type' => $documentType,
             'document_label' => $this->documentLabel($documentType),
             'permit_number' => $permitNumber ?: 'Not recorded',
-            'expiry_date' => $expiry?->format('F j, Y') ?? 'No expiry',
-            'renewal_timing' => $timing,
+            'expiry_date' => $expiry,
             'expiry_sort' => $expiry?->toDateString() ?? '9999-12-31',
             'file_name' => $fileName,
             'state' => $state,
             'badge' => $badge,
             'badge_variant' => $badgeVariant,
             'sort_priority' => $sortPriority,
-            'url' => route('permits-licenses.renewals.document.show', [
-                'site' => $site,
-                'documentType' => $documentType,
-            ]),
         ];
+    }
+
+    private function formatQueueRow(array $row, CarbonImmutable $today): array
+    {
+        $expiry = $row['expiry_date'];
+        $days = $expiry === null ? null : (int) $today->diffInDays($expiry, false);
+        $row['expiry_date'] = $expiry?->format('F j, Y') ?? 'No expiry';
+        $row['renewal_timing'] = match (true) {
+            $days === null => 'No expiry',
+            $days === 0 => 'Due today',
+            $days === 1 => '1 day left',
+            $days === -1 => '1 day overdue',
+            $days < 0 => abs($days).' days overdue',
+            default => $days.' days left',
+        };
+        $row['url'] = route('permits-licenses.renewals.document.show', [
+            'site' => $row['site_id'],
+            'documentType' => $row['document_type'],
+        ]);
+
+        return $row;
     }
 
     private function resolveToday(?CarbonInterface $asOf): CarbonImmutable

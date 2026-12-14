@@ -159,6 +159,15 @@ test('staged showroom removals retain original private indexes and staged choice
     assert.equal(initial.files.length, 3);
 });
 
+test('removing a showroom attachment keeps its stored index when an earlier file is unavailable', () => {
+    const initial = { version: 2, files: [{ ...file('available.jpg'), index: 1 }] };
+    const item = components.ltoItem('showroom', initial, {});
+    item.saved = { showroom: initial };
+    item.dirty = {};
+    item.removeAttachment();
+    assert.deepEqual(item.removedIndices, [1]);
+});
+
 test('a rejected replacement stays staged and a retry uses the original version and file', async t => {
     const initial = { version: 7, files: [file('saved.pdf')] };
     const item = components.ltoItem('invoice', initial, {});

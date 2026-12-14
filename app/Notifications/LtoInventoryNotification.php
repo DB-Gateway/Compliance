@@ -21,6 +21,7 @@ class LtoInventoryNotification extends Notification
 
         return [
             'site_id' => $site->id,
+            'dealer_name' => $site->operating_name,
             'renewal_cycle' => $this->cycle,
             'title' => $this->completed ? 'Signed unsold-unit document available' : 'Unsold-unit document requested',
             'message' => $site->operating_name.' · '.$site->reference_code,

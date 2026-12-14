@@ -67,6 +67,7 @@ class DndSupportingDocumentNotification extends Notification
 
         return [
             'dealer_application_id' => $this->application->id,
+            'dealer_name' => $this->application->site?->operating_name,
             'document_types' => $documentTypes,
             'title' => $title,
             'message' => Str::finish("{$team} {$action} for {$this->company->legal_name}", '.'),

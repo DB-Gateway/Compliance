@@ -10,10 +10,44 @@ use Illuminate\Support\Str;
 
 final class DndFileRequestInbox
 {
-    private const TYPE = 'dnd_company_files_needed';
+    public const TYPE = 'dnd_company_files_needed';
+
+    public function refreshForCompany(int $companyId, ?int $siteId): void
+    {
+        if (! $this->enabled()) {
+            return;
+        }
+
+        DealerApplication::query()
+            ->whereHas('site', fn ($query) => $query->where('company_id', $companyId))
+            ->when($siteId !== null, fn ($query) => $query->where('site_id', $siteId))
+            ->select('id')->chunkById(200, fn ($entries) => $this->refreshForDealers($entries->modelKeys()));
+    }
+
+    public function reconcileAll(): void
+    {
+        User::query()->where(function ($query): void {
+            $query->where(fn ($officers) => $officers->whereIn('system_role', [User::ROLE_PERMITS_LICENSES, User::ROLE_BIR])
+                ->where('account_status', User::STATUS_ACTIVE))
+                ->orWhereHas('notifications', fn ($inbox) => $inbox->where('type', self::TYPE));
+        })->eachById(function (User $recipient): void {
+            $this->refresh($recipient);
+        });
+    }
+
+    public function canReceiveRequests(User $recipient): bool
+    {
+        return $recipient->isActive() && $recipient->hasRole(User::ROLE_PERMITS_LICENSES, User::ROLE_BIR) && $this->enabled();
+    }
 
     /** @return list<string> */
     public function refreshForDealer(int $dealerApplicationId): array
+    {
+        return $this->refreshForDealers([$dealerApplicationId]);
+    }
+
+    /** @param list<int> $dealerApplicationIds */
+    private function refreshForDealers(array $dealerApplicationIds): array
     {
         if (! $this->enabled()) {
             return [];
@@ -23,8 +57,8 @@ final class DndFileRequestInbox
         User::query()
             ->whereIn('system_role', [User::ROLE_PERMITS_LICENSES, User::ROLE_BIR])
             ->where('account_status', User::STATUS_ACTIVE)
-            ->eachById(function (User $recipient) use ($dealerApplicationId, &$notifiedRoles): void {
-                if (rescue(fn () => $this->refresh($recipient, $dealerApplicationId), false)) {
+            ->eachById(function (User $recipient) use ($dealerApplicationIds, &$notifiedRoles): void {
+                if (rescue(fn () => $this->refresh($recipient, $dealerApplicationIds), false)) {
                     $notifiedRoles[$recipient->system_role] = true;
                 }
             });
@@ -35,28 +69,27 @@ final class DndFileRequestInbox
         ], $notifiedRoles));
     }
 
-    public function refresh(User $recipient, ?int $dealerApplicationId = null): bool
+    /** @param list<int>|null $dealerApplicationIds */
+    private function refresh(User $recipient, ?array $dealerApplicationIds = null): bool
     {
         $inbox = $recipient->notifications()->where('type', self::TYPE);
-        if ($dealerApplicationId !== null) {
-            $inbox->where('data->dealer_application_id', $dealerApplicationId);
+        if ($dealerApplicationIds !== null) {
+            $inbox->whereIn('data->dealer_application_id', $dealerApplicationIds);
         }
-        if (! $recipient->hasRole(User::ROLE_PERMITS_LICENSES, User::ROLE_BIR) || ! $this->enabled()) {
-            // A role change or disabled module also withdraws outstanding requests.
-            $inbox->delete();
+        return DB::transaction(function () use ($recipient, $inbox, $dealerApplicationIds): bool {
+            // Serialize scheduled reconciliation with workflow updates for each account.
+            $recipient = User::whereKey($recipient->id)->lockForUpdate()->first();
+            if (! $recipient || ! $this->canReceiveRequests($recipient)) {
+                $inbox->delete();
 
-            return false;
-        }
+                return false;
+            }
 
-        $isBir = $recipient->isBir();
-        $requiredTypes = $isBir ? CorporateDocument::BIR_TYPES : CorporateDocument::SHARED_TYPES;
-
-        return DB::transaction(function () use ($recipient, $inbox, $isBir, $requiredTypes, $dealerApplicationId): bool {
-            // The same account may poll from several tabs.
-            User::whereKey($recipient->id)->lockForUpdate()->firstOrFail(['id']);
+            $isBir = $recipient->isBir();
+            $requiredTypes = $isBir ? CorporateDocument::BIR_TYPES : CorporateDocument::SHARED_TYPES;
             $previous = $inbox->get()->keyBy('data.dealer_application_id');
             $entries = DealerApplication::query()
-                ->when($dealerApplicationId !== null, fn ($query) => $query->whereKey($dealerApplicationId))
+                ->when($dealerApplicationIds !== null, fn ($query) => $query->whereKey($dealerApplicationIds))
                 ->whereNotNull('bp_file_id')
                 ->where('bp_status', 'approved')
                 ->whereNotNull('noa_file_id')
@@ -77,6 +110,8 @@ final class DndFileRequestInbox
                 ->get(['id', 'site_id', 'bp_file_id', 'bp_status', 'noa_file_id', 'noa_status']);
 
             $requestSent = false;
+            $newRequests = [];
+            $timestamp = now();
             foreach ($entries as $entry) {
                 if (! $entry->canRequestCompanyDocuments()) {
                     continue;
@@ -95,6 +130,7 @@ final class DndFileRequestInbox
 
                 $data = [
                     'dealer_application_id' => $entry->id,
+                    'dealer_name' => $site->operating_name,
                     'company_id' => $company->id,
                     'file_types' => array_keys($missing),
                     'title' => $isBir ? 'Upload Financial Statement' : 'DND needs '.count($missing).' '.Str::plural('file', count($missing)).' for '.$site->operating_name,
@@ -105,7 +141,11 @@ final class DndFileRequestInbox
                 ];
                 $item = $previous->pull($entry->id);
                 if (! $item) {
-                    $recipient->notifications()->create(['id' => (string) Str::uuid(), 'type' => self::TYPE, 'data' => $data]);
+                    $newRequests[] = [
+                        'id' => (string) Str::uuid(), 'type' => self::TYPE, 'data' => json_encode($data, JSON_THROW_ON_ERROR),
+                        'notifiable_type' => $recipient->getMorphClass(), 'notifiable_id' => $recipient->id,
+                        'created_at' => $timestamp, 'updated_at' => $timestamp,
+                    ];
                     $requestSent = true;
                 } elseif ($item->data !== $data) {
                     if ($item->data['company_id'] !== $company->id || array_diff($data['file_types'], $item->data['file_types'])) {
@@ -116,6 +156,10 @@ final class DndFileRequestInbox
                     $item->data = $data;
                     $item->save();
                 }
+            }
+
+            foreach (array_chunk($newRequests, 200) as $batch) {
+                DB::table('notifications')->insert($batch);
             }
 
             if ($previous->isNotEmpty()) {

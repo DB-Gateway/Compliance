@@ -104,6 +104,9 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
 
             Route::post('/companies', [DealerDevelopmentController::class, 'storeCompany'])
                 ->name('companies.store');
+            Route::get('/companies/{company}/documents/{dealerApplication?}', [DealerDevelopmentController::class, 'companyDocuments'])
+                ->middleware('feature:permits_licenses')
+                ->whereNumber(['company', 'dealerApplication'])->name('companies.documents');
 
             Route::post('/{dealerApplication}', [DealerDevelopmentController::class, 'update'])
                 ->whereNumber('dealerApplication')
@@ -302,6 +305,8 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->middleware('feature:inventory')->whereNumber('accreditation')->name('renewals.notify-inventory');
             Route::get('/lto-renewal/{accreditation}/unsold-units/file', [LtoWorkspaceController::class, 'inventoryFile'])
                 ->whereNumber('accreditation')->name('renewals.inventory-file');
+            Route::get('/lto-renewal/{accreditation}/permit-evidence/{fileType}', [LtoWorkspaceController::class, 'renewalPermitEvidenceFile'])
+                ->whereNumber('accreditation')->whereIn('fileType', ['ctc', 'receipt'])->name('renewals.permit-evidence');
             Route::post('/lto-renewal/{accreditation}/items/{item}', [LtoWorkspaceController::class, 'saveRenewalItem'])
                 ->whereNumber('accreditation')->name('renewals.save');
             Route::get('/lto-renewal/{accreditation}/items/{item}/files/{index}', [LtoWorkspaceController::class, 'renewalFile'])

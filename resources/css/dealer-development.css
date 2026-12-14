@@ -1257,6 +1257,15 @@
         gap: 14px;
     }
 
+    .dd-part-box:has(> .ui-confirmation-row.bg-transparent) {
+        gap: 2px;
+    }
+
+    .dd-part-box > .ui-confirmation-row.bg-transparent {
+        padding-block: 0;
+        min-height: 24px;
+    }
+
     .dd-part-box .ui-readonly {
         background-color: var(--ui-surface);
     }
@@ -2654,7 +2663,7 @@
 
     .dd-project-timeline-grid {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 16px 20px;
     }
 
@@ -3384,12 +3393,6 @@
         opacity: 0;
         margin: 0;
         cursor: pointer;
-    }
-
-    @container project-form (min-width: 54rem) {
-        .dd-project-timeline-grid {
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-        }
     }
 
     @container project-form (max-width: 34rem) {

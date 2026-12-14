@@ -326,6 +326,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         $pdfBytes = "%PDF-1.4\nFinancial Statement 2026\n%%EOF";
         $this->actingAs($bir)
             ->post(route('bir.supporting-documents.store', $application), [
+                'applicant_company_id' => $application->site->company_id,
                 'files' => [
                     'vat_2303' => UploadedFile::fake()->createWithContent('vat.pdf', $pdfBytes),
                 ],
@@ -335,12 +336,14 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         // DND and Permits users cannot post to BIR Financial Statement upload
         $this->actingAs($dnd)
             ->post(route('bir.supporting-documents.store', $application), [
+                'applicant_company_id' => $application->site->company_id,
                 'files' => ['financial_statement' => UploadedFile::fake()->createWithContent('fs.pdf', $pdfBytes)],
             ])
             ->assertForbidden();
 
         $this->actingAs($permits)
             ->post(route('bir.supporting-documents.store', $application), [
+                'applicant_company_id' => $application->site->company_id,
                 'files' => ['financial_statement' => UploadedFile::fake()->createWithContent('fs.pdf', $pdfBytes)],
             ])
             ->assertForbidden();
@@ -348,6 +351,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         // Upload Financial Statement as BIR
         $this->actingAs($bir)
             ->post(route('bir.supporting-documents.store', $application), [
+                'applicant_company_id' => $application->site->company_id,
                 'files' => [
                     'financial_statement' => UploadedFile::fake()->createWithContent('fs-2026.pdf', $pdfBytes),
                 ],
@@ -406,6 +410,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
 
         $this->actingAs($bir)
             ->post(route('bir.supporting-documents.store', $application), [
+                'applicant_company_id' => $application->site->company_id,
                 'files' => [
                     'financial_statement' => UploadedFile::fake()->createWithContent('fs-v2.pdf', $pdfBytes),
                 ],

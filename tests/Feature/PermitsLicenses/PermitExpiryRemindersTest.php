@@ -143,7 +143,8 @@ class PermitExpiryRemindersTest extends TestCase
         $this->actingAs($activePermits1)
             ->getJson(route('notifications.count'))
             ->assertOk()
-            ->assertJsonPath('unread', 4);
+            ->assertJsonPath('unread', 4)
+            ->assertJsonPath('notifications.0.dealer_name', 'Gateway Reminder Site');
 
         $this->actingAs($activePermits1)
             ->get(route('notifications.index'))

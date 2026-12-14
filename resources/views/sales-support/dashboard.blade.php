@@ -72,6 +72,9 @@
                 @empty
                     <x-slot:empty>{{ $emptyMessage }}</x-slot:empty>
                 @endforelse
+                @if ($pagination->hasPages())
+                    <x-slot:pagination>{{ $pagination->links() }}</x-slot:pagination>
+                @endif
             </x-ui.table>
         </div>
     @else

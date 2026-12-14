@@ -170,6 +170,13 @@
                         </span>
                     </div>
 
+                    @unless ($embeddedForPermits)
+                        @include('dnd.dealer-development.partials.dispatch-history', [
+                            'dispatchHistory' => $documents['dispatch_history'],
+                            'dispatchWithoutVersions' => $documents['dispatch_without_versions'],
+                        ])
+                    @endunless
+
                     @if ($dealerAgreement)
                         <div class="dd-doc-list" role="list">
                             @include('dnd.dealer-development.partials.completed-document-row', ['row' => $dealerAgreement])
@@ -350,6 +357,10 @@
                             </div>
                         </div>
                     </section>
+
+                    @unless ($embeddedForPermits)
+                        @include('dnd.dealer-development.partials.prior-lease-terms', ['priorLeaseTerms' => $lease['prior_terms']])
+                    @endunless
 
                     {{-- Property & Site Files --}}
                     <div class="dd-completed-subgroup">
@@ -711,6 +722,21 @@
                                 </div>
                             </dl>
                         </section>
+                        @if ($project['bid_award']['retention_percentage'] !== null)
+                            <section class="dd-bidding-step dd-part" aria-labelledby="completed-pp-retention-heading">
+                                <h4 id="completed-pp-retention-heading" class="dd-part-title">Retention</h4>
+                                <dl class="dd-completed-dl dd-completed-dl-2">
+                                    <div class="dd-completed-dl-item">
+                                        <dt>Percentage</dt>
+                                        <dd>{{ $project['bid_award']['retention_percentage'] }}</dd>
+                                    </div>
+                                    <div class="dd-completed-dl-item">
+                                        <dt>Retention Amount</dt>
+                                        <dd>{{ $project['bid_award']['retention_amount'] ?? $missingValue }}</dd>
+                                    </div>
+                                </dl>
+                            </section>
+                        @endif
                     </section>
 
                     {{-- 5. Engineering Plans (Site Ocular + Architectural Plans + 5 Engineering Disciplines) --}}

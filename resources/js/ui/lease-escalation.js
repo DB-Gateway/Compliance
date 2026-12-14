@@ -50,6 +50,22 @@ export function addMonthsUtc(dateObj, monthsToAdd) {
     };
 }
 
+export function formatLeaseDuration(start, endInclusive) {
+    const end = dateObjFromUtc(endInclusive.utc + MS_PER_DAY);
+    let wholeMonths = (end.year - start.year) * 12 + end.month - start.month;
+    // Anchor each anniversary to the original day, even across a short February.
+    if (addMonthsUtc(start, wholeMonths).utc > end.utc) {
+        wholeMonths -= 1;
+    }
+    const days = (end.utc - addMonthsUtc(start, wholeMonths).utc) / MS_PER_DAY;
+    const unit = (count, name) => count + ' ' + name + (count === 1 ? '' : 's');
+    return [
+        unit(Math.floor(wholeMonths / 12), 'Year'),
+        unit(wholeMonths % 12, 'Month'),
+        unit(days, 'Day'),
+    ].join(', ');
+}
+
 function toIsoString(dateObj) {
     return `${String(dateObj.year).padStart(4, '0')}-${String(dateObj.month).padStart(2, '0')}-${String(dateObj.day).padStart(2, '0')}`;
 }
@@ -118,16 +134,16 @@ export function computeRenewalNotice(startDateStr, endDateStr, noticeMonths = 12
     };
 }
 
-function escalationMonthsCovered(anchor, firstMonthIndex, endExclusiveUtc) {
-    for (let months = 0; months < 12; months += 1) {
-        const nextMonthUtc = addMonthsUtc(anchor, firstMonthIndex + months + 1).utc;
-        if (endExclusiveUtc < nextMonthUtc) {
-            const monthStartUtc = addMonthsUtc(anchor, firstMonthIndex + months).utc;
-            return months + (endExclusiveUtc - monthStartUtc) / (nextMonthUtc - monthStartUtc);
-        }
+function escalationMonthsCovered(start, monthIndex, increaseUtc, endExclusiveUtc) {
+    const yearEndIndex = (Math.floor(monthIndex / 12) + 1) * 12;
+    let covered = 0;
+    for (let index = monthIndex; index < yearEndIndex; index += 1) {
+        const from = addMonthsUtc(start, index).utc;
+        const to = addMonthsUtc(start, index + 1).utc;
+        covered += (Math.min(to, endExclusiveUtc) - Math.max(from, increaseUtc)) / (to - from);
+        if (to >= endExclusiveUtc) break;
     }
-
-    return 12;
+    return covered;
 }
 
 export function computeLeaseEscalationForecast(lease, todayDateStr) {
@@ -179,8 +195,8 @@ export function computeLeaseEscalationForecast(lease, todayDateStr) {
     const rateBasisPoints = Math.round(rate * 100);
     let monthlyRentCents = Math.round(baseRent * 100);
     // A date matching the lease start keeps the first lease year at the base rate.
-    let escalationYear = escStart.utc === start.utc ? 1 : 0;
-    let nextEscalationUtc = rateBasisPoints > 0 ? addMonthsUtc(escStart, escalationYear * 12).utc : Infinity;
+    const firstIncreaseUtc = escStart.utc === start.utc ? addMonthsUtc(start, 12).utc : escStart.utc;
+    let nextEscalationUtc = rateBasisPoints > 0 ? firstIncreaseUtc : Infinity;
     let activeRateLabel = '—';
     let totalContractRentCents = 0;
     const segments = [];
@@ -198,20 +214,22 @@ export function computeLeaseEscalationForecast(lease, todayDateStr) {
         const billingDays = (nextMonthUtc - monthStartUtc) / MS_PER_DAY;
 
         for (let portionStartUtc = monthStartUtc; portionStartUtc < monthEndUtc;) {
-            const escalates = portionStartUtc === nextEscalationUtc;
-            if (escalates) {
-                const monthsCovered = escalationMonthsCovered(escStart, escalationYear * 12, endExclusiveUtc);
+            const yearNumber = Math.floor(monthIndex / 12) + 1;
+            if (portionStartUtc === nextEscalationUtc) {
+                const monthsCovered = escalationMonthsCovered(start, monthIndex, portionStartUtc, endExclusiveUtc);
                 const appliedBasisPoints = Math.round(rateBasisPoints * monthsCovered / 12);
                 activeRateLabel = formatRatePercent(appliedBasisPoints / 100);
                 monthlyRentCents += Math.round(monthlyRentCents * appliedBasisPoints / 10000);
-                escalationYear += 1;
-                nextEscalationUtc = addMonthsUtc(escStart, escalationYear * 12).utc;
+                nextEscalationUtc = addMonthsUtc(start, yearNumber * 12).utc;
             }
 
-            if (!segment || escalates) {
+            // Keep the initial base rent together, then resume lease-year boundaries.
+            const beforeIncrease = rateBasisPoints > 0 && portionStartUtc < firstIncreaseUtc;
+            if (!segment || (rateBasisPoints > 0 && portionStartUtc === firstIncreaseUtc) ||
+                (!beforeIncrease && segment.yearNumber !== yearNumber)) {
                 segment = {
                     startUtc: portionStartUtc,
-                    yearNumber: Math.floor(monthIndex / 12) + 1,
+                    yearNumber,
                     monthlyRent: monthlyRentCents / 100,
                     escalationRateLabel: activeRateLabel,
                     totalCents: 0,

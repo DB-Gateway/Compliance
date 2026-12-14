@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\DatabaseResetService;
+use App\Services\Dnd\DndFileRequestInbox;
 use App\Services\Dnd\LeaseReminders;
 use App\Services\PermitsLicenses\PermitReminderDispatcher;
 use Illuminate\Foundation\Inspiring;
@@ -46,3 +47,9 @@ Artisan::command('compliance:dispatch-lease-reminders', function (LeaseReminders
 Schedule::command('compliance:dispatch-lease-reminders')
     ->dailyAt('08:00')
     ->timezone(config('compliance.sla.timezone', 'Asia/Manila'));
+
+Artisan::command('compliance:reconcile-dnd-file-requests', function (DndFileRequestInbox $requests): void {
+    $requests->reconcileAll();
+})->purpose('Repair department inboxes after account changes or missing files');
+
+Schedule::command('compliance:reconcile-dnd-file-requests')->everyFiveMinutes()->withoutOverlapping();

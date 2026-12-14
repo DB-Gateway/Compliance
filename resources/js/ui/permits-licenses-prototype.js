@@ -529,6 +529,8 @@ export function registerPermitsLicensesPrototype(Alpine) {
 
         const initialCompany = config.initialFilters?.company || '';
         const initialFolder = config.initialFilters?.folder || '';
+        let fileRequest = null;
+        let fileSearchTimer = null;
         return {
             search: config.initialFilters?.search || '',
             expiryStatus: mappedStatus,
@@ -538,6 +540,11 @@ export function registerPermitsLicensesPrototype(Alpine) {
             ...companyFolderView(config.initialFilters?.view),
             activeCompanyKey: initialCompany || null,
             activeCategoryKey: initialCompany && initialFolder ? initialFolder : null,
+            filePage: 1,
+            remoteFolder: config.filesUrl ? config.folders[0] : null,
+            filesLoading: false,
+            filesError: false,
+            requestedFilePage: 1,
 
             init() {
                 // Consume a layout deep link so reload and Back respect later selections.
@@ -550,6 +557,61 @@ export function registerPermitsLicensesPrototype(Alpine) {
                 if (this.activeCompanyKey && !this.companyFolders.some((c) => c.key === this.activeCompanyKey)) {
                     this.activeCompanyKey = null;
                     this.activeCategoryKey = null;
+                }
+                for (const key of ['search', 'expiryStatus', 'category', 'sortBy', 'activeCompanyKey', 'activeCategoryKey']) {
+                    this.$watch(key, () => this.changeFilePage(1, this.remoteFolder ? 180 : 0));
+                }
+            },
+
+            destroy() {
+                clearTimeout(fileSearchTimer);
+                fileRequest?.abort();
+            },
+
+            changeFilePage(page, delay = 0) {
+                if (!this.remoteFolder) {
+                    this.filePage = page;
+                    return;
+                }
+
+                clearTimeout(fileSearchTimer);
+                fileRequest?.abort();
+                this.requestedFilePage = page;
+                this.filesLoading = true;
+                this.filesError = false;
+                if (delay) {
+                    fileSearchTimer = setTimeout(() => this.loadFilePage(page), delay);
+                    return;
+                }
+
+                return this.loadFilePage(page);
+            },
+
+            async loadFilePage(page) {
+                const request = new AbortController();
+                fileRequest = request;
+                const url = new URL(config.filesUrl, window.location.href);
+                url.search = new URLSearchParams({
+                    page,
+                    search: this.search.trim(),
+                    category: this.category,
+                    folder: this.activeCategoryKey || '',
+                    sort: this.sortBy,
+                });
+
+                try {
+                    const response = await fetch(url, {
+                        headers: { Accept: 'application/json' },
+                        cache: 'no-store',
+                        signal: request.signal,
+                    });
+                    if (!response.ok) throw new Error('Unable to load company documents');
+                    const folder = await response.json();
+                    if (!request.signal.aborted) this.remoteFolder = folder;
+                } catch {
+                    if (!request.signal.aborted) this.filesError = true;
+                } finally {
+                    if (!request.signal.aborted) this.filesLoading = false;
                 }
             },
 
@@ -649,6 +711,9 @@ export function registerPermitsLicensesPrototype(Alpine) {
 
             get visibleCategoryFolders() {
                 if (!this.activeCompany || this.activeCategoryKey) return [];
+                if (this.remoteFolder) {
+                    return this.remoteFolder.categories.filter(cat => this.remoteFolder.file_page.categories.includes(cat.key));
+                }
                 const q = this.search.trim().toLowerCase();
                 const categories = this.activeCompany.categories || [];
                 const files = (this.activeCompany.files || []).map((f) => this.evaluateFile(f));
@@ -679,7 +744,7 @@ export function registerPermitsLicensesPrototype(Alpine) {
                 return folders.filter(folder => this.matchesDealerFolder(folder, query));
             },
 
-            get visibleFiles() {
+            get matchingFiles() {
                 if (!this.activeCompany) return [];
                 const q = this.search.trim().toLowerCase();
                 const files = (this.activeCompany.files || [])
@@ -716,6 +781,22 @@ export function registerPermitsLicensesPrototype(Alpine) {
                     if (da !== db) return da - db;
                     return a.title.localeCompare(b.title);
                 });
+            },
+
+            get visibleFiles() {
+                if (this.remoteFolder) return this.remoteFolder.files;
+                const start = (this.filePage - 1) * config.filesPerPage;
+                return this.matchingFiles.slice(start, start + config.filesPerPage);
+            },
+
+            get filePagination() {
+                if (this.remoteFolder) return this.remoteFolder.file_page;
+                const total = this.matchingFiles.length;
+                return {
+                    current: this.filePage,
+                    last: Math.max(1, Math.ceil(total / config.filesPerPage)),
+                    total,
+                };
             },
 
             get hasActiveFilters() {

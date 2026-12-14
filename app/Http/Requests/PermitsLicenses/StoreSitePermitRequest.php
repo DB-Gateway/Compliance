@@ -71,6 +71,7 @@ class StoreSitePermitRequest extends FormRequest
             'bir_ocn' => $isBir ? ['required', 'string', 'max:120'] : ['nullable', 'string', 'max:120'],
             'bir_tin' => $isBir ? ['required', 'string', 'max:50'] : ['nullable', 'string', 'max:50'],
             'printed_address' => ['nullable', 'string', 'max:1000'],
+            'current_permit_id' => ['required', 'integer', 'min:0'],
             'keep_existing_file' => ['boolean'],
             'permit_file' => [$canReuseExistingFile ? 'nullable' : 'required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -83,6 +84,7 @@ class StoreSitePermitRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'current_permit_id.required' => 'Reload the page before saving this permit.',
             'printed_address.required' => 'Enter the address printed on the permit for lease-address verification.',
             'pco_covered_site_confirmed.accepted' => 'Confirm that the PCO accreditation explicitly covers this dealership site.',
             'bir_ocn.required' => 'Enter the BIR Official Certificate Number (OCN).',

@@ -118,6 +118,41 @@ class SalesSupportDocumentsTest extends TestCase
         $this->get(route('permits-licenses.company-documents.show', $company))->assertForbidden();
     }
 
+    public function test_company_folder_pages_search_the_whole_folder_for_its_owner(): void
+    {
+        Storage::fake('local');
+        $company = Company::create(['legal_name' => 'Gateway Documents Company', 'legal_address' => '']);
+        $owner = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
+        $colleague = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
+        foreach (range(1, 30) as $index) {
+            $site = $this->site($company, sprintf('Dealer %02d', $index));
+            $dealer = DealerApplication::create(['reference_code' => DealerApplication::nextReferenceCode(), 'site_id' => $site->id]);
+            $this->draftFile($owner, $dealer->reference_code, 'invoice', sprintf('invoice-%02d.pdf', $index));
+        }
+        $accreditation = LtoAccreditation::create(['site_id' => $site->id, 'expires_on' => today()->addDays(90)]);
+        $this->draftFile($colleague, $dealer->reference_code, 'signed-form', 'colleague-private.pdf');
+        $this->draftFile($owner, LtoDraftItem::renewalReference($site->reference_code), 'renewal-signed-form', 'renewal-late.pdf');
+        $folder = route('sales-support.documents.show', $company);
+
+        $this->actingAs($owner)->get($folder)->assertOk()
+            ->assertSee('invoice-01.pdf')->assertDontSee('invoice-30.pdf')
+            ->assertDontSee('colleague-private.pdf')
+            ->assertViewHas('folders', fn (array $folders) => count($folders[0]['files']) === 25);
+        $this->getJson($folder.'?category=applications&page=99')->assertOk()
+            ->assertJsonPath('file_page.current', 2)
+            ->assertJsonPath('file_page.total', 30)
+            ->assertJsonCount(5, 'files')->assertJsonPath('files.4.file_name', 'invoice-30.pdf');
+        $this->getJson($folder.'?search=invoice-30')->assertOk()
+            ->assertJsonCount(1, 'files')
+            ->assertJsonPath('files.0.file_name', 'invoice-30.pdf')
+            ->assertJsonPath('file_page.categories', ['applications'])
+            ->assertDontSee('lto-documents/');
+        $this->getJson($folder.'?folder=renewals&sort=name_desc')->assertOk()
+            ->assertJsonCount(1, 'files')->assertJsonPath('files.0.file_name', 'renewal-late.pdf');
+        $this->getJson($folder.'?search=colleague-private')->assertOk()->assertJsonCount(0, 'files');
+        $this->actingAs(User::factory()->permitsLicenses()->create())->getJson($folder)->assertForbidden();
+    }
+
     private function site(Company $company, string $name): Site
     {
         return $company->sites()->create(['reference_code' => Site::nextReferenceCode(), 'operating_name' => $name]);

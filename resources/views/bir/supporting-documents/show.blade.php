@@ -63,6 +63,7 @@
                     },
                 }">
                 @csrf
+                <input type="hidden" name="applicant_company_id" value="{{ $company?->id }}">
 
                 <x-ui.file-dropzone
                     replaceable

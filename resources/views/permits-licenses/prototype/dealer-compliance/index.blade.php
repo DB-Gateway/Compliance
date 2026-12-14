@@ -86,7 +86,7 @@
                     <x-slot:footer>
                         <div class="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5" data-pl-filter-summary>
                             <p class="shrink-0 text-xs font-medium text-[var(--ui-ink-subtle)]">
-                                Showing {{ number_format($rows->count()) }} of {{ number_format($total) }} {{ \Illuminate\Support\Str::plural('entry', $total) }}
+                                {{ number_format($pagination->total()) }} of {{ number_format($total) }} {{ \Illuminate\Support\Str::plural('entry', $total) }} match
                             </p>
                             <ul class="flex min-w-0 flex-wrap gap-1.5" aria-label="Active filters">
                                 @foreach ($activeFilters as $label => $value)
@@ -110,11 +110,11 @@
                         <div class="dd-table-header-title-wrap">
                             <h2 class="dd-table-header-title">In-Scope Dealerships</h2>
                             <span class="dd-table-count-pill">
-                                {{ number_format($rows->count()) }}
+                                {{ number_format($pagination->total()) }}
                                 @if ($filterQuery)
                                     of {{ number_format($total) }}
                                 @endif
-                                {{ \Illuminate\Support\Str::plural('record', $rows->count()) }}
+                                {{ \Illuminate\Support\Str::plural('record', $pagination->total()) }}
                             </span>
                         </div>
                     </div>
@@ -211,6 +211,9 @@
                             @endif
                         </div>
                     </x-slot:empty>
+                @endif
+                @if ($pagination->hasPages())
+                    <x-slot:pagination>{{ $pagination->links() }}</x-slot:pagination>
                 @endif
             </x-ui.table>
         </div>

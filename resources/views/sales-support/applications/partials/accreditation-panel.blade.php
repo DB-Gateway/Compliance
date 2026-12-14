@@ -148,6 +148,9 @@
                         >
                             <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
                         </x-ui.file-dropzone>
+                        <p class="ui-field-hint" x-show="saved.lto_accreditation?.missing_files" x-cloak>
+                            The previously uploaded certificate is unavailable.
+                        </p>
                         @unless ($isRenewal)
                             <x-permits-licenses.document-history title="LTO Accreditation Certificate"
                                 x-show="!accreditationLocked" :x-cloak="$accInitiallyLocked">

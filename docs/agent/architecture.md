@@ -1,5 +1,54 @@
 # GW-CMS Architecture
 
+## Workflow Map
+
+For a visible field, start with the exact label and the workspace. For example, `rg -n -F "Project Type" resources/views/dnd/dealer-development` finds the edit and completed views. Open only the relevant match and follow its component or handler when needed.
+
+For a page, action, or cross-account handoff, query the live route map from the repository root. Use `C:\xampp\php\php.exe` in place of `php` when PHP is absent from `PATH`.
+
+```powershell
+php tools/workflow-map.php lto-renewal sales_support
+php tools/workflow-map.php /inventory/renewal-tasks/42 inventory
+```
+
+The command reads the current checkout's Laravel routes on every run and prints the verb, URL pattern, route name, middleware role and feature gates, and exact handler file and line. A browser URL or path starting with `/` finds routes for that path. Use a workflow term without the leading slash to find related routes. Omit the role for shared handoffs. Run with no arguments for the current role keys. Results are capped at 20 unless you pass `--all`. Role filters describe route middleware. Confirm controller policies, feature flags, and record scope when debugging access.
+
+### Workspace starting points
+
+View paths are relative to `resources/views/`. Use the table to scope a label search, then search `tests/Feature` and `tests/js` for the route name, field key, or behavior. These are starting points for the current workflows. The route command also discovers new registered web routes automatically.
+
+In requests, **DND acc** means DND, **Permit acc** or **Permit page** means Permits & Licenses, and **Sale Support acc** means Sales Support. Scope **renewal** to the account in context. **LTO renewal** starts in Sales Support. For Unsold Units handoffs, also check Inventory Renewal Tasks.
+
+| Account | Workflows | Blade search scope | Focused tests |
+| --- | --- | --- | --- |
+| System Administrator | Dashboard, users and roles, areas and branches, audit logs, settings and database reset | `admin/`, `dashboard.blade.php` | `AdminManagementTest`, `AdminUserDirectoryTest`, `BranchAdministrationTest`, `AuditLogsTest` |
+| DND | Dashboard and deadline tracker, dealer intake and drafts, bidding and award, project plan and SOAs, lease details, document requests and completed dossier | `dnd/`, `dashboard.blade.php` | `DndDashboardTest`, `DealerDevelopmentCreateTest`, `DealerDevelopmentCompletedTest`, `DndEvidenceHistoryTest` |
+| Permits & Licenses | Dashboard, dealer compliance, site and business permits, prerequisites, corporate and company documents, renewals | `permits-licenses/` | `tests/Feature/PermitsLicenses/` |
+| BIR | Dashboard, DND supporting documents and financial statements | `bir/`, `dnd/dashboard-workflow.blade.php` | `BirTeamAndSupportingDocumentsTest` |
+| Sales Support | Dashboard, LTO applications and renewals, company documents | `sales-support/`, `permits-licenses/prototype/company-documents/` | `SalesSupportWorkspaceTest`, `LtoRenewalTest`, `SalesSupportDocumentsTest` |
+| Inventory | Dashboard, LTO renewal tasks, Unsold Units import, PDF and signed upload | `inventory/`, `sales-support/renewals/partials/` | `InventoryAccountTest`, `LtoInventoryWorkflowTest` |
+| Shared and guest | Sign-in and password flows, profile, notifications, Compliance Hub and Dealer Network | `auth/`, `profile/`, `notifications/`, `layouts/`, `compliance/` | `tests/Feature/Auth/`, `ProfileTest`, `ShellAccessTest` |
+
+For workflows without a page, search `routes/console.php` for the Artisan command or schedule and follow its service. For cross-account history or notifications, trace both the sending and receiving routes and their tests.
+
+### Graphify dependency lookup
+
+Start with a single lookup. Use the label search for fields and the workflow map for routes and account access. For an impact question about a known PHP symbol, group Graphify's caller locations by file using PowerShell 7:
+
+```powershell
+pwsh -NoProfile -File .\tools\graphify-callers.ps1 'app/Services/Dnd/CompletedDealerDossier.php::.siteFileMeta()'
+```
+
+Use `-Depth` to change how far the search follows callers. Verify relevant callers in source and tests before editing. If the graph is stale, refresh it before tracing:
+
+```powershell
+$graphify = '.\storage\app\private\codex-tools\graphify\bin\graphify.exe'
+$env:GRAPHIFY_BACKEND = 'none'
+& $graphify update .
+```
+
+For the first build, run `& $graphify extract . --code-only`. The generated index is in `graphify-out/`. If Graphify is unavailable or an important call is missing from the graph, use targeted source search.
+
 ## Stack & Runtime
 
 - **Backend:** PHP 8.2+ (XAMPP PHP 8.5), Laravel 12, Eloquent ORM, Blade templates.

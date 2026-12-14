@@ -203,11 +203,14 @@ class AdminManagementTest extends TestCase
             'files' => [['path' => $linkedPath], ['path' => $sharedLtoPath]],
         ]);
         $renewalPath = "sales-support/lto/{$owner->id}/renewal.pdf";
+        $permitEvidencePath = "compliance-evidence/lto-renewals/site-{$accreditation->site_id}/{$accreditation->id}/1/ctc-test";
         Storage::disk('local')->put($renewalPath, 'Renewal attachment');
+        Storage::disk('local')->put($permitEvidencePath, 'Archived permit evidence');
         $renewal = LtoDraftItem::create([
             'user_id' => $owner->id, 'reference' => LtoDraftItem::renewalReference(DealerApplication::sole()->site->reference_code),
             'item_key' => 'renewal-signed-form', 'version' => 1, 'fields' => [],
             'files' => [['path' => $renewalPath]],
+            'permit_evidence' => ['ctc' => ['path' => $permitEvidencePath]],
         ]);
         $standalone = LtoDraftItem::create([
             'user_id' => $owner->id, 'reference' => LtoDraftItem::REFERENCE,
@@ -281,6 +284,7 @@ class AdminManagementTest extends TestCase
         $this->assertSame(! $clearedSites, Storage::disk('local')->fileExists($linkedPath));
         $this->assertSame(! $clearedSites, LtoDraftItem::whereKey($renewal->id)->exists());
         $this->assertSame(! $clearedSites, Storage::disk('local')->fileExists($renewalPath));
+        $this->assertSame(! $clearedSites, Storage::disk('local')->fileExists($permitEvidencePath));
         $this->assertDatabaseHas('lto_draft_items', ['id' => $standalone->id]);
         Storage::disk('local')->assertExists([$standalonePath, $sharedLtoPath]);
         $this->assertDatabaseCount('site_permits', $clearedSites ? 0 : 2);

@@ -9,6 +9,7 @@ use App\Models\Site;
 use App\Models\SiteFile;
 use App\Models\SitePermit;
 use App\Models\User;
+use App\Notifications\BusinessPermitFilesReceived;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -39,7 +40,7 @@ class SitePermitsSplitViewTest extends TestCase
                     'final_plan_file' => 'lipa-bp.pdf',
                 ],
                 'notice_of_award' => [
-                    'status' => 'received',
+                    'status' => 'signed_and_notarized',
                     'award_file' => 'lipa-noa.pdf',
                 ],
                 'secretary_certificate' => [
@@ -72,11 +73,12 @@ class SitePermitsSplitViewTest extends TestCase
                 'payload' => $payload,
                 'files' => [
                     'bp_final_file_input' => UploadedFile::fake()->createWithContent('lipa-bp.pdf', $pdfBytes),
+                    'noa_award_file_input' => UploadedFile::fake()->createWithContent('lipa-noa.pdf', $pdfBytes),
                     'sc_notarized_file_input' => UploadedFile::fake()->createWithContent('lipa-sec-cert.pdf', $pdfBytes),
                     'lease_contract_file_input' => UploadedFile::fake()->createWithContent('lipa-lease.pdf', $pdfBytes),
                 ],
             ])
-            ->assertRedirect();
+            ->assertRedirect()->assertSessionHasNoErrors();
 
         $application = DealerApplication::with('site.files', 'site.lease')->latest('id')->firstOrFail();
 
@@ -126,6 +128,7 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertOk()->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$site->id]);
 
         $this->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+            'applicant_company_id' => $site->company_id,
             'files' => [CorporateDocument::TYPE_GIS => UploadedFile::fake()->createWithContent('gis.pdf', $pdfBytes)],
         ])->assertSessionHasNoErrors();
         $this->get($directory)->assertOk()
@@ -133,8 +136,8 @@ class SitePermitsSplitViewTest extends TestCase
 
         $dealer->update(['other_docs_dispatched' => 'yes']);
         $this->get($dashboard)->assertOk()
-            ->assertViewHas('documentRequestCounts', ['received' => 0, 'sent' => 1]);
-        $this->get($received)->assertOk()->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
+            ->assertViewHas('documentRequestCounts', ['received' => 1, 'sent' => 1]);
+        $this->get($received)->assertOk()->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$site->id]);
         $this->get($sent)->assertOk()->assertSee($site->operating_name);
         $this->get($directory)->assertOk()
             ->assertDontSee('0 files')
@@ -186,16 +189,16 @@ class SitePermitsSplitViewTest extends TestCase
         $company = Company::create(['legal_name' => 'Handoff Company', 'legal_address' => 'Lipa']);
         [$entry, $site, $bytes] = $this->createDndSiteWithFiles($dnd, $company);
         $url = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits', 'section' => 'business-permit']);
-        $notice = $permits->unreadNotifications()->sole();
+        $notice = $permits->unreadNotifications()->where('type', BusinessPermitFilesReceived::class)->sole();
         $this->assertSame('Lease Contract received', $notice->data['title']);
         $this->assertSame($url, $notice->data['action_url']);
-        $this->assertSame(1, $second->unreadNotifications()->count());
+        $this->assertSame(1, $second->unreadNotifications()->where('type', BusinessPermitFilesReceived::class)->count());
         $this->assertFalse($inactive->notifications()->exists());
         $this->assertFalse($dnd->notifications()->exists());
 
         $update = route('dnd.dealer-development.update', $entry);
         $this->postJson($update, ['submit_action' => 'draft'])->assertOk();
-        $this->assertSame(1, $permits->notifications()->count());
+        $this->assertSame(1, $permits->notifications()->where('type', BusinessPermitFilesReceived::class)->count());
         $this->post($update, [
             'submit_action' => 'draft',
             'project_plan' => [
@@ -209,7 +212,7 @@ class SitePermitsSplitViewTest extends TestCase
                 'pp_occupancy_permit_file_input' => UploadedFile::fake()->createWithContent('occupancy.pdf', $bytes),
             ],
         ])->assertSessionHasNoErrors()->assertRedirect();
-        $this->assertSame(2, $permits->notifications()->count());
+        $this->assertSame(2, $permits->notifications()->where('type', BusinessPermitFilesReceived::class)->count());
         $this->actingAs($permits)->getJson(route('notifications.count'))->assertOk()->assertJsonFragment([
             'title' => '2 Business Permit files received',
             'message' => 'DND uploaded Building Permit and Occupancy Permit for Gateway Lipa Flagship.',
@@ -340,6 +343,7 @@ class SitePermitsSplitViewTest extends TestCase
         $this->actingAs($permits)
             ->followingRedirects()
             ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+                'applicant_company_id' => $site->company_id,
                 'files' => [
                     'vat_2303' => UploadedFile::fake()->createWithContent('vat2303.pdf', $vatBytes),
                 ],
@@ -368,6 +372,7 @@ class SitePermitsSplitViewTest extends TestCase
         $this->actingAs($permits)
             ->followingRedirects()
             ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+                'applicant_company_id' => $site->company_id,
                 'files' => [
                     'vat_2303' => UploadedFile::fake()->createWithContent('vat2303-updated.pdf', $vatBytes),
                 ],
@@ -385,6 +390,7 @@ class SitePermitsSplitViewTest extends TestCase
 
         $this->actingAs($permits)
             ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+                'applicant_company_id' => $site->company_id,
                 'files' => [
                     'sec_registration' => UploadedFile::fake()->createWithContent('sec.pdf', $secBytes),
                     'gis' => UploadedFile::fake()->createWithContent('gis.pdf', $gisBytes),
@@ -411,6 +417,7 @@ class SitePermitsSplitViewTest extends TestCase
             ->from(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']))
             ->followingRedirects()
             ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+                'applicant_company_id' => $site->company_id,
                 'files' => [
                     'vat_2303' => UploadedFile::fake()->create('notes.txt', 10, 'text/plain'),
                 ],
@@ -462,6 +469,7 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertSeeInOrder(['VAT Registration (Form 2303)', 'SEC Registration', 'General Information Sheet (GIS)']);
 
         $this->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+            'applicant_company_id' => $site->company_id,
             'files' => ['vat_2303' => UploadedFile::fake()->createWithContent('site-vat.pdf', "%PDF-1.4\nTest\n%%EOF")],
         ])->assertSessionHasNoErrors()->assertRedirect($tabUrl);
 
@@ -501,6 +509,7 @@ class SitePermitsSplitViewTest extends TestCase
         // DND user cannot post to Permits supporting-documents upload
         $this->actingAs($dnd)
             ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+                'applicant_company_id' => $site->company_id,
                 'files' => ['vat_2303' => $pdf],
             ])
             ->assertForbidden();
@@ -508,6 +517,7 @@ class SitePermitsSplitViewTest extends TestCase
         // Non-shared document key (secretary_certificate) is rejected
         $this->actingAs($permits)
             ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+                'applicant_company_id' => $site->company_id,
                 'files' => ['secretary_certificate' => $pdf],
             ])
             ->assertSessionHasErrors('files.secretary_certificate', null, 'uploadSupportingDocuments');
@@ -516,6 +526,7 @@ class SitePermitsSplitViewTest extends TestCase
         $company->update(['is_active' => false]);
         $this->actingAs($permits)
             ->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+                'applicant_company_id' => $site->company_id,
                 'files' => ['vat_2303' => $pdf],
             ])
             ->assertSessionHasErrors('files', null, 'uploadSupportingDocuments');
@@ -600,6 +611,7 @@ class SitePermitsSplitViewTest extends TestCase
             ->post(route('permits-licenses.sites.permits.store', $site), [
                 'permit_type' => SitePermit::TYPE_BFP_FSIC,
                 'permit_number' => 'FSIC-LIPA-2026-01',
+                'current_permit_id' => 0,
                 'expiry_date' => now('Asia/Manila')->addMonths(9)->toDateString(),
                 'permit_file' => UploadedFile::fake()->createWithContent('bfp-fsic.pdf', "%PDF-1.4\nFSIC\n%%EOF"),
             ])
@@ -645,6 +657,7 @@ class SitePermitsSplitViewTest extends TestCase
                 'permit_type' => SitePermit::TYPE_BFP_FSIC,
                 'permit_number' => 'FSIC-LIPA-2026-02',
                 'expiry_date' => now('Asia/Manila')->addMonths(10)->toDateString(),
+                'current_permit_id' => $site->currentPermit(SitePermit::TYPE_BFP_FSIC)->id,
                 'keep_existing_file' => '1',
             ])
             ->assertSessionHasNoErrors()
@@ -665,6 +678,7 @@ class SitePermitsSplitViewTest extends TestCase
             ->post(route('permits-licenses.sites.permits.store', $site), [
                 'permit_type' => SitePermit::TYPE_SANITARY_PERMIT,
                 'permit_number' => 'SAN-NO-FILE',
+                'current_permit_id' => 0,
                 'expiry_date' => now('Asia/Manila')->addMonths(8)->toDateString(),
                 'keep_existing_file' => '1',
             ])

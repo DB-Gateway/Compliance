@@ -1,6 +1,7 @@
 import {
     addMonthsUtc,
     computeLeaseEscalationForecast,
+    formatLeaseDuration,
     computeRenewalNotice,
     formatPhpCurrency,
     formatDisplayDateUtc,
@@ -43,6 +44,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
         steps: config.steps || [],
         companies: config.companies || [],
         companyDocumentsByCompany: config.companyDocumentsByCompany || {},
+        companyDocumentsLoading: false,
+        companyDocumentsError: '',
+        pendingLeaseRenewal: config.pendingLeaseRenewal || false,
+        currentSignedTerm: config.currentSignedTerm || null,
         dealerReference: config.dealerReference || '',
         dealerApplicationId: config.dealerApplicationId || null,
         editUrl: config.editUrl || '',
@@ -146,6 +151,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
         // Section 4: Project Plan (SPEC-001 Construction / Project Plan)
         nextSoaKey: config.initial?.project_plan?.soas?.length || 1,
         soaFieldFeedback: {},
+        soaLimitAttempt: null,
         nextContractorKey: config.initial?.project_plan?.contractors?.length || 1,
         projectPlan: (() => {
             const initial = config.initial?.project_plan || {};
@@ -177,6 +183,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
             return {
                 project_type: '',
+                retention_percentage: '',
                 project_status: '',
                 start_date: '',
                 target_completion_date: '',
@@ -208,6 +215,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             };
         })(),
         projectPlanErrors: {
+            retention_percentage: '',
             project_type: '',
             project_status: '',
             target_completion_date: '',
@@ -305,6 +313,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
         init() {
             this.$watch('hasDealerIdentity', (ready) => {
                 if (ready) this.showDealerIdentityAlert = false;
+            });
+            this.$watch('canUploadCompletionCertificate', ready => {
+                if (!ready) this.discardLockedCompletionCertificate();
             });
 
             if (config.flashStatus) {
@@ -716,7 +727,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (confirmed) {
                 this.stampDocumentDateNow(group);
                 if (!remainingWereUnlocked && this.areRemainingDocumentsUnlocked) {
-                    this.showToast('Remaining uploads unlocked', 'You can now upload the Secretary Certificate or Board Resolution and the Dealer Agreement.');
+                    this.showToast('Remaining uploads unlocked', 'You can now upload the Secretary Certificate or Board Resolution and request the company documents.');
                 } else if (!noticeWasUnlocked && this.isNoticeOfAwardUnlocked) {
                     this.showToast('Notice of Award ready to upload', 'Upload the signed Notice of Award.');
                 }
@@ -732,11 +743,17 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         get isSecretaryCertComplete() {
             const sc = this.documents.secretary_certificate;
-            return sc.notarization_status === 'notarized' && String(sc.notarized_file || '').trim() !== '';
+            return sc.notarization_status === 'notarized' && this.hasSecretaryCertFile
+                && this.uploadedFileRegistry.sc_notarized_file_input?.available !== false;
         },
 
         get isOtherDocsDispatched() {
             return this.documents?.other_documents?.dispatched === 'yes';
+        },
+
+        get isDealerAgreementUnlocked() {
+            return this.areRemainingDocumentsUnlocked && this.isSecretaryCertComplete
+                && this.corporateDocumentsList.every(doc => doc.available) && this.isOtherDocsDispatched;
         },
 
         get isDealerAgreementExecuted() {
@@ -801,48 +818,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return { year, month, day, utc };
         },
 
-        diffCalendarSpan(startDate, endDateInclusive) {
-            const endExclusive = new Date(endDateInclusive.utc + 86400000);
-            let years = endExclusive.getUTCFullYear() - startDate.year;
-            let months = (endExclusive.getUTCMonth() + 1) - startDate.month;
-            let days = endExclusive.getUTCDate() - startDate.day;
-
-            if (days < 0) {
-                months -= 1;
-                const prevMonthDays = new Date(
-                    Date.UTC(endExclusive.getUTCFullYear(), endExclusive.getUTCMonth(), 0)
-                ).getUTCDate();
-                days += prevMonthDays;
-            }
-            if (months < 0) {
-                years -= 1;
-                months += 12;
-            }
-
-            const totalMonths = Math.max(0, years * 12 + months);
-            const totalDays = Math.max(0, Math.round((endExclusive.getTime() - startDate.utc) / 86400000));
-
-            return { years: Math.max(0, years), months: Math.max(0, months), days: Math.max(0, days), totalMonths, totalDays };
-        },
-
-        formatDurationParts(span, includeTotalMonths = false) {
-            const parts = [];
-            if (span.years > 0) {
-                parts.push(`${span.years} ${span.years === 1 ? 'Year' : 'Years'}`);
-            }
-            if (span.months > 0) {
-                parts.push(`${span.months} ${span.months === 1 ? 'Month' : 'Months'}`);
-            }
-            if (!parts.length) {
-                parts.push(`${span.totalDays} ${span.totalDays === 1 ? 'Day' : 'Days'}`);
-            }
-            const base = parts.join(', ');
-            if (includeTotalMonths && span.years > 0) {
-                return `${base} (${span.totalMonths} ${span.totalMonths === 1 ? 'Month' : 'Months'})`;
-            }
-            return base;
-        },
-
         get leaseAgreedTermLabel() {
             const start = this.parseIsoDate(this.lease?.start_date);
             const end = this.parseIsoDate(this.lease?.end_date);
@@ -852,7 +827,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (end.utc <= start.utc) {
                 return 'End date must follow start';
             }
-            return this.formatDurationParts(this.diffCalendarSpan(start, end), true);
+            return formatLeaseDuration(start, end);
         },
 
         get leaseRemainingPeriodMeta() {
@@ -869,9 +844,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 return { label: 'Expired', tone: 'is-expired' };
             }
             const anchor = today.utc < start.utc ? start : today;
-            const span = this.diffCalendarSpan(anchor, end);
             return {
-                label: this.formatDurationParts(span, false),
+                label: formatLeaseDuration(anchor, end),
                 tone: 'is-remaining',
             };
         },
@@ -889,7 +863,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         get leaseRenewalNoticeMeta() {
-            return computeRenewalNotice(this.lease?.start_date, this.lease?.end_date, 12);
+            const term = this.pendingLeaseRenewal ? this.currentSignedTerm : this.lease;
+            return computeRenewalNotice(term?.start_date, term?.end_date, 12);
         },
 
         formatLeasePhp(amount) {
@@ -1026,7 +1001,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             const pp = this.projectPlan || {};
             if (pp.soas?.some(soaHasDetails)) return true;
             const scalarKeys = [
-                'project_type', 'project_status', 'start_date', 'target_completion_date',
+                'project_type', 'retention_percentage', 'project_status', 'start_date', 'target_completion_date',
                 'revised_target_date', 'target_revision_reason', 'actual_end_date', 'turnover_date',
                 'ocular_inspection_status', 'ocular_inspection_report_file',
                 'architectural_approval_status', 'final_architectural_plan_file',
@@ -1078,7 +1053,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (!this.hasCompleteBidAward) {
                 remaining.push('Complete each contractor’s bidding details, select one award, and enter the Total Project Cost. Upload the Bid Comparison Report for multiple bidders.');
             }
-            remaining.push(...Object.values(this.projectPermitErrors(true)));
+            remaining.push(...Object.values(this.projectPermitErrors(['building'])));
             if (this.missingEngineeringPlans.length) {
                 remaining.push('Upload the remaining engineering plans.');
             }
@@ -1818,6 +1793,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (this.companyQuery.trim() === '') {
                 this.companyId = '';
                 this.companyName = '';
+                this.loadSelectedCompanyDocuments();
                 return;
             }
 
@@ -1826,17 +1802,21 @@ export function registerDealerDevelopmentEntry(Alpine) {
             );
 
             if (exact) {
+                const changed = this.companyId !== exact.id;
                 this.companyId = exact.id;
                 this.companyName = exact.name;
                 this.errors.company_name = '';
                 this.refreshValidationSummary();
+                if (changed) this.loadSelectedCompanyDocuments();
             } else if (this.companyId) {
                 this.companyId = '';
                 this.companyName = '';
+                this.loadSelectedCompanyDocuments();
             }
         },
 
         selectCompany(company) {
+            const changed = this.companyId !== company.id;
             this.companyId = company.id;
             this.companyName = company.name;
             this.companyQuery = company.name;
@@ -1844,6 +1824,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             this.isDirty = true;
             this.errors.company_name = '';
             this.refreshValidationSummary();
+            if (changed) this.loadSelectedCompanyDocuments();
         },
 
         clearCompany() {
@@ -1853,9 +1834,36 @@ export function registerDealerDevelopmentEntry(Alpine) {
             this.isDirty = true;
             this.companyDropdownOpen = true;
             this.highlightedIndex = 0;
+            this.loadSelectedCompanyDocuments();
             this.$nextTick(() => {
                 this.$refs.companySearchInput?.focus();
             });
+        },
+
+        async loadSelectedCompanyDocuments() {
+            this.companyDocumentsError = '';
+            this.companyDocumentsLoading = false;
+            const id = this.companyId;
+            if (!id || !config.companyDocumentsEndpoint || Object.hasOwn(this.companyDocumentsByCompany, id)) return;
+
+            this.companyDocumentsLoading = true;
+            const endpoint = config.companyDocumentsEndpoint.replace('__company__', encodeURIComponent(id));
+            const url = this.dealerApplicationId ? `${endpoint}/${this.dealerApplicationId}` : endpoint;
+            try {
+                const response = await fetch(url, { headers: { Accept: 'application/json' } });
+                if (this.companyId !== id) return;
+                if (!response.ok) throw new Error('Unable to load company documents');
+                const result = await response.json();
+                if (this.companyId === id && !Object.hasOwn(this.companyDocumentsByCompany, id)) {
+                    this.companyDocumentsByCompany[id] = result.documents;
+                }
+            } catch {
+                if (this.companyId === id && !Object.hasOwn(this.companyDocumentsByCompany, id)) {
+                    this.companyDocumentsError = 'Company documents could not be loaded.';
+                }
+            } finally {
+                if (this.companyId === id) this.companyDocumentsLoading = false;
+            }
         },
 
         onCompanyKeydown(event) {
@@ -2157,7 +2165,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     }
                 }
             }
-            if (fieldName === 'end_date') {
+            if (fieldName === 'end_date' && !this.currentSignedTerm?.lease_contract_file_id) {
                 this.lease.renewal_intent = '';
                 this.lease.renewal_duration_months = '';
             }
@@ -2270,7 +2278,14 @@ export function registerDealerDevelopmentEntry(Alpine) {
         soaHasDetails,
 
         addSoa() {
-            if (!this.canStartSoa || this.isSubmitting || this.readOnlyDnd) return;
+            if (this.isSubmitting || this.readOnlyDnd) return;
+            if (this.atRetentionLimit) {
+                this.soaLimitAttempt = { add: true };
+                this.$nextTick?.(() => document.getElementById('pp_soa_billing_error')?.scrollIntoView({ block: 'nearest' }));
+                return;
+            }
+            if (!this.canAddSoa) return;
+            this.soaLimitAttempt = null;
             this.projectPlan.soas.push(emptySoa(this.nextSoaKey++));
             this.isDirty = true;
         },
@@ -2279,6 +2294,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (this.isSubmitting || this.projectPlan.soas.length <= 1) return;
             const index = this.projectPlan.soas.length - 1;
             const row = this.projectPlan.soas.pop();
+            this.soaLimitAttempt = null;
             for (const feedback of Object.values(this.soaFieldFeedback[row.rowKey] ?? {})) {
                 clearTimeout(feedback.timer);
             }
@@ -2319,8 +2335,61 @@ export function registerDealerDevelopmentEntry(Alpine) {
             feedback.visible = false;
         },
 
+        get soaHeldCents() {
+            return this.projectPlan.certificate_of_completion_file ? 0 : (this.retentionCents ?? 0);
+        },
+
+        get soaLimitCents() {
+            return this.canStartSoa ? this.contractCostCents - this.soaHeldCents : null;
+        },
+
+        get soaAvailableCents() {
+            return Math.max(0, this.soaLimitCents - this.soaTotalAmountCents);
+        },
+
+        get atRetentionLimit() {
+            return this.soaHeldCents > 0 && this.soaTotalAmountCents === this.soaLimitCents;
+        },
+
+        get canAddSoa() {
+            return this.canStartSoa && !this.retentionPercentageError && this.soaAvailableCents > 0;
+        },
+
+        canEditSoa(row) {
+            return this.canStartSoa && (this.canAddSoa || soaHasDetails(row));
+        },
+
+        soaRowMaxCents(row) {
+            return Math.max(0, this.soaLimitCents - (this.soaTotalAmountCents - soaCents(row.amount)));
+        },
+
+        checkSoaLimit(row, value) {
+            const exceeds = this.canStartSoa && soaCents(value) > this.soaRowMaxCents(row);
+            this.soaLimitAttempt = exceeds ? { key: row.rowKey, cents: soaCents(value) } : null;
+            return exceeds;
+        },
+
+        get soaLimitAlert() {
+            if (!this.canStartSoa || !this.soaLimitAttempt) return '';
+            if (this.soaLimitAttempt.add) {
+                return this.atRetentionLimit
+                    ? 'Billing limit reached. To bill retention, complete the Project Plan requirements and upload the Certificate of Completion.'
+                    : '';
+            }
+            const index = this.projectPlan.soas.findIndex(row => row.rowKey === this.soaLimitAttempt.key);
+            if (index < 0) return '';
+            const maximum = this.soaRowMaxCents(this.projectPlan.soas[index]);
+            if (this.soaLimitAttempt.cents <= maximum) return '';
+            const reason = this.soaHeldCents ? ' Upload the Certificate of Completion to bill retention.' : '';
+            return `SOA ${index + 1} cannot exceed ${this.formatSoaCurrency(maximum / 100)}.${reason}`;
+        },
+
         onSoaMoneyInput(row, field, event) {
             const input = event.target;
+            if (field === 'amount' && this.checkSoaLimit(row, input.value)) {
+                input.value = row.amount;
+                return;
+            }
             if (this.soaPaymentExceedsAmount({ ...row, [field]: input.value })) {
                 input.value = row[field];
                 this.showSoaFieldFeedback(row, field, field === 'amount' ? 'Below paid' : 'Over SOA limit');
@@ -2398,6 +2467,12 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (!this.canStartSoa) {
                 return 'Enter the awarded Total Project Cost before starting an SOA.';
             }
+            if (this.soaHeldCents && this.soaTotalAmountCents === this.soaLimitCents && !soaCents(this.projectPlan.soas.at(-1)?.amount)) {
+                return 'Billing limit reached. Upload the Certificate of Completion before adding another SOA.';
+            }
+            if (this.soaHeldCents && this.soaTotalAmountCents > this.soaLimitCents) {
+                return `Total SOA Amount cannot exceed ${this.formatSoaCurrency(this.soaLimitCents / 100)} until the Certificate of Completion is uploaded.`;
+            }
             return this.soaTotalAmountCents > this.contractCostCents ? 'Total SOA Amount cannot exceed the Total Project Cost.' : '';
         },
 
@@ -2446,6 +2521,25 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return /^\d{1,12}(?:\.\d{1,2})?$/.test(String(value ?? '')) ? soaCents(value) : null;
         },
 
+        get retentionPercentageError() {
+            const value = String(this.projectPlan.retention_percentage ?? '').trim();
+            if (!value) return '';
+            return /^\d+(?:\.\d{1,2})?$/.test(value) && Number(value) > 0 && Number(value) <= 100
+                ? '' : 'Enter a percentage from 0.01 to 100 with up to two decimal places.';
+        },
+
+        get retentionCents() {
+            const percentage = this.projectPlan.retention_percentage;
+            if (!this.canStartSoa || !Number(percentage) || this.retentionPercentageError) return null;
+            // Use integer basis points to round half cents exactly at any allowed project cost.
+            const product = BigInt(this.contractCostCents) * BigInt(Math.round(Number(percentage) * 100));
+            return Number((product + 5000n) / 10000n);
+        },
+
+        get retentionAmount() {
+            return this.retentionCents === null ? null : this.retentionCents / 100;
+        },
+
         get canStartSoa() {
             return this.contractCostCents !== null
                 && this.projectPlan.contractors.filter(row => row.awarded === 'yes').length === 1;
@@ -2463,6 +2557,35 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         canAwardContractor(contractor) {
             return this.missingContractorFields(contractor).length === 0;
+        },
+
+        timelinePrerequisite(field) {
+            if (!this.hasCompleteBidAward) {
+                const missing = this.projectPlan.contractors.findIndex(row => !this.canAwardContractor(row));
+                if (missing !== -1) return `Bidder ${missing + 1}: ${this.biddingPrerequisite('award', missing)}`;
+                if (!this.hasBidComparison) return 'Upload the Bid Comparison Report first.';
+                if (!this.awardedContractor) return 'Select an awarded contractor first.';
+                return 'Enter a valid Total Project Cost first.';
+            }
+            if (field !== 'project_type' && !this.projectPlan.project_type) return 'Select a Project Type first.';
+            if (field === 'actual_end_date' && !this.parseIsoDate(this.projectPlan.start_date)) {
+                return 'Enter a valid Project Start Date first.';
+            }
+            return '';
+        },
+
+        biddingPrerequisite(field, index = null) {
+            if (field === 'award') {
+                const row = this.projectPlan.contractors[index];
+                return row ? this.missingContractorFields(row).map(([, [, message]]) => message).join(' ') : '';
+            }
+            if (!this.awardedContractor) return 'Select an awarded contractor first.';
+            if (field === 'cost') return '';
+            if (!this.canStartSoa) return 'Enter a valid Total Project Cost before setting retention.';
+            if (field === 'amount' && this.retentionAmount === null) {
+                return 'Enter a valid Percentage to calculate the Retention Amount.';
+            }
+            return '';
         },
 
         get biddingIssues() {
@@ -2596,6 +2719,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
         onProjectPlanFileSelected(fieldKey, event) {
             const files = event?.target?.files;
             if (files && files.length) {
+                if (fieldKey === 'certificate_of_completion_file' && !this.canUploadCompletionCertificate) {
+                    event.target.value = '';
+                    return;
+                }
                 this.registerUploadedFile(event.target?.id, files[0]);
                 this.projectPlan[fieldKey] = files[0].name;
                 this.isDirty = true;
@@ -2625,10 +2752,17 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         get canUploadCompletionCertificate() {
-            const { project_type, start_date, actual_end_date, turnover_date, punch_list_resolved } = this.projectPlan;
+            const pp = this.projectPlan;
+            const { project_type, start_date, actual_end_date, turnover_date, punch_list_resolved } = pp;
             return Boolean(project_type && punch_list_resolved
                 && [start_date, actual_end_date, turnover_date].every(date => this.parseIsoDate(date))
-                && start_date <= actual_end_date && actual_end_date <= turnover_date);
+                && start_date <= actual_end_date && actual_end_date <= turnover_date
+                && (!pp.revised_target_date || pp.target_revision_reason?.trim())
+                && this.isOcularInspectionCompleted && pp.ocular_inspection_report_file
+                && this.isArchitecturalDesignApproved && pp.final_architectural_plan_file
+                && this.hasCompleteBidAward
+                && Object.keys(this.projectPermitErrors(Object.keys(projectPermitLabels))).length === 0
+                && this.missingEngineeringPlans.length === 0);
         },
 
         setPunchListResolved(resolved) {
@@ -2638,6 +2772,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         onDisciplineChanged() {
             this.isDirty = true;
+            this.discardLockedCompletionCertificate();
             this.projectPlanErrors.engineering_plans = '';
             this.refreshProjectPlanValidationSummary();
         },
@@ -2664,17 +2799,20 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }
         },
 
-        onProjectPlanFieldChange(fieldName, value) {
-            this.isDirty = true;
+        discardLockedCompletionCertificate() {
             const certificateInput = 'pp_certificate_of_completion_input';
-            if (['project_type', 'start_date', 'actual_end_date', 'turnover_date', 'punch_list_resolved'].includes(fieldName)
-                && !this.canUploadCompletionCertificate && this.uploadedFileRegistry[certificateInput]?.isObjectUrl) {
+            if (this.uploadedFileRegistry[certificateInput]?.isObjectUrl && !this.canUploadCompletionCertificate) {
                 this.revokeUploadedFile(certificateInput);
                 const input = document.getElementById(certificateInput);
                 if (input) input.value = '';
                 this.projectPlan.certificate_of_completion_file = this.savedCompletionCertificate?.name || '';
                 if (this.savedCompletionCertificate) this.uploadedFileRegistry[certificateInput] = this.savedCompletionCertificate;
             }
+        },
+
+        onProjectPlanFieldChange(fieldName, value) {
+            this.isDirty = true;
+            this.discardLockedCompletionCertificate();
             if (fieldName in this.projectPlanErrors && String(value ?? '').trim() !== '') {
                 this.projectPlanErrors[fieldName] = '';
             }
@@ -2705,10 +2843,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
             );
         },
 
-        projectPermitErrors(requireBuildingPermit = false) {
+        projectPermitErrors(requiredPermits = []) {
             const errors = {};
             for (const [permit, label] of Object.entries(projectPermitLabels)) {
-                if (!this.projectPermitStarted(permit) && !(requireBuildingPermit && permit === 'building')) continue;
+                if (!this.projectPermitStarted(permit) && !requiredPermits.includes(permit)) continue;
 
                 const prefix = permit + '_permit_';
                 if (!String(this.projectPlan[prefix + 'number'] ?? '').trim()) {
@@ -2744,6 +2882,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
             const pp = this.projectPlan;
             let firstInvalidId = null;
 
+            if (this.retentionPercentageError) {
+                this.projectPlanErrors.retention_percentage = this.retentionPercentageError;
+                firstInvalidId = 'pp_retention_percentage';
+            }
             if (!pp.project_type) {
                 this.projectPlanErrors.project_type = 'Please select a Project Type (Ground-Up Construction or Renovation).';
                 firstInvalidId = firstInvalidId || 'pp_project_type';
@@ -2779,7 +2921,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 this.projectPlanErrors.contractors = 'Starting construction requires a recorded contractor award.';
                 firstInvalidId ||= 'pp_contractor_name_0';
             }
-            const permitErrors = this.projectPermitErrors(constructionStarted);
+            const permitErrors = this.projectPermitErrors(constructionStarted ? ['building'] : []);
             for (const [field, message] of Object.entries(permitErrors)) {
                 this.projectPlanErrors[field] = message;
                 firstInvalidId ||= 'pp_' + field + (field.endsWith('_file') ? '_input' : '');
@@ -2908,7 +3050,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }
             if (this.editingSection === section) {
                 // Let the upload picker and gated choices act before autosave locks the control.
-                if (event?.type === 'focusin' && isField && !target.matches('input[name="project-award"], [data-dd-document-confirmation], [data-dd-additional-document-field]')
+                if (event?.type === 'focusin' && isField && !target.matches('#pp-contractors input[readonly], input[name="project-award"], [data-dd-document-confirmation], [data-dd-additional-document-field]')
                     && !(section === 'documents' && target.type === 'file')
                     && !(section === 'project-plan-billing' && target.closest('#pp-site-design, #pp-turnover, [data-dd-coc-prerequisite]'))
                     && this.isDirty && event.relatedTarget?.matches('input, select, textarea')) {
@@ -3034,6 +3176,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             const isAutosave = action === 'autosave';
             const scope = !this.dealerApplicationId || this.isCompletedEntry ? 'all' : section;
             const includesSection = id => scope === 'all' || scope === id;
+            if (includesSection('project-plan-billing')) this.discardLockedCompletionCertificate();
             if (section === 'project-plan-billing' && !this.validateBidding(isAutosave)) return false;
             if (includesSection('project-plan-billing') && (!this.validateProjectPermits(isAutosave) || !this.validateSoas(isAutosave))) return false;
 
@@ -3082,6 +3225,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         remarks: this.remarks.trim(),
                     }),
                     ...(includesSection('documents') && { documents: this.documents, status_changed_at: this.statusChangedAt }),
+                    ...(includesSection('documents') && this.documents.other_documents.dispatched === 'yes'
+                        && this.savedStatuses.other_documents?.value !== 'yes' && config.companyDocumentsEndpoint
+                        && this.corporateDocumentsList.every(doc => doc.available)
+                        && { corporate_dispatch_document_ids: this.corporateDocumentsList.map(doc => Number(doc.id)) }),
                     ...(includesSection('lease-details') && { lease }),
                     ...(includesSection('project-plan-billing') && {
                         project_plan: { ...this.projectPlan, soas: this.projectPlan.soas.map(({ rowKey, ...row }) => row) },
@@ -3178,6 +3325,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     }
                     const projectPlanFieldMap = {
                         'project_plan.soas': ['soas', 'pp_soa_billing_error'],
+                        'project_plan.retention_percentage': ['retention_percentage', 'pp_retention_percentage'],
                         'project_plan.project_type': ['project_type', 'pp_project_type'],
                         'project_plan.target_completion_date': ['target_completion_date', 'pp_target_completion_date'],
                         'project_plan.target_revision_reason': ['target_revision_reason', 'pp_target_revision_reason'],
@@ -3286,6 +3434,12 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 if (payload.company_documents) {
                     this.companyDocumentsByCompany[payload.company_id] = payload.company_documents;
                 }
+                if ('pending_lease_renewal' in payload) this.pendingLeaseRenewal = payload.pending_lease_renewal;
+                if ('current_signed_term' in payload) this.currentSignedTerm = payload.current_signed_term;
+                if (includesSection('lease-details') && payload.lease_renewal_decision) {
+                    Object.assign(this.lease, payload.lease_renewal_decision);
+                }
+                if (payload.lease_after_renewal_cancellation) Object.assign(this.lease, payload.lease_after_renewal_cancellation);
                 this.dealerReference = payload.reference_code || this.dealerReference;
                 this.savedAt = payload.saved_at || null;
                 this.isDirty = false;
@@ -3343,7 +3497,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 this.editingSection = null;
                 this.editSnapshot = null;
                 if (decision) {
-                    Object.assign(this.lease, decision);
+                    if (!payload.lease_renewal_decision) Object.assign(this.lease, decision);
                     return true;
                 }
                 if (action === 'draft') {

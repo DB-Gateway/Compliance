@@ -30,6 +30,7 @@ class StoreSiteSupportingDocumentsRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'applicant_company_id' => ['required', 'integer', 'min:1'],
             'files' => ['required', 'array', 'min:1'],
             'files.*' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
         ];
@@ -80,6 +81,7 @@ class StoreSiteSupportingDocumentsRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'applicant_company_id.required' => 'Reload the dealer before uploading to confirm the applicant company.',
             'files.required' => 'Choose at least one corporate document file to upload.',
             'files.*.mimes' => 'Supporting documents must be a PDF, JPG, or PNG file.',
             'files.*.max' => 'Each supporting document must not exceed 10 MB.',

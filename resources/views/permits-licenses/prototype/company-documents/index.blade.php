@@ -10,6 +10,8 @@
         'folders' => $folders,
         'referenceDate' => now('Asia/Manila')->toDateString(),
         'initialFilters' => $initialFilters,
+        'filesUrl' => $isLinkedDirectory && $isCompanyFolder ? $folders[0]['folder_url'] : null,
+        'filesPerPage' => \App\Support\WorkflowPagination::ROWS_PER_PAGE,
     ];
 @endphp
 
@@ -103,7 +105,7 @@
                     @include('permits-licenses.company-documents.view-toggle')
                 </div>
 
-                <form @submit.prevent class="pl-fm-toolbar" aria-label="Search, filter, and sort documents">
+                <form @submit.prevent="if (remoteFolder) changeFilePage(1)" class="pl-fm-toolbar" aria-label="Search, filter, and sort documents">
                     <div class="pl-fm-search-wrap">
                         <label for="pl-fm-search" class="sr-only">Search</label>
                         <span class="pl-fm-search-icon" aria-hidden="true">
@@ -275,11 +277,12 @@
                         @endif
 
                         {{-- Listed License Team Documents (Badges appear strictly per permit / document / file) --}}
-                        <div>
-                            <h2 class="pl-fm-section-label">Documents</h2>
+                        <div :aria-busy="filesLoading" aria-labelledby="company-folder-files">
+                            <h2 id="company-folder-files" class="pl-fm-section-label" tabindex="-1">Documents</h2>
 
                             {{-- List View Table --}}
-                            <div x-show="viewMode === 'list' && visibleFiles.length > 0" class="pl-fm-table-wrap">
+                            <template x-if="viewMode === 'list' && visibleFiles.length > 0">
+                            <div class="pl-fm-table-wrap">
                                 <table class="pl-fm-table">
                                     <caption class="sr-only">{{ $isLinkedDirectory ? 'Sales Support company documents' : 'Company permits and license documents' }}</caption>
                                     <thead>
@@ -350,10 +353,11 @@
                                     </tbody>
                                 </table>
                             </div>
+                            </template>
 
                             {{-- Grid View Cards --}}
+                            <template x-if="viewMode === 'grid' && visibleFiles.length > 0">
                             <div
-                                x-show="viewMode === 'grid' && visibleFiles.length > 0"
                                 class="pl-fm-file-grid"
                                 role="list"
                                 aria-label="Documents grid"
@@ -401,19 +405,35 @@
                                     </article>
                                 </template>
                             </div>
+                            </template>
 
-                            @if ($isLinkedDirectory && $isCompanyFolder && ! $folders[0]['files'])
-                                <div class="pl-fm-empty">
-                                    <p class="pl-fm-empty-title">No documents in this company folder.</p>
-                                </div>
-                            @else
-                            <div x-show="visibleFiles.length === 0" x-cloak class="pl-fm-empty">
-                                <p class="pl-fm-empty-title">No documents match your current search or filters.</p>
-                                <x-ui.button type="button" variant="secondary" size="sm" @click="resetFilters()">
-                                    Reset Filters
-                                </x-ui.button>
+                            <div x-show="filesError" x-cloak class="mt-3 flex items-center gap-3">
+                                <p class="ui-field-error" role="alert">The documents could not be loaded.</p>
+                                <x-ui.button type="button" variant="secondary" size="sm" @click="changeFilePage(requestedFilePage)">Retry</x-ui.button>
                             </div>
-                            @endif
+                            <nav x-show="filePagination.last > 1" x-cloak aria-label="Document pages"
+                                class="mt-3 flex flex-wrap items-center justify-between gap-3">
+                                <span class="text-xs text-[var(--ui-ink-muted)]" x-text="`Page ${filePagination.current} of ${filePagination.last} · ${filePagination.total} documents`"></span>
+                                <div class="flex items-center gap-2">
+                                    <x-ui.button type="button" variant="secondary" size="sm"
+                                        x-bind:disabled="filesLoading || filePagination.current <= 1"
+                                        @click="changeFilePage(filePagination.current - 1)">Previous</x-ui.button>
+                                    <x-ui.button type="button" variant="secondary" size="sm"
+                                        x-bind:disabled="filesLoading || filePagination.current >= filePagination.last"
+                                        @click="changeFilePage(filePagination.current + 1)">Next</x-ui.button>
+                                </div>
+                            </nav>
+                            <p class="sr-only" role="status"
+                                x-text="filesLoading ? 'Loading documents' : `Page ${filePagination.current} of ${filePagination.last}. ${filePagination.total} documents.`"></p>
+                            <div x-show="!filesLoading && !filesError && visibleFiles.length === 0" x-cloak class="pl-fm-empty">
+                                <p x-show="remoteFolder && !remoteFolder.has_files" class="pl-fm-empty-title">No documents in this company folder.</p>
+                                <div x-show="!remoteFolder || remoteFolder.has_files">
+                                    <p class="pl-fm-empty-title">No documents match your current search or filters.</p>
+                                    <x-ui.button type="button" variant="secondary" size="sm" @click="resetFilters()">
+                                        Reset Filters
+                                    </x-ui.button>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </template>

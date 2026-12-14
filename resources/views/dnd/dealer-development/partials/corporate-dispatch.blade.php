@@ -13,7 +13,7 @@
                 name="other_docs_dispatched"
                 value="yes"
                 @unless ($readOnlyDnd) class="dd-choice-input" @endunless
-                @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
+                @disabled($readOnlyDnd) x-bind:disabled="sectionLocked || (documents.other_documents.dispatched !== 'yes' && !corporateDocumentsList.every(document => document.available))"
                 x-model="documents.other_documents.dispatched"
                 @change="updateStatusDate('other_documents', $event.target.value)"
             >

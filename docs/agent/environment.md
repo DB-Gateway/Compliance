@@ -24,3 +24,5 @@ npm run build
 php artisan view:cache
 php artisan serve --host=127.0.0.1 --port=8007
 ```
+
+Run Laravel's scheduler in environments that deliver compliance notifications. Lease reminders are dispatched by the daily scheduler. DND document requests update when qualifying evidence changes, and the scheduler reconciles account or storage changes every five minutes. To run either reconciliation manually in a local environment, use `php artisan compliance:dispatch-lease-reminders` or `php artisan compliance:reconcile-dnd-file-requests`.

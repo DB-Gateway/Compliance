@@ -26,6 +26,8 @@ The Sales Support dashboard links the LTO Application and LTO Renewal cards to t
 
 The LTO Renewal list filters by dealer and displays the same expiry labels in its Status filter and column. Up to date covers dates beyond the 60-day alert window. Expiring Soon includes today through day 60. Expired covers dates before today.
 
+The Applications and Renewals lists and the dashboard's Recent Activity show 25 rows per page. Filter changes start on page one, and page links preserve the active filters.
+
 The direct URL `/sales-support/lto-application/create` opens a DND dealer picker when eligible dealers are available and returns to the application list with a warning toast otherwise. A dealer is eligible after DND marks its Business Plan Approved and the associated upload is present in private storage. Sales Support can open the checklist for an eligible dealer, and the server checks eligibility again when saving the first requirement. The application uses the DND reference and shows current dealer, company, and site address information. The application row opens the same checklist with its saved requirements. The LTO Renewal page lists recorded LTO accreditations. Sales Support can open and save a renewal before the 60-day alert window. Started renewals appear in dashboard activity, while the expiry alert counts still use the 60-day window. The list uses the recorded expiry date and puts the earliest expiry first. The registration endpoint supports recording prior accreditation for an existing site without a DND application. Completing New Application preparation alone does not establish an issued accreditation.
 
 ## Data Model & Migrations
@@ -43,6 +45,8 @@ The LTO Application and Renewal checklists use the Permits & Licenses desktop ra
 The read-only Sales Support directory uses the same company records, company folder names, Grid/List control, and preview dialog as Permits & Licenses. Each company has a direct folder URL, including companies that have no files for the signed-in user.
 
 Company folders group the signed-in user's saved LTO Application and LTO Renewal attachments by checklist type, including uploaded accreditation certificates. Applications resolve through the dealer's site and renewals through the accreditation's site. Standalone drafts without a site remain available through their original application workflow. The folder also shows the business permit CTC and receipt already available through Sales Support's LTO checklists for that company's eligible or started applications and recorded accreditations.
+
+Company folders show 25 files per page in Grid and List. Search and category filters apply to the whole folder and start on the first results page. Changing the layout keeps the current file page.
 
 Both pages use the Sales Support feature gate and account middleware. File actions use the existing checklist and permit handoff endpoints, including the draft owner's revision check. Other corporate documents and department files require a separate sharing decision. Attachment updates continue through their owning workflow.
 
@@ -71,6 +75,8 @@ The final LTO Accreditation panel shows the current accreditation number as read
 Sales Support can prepare one private draft per DND dealer reference per user. A draft that already has saved requirements remains accessible if DND changes the Business Plan status or upload. Earlier standalone drafts remain accessible under their original reference. Secretary’s Certificate & IDs and Photos each have one Save & Upload button. It saves selected files independently even when other requirements in that panel are missing. The panel stays In progress until all its required files are saved. The MAIRDOE panel shows and saves the account number. Saving that number preserves any creation date recorded on an earlier draft. Uploading a signed form preserves any previously saved printable fields. Showroom evidence accepts multiple images. Files and draft fields persist across sessions for the owner. A stale edit must preserve the newer saved version.
 
 The Business Permit panel uses the DND department-owned document rows. The CTC and receipt show “Waiting for Permits & Licenses Team to upload” when they have no file, or a filename with preview, download and the applicable status when available. LTO Accreditation, Secretary’s Certificate & IDs, and Photos use the DND upload and attached-file controls.
+
+An uploaded checklist requirement is complete only while its required file is available in private storage. Missing attachments reopen the requirement and can be reuploaded through the editable checklist. Saving accreditation requires available evidence. A newly completed renewal retains copies of the exact Business Permit CTC and receipt used. The draft owner can access those copies in the corresponding renewal history. Renewals completed before this change do not acquire an evidence snapshot from a later permit.
 
 An ordinary checklist panel stays editable until all its requirements are saved. A completed panel opens read-only with one Edit action. Editing exposes one Save & Upload action for document panels or Save for MAIRDOE. Staged and saved files use the DND attached-file control with preview, Replace and remove. Saving a removal reopens the requirement when its last file is removed. Each showroom image has its own preview.
 

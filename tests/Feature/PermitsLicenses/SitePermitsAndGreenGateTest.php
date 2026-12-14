@@ -25,6 +25,77 @@ class SitePermitsAndGreenGateTest extends TestCase
         ]);
     }
 
+    public function test_permit_card_rejects_stale_edits_and_preserves_valid_replacements(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        $site = Site::create([
+            'reference_code' => 'SITE-CARD-001',
+            'company_id' => $this->createCompany()->id,
+            'operating_name' => 'Gateway Permit Card',
+        ]);
+        $url = route('permits-licenses.sites.permits.store', $site);
+        $type = SitePermit::TYPE_BFP_FSIC;
+        $upload = fn (string $name) => UploadedFile::fake()->create($name, 100, 'application/pdf');
+        $today = today('Asia/Manila')->toImmutable();
+        $metadata = ['permit_type' => $type, 'expiry_date' => $today->addMonth()->toDateString()];
+
+        $this->get(route('permits-licenses.sites.show', [$site, 'tab' => 'permits']))
+            ->assertOk()
+            ->assertSee('name="current_permit_id" value="0"', false)
+            ->assertSee(':value="currentPermitIds[permitType] ?? 0"', false);
+        $this->post($url, $metadata + [
+            'permit_number' => 'FSIC-NO-VERSION',
+            'permit_file' => $upload('cache.pdf'),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('current_permit_id');
+        $this->assertNull($site->currentPermit($type));
+
+        $this->post($url, $metadata + [
+            'current_permit_id' => 0,
+            'permit_number' => 'FSIC-ORIGINAL',
+            'permit_file' => $upload('original.pdf'),
+        ])->assertSessionHasNoErrors();
+        $original = $site->currentPermit($type);
+        $this->get(route('permits-licenses.sites.show', [$site, 'tab' => 'permits']))
+            ->assertOk()->assertSee('name="current_permit_id" value="'.$original->id.'"', false);
+
+        $this->post($url, $metadata + [
+            'current_permit_id' => $original->id,
+            'permit_number' => 'FSIC-NEW',
+            'permit_file' => $upload('replacement.pdf'),
+        ])->assertSessionHasNoErrors();
+        $replacement = $site->currentPermit($type);
+
+        $this->post($url, $metadata + [
+            'permit_number' => 'FSIC-STALE-UPLOAD',
+            'permit_file' => $upload('cache.pdf'),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('current_permit_id');
+        $this->post($url, $metadata + [
+            'current_permit_id' => 0,
+            'permit_number' => 'FSIC-STALE-CREATE',
+            'permit_file' => $upload('stale-create.pdf'),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('current_permit_id');
+
+        $this->postJson($url, $metadata + [
+            'current_permit_id' => $original->id,
+            'permit_number' => 'FSIC-ORIGINAL',
+            'keep_existing_file' => 1,
+        ])->assertUnprocessable()->assertJsonValidationErrors('current_permit_id');
+
+        $this->post($url, [
+            'permit_type' => $type,
+            'current_permit_id' => $replacement->id,
+            'permit_number' => 'FSIC-EXPIRED',
+            'expiry_date' => $today->subDay()->toDateString(),
+            'permit_file' => $upload('expired.pdf'),
+        ])->assertSessionHasErrors('expiry_date', null, 'uploadSitePermit');
+
+        $this->assertSame(2, $site->permits()->count());
+        $this->assertTrue($site->currentPermit($type)->is($replacement));
+        $this->assertSame('replacement.pdf', $site->currentPermit($type)->original_file_name);
+        $this->assertCount(2, Storage::disk('local')->allFiles());
+    }
+
     public function test_pco_accreditation_can_satisfy_the_checklist_without_a_separate_pco_name(): void
     {
         Storage::fake('local');
@@ -42,6 +113,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->actingAs($user)->post(route('permits-licenses.sites.permits.store', $site), [
             'permit_type' => $permitType,
             'permit_number' => 'PCO-001',
+            'current_permit_id' => 0,
             'expiry_date' => now('Asia/Manila')->addYear()->toDateString(),
             'pco_covered_site_confirmed' => '1',
             'permit_file' => UploadedFile::fake()->create('accreditation.pdf', 100, 'application/pdf'),
@@ -74,6 +146,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->post($store, [
             'permit_type' => $type,
             'permit_number' => 'INS-001',
+            'current_permit_id' => 0,
             'permit_file' => UploadedFile::fake()->create('inspection.txt', 1, 'text/plain'),
         ], ['Accept' => 'application/json, text/html', 'X-Requested-With' => 'XMLHttpRequest'])
             ->assertUnprocessable()
@@ -83,6 +156,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->followingRedirects()->from($show)->post($store, [
             'permit_type' => $type,
             'permit_number' => 'INS-001',
+            'current_permit_id' => 0,
             'permit_file' => UploadedFile::fake()->create('inspection.pdf', 100, 'application/pdf'),
         ])->assertOk()->assertSessionHasNoErrors()->assertSee('INS-001');
 
@@ -93,6 +167,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->post($store, [
             'permit_type' => $type,
             'permit_number' => 'INS-002',
+            'current_permit_id' => $permit->id,
             'keep_existing_file' => '1',
         ])->assertSessionHasNoErrors();
 
@@ -130,6 +205,7 @@ class SitePermitsAndGreenGateTest extends TestCase
             $this->post($store, [
                 'permit_type' => $type,
                 'permit_number' => 'DENR-001',
+                'current_permit_id' => 0,
                 'expiry_date' => now()->addWeek()->toDateString(),
                 'pco_covered_site_confirmed' => '1',
                 'permit_file' => UploadedFile::fake()->create($type.'.pdf', 10, 'application/pdf'),
@@ -156,7 +232,7 @@ class SitePermitsAndGreenGateTest extends TestCase
             foreach ($types as $type) {
                 $item = $panel.'//*[@id="permit-item-'.$type.'"]';
                 $this->assertSame(0, $xpath->query($item.'//*[@class="pl-permit-panel-badges"]')->length);
-                foreach (['permit_number', 'expiry_date', 'permit_file'] as $name) {
+                foreach (['permit_number', 'expiry_date', 'permit_file', 'current_permit_id'] as $name) {
                     $this->assertSame(1, $xpath->query($item.'//input[@name="'.$name.'"]')->length);
                 }
             }
@@ -172,6 +248,7 @@ class SitePermitsAndGreenGateTest extends TestCase
             'permit_type' => SitePermit::TYPE_DEALER_DENR,
             'permit_number' => 'DENR-002',
             'expiry_date' => now()->addYear()->toDateString(),
+            'current_permit_id' => $site->currentPermit(SitePermit::TYPE_DEALER_DENR)->id,
             'keep_existing_file' => '1',
         ]);
         $saved->assertSee('DENR-002');
@@ -184,6 +261,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->post($store, [
             'permit_type' => SitePermit::TYPE_DEALER_DENR,
             'permit_number' => 'DENR-003',
+            'current_permit_id' => $older->id,
             'permit_file' => UploadedFile::fake()->create('replacement.pdf', 10, 'application/pdf'),
         ])->assertSessionHasNoErrors();
 
@@ -226,6 +304,7 @@ class SitePermitsAndGreenGateTest extends TestCase
             $this->post(route('permits-licenses.sites.permits.store', $site), [
                 'permit_type' => $type,
                 'permit_number' => 'VALIDITY-001',
+                'current_permit_id' => 0,
                 'expiry_date' => $days === null ? null : $today->copy()->addDays($days)->toDateString(),
                 'permit_file' => UploadedFile::fake()->create('document.pdf', 100, 'application/pdf'),
             ])->assertSessionHasNoErrors();
@@ -313,6 +392,7 @@ class SitePermitsAndGreenGateTest extends TestCase
             ->post(route('permits-licenses.sites.permits.store', $existingSite), [
                 'permit_type' => SitePermit::TYPE_LEASE_CONTRACT,
                 'permit_number' => 'LEASE-CEB-001',
+                'current_permit_id' => 0,
                 'permit_file' => UploadedFile::fake()->create('lease.pdf', 100, 'application/pdf'),
             ])
             ->assertRedirect();
@@ -380,6 +460,7 @@ class SitePermitsAndGreenGateTest extends TestCase
             ->post(route('permits-licenses.sites.permits.store', $dndSite), [
                 'permit_type' => SitePermit::TYPE_LEASE_CONTRACT,
                 'permit_number' => 'LEASE-DND-001',
+                'current_permit_id' => 0,
                 'permit_file' => UploadedFile::fake()->create('lease.pdf', 100, 'application/pdf'),
             ])
             ->assertRedirect();
@@ -426,6 +507,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->post(route('permits-licenses.sites.permits.store', $site), [
             'permit_type' => $key,
             'permit_number' => 'CGLI-001',
+            'current_permit_id' => 0,
             'expiry_date' => $expiry,
             'permit_file' => UploadedFile::fake()->create('insurance.pdf', 100, 'application/pdf'),
         ])->assertSessionHasNoErrors();
@@ -459,6 +541,7 @@ class SitePermitsAndGreenGateTest extends TestCase
             $this->post($store, [
                 'permit_type' => SitePermit::TYPE_CGLI_INSURANCE,
                 'permit_number' => 'CGLI-'.$year,
+                'current_permit_id' => $site->currentPermit(SitePermit::TYPE_CGLI_INSURANCE)?->id ?? 0,
                 'expiry_date' => $year.'-12-31',
                 'permit_file' => UploadedFile::fake()->create('CGLI_Policy_'.$year.'.pdf', 100, 'application/pdf'),
             ])->assertSessionHasNoErrors();
@@ -467,6 +550,7 @@ class SitePermitsAndGreenGateTest extends TestCase
             'permit_type' => SitePermit::TYPE_CGLI_INSURANCE,
             'permit_number' => 'CGLI-2026-EDITED',
             'expiry_date' => '2026-12-31',
+            'current_permit_id' => $site->currentPermit(SitePermit::TYPE_CGLI_INSURANCE)->id,
             'keep_existing_file' => '1',
         ])->assertSessionHasNoErrors();
 
@@ -552,6 +636,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->post(route('permits-licenses.sites.permits.store', $renovationWorkshop), [
             'permit_type' => SitePermit::TYPE_PERFORMANCE_BOND,
             'permit_number' => 'BOND-01',
+            'current_permit_id' => 0,
             'expiry_date' => now()->addYear()->toDateString(),
             'permit_file' => UploadedFile::fake()->create('bond.pdf', 10, 'application/pdf'),
         ])->assertSessionHasErrors('permit_type', null, 'uploadSitePermit');
@@ -561,6 +646,7 @@ class SitePermitsAndGreenGateTest extends TestCase
             ->post(route('permits-licenses.sites.permits.store', $renovationWorkshop), [
                 'permit_type' => SitePermit::TYPE_DTI_PERMIT,
                 'permit_number' => 'DTI-2026-5STAR',
+                'current_permit_id' => 0,
                 'expiry_date' => now('Asia/Manila')->addMonths(8)->toDateString(),
                 'dti_star_rating' => 5,
                 'printed_address' => '1520 Paz St., Paco, Manila 1007',
@@ -578,6 +664,7 @@ class SitePermitsAndGreenGateTest extends TestCase
             ->post(route('permits-licenses.sites.permits.store', $renovationWorkshop), [
                 'permit_type' => SitePermit::TYPE_BIR_REGISTRATION_OCN,
                 'bir_ocn' => '3RC0001999111',
+                'current_permit_id' => 0,
                 'bir_tin' => '008-451-220-00007',
                 'printed_address' => '1520 Paz St., Paco, Manila', // missing ZIP -> nonblocking warning
                 'permit_file' => UploadedFile::fake()->create('bir_cor.pdf', 100, 'application/pdf'),
@@ -643,6 +730,7 @@ class SitePermitsAndGreenGateTest extends TestCase
             ->post(route('permits-licenses.sites.permits.store', $site), [
                 'permit_type' => SitePermit::TYPE_BFP_FSIC,
                 'permit_number' => 'FSIC-2026-01',
+                'current_permit_id' => 0,
                 'expiry_date' => now('Asia/Manila')->addMonths(9)->toDateString(),
                 'printed_address' => $printed,
                 'permit_file' => UploadedFile::fake()->create('fsic.pdf', 100, 'application/pdf'),

@@ -25,6 +25,7 @@ use App\Services\PermitsLicenses\PermitLifecycle;
 use App\Services\PermitsLicenses\PermitAddressComparator;
 use App\Services\PermitsLicenses\PermitComplianceStorage;
 use App\Services\PermitsLicenses\PermitsAuditLogger;
+use App\Services\PermitsLicenses\SitePermitVersionPolicy;
 use App\Support\ChecklistValidity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -298,9 +299,7 @@ class SitePermitWorkspaceController extends Controller
         $isBir = $permitType === SitePermit::TYPE_BIR_REGISTRATION_OCN;
 
         $printedAddress = $requiresAddress ? ($data['printed_address'] ?? null) : null;
-        $storedNewFile = $request->hasFile('permit_file')
-            ? $storage->store($request->file('permit_file'), "site-permits/site-{$site->id}/{$permitType}")
-            : null;
+        $storedNewFile = null;
 
         try {
             $permit = DB::transaction(function () use (
@@ -312,7 +311,8 @@ class SitePermitWorkspaceController extends Controller
                 $requiresAddress,
                 $printedAddress,
                 $comparator,
-                $storedNewFile,
+                $storage,
+                &$storedNewFile,
                 $evaluator,
                 $audit
             ): SitePermit {
@@ -330,6 +330,21 @@ class SitePermitWorkspaceController extends Controller
                     ->get();
 
                 $prior = $previousCurrent->first();
+                if ((int) $data['current_permit_id'] !== ($prior?->id ?? 0)) {
+                    throw ValidationException::withMessages([
+                        'current_permit_id' => 'Reload this permit before saving. The permit version on this form is out of date.',
+                    ])->errorBag('uploadSitePermit');
+                }
+
+                try {
+                    SitePermitVersionPolicy::ensureExpiryCanReplaceCurrent($isBir ? null : ($data['expiry_date'] ?? null), $previousCurrent);
+                } catch (ValidationException $exception) {
+                    throw $exception->errorBag('uploadSitePermit');
+                }
+
+                $storedNewFile = $request->hasFile('permit_file')
+                    ? $storage->store($request->file('permit_file'), "site-permits/site-{$site->id}/{$permitType}")
+                    : null;
                 $storedFile = $storedNewFile;
                 if ($storedFile === null) {
                     if (
@@ -463,7 +478,7 @@ class SitePermitWorkspaceController extends Controller
             $uploads[] = ['file' => $file, 'data' => ['document_type' => $type]];
         }
 
-        $documents = $repository->uploadBatch($company, $uploads, $request, $site);
+        $documents = $repository->uploadBatch($company, $uploads, $request, $site, $request->integer('applicant_company_id'));
         $uploadedLabels = array_map(fn (CorporateDocument $document) => $document->typeLabel(), $documents);
 
         return redirect()

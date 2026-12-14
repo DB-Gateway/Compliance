@@ -162,6 +162,7 @@
                                 $historyData = ['versions' => $permitHistory->get($reqKey, collect()), 'showEmpty' => $hasUploadForm];
                                 $isNotApplicable = ($item['status'] ?? '') === 'not_applicable';
                                 $isMatchingError = $uploadErrors->any() && old('permit_type') === $reqKey;
+                                $useOldInput = $isMatchingError && ! $uploadErrors->has('current_permit_id');
                                 $startsEditing = $groupedSave ? $denrStartsEditing : ($permit === null || $isMatchingError);
                                 $hasStoredFile = (bool) ($item['has_stored_file'] ?? false);
 
@@ -235,7 +236,7 @@
                                         @endif
                                         x-data="{
                                             editing: @js($startsEditing),
-                                            expiry: @js($isMatchingError ? old('expiry_date') : ($permit?->expiry_date?->toDateString() ?? '')),
+                                            expiry: @js($useOldInput ? old('expiry_date') : ($permit?->expiry_date?->toDateString() ?? '')),
                                             hasSavedPermit: @js($permit !== null),
                                             savedFile: @js($permit?->original_file_name ?? ''),
                                             hasStoredFile: @js($hasStoredFile),
@@ -247,6 +248,7 @@
                                     >
                                         @csrf
                                         <input type="hidden" name="permit_type" value="{{ $reqKey }}">
+                                        <input type="hidden" name="current_permit_id" value="{{ $permit?->id ?? 0 }}">
                                         <input type="hidden" name="keep_existing_file" :value="keepExisting ? '1' : '0'">
 
                                         @if ($isMatchingError)
@@ -264,7 +266,7 @@
                                                         id="{{ $numberId }}_ocn"
                                                         name="bir_ocn"
                                                         maxlength="120"
-                                                        :value="$isMatchingError ? old('bir_ocn') : ($permit?->bir_ocn ?? '')"
+                                                        :value="$useOldInput ? old('bir_ocn') : ($permit?->bir_ocn ?? '')"
                                                         placeholder="e.g. 3RC0001999111"
                                                         x-bind:disabled="!editing"
                                                         required
@@ -280,7 +282,7 @@
                                                         id="{{ $numberId }}_tin"
                                                         name="bir_tin"
                                                         maxlength="50"
-                                                        :value="$isMatchingError ? old('bir_tin') : ($permit?->bir_tin ?? '')"
+                                                        :value="$useOldInput ? old('bir_tin') : ($permit?->bir_tin ?? '')"
                                                         placeholder="e.g. 008-451-220-00001"
                                                         x-bind:disabled="!editing"
                                                         required
@@ -296,7 +298,7 @@
                                                         :id="$numberId"
                                                         name="permit_number"
                                                         maxlength="120"
-                                                        :value="$isMatchingError ? old('permit_number') : ($permit?->permit_number ?? '')"
+                                                        :value="$useOldInput ? old('permit_number') : ($permit?->permit_number ?? '')"
                                                         x-bind:disabled="!editing"
                                                         required
                                                     />
@@ -315,7 +317,7 @@
                                                         :id="$validityId"
                                                         model="expiry"
                                                         name="expiry_date"
-                                                        :value="$isMatchingError ? old('expiry_date') : ($permit?->expiry_date?->toDateString() ?? '')"
+                                                        :value="$useOldInput ? old('expiry_date') : ($permit?->expiry_date?->toDateString() ?? '')"
                                                         :required="$item['expiry_required']"
                                                         x-bind:disabled="!editing"
                                                     />
@@ -330,7 +332,7 @@
                                                         @foreach ([1, 2, 3, 4, 5] as $stars)
                                                             <option
                                                                 value="{{ $stars }}"
-                                                                @selected((string) ($isMatchingError ? old('dti_star_rating') : ($permit?->dti_star_rating ?? '')) === (string) $stars)
+                                                                @selected((string) ($useOldInput ? old('dti_star_rating') : ($permit?->dti_star_rating ?? '')) === (string) $stars)
                                                             >
                                                                 {{ $stars }} {{ \Illuminate\Support\Str::plural('Star', $stars) }}{{ $stars === 5 ? ' (Bond Req.)' : '' }}
                                                             </option>
@@ -359,7 +361,7 @@
                                                     type="checkbox"
                                                     name="pco_covered_site_confirmed"
                                                     value="1"
-                                                    @checked($isMatchingError ? old('pco_covered_site_confirmed') : ($permit?->pco_covered_site_confirmed ?? false))
+                                                    @checked($useOldInput ? old('pco_covered_site_confirmed') : ($permit?->pco_covered_site_confirmed ?? false))
                                                     class="rounded border-slate-400"
                                                     x-bind:disabled="!editing"
                                                     required
@@ -472,9 +474,13 @@
     @if ($canManageBaseline)
         <x-ui.dialog id="uploadSitePermitDialog" title="Upload Baseline Site Document" size="md">
             <form method="POST" action="{{ route('permits-licenses.sites.permits.store', $site) }}" enctype="multipart/form-data" class="grid gap-4"
+                x-data="{ currentPermitIds: @js($site->currentPermits->pluck('id', 'permit_type')) }"
                 @focusin="if ($event.target.name !== 'permit_type') startChecklistDocument($event, 'dnd-requirements', permitType)"
                 @change="if ($event.target.name !== 'permit_type') startChecklistDocument($event, 'dnd-requirements', permitType)">
                 @csrf
+                <input type="hidden" name="current_permit_id"
+                    value="{{ $site->currentPermit(\App\Models\SitePermit::TYPE_LEASE_CONTRACT)?->id ?? 0 }}"
+                    :value="currentPermitIds[permitType] ?? 0">
                 <x-ui.field label="Baseline Document Type" for="baseline_permit_type" required>
                     <x-ui.select id="baseline_permit_type" name="permit_type" x-model="permitType" required>
                         @foreach ($dndHandoffTypes as $handoffKey)

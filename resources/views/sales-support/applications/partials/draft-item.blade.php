@@ -94,6 +94,11 @@
         @elseif (! $isSignedForm)
             <p class="ui-field-error" role="alert" x-show="error" x-text="error" x-cloak></p>
         @endif
+        @if ($allowsUpload && ! $closedRenewal)
+            <p class="ui-field-hint" x-show="saved['{{ $key }}']?.missing_files" x-cloak>
+                A previously uploaded file is unavailable. Upload a replacement.
+            </p>
+        @endif
         @if ($isSignedForm)
             <template x-for="file in saved['{{ $key }}']?.files ?? []" :key="file.url">
                 <div class="ui-field ui-field-full dd-replaceable-upload">

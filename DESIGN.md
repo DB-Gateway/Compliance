@@ -57,21 +57,74 @@ Use the shared silhouettes to distinguish actions from state at a glance. A comp
 
 ## Components
 
-In an action group, give the next task one primary button. Use a secondary or ghost button for supporting actions, and the danger variant for a destructive confirmation. Label buttons with the outcome, such as **Save as Draft** or **Register Company**. Keep those labels consistent in headers, dialogs and footers.
+In an action group, give the next task one primary button. Use a secondary or ghost button for supporting actions, and the danger variant for a destructive confirmation. Label buttons with the outcome, such as **Save Changes** or **Register Company**. Keep those labels consistent in headers, dialogs and footers.
 
 | Task | Component and usage |
 | --- | --- |
 | Submit, navigate or open a dialog | `<x-ui.button>` defaults to submit. Use `href` for a destination and `type="button"` for a local trigger. Use a secondary link for a visible Back action. |
 | Enter or display a value | Pair `<x-ui.field>` with `input`, `select` or `textarea` from the same library. Match the label and control IDs, apply required state to the control and associate hints/errors through `aria-describedby`. Use `<x-ui.readonly>` for a displayed value. |
 | Pick from a long directory | Reuse the searchable combobox pattern from Dealer Info. Support arrow keys, Enter, Escape, an empty search result and focus restoration after adding a record. |
-| Attach a document | Use `<x-ui.file-dropzone>` for a full-width upload, its `:compact="true"` variant for parallel document slots as in Lease Details, or `<x-ui.file-input>` for a native picker. Show accepted formats, the selected filename and an accessible removal action where supported. |
-| Import or export | Use `<x-ui.import-button>` for a trigger and `<x-ui.export-button>` with the real download URL. Use `size="md"` for both in the User Management header. Defaults are compact for row actions. Use `<x-ui.export-pdf-button>` with `href` and a meaningful `reference`; supply `preview-url` only on a screen with the preview handler. |
+| Attach a document | Choose the full-row or small [document upload field](#document-upload-fields). |
+| Preview an uploaded file | Use [`<x-ui.file-preview-dialog>`](#uploaded-file-preview) (`uploadedFilePreviewDialog`), as used for the Final Business Plan in DND Dealer Documents. |
+| Edit or save a record | Use the [record action standard](#record-and-file-actions) for **Edit**, **Cancel**, and **Save Changes**. |
+| Import or export | Use the [file action standard](#record-and-file-actions) for **Download Template**, **Import File**, and PDF export. |
 | Display results | `<x-ui.table>` supports caption, toolbar, head, empty and pagination slots. Supply the empty state when the result set is empty. Include `data-label` on cells in stacked mobile tables. |
-| Filter a list | Use `<x-ui.filter-toolbar>` with a GET action and accessible name. Bind `filter-search` and `filter-select` to current query values. Preserve relevant parameters, including the selected layout on reset. For in-place refresh, give each replaced region a stable, unique `data-filter-region`. |
-| Show feedback | Use `<x-ui.badge>` for state, `<x-ui.alert>` or `<x-ui.validation-banner>` for information needing attention, and `<x-ui.toast>` for transient feedback. Use `<x-ui.submission-success>` for a submission receipt. |
+| Filter a list | Use the [Sales Support LTO Renewal filter bar](#list-filters) as the standard. |
+| Show feedback | Use [status badges](#status-badges) for state, the [DND toast pattern](#toast-notifications) for transient feedback, and `<x-ui.submission-success>` for a submission receipt. |
 | Confirm or inspect | Use `<x-ui.dialog>` with a visible title and labeled trigger. Use `<x-ui.confirm-dialog>` for destructive actions. Keep the cancel path easy to reach and return focus to the opener when dismissed. |
 
-For dashboard totals, use `<x-ui.dashboard-cards>` with `<x-ui.dashboard-card>`. Use `dashboard-card-stack` for compact totals sharing a column, `filter-cards` for a data-driven filter group, and `dashboard-summary-card` for request-aware summaries. Cards can show a single value, Pending/Completed counts or custom substats. Preserve the active filter state when following a card or its child link. [Dashboard components](resources/views/components/ui/dashboard-cards.blade.php) · [Card styles](resources/css/dashboard-cards.css)
+### Dashboards and summary cards
+
+Use the **Permits & Licenses Dashboard** as the standard across accounts. Place the summary cards above **Recent Activity**. Use `<x-ui.dashboard-cards>` with `<x-ui.dashboard-card>` for the card grid, icons, and linked counts. Choose the metrics and labels that match the account's workflow, such as Pending/Completed counts or document-request totals. Each count should match the destination list under the same scope and filters. [Permits dashboard](resources/views/permits-licenses/dashboard.blade.php) · [Recent Activity](resources/views/permits-licenses/dashboard-activity.blade.php)
+
+Use `dashboard-card-stack` for compact totals sharing a column, `filter-cards` for a data-driven filter group, and `dashboard-summary-card` for request-aware summaries.
+
+**Behavior.** Link the summary card to its full list and link each subcount to its own filtered results. Keep Recent Activity filters and tabs reflected in the displayed rows and counts. Show zero for a valid empty count and show an empty message when the activity view has no matching records.
+
+### Document upload fields
+
+Both designs use `<x-ui.file-dropzone>`. Supply the field's own accepted formats, validation, and available actions.
+
+- **Full row.** Use the **Secretary Certificate or Board Resolution** field in **DND → Dealer Documents** for a standalone document row. It uses `replaceable` and `dd-dealer-document-upload`. [Full-row reference](resources/views/dnd/dealer-development/partials/documents-section.blade.php#L211)
+- **Small.** Use **Building Permit** in **DND → Project Plan → Government Permits & Engineering Disciplines** for an upload alongside other fields. Follow the complete dropzone around `pp_building_permit_file_input`, including `replaceable`, `inline-icon-actions`, `dd-project-upload`, `:compact="true"`, and `:full="false"`. Use its **Upload File** and **View file** labels and retain an accessible document-specific name. [Small-field reference](resources/views/dnd/dealer-development/partials/project-plan-section.blade.php#L411)
+
+**Behavior.** Selecting a valid file shows the attached state. Preview opens the shared uploaded-file dialog. Replace opens the picker again and keeps the current file if the picker is cancelled. Remove clears the selected file where the workflow allows it. Keep saved evidence available until its replacement is saved successfully. Show file validation beside the field, including the accepted formats or size limit when relevant. In locked or read-only states, show the file and any permitted preview or download actions. Follow the owning screen's save and authorization rules. [Shared dropzone](resources/views/components/ui/file-dropzone.blade.php)
+
+### Uploaded file preview
+
+The **Final Business Plan** preview in **DND → Dealer Development → Dealer Documents** is the standard for uploaded file previews across accounts. Render `<x-ui.file-preview-dialog>` once per page with its existing `uploadedFilePreviewDialog` ID. Use its filename header, PDF or image preview, fallback for other formats, and **Cancel**, **Print**, and **Download** actions. [Shared dialog](resources/views/components/ui/file-preview-dialog.blade.php) · [Final Business Plan field](resources/views/dnd/dealer-development/partials/documents-section.blade.php)
+
+Wire preview triggers in the page's Alpine scope. Supply the dialog's `uploadedFilePreview` state, `canPrintUploadedFile`, and the `closeUploadedFileModal`, `printUploadedFile`, and `downloadUploadedFile` handlers. Use the screen's authorized file URLs for saved files. The DND entry uses `openUploadedFileModal` with its upload registry, and the completed dossier uses `openFileGroup` with saved file metadata. [DND entry wiring](resources/js/ui/dealer-development-entry.js) · [Completed dossier wiring](resources/js/ui/dealer-development-completed.js)
+
+### Record and file actions
+
+Use `<x-ui.button>` for primary **Save Changes** with `<x-icons.save>` in the icon slot, secondary **Cancel**, and secondary **Edit** with `<x-icons.pencil>`. The standard edit action group contains these actions. Use workflow-specific draft actions only where the workflow requires them.
+
+Use the existing red **Download Template** and **Import File** buttons with their download and upload icons. Use `<x-ui.export-button>` for the template link, `<x-ui.import-button>` to open the file chooser, and `<x-ui.export-pdf-button>` for PDF export. The standard shows the import trigger alone for file selection and uses the PDF export action for preview when the screen supports it. Omit the standalone **Worksheet file** picker and **Preview PDF** button from this pattern.
+
+**Button behavior.** Give native buttons a visible keyboard focus state. Use links for navigation and downloads, `type="button"` for local actions, and submit buttons for form submissions. Give icon-only buttons an accessible name. Disable actions when their prerequisites are missing and explain the prerequisite nearby when the user can resolve it.
+
+**Record actions.** Edit opens the current values in an editable state. Cancel discards the current unsaved edits and restores the last saved values. Save Changes runs validation and shows **Saving…** while pending. Follow the shared [interaction states](#interaction-states-and-copy) and show success after the save completes. [DND section actions](resources/views/dnd/dealer-development/partials/section-actions.blade.php)
+
+**File actions.** Download Template downloads the current import template. Import File opens the file chooser. Cancelling it leaves the form as it was. Validate the selected file before accepting it and show specific file or row errors. PDF export opens the preview where a preview handler is wired and uses the authorized download link otherwise. [PDF export component](resources/views/components/ui/export-pdf-button.blade.php)
+
+### Toast notifications
+
+Use the existing **DND → Dealer Development** toast stack as the standard for transient feedback. Match the title and message layout, success, info, and warning styles, and polite live announcements. Stack consecutive toasts, allow each to be dismissed independently, and automatically dismiss each toast after 4.5 seconds. Use inline alerts or validation for feedback that needs to stay visible. [DND toast markup](resources/views/dnd/dealer-development/create.blade.php#L550) · [Toast behavior](resources/js/ui/dealer-development-entry.js#L3484)
+
+### Status badges
+
+Use the existing `<x-ui.badge>` implementation as the standard for workflow and deadline statuses across accounts. Keep each workflow's implemented status labels and state rules. Use the shared semantic variant that represents the actual state, and show the status in text wherever the badge appears. Use the same label and variant when displaying the same workflow state in a list, detail page, or dashboard. [Shared status badge](resources/views/components/ui/badge.blade.php)
+
+### Compliance checklist
+
+Use the **Permits → Compliance checklist** as the standard. Keep its progress count and bar, grouped requirements, status indicators, document links, and validity labels. Omit **Replace** from checklist rows. [Permits checklist](resources/views/permits-licenses/sites/partials/permits-lifecycle-rail.blade.php)
+
+### List filters
+
+The **Sales Support → LTO Renewal** filter bar is the standard for list filters across accounts. Place a shared panel above the results with `<x-ui.filter-toolbar>`, a labeled search field first, and the screen's labeled filter selects next. Use the shared `filter-search` and `filter-select` components with leading icons and the existing active-value highlight. Put the primary **Apply Filters** and secondary **Reset** actions after the fields. [Sales Support LTO Renewal filter bar](resources/views/sales-support/renewals/index.blade.php)
+
+**Behavior.** Apply Filters submits the selected values with a GET action. Bind the controls to the current query so refresh, pagination, and returning to the list preserve the applied filters. Reset clears the filter values and preserves relevant settings such as the selected layout. For in-place refresh, give each replaced region a stable, unique `data-filter-region` and retain the current results if the request fails. [Filter interactions](resources/js/ui/page-filters.js)
 
 ### Interaction states and copy
 
@@ -79,14 +132,14 @@ For dashboard totals, use `<x-ui.dashboard-cards>` with `<x-ui.dashboard-card>`.
 | --- | --- |
 | A directory is empty | Name the missing records and offer the available first action. When filters produce zero matches, keep the query visible and provide a way to clear or change it. |
 | A save or filter refresh is pending | Keep the triggering control in place. For a save, show a specific label such as **Registering…** and prevent repeat submissions while it is pending. For a filter refresh, keep the current rows visible and mark the changing region with `aria-busy`. [Filter interactions](resources/js/ui/page-filters.js) |
-| Validation or a request fails | Name the affected field and the correction. Keep the user’s entries. For a request failure, say which action failed and offer retry when available. Keep information needed for recovery visible until the user can act. |
+| Validation or a request fails | Use `<x-ui.alert>` or `<x-ui.validation-banner>` for feedback that needs attention. Name the affected field and the correction. Keep the user's entries. For a request failure, say which action failed and offer retry when available. Keep information needed for recovery visible until the user can act. |
 | An action is unavailable | If a prerequisite blocks progress, explain it beside the action. For a value the user can inspect but cannot edit, use the read-only treatment. |
 | A state changes | Use brief feedback on the affected control or region. Shared buttons and inputs transition in about 150–160ms. Respect reduced motion for transitions and scrolling, and make the final state clear immediately. |
 | An in-page panel expands | Use the shared disclosure body for natural-height movement and a subtle fade. Its Lucide down chevron rotates 180°. Opening takes 250ms and closing takes 200ms. Reduced motion applies the final state immediately. |
 
 ## Do's and Don'ts
 
-- **Review the rendered task at desktop and narrow widths.** Check the 768px entry-grid change, the 640px shell and table change, and a 320px viewport with long dealer names and filenames. Actions, errors and focused controls must stay reachable. Compare new entry sections with Dealer Info and Documents for spacing and alignment.
+- **Review the rendered task at desktop widths.** Check that long dealer names and filenames keep actions, errors, and focused controls reachable. Compare new entry sections with Dealer Info and Documents for spacing and alignment. When narrow-width verification is requested, check the 768px entry-grid change, the 640px shell and table change, and a 320px viewport. [Desktop frontend scope](AGENTS.md#desktop-frontend)
 - **Complete the task by keyboard.** Follow the visible focus indicator through the form, open and dismiss a picker or dialog, and check where focus lands after dismissal or a filter refresh. Keep reading and tab order meaningful when columns collapse.
 - **Check the states the task can reach.** Include populated, empty, filtered-empty, pending, invalid, read-only, disabled and successful states where applicable. Target WCAG 2.2 AA. Check text and control contrast, accessible names and labeled states on the rendered backgrounds.
 - **Avoid page-specific copies of shared controls.** Check the implementation references before introducing a new color, font size or component variant. Use working screens to verify integration. [User Management and file actions](resources/views/admin/users/index.blade.php) · [Areas & Branches directories](resources/views/admin/areas-branches/index.blade.php) · [Entry interactions](resources/js/ui/dealer-development-entry.js)

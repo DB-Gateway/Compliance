@@ -3,6 +3,7 @@
 namespace Tests\Feature\PermitsLicenses;
 
 use App\Models\BusinessPermitApplication;
+use App\Models\Company;
 use App\Models\Site;
 use App\Models\SitePermit;
 use App\Models\User;
@@ -21,6 +22,47 @@ class DocumentRenewalWorkspaceTest extends TestCase
     {
         parent::setUp();
         Storage::fake('local');
+    }
+
+    public function test_operational_lists_paginate_without_losing_filters_totals_or_order(): void
+    {
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        $company = Company::create(['legal_name' => 'Pagination Company', 'legal_address' => 'Manila']);
+        $today = today('Asia/Manila')->toImmutable();
+        for ($i = 1; $i <= 27; $i++) {
+            $site = Site::create([
+                'reference_code' => sprintf('PAGES-%02d', $i),
+                'operating_name' => sprintf('Paged Dealer %02d', $i),
+                'company_id' => $company->id,
+                'region' => 'NCR',
+            ]);
+            $site->permits()->create([
+                'permit_type' => SitePermit::TYPE_BFP_FSIC,
+                'permit_number' => sprintf('FSIC-%02d', $i),
+                'expiry_date' => $today->subDays(28 - $i)->toDateString(),
+                'file_path' => "test/bfp-{$i}.pdf",
+                'original_file_name' => 'bfp.pdf',
+                'file_sha256' => hash('sha256', 'synthetic'),
+            ]);
+        }
+
+        $directory = route('permits-licenses.dealer-compliance.index', ['queue' => 'expired', 'page' => 2]);
+        $this->get($directory)->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->count() === 2)
+            ->assertViewHas('total', 27)
+            ->assertSee('queue=expired');
+
+        $renewals = route('permits-licenses.renewals.index', ['permit_type' => SitePermit::TYPE_BFP_FSIC, 'page' => 99]);
+        $this->get($renewals)->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->pluck('permit_number')->values()->all() === ['FSIC-26', 'FSIC-27'])
+            ->assertSee('permit_type=bfp_fsic');
+
+        $dashboard = route('permits-licenses.dashboard', ['activity' => 'renewals', 'region' => 'NCR', 'page' => 2]);
+        $this->get($dashboard)->assertOk()
+            ->assertViewHas('activity', fn ($activity) => $activity['rows']->count() === 2
+                && $activity['counts'] === ['all' => 54, 'permits' => 27, 'renewals' => 27])
+            ->assertSee('region=NCR')
+            ->assertSee('#recent-activity');
     }
 
     public function test_dashboard_filters_activity_and_shows_permit_groups_and_renewal_stages(): void
@@ -459,6 +501,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
         $this->post(route('permits-licenses.sites.permits.store', $site), [
             'permit_type' => SitePermit::TYPE_BIR_REGISTRATION_OCN,
             'bir_ocn' => 'OCN-001',
+            'current_permit_id' => 0,
             'bir_tin' => 'TIN-123',
             'printed_address' => $site->lease_reference_address,
             'permit_file' => UploadedFile::fake()->create('registration.pdf', 10, 'application/pdf'),

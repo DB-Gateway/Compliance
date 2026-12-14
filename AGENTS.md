@@ -4,7 +4,7 @@ Laravel 12 Compliance Management System shell built on the GW-IRMS stack and Gat
 
 ## Reference Documents
 
-- `docs/agent/architecture.md`: module boundaries, auth flow, and extension points.
+- `docs/agent/architecture.md`: module boundaries and on-demand workflow map. For screen changes, search the exact field label within the matching workspace first.
 - `docs/agent/business-rules.md`: active shell rules and pending compliance business-rule slots.
 - `docs/agent/environment.md`: local XAMPP PHP, MySQL, Vite, and test commands.
 - `DESIGN.md`: canonical Gateway design tokens, `<x-ui.*>` primitives, icons, and layout conventions.
@@ -19,6 +19,14 @@ Laravel 12 Compliance Management System shell built on the GW-IRMS stack and Gat
 
 - GW-CMS is a desktop web application. Design, implement, and verify the frontend at desktop browser widths. Mobile and tablet layouts, breakpoints, and previews require an explicit user request.
 - Apply the desktop scope when using Impeccable or any other frontend design skill. Use the existing desktop screens and Gateway design system as the reference, and capture verification screenshots at desktop widths.
+- For uploaded file previews across accounts, use `<x-ui.file-preview-dialog>` (`uploadedFilePreviewDialog`) from the DND Dealer Documents Final Business Plan. Follow the [uploaded file preview standard](DESIGN.md#uploaded-file-preview).
+- For list filters across accounts, use the Sales Support LTO Renewal filter bar. Follow the [list filter standard](DESIGN.md#list-filters).
+- For edit, save, import, and PDF export buttons, follow the [record and file action standard](DESIGN.md#record-and-file-actions).
+- For compliance checklists, follow the [Permits checklist standard](DESIGN.md#compliance-checklist).
+- For dashboards and summary cards, follow the [Permits & Licenses dashboard standard](DESIGN.md#dashboards-and-summary-cards).
+- For workflow and deadline statuses, reuse the [existing status badge standard](DESIGN.md#status-badges).
+- For transient feedback, follow the [DND toast design and behavior](DESIGN.md#toast-notifications).
+- For document uploads, use the [full-row Secretary Certificate or small Building Permit field](DESIGN.md#document-upload-fields), depending on the layout.
 
 ## Implementation Rules
 

@@ -82,10 +82,10 @@ class CorporateDocumentsTest extends TestCase
             ->assertOk()->assertSee('View document history')->viewData('folders');
         $folder = collect($folders)->sole();
         $this->assertSame([$v2->downloadName()], array_column($folder['files'], 'file_name'));
-        $dealerFiles = $this->get(route('dnd.dealer-development.create'))->assertOk()
-            ->viewData('companyDocumentsByCompany');
-        $this->assertSame([(string) $v2->id], array_column($dealerFiles[$company->id], 'id'));
-        $this->assertSame($folder['files'][0]['download_url'], $dealerFiles[$company->id][0]['download_url']);
+        $this->get(route('dnd.dealer-development.create'))->assertOk()->assertViewHas('companyDocumentsByCompany', []);
+        $dealerFiles = $this->getJson(route('dnd.dealer-development.companies.documents', $company))->assertOk()->json('documents');
+        $this->assertSame([(string) $v2->id], array_column($dealerFiles, 'id'));
+        $this->assertSame($folder['files'][0]['download_url'], $dealerFiles[0]['download_url']);
         $this->get($folder['details_url'])->assertOk()
             ->assertSee($v1->document_label)->assertSee($v2->document_label)
             ->assertSee('printUploadedFile()')->assertDontSee('Upload document');

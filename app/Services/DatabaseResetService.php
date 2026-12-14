@@ -158,10 +158,12 @@ class DatabaseResetService
         $accreditationIds = DB::table('lto_accreditations')->whereIntegerInRaw('site_id', $siteIds)
             ->orderBy('id')->lockForUpdate()->pluck('id');
         $paths = $this->inventoryPaths(DB::table('lto_inventory_tasks')->whereIn('lto_accreditation_id', $accreditationIds));
-        LtoDraftItem::whereIn('reference', $references->concat($renewalReferences))->lockForUpdate()->chunkById(500, function ($drafts) use (&$paths): void {
+        $snapshotPrefixes = array_map(fn (int $id): string => "compliance-evidence/lto-renewals/site-{$id}/", $siteIds);
+        LtoDraftItem::whereIn('reference', $references->concat($renewalReferences))->lockForUpdate()->chunkById(500, function ($drafts) use (&$paths, $snapshotPrefixes): void {
             foreach ($drafts as $draft) {
-                foreach ($this->ltoAttachmentPaths($draft) as $path) {
-                    if (Str::startsWith($path, "sales-support/lto/{$draft->user_id}/") && $this->isResetPath('local', $path)) {
+                foreach ($draft->uploadPaths() as $path) {
+                    if (Str::startsWith($path, ["sales-support/lto/{$draft->user_id}/", ...$snapshotPrefixes])
+                        && $this->isResetPath('local', $path)) {
                         $paths[] = $path;
                     }
                 }
@@ -179,12 +181,6 @@ class DatabaseResetService
             ->filter(fn ($row) => Str::startsWith($row->signed_path, "compliance-evidence/lto-inventory/{$row->lto_accreditation_id}/")
                 && $this->isResetPath('local', $row->signed_path))
             ->pluck('signed_path')->all();
-    }
-
-    /** @return list<string> */
-    private function ltoAttachmentPaths(LtoDraftItem $draft): array
-    {
-        return array_values(array_filter(array_column($draft->files ?? [], 'path'), 'is_string'));
     }
 
     private function discardUncommittedManifest(string $resetId): void
@@ -318,10 +314,10 @@ class DatabaseResetService
                     $files['local'] = array_diff($files['local'], $this->inventoryPaths(DB::table('lto_inventory_tasks')));
                 }
 
-                if (array_any($files['local'], fn (string $path) => Str::startsWith($path, 'sales-support/lto/'))) {
+                if (array_any($files['local'], fn (string $path) => Str::startsWith($path, ['sales-support/lto/', 'compliance-evidence/lto-renewals/']))) {
                     $remaining = array_fill_keys($files['local'], true);
-                    foreach (LtoDraftItem::select('id', 'files')->lazyById() as $draft) {
-                        foreach ($this->ltoAttachmentPaths($draft) as $path) {
+                    foreach (LtoDraftItem::select('id', 'files', 'permit_evidence')->lazyById() as $draft) {
+                        foreach ($draft->uploadPaths() as $path) {
                             unset($remaining[$path]);
                         }
                     }

@@ -69,6 +69,23 @@
             </nav>
         @endif
 
+        @if ($permitEvidence !== [])
+            <x-ui.panel title="Business Permit evidence for Renewal {{ $renewalCycle }}">
+                <ul class="grid gap-2">
+                    @foreach ($permitEvidence as $type => $file)
+                        <li class="flex flex-wrap items-center gap-2">
+                            <span class="text-sm font-medium">{{ $type === 'ctc' ? 'Business Permit CTC' : 'Business Permit Receipt' }}</span>
+                            @if ($file['url'])
+                                <x-ui.button :href="$file['url']" variant="secondary" size="sm">Download {{ $file['name'] }}</x-ui.button>
+                            @else
+                                <span class="ui-field-hint">{{ $file['name'] }} is unavailable.</span>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            </x-ui.panel>
+        @endif
+
         @include('sales-support.applications.partials.feedback-toast', ['toastSource' => 'pageToast'])
         @if ($historicalRenewal)
             <x-ui.panel title="Renewal {{ $renewalCycle }} · Completed">

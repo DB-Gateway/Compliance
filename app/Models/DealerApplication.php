@@ -14,6 +14,13 @@ class DealerApplication extends Model
 
     public const ADDITIONAL_DOCUMENT_FILE_PREFIX = 'dd_additional_document_';
 
+    public const DISPATCH_DOCUMENT_FIELDS = [
+        CorporateDocument::TYPE_FINANCIAL_STATEMENT => 'selected_fs_id',
+        CorporateDocument::TYPE_VAT_2303 => 'selected_vat_id',
+        CorporateDocument::TYPE_SEC_REGISTRATION => 'selected_sec_id',
+        CorporateDocument::TYPE_GIS => 'selected_gis_id',
+    ];
+
     public const LIFECYCLE_SECTIONS = [
         'dealer-information' => 'Dealer Information',
         'documents' => 'Dealer Documents',
@@ -43,6 +50,7 @@ class DealerApplication extends Model
         'sec_cert_file_id',
         'other_docs_dispatched',
         'other_docs_dispatched_date',
+        'corporate_dispatch_history',
         'additional_documents',
         'selected_fs_id',
         'selected_vat_id',
@@ -63,6 +71,7 @@ class DealerApplication extends Model
             'sec_cert_date' => 'date',
             'sec_cert_reused' => 'boolean',
             'other_docs_dispatched_date' => 'date',
+            'corporate_dispatch_history' => 'array',
             'additional_documents' => 'array',
             'da_date' => 'date',
         ];

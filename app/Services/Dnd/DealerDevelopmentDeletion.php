@@ -58,9 +58,10 @@ final class DealerDevelopmentDeletion
                     $paths[] = $task->signed_path;
                 }
             }
+            $snapshotPrefixes = array_map(fn (int $id): string => "compliance-evidence/lto-renewals/site-{$id}/", $siteIds);
             foreach ($ltoItems as $item) {
-                foreach ($this->ltoPaths($item) as $path) {
-                    if (str_starts_with($path, "sales-support/lto/{$item->user_id}/")) {
+                foreach ($item->uploadPaths() as $path) {
+                    if (Str::startsWith($path, ["sales-support/lto/{$item->user_id}/", ...$snapshotPrefixes])) {
                         $paths[] = $path;
                     }
                 }
@@ -157,8 +158,8 @@ final class DealerDevelopmentDeletion
                     unset($remaining[$path]);
                 }
             }
-            foreach (LtoDraftItem::select('id', 'files')->lazyById() as $item) {
-                foreach ($this->ltoPaths($item) as $path) {
+            foreach (LtoDraftItem::select('id', 'files', 'permit_evidence')->lazyById() as $item) {
+                foreach ($item->uploadPaths() as $path) {
                     unset($remaining[$path]);
                 }
             }
@@ -185,8 +186,4 @@ final class DealerDevelopmentDeletion
         return array_filter($paths, 'is_string');
     }
 
-    private function ltoPaths(LtoDraftItem $item): array
-    {
-        return array_filter(array_column($item->files ?? [], 'path'), 'is_string');
-    }
 }

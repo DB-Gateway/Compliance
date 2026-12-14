@@ -8,6 +8,7 @@ use App\Models\DealerApplication;
 use App\Models\Site;
 use App\Models\User;
 use App\Notifications\DndSupportingDocumentNotification;
+use App\Services\Dnd\DndFileRequestInbox;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -19,26 +20,26 @@ use Throwable;
 
 class CorporateDocumentRepository
 {
-    public function __construct(private PermitsAuditLogger $audit) {}
+    public function __construct(private PermitsAuditLogger $audit, private DndFileRequestInbox $fileRequests) {}
 
-    public function upload(Company $company, UploadedFile $file, array $data, Request $request, ?Site $site = null): CorporateDocument
+    public function upload(Company $company, UploadedFile $file, array $data, Request $request, ?Site $site = null, ?int $expectedCompanyId = null): CorporateDocument
     {
-        return $this->uploadBatch($company, [['file' => $file, 'data' => $data]], $request, $site)[0];
+        return $this->uploadBatch($company, [['file' => $file, 'data' => $data]], $request, $site, $expectedCompanyId)[0];
     }
 
     /**
      * @param  list<array{file: UploadedFile, data: array<string, mixed>}>  $uploads
      * @return list<CorporateDocument>
      */
-    public function uploadBatch(Company $company, array $uploads, Request $request, ?Site $site = null): array
+    public function uploadBatch(Company $company, array $uploads, Request $request, ?Site $site = null, ?int $expectedCompanyId = null): array
     {
         $writtenPaths = [];
         try {
-            return DB::transaction(function () use ($company, $uploads, $request, $site, &$writtenPaths) {
+            return DB::transaction(function () use ($company, $uploads, $request, $site, $expectedCompanyId, &$writtenPaths) {
                 if ($site !== null) {
                     $site = Site::query()->lockForUpdate()->findOrFail($site->id);
-                    if ((int) $site->company_id !== (int) $company->id) {
-                        throw ValidationException::withMessages(['files' => 'The applicant company changed. Reload the dealer before uploading.'])
+                    if ((int) $site->company_id !== $expectedCompanyId || (int) $site->company_id !== (int) $company->id) {
+                        throw ValidationException::withMessages(['applicant_company_id' => 'The applicant company changed. Reload the dealer before uploading.'])
                             ->errorBag('uploadSupportingDocuments');
                     }
                 }
@@ -53,6 +54,10 @@ class CorporateDocumentRepository
                 }
 
                 $this->notifyDndOwners($company, $documents, $site);
+                $requestedTypes = CorporateDocument::SHARED_TYPES + CorporateDocument::BIR_TYPES;
+                if (array_any($documents, fn (CorporateDocument $document): bool => isset($requestedTypes[$document->document_type]))) {
+                    DB::afterCommit(fn () => rescue(fn () => $this->fileRequests->refreshForCompany($company->id, $site?->id)));
+                }
 
                 return $documents;
             });
@@ -156,7 +161,7 @@ class CorporateDocumentRepository
         $applications = DealerApplication::query()
             ->when($site !== null, fn ($query) => $query->where('site_id', $site->id))
             ->whereHas('site', fn ($query) => $query->where('company_id', $company->id))
-            ->with(['site:id,company_id', 'site.currentCorporateDocuments:id,site_id,company_id,document_type'])
+            ->with(['site:id,company_id,operating_name', 'site.currentCorporateDocuments:id,site_id,company_id,document_type'])
             ->withWhereHas('creator', fn ($query) => $query
                 ->where('system_role', User::ROLE_DND)
                 ->where('account_status', User::STATUS_ACTIVE))

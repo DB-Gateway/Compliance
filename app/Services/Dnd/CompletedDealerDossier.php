@@ -7,6 +7,7 @@ use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\Site;
 use App\Models\SiteFile;
+use App\Models\SiteProjectPlan;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
@@ -37,6 +38,7 @@ final class CompletedDealerDossier
         $site = $application->site;
         $filesById = $site->files->keyBy('id');
         $companyDocs = $this->persistence->corporateDocumentsForApplicant($site->company, $site);
+        $dispatchHistory = $this->persistence->dispatchHistoryForDisplay($application);
 
         $documentsData = $this->buildDocumentsSection($application, $state, $filesById, $companyDocs);
         $documentsRows = $documentsData['rows'];
@@ -84,6 +86,11 @@ final class CompletedDealerDossier
                 'additional_rows' => $documentsData['additional_rows'],
                 'dispatched' => $documentsData['dispatched'],
                 'dispatch_label' => $documentsData['dispatch_label'],
+                'dispatch_history' => $dispatchHistory,
+                'dispatch_without_versions' => $documentsData['dispatched'] && ! collect($dispatchHistory)->contains(
+                    fn (array $dispatch) => (int) $dispatch['company_id'] === (int) $site->company_id
+                        && $dispatch['dispatched_date'] === $application->other_docs_dispatched_date?->toDateString()
+                ),
                 'approved_count' => $approvedDocsCount,
                 'total_count' => count($documentsRows),
                 'badge_label' => "{$approvedDocsCount} / ".count($documentsRows).' Completed',
@@ -112,6 +119,7 @@ final class CompletedDealerDossier
                 'schedule_summary' => $leaseSchedule['summary'],
                 'schedule_rows' => $leaseSchedule['rows'],
                 'files' => $leaseFiles,
+                'prior_terms' => $this->persistence->leaseTermsHistory($application),
             ],
             'project' => [
                 'badge_label' => $this->buildProjectBadgeLabel($projectPlan['gateway_acceptance_status'] ?? 'pending', $completionCertificate['can_access'], $projectFileCount),
@@ -287,13 +295,7 @@ final class CompletedDealerDossier
         foreach ($orderedCompanyTypes as $type => $label) {
             $corp = $companyDocsByType->get($type);
             $hasCorpFile = is_array($corp) && ! empty($corp['available']);
-            $statusLabel = $dispatched
-                ? $this->joinStatusAndDate('Dispatched', $dispatchedDate)
-                : ($hasCorpFile ? 'On File' : 'Pending');
-
-            if ($dispatched && blank($dispatchedDate) && is_array($corp) && filled($corp['updated_at'] ?? '')) {
-                $statusLabel = 'Dispatched · '.$corp['updated_at'];
-            }
+            $statusLabel = $hasCorpFile ? 'On File' : 'Pending';
 
             $fileMeta = is_array($corp) ? [
                 'label' => $label,
@@ -388,6 +390,9 @@ final class CompletedDealerDossier
             ['title' => 'Tax Declaration', 'file_id' => $lease?->tax_declaration_file_id],
             ['title' => 'Real Property Tax Receipt', 'file_id' => $lease?->rpt_file_id],
         ];
+        if ($lease?->site_plan_file_id) {
+            $items[] = ['title' => 'Site Plan', 'file_id' => $lease->site_plan_file_id];
+        }
 
         $rows = [];
         foreach ($items as $item) {
@@ -931,7 +936,7 @@ final class CompletedDealerDossier
      * @param  Collection<int, SiteFile>  $filesById
      * @return array{
      *     rows: array<int, array<string, mixed>>,
-     *     bid_award: array{contractor_name: string, total_contract_cost: ?string, total_contract_cost_label: string},
+     *     bid_award: array{contractor_name: string, total_contract_cost: ?string, total_contract_cost_label: string, retention_percentage: ?string, retention_amount: ?string},
      *     bid_comparison_file: array<string, mixed>|null
      * }
      */
@@ -961,6 +966,13 @@ final class CompletedDealerDossier
             ];
         }
 
+        $percentage = $projectPlan['retention_percentage'] ?? '';
+        $retentionCents = null;
+        if ($percentage !== '' && $contractCost !== null) {
+            $costCents = (int) round((float) $contractCost * 100);
+            $retentionCents = SiteProjectPlan::retentionCents($costCents, $percentage);
+        }
+
         $bidComparisonFile = $this->siteFileMeta(
             $filesById->get($plan?->bid_comparison_file_id),
             'Bid Comparison Report',
@@ -971,6 +983,8 @@ final class CompletedDealerDossier
             'rows' => $rows,
             'bid_award' => [
                 'contractor_name' => $awardedName,
+                'retention_percentage' => $percentage === '' ? null : $this->formatPercent((float) $percentage).'%',
+                'retention_amount' => $retentionCents === null ? null : $this->formatPeso($retentionCents / 100),
                 'total_contract_cost' => $contractCost,
                 'total_contract_cost_label' => $contractCost === null ? '—' : $this->formatPeso((float) $contractCost),
             ],

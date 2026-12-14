@@ -44,17 +44,19 @@ class DndLeaseReminderTest extends TestCase
         $this->get($owner->notifications()->first()->data['action_url'])->assertOk()->assertSee('New lease duration');
     }
 
-    public function test_bell_reads_scheduled_reminders_without_running_dispatch(): void
+    public function test_notification_reads_do_not_run_lease_dispatch(): void
     {
         $this->travelTo(Carbon::parse('2028-03-01 08:00', 'Asia/Manila'));
         $owner = User::factory()->dnd()->create();
         $admin = User::factory()->admin()->create();
         $this->dealer($owner);
         $this->getJson(route('notifications.count'))->assertJsonPath('unread', 0);
+        $this->get(route('notifications.index'))->assertOk()->assertDontSee('Lease reminder (3 months)');
         $this->assertDatabaseCount('notifications', 0);
         $this->artisan('compliance:dispatch-lease-reminders')->assertSuccessful();
         $this->getJson(route('notifications.count'))->assertJsonPath('unread', 1)
-            ->assertJsonPath('notifications.0.title', 'Lease reminder (3 months)');
+            ->assertJsonPath('notifications.0.title', 'Lease reminder (3 months)')
+            ->assertJsonPath('notifications.0.dealer_name', 'Test Dealer');
         $owner->notifications()->firstOrFail()->markAsRead();
         $this->getJson(route('notifications.count'))->assertJsonPath('unread', 0);
         $owner->update(['account_status' => User::STATUS_INACTIVE]);

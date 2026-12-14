@@ -197,7 +197,8 @@ class SupportingDocumentsController extends Controller
             $file,
             ['document_type' => CorporateDocument::TYPE_FINANCIAL_STATEMENT],
             $request,
-            $dealerApplication->site
+            $dealerApplication->site,
+            $request->integer('applicant_company_id'),
         );
 
         return redirect()

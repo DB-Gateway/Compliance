@@ -5,10 +5,15 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class SiteLease extends Model
 {
     use HasFactory;
+
+    public const TERM_FIELDS = [
+        'lease_contract_file_id', 'start_date', 'end_date', 'monthly_rent', 'annual_escalation', 'escalation_start_date',
+    ];
 
     protected $fillable = [
         'site_id',
@@ -27,6 +32,7 @@ class SiteLease extends Model
         'escalation_start_date',
         'renewal_intent',
         'renewal_duration_months',
+        'renewal_draft',
     ];
 
     protected function casts(): array
@@ -38,12 +44,27 @@ class SiteLease extends Model
             'monthly_rent' => 'decimal:2',
             'annual_escalation' => 'decimal:2',
             'escalation_start_date' => 'date',
+            'renewal_draft' => 'array',
         ];
     }
 
     public function site(): BelongsTo
     {
         return $this->belongsTo(Site::class);
+    }
+
+    public function priorTerms(): HasMany
+    {
+        return $this->hasMany(SiteLeaseTerm::class)->latest('id');
+    }
+
+    public function termSnapshot(): array
+    {
+        return array_replace($this->only(self::TERM_FIELDS), [
+            'start_date' => $this->start_date?->toDateString(),
+            'end_date' => $this->end_date?->toDateString(),
+            'escalation_start_date' => $this->escalation_start_date?->toDateString(),
+        ]);
     }
 
     public function leaseContractFile(): BelongsTo

@@ -3,15 +3,25 @@
 namespace App\Services\SalesSupport;
 
 use App\Models\BusinessPermitApplication;
+use App\Models\LtoAccreditation;
 use App\Models\Site;
 use App\Services\PermitsLicenses\PermitComplianceStorage;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class LtoBusinessPermitDocuments
 {
-    public function permitForSite(?Site $site): ?BusinessPermitApplication
+    public function permitForSite(?Site $site, bool $lock = false): ?BusinessPermitApplication
     {
         if (! $site) {
             return null;
+        }
+
+        if ($lock) {
+            $applications = $site->businessPermitApplications()->lockForUpdate();
+
+            return (clone $applications)->where('status', BusinessPermitApplication::STATUS_ISSUED)->first()
+                ?? $applications->first();
         }
 
         return $site->latestIssuedBusinessPermit() ?? ($site->relationLoaded('businessPermitApplications')
@@ -30,9 +40,9 @@ class LtoBusinessPermitDocuments
         }, $this->requirementsForSite($site));
     }
 
-    public function requirementsForSite(?Site $site): array
+    public function requirementsForSite(?Site $site, bool $lock = false): array
     {
-        $permit = $this->permitForSite($site);
+        $permit = $this->permitForSite($site, $lock);
         $expired = (bool) $permit?->isExpired();
         $permitValid = $permit?->hasValidIssuedPermit() ?? false;
 
@@ -45,6 +55,7 @@ class LtoBusinessPermitDocuments
             $files[] = [
                 'key' => 'business_permit_'.$type,
                 'type' => $type,
+                'permit_application_id' => $permit?->id,
                 'title' => $title,
                 'available' => $available,
                 'completes_requirement' => $available && $permitValid,
@@ -57,5 +68,24 @@ class LtoBusinessPermitDocuments
         }
 
         return $files;
+    }
+
+    public function snapshot(LtoAccreditation $accreditation, int $cycle, array $requirements, array &$createdPaths): array
+    {
+        $disk = Storage::disk('local');
+        $evidence = [];
+        foreach ($requirements as $document) {
+            $type = $document['type'];
+            $path = "compliance-evidence/lto-renewals/site-{$accreditation->site_id}/{$accreditation->id}/{$cycle}/{$type}-".Str::uuid();
+            $createdPaths[] = $path;
+            abort_unless($disk->copy($document['file_path'], $path), 503, 'Business Permit evidence could not be archived.');
+            $evidence[$type] = [
+                'permit_application_id' => $document['permit_application_id'],
+                'name' => $document['file_name'],
+                'path' => $path,
+            ];
+        }
+
+        return $evidence;
     }
 }

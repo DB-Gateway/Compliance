@@ -14,6 +14,7 @@ use App\Services\PermitsLicenses\PermitAddressComparator;
 use App\Services\PermitsLicenses\PermitComplianceStorage;
 use App\Services\PermitsLicenses\PermitDocumentRequests;
 use App\Services\PermitsLicenses\PermitsAuditLogger;
+use App\Services\PermitsLicenses\SitePermitVersionPolicy;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -30,14 +31,14 @@ class DocumentRenewalController extends Controller
         DocumentRenewalService $service
     ): View {
         $filters = [
-            'search' => trim((string) $request->query('search', '')),
-            'permit_type' => trim((string) $request->query('permit_type', '')),
-            'window' => trim((string) $request->query('window', '')),
+            'search' => trim($request->string('search')->toString()),
+            'permit_type' => trim($request->string('permit_type')->toString()),
+            'window' => trim($request->string('window')->toString()),
             'dealer' => trim($request->string('dealer')->toString()),
             'document_request' => PermitDocumentRequests::filterType($request->query('document_request')),
         ];
 
-        $rows = $service->listQueue($filters);
+        $pagination = $service->paginateQueue($request, $filters);
 
         $permitTypeOptions = [
             DocumentRenewalService::TYPE_BUSINESS_PERMIT => $service->documentLabel(DocumentRenewalService::TYPE_BUSINESS_PERMIT),
@@ -48,7 +49,8 @@ class DocumentRenewalController extends Controller
 
         return view('permits-licenses.renewals.index', [
             'pageTitle' => 'Document Renewals — Permits & Licenses',
-            'rows' => $rows,
+            'rows' => $pagination->getCollection(),
+            'pagination' => $pagination,
             'filters' => $filters,
             'permitTypeOptions' => $permitTypeOptions,
             'dealerOptions' => Site::query()->orderBy('operating_name')->pluck('operating_name', 'id'),
@@ -327,11 +329,10 @@ class DocumentRenewalController extends Controller
                     ->lockForUpdate()
                     ->get();
                 $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->toDateString();
-                $expiry = isset($data['expiry_date']) ? CarbonImmutable::parse($data['expiry_date'])->toDateString() : null;
-                if ($expiry !== null && $expiry < $today
-                    && $previousCurrent->contains(fn (SitePermit $previous) => $previous->expiry_date !== null && $previous->expiry_date->toDateString() >= $today)) {
-                    throw ValidationException::withMessages(['expiry_date' => 'An expired renewal cannot replace the current valid document.'])
-                        ->errorBag('renewalUpload')->redirectTo(route('permits-licenses.renewals.document.show', [$site, $permitType]));
+                try {
+                    SitePermitVersionPolicy::ensureExpiryCanReplaceCurrent($data['expiry_date'] ?? null, $previousCurrent);
+                } catch (ValidationException $exception) {
+                    throw $exception->errorBag('renewalUpload')->redirectTo(route('permits-licenses.renewals.document.show', [$site, $permitType]));
                 }
 
                 $storedFile = $storage->store($request->file('permit_file'), "site-permits/site-{$site->id}/{$permitType}");

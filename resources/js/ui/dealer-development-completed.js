@@ -1,5 +1,5 @@
 import { printUploadedFile } from './print-uploaded-file.js';
-import { computeLeaseEscalationForecast, parseIsoDate } from './lease-escalation.js';
+import { computeLeaseEscalationForecast, formatLeaseDuration, parseIsoDate } from './lease-escalation.js';
 
 export function registerDealerDevelopmentCompleted(Alpine) {
     Alpine.data('dealerDevelopmentCompleted', (config = {}) => ({
@@ -84,55 +84,13 @@ export function registerDealerDevelopmentCompleted(Alpine) {
             );
         },
 
-        diffCalendarSpan(startDate, endDateInclusive) {
-            const endExclusive = new Date(endDateInclusive.utc + 86400000);
-            let years = endExclusive.getUTCFullYear() - startDate.year;
-            let months = (endExclusive.getUTCMonth() + 1) - startDate.month;
-            let days = endExclusive.getUTCDate() - startDate.day;
-
-            if (days < 0) {
-                months -= 1;
-                const prevMonthDays = new Date(
-                    Date.UTC(endExclusive.getUTCFullYear(), endExclusive.getUTCMonth(), 0),
-                ).getUTCDate();
-                days += prevMonthDays;
-            }
-            if (months < 0) {
-                years -= 1;
-                months += 12;
-            }
-
-            const totalMonths = Math.max(0, years * 12 + months);
-            const totalDays = Math.max(0, Math.round((endExclusive.getTime() - startDate.utc) / 86400000));
-
-            return { years: Math.max(0, years), months: Math.max(0, months), days: Math.max(0, days), totalMonths, totalDays };
-        },
-
-        formatDurationParts(span, includeTotalMonths = false) {
-            const parts = [];
-            if (span.years > 0) {
-                parts.push(`${span.years} ${span.years === 1 ? 'Year' : 'Years'}`);
-            }
-            if (span.months > 0) {
-                parts.push(`${span.months} ${span.months === 1 ? 'Month' : 'Months'}`);
-            }
-            if (!parts.length) {
-                parts.push(`${span.totalDays} ${span.totalDays === 1 ? 'Day' : 'Days'}`);
-            }
-            const base = parts.join(', ');
-            if (includeTotalMonths && span.years > 0) {
-                return `${base} (${span.totalMonths} ${span.totalMonths === 1 ? 'Month' : 'Months'})`;
-            }
-            return base;
-        },
-
         get leaseAgreedTermLabel() {
             const start = parseIsoDate(this.lease?.start_date);
             const end = parseIsoDate(this.lease?.end_date);
             if (!start || !end || end.utc <= start.utc) {
                 return this.missingValue;
             }
-            return this.formatDurationParts(this.diffCalendarSpan(start, end), true);
+            return formatLeaseDuration(start, end);
         },
 
         get leaseRemainingPeriodMeta() {
@@ -149,9 +107,8 @@ export function registerDealerDevelopmentCompleted(Alpine) {
                 return { label: 'Expired', tone: 'is-expired' };
             }
             const anchor = today.utc < start.utc ? start : today;
-            const span = this.diffCalendarSpan(anchor, end);
             return {
-                label: this.formatDurationParts(span, false),
+                label: formatLeaseDuration(anchor, end),
                 tone: 'is-remaining',
             };
         },

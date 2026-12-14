@@ -278,20 +278,21 @@ class DealerDevelopmentCompletedTest extends TestCase
             ->assertSee('Neopolitan Business Center Blk 4 Lot 4, Regalado Ave., Lagro, Quezon City')
             ->assertSee('2,450 sqm')
             ->assertSee('Quezon City, NCR District 2')
-            ->assertSee('Lease Term &amp; Annual Rent Schedule', false)
-            ->assertSee('Year 1')
-            ->assertSee('Year 5')
+            ->assertSee('Rent Escalation Forecast')
             ->assertSee('₱485,000.00')
-            ->assertSee('₱5,820,000.00')
-            ->assertSee('₱509,250.00')
             ->assertSee('Lease_Contract_Fairview.pdf')
             ->assertSee('Tax_Declaration_2026.pdf')
             ->assertSee('Real_Property_Tax_Receipt_2026.pdf')
             ->assertSee('Official_Site_Plan_Blueprint.pdf');
+        $schedule = $response->viewData('dossier')['lease']['schedule_rows'];
+        $this->assertSame('Year 1', $schedule[0]['year']);
+        $this->assertSame('Year 5', $schedule[4]['year']);
+        $this->assertSame('₱5,820,000.00', $schedule[0]['annual_rent']);
+        $this->assertSame('₱509,250.00', $schedule[1]['monthly_rent']);
 
         // Section 5: Project Plan & Billing grouped subsections
         $response
-            ->assertSee('Accepted · 13 Files')
+            ->assertSee('Accepted · 14 Files')
             ->assertSee('Ground-Up Construction')
             ->assertSee('November 10, 2026 – November 22, 2026')
             ->assertSee('Completed')
@@ -305,7 +306,7 @@ class DealerDevelopmentCompletedTest extends TestCase
             ->assertSee('Building_Permit.pdf')
             ->assertSee('Occupancy_Permit.pdf')
             ->assertSee('SOA')
-            ->assertSee('Contractors &amp; Bidding', false)
+            ->assertSee('Bidding')
             ->assertSee('Project Award')
             ->assertSee('Total Project Cost')
             ->assertSee('₱1,000.00')
@@ -441,6 +442,7 @@ class DealerDevelopmentCompletedTest extends TestCase
             $application->update(['status' => 'completed']);
 
             $plan = $site->projectPlan()->updateOrCreate([], [
+                'retention_percentage' => '12.50',
                 'project_type' => 'ground_up',
                 'start_date' => '2026-01-10',
                 'target_completion_date' => '2027-01-15',
@@ -496,6 +498,7 @@ class DealerDevelopmentCompletedTest extends TestCase
                     '<h3 id="completed-pp-contractors-heading" class="dd-completed-subgroup-title">Bidding</h3>',
                     'Bid Comparison Report',
                     'Project Award',
+                    'Retention', 'Percentage', '12.5%', 'Retention Amount', '₱125.00',
                 ], false)
                 ->assertSee('Total Project Cost')
                 ->assertSee('₱1,000.00')

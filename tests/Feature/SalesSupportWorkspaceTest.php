@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\BusinessPermitApplication;
 use App\Models\Company;
 use App\Models\DealerApplication;
+use App\Models\LtoAccreditation;
 use App\Models\LtoDraftItem;
 use App\Models\Site;
 use App\Models\SiteFile;
@@ -337,7 +338,8 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->actingAs($activeSalesSupport)->get(route('notifications.index'))
             ->assertOk()
             ->assertSee('Business Permit CTC available')
-            ->assertSee('Business Permit Receipt available');
+            ->assertSee('Business Permit Receipt available')
+            ->assertSeeInOrder(['Dealer name', $dealer->site->operating_name]);
     }
 
     public function test_lto_accreditation_section_is_locked_until_checklist_is_complete_and_syncs_record(): void
@@ -396,6 +398,9 @@ class SalesSupportWorkspaceTest extends TestCase
             ->except('business-permit')
             ->flatMap(fn ($section) => collect($section['items'])->pluck('key'));
         foreach ($items as $itemKey) {
+            if ($itemKey !== 'confirmation') {
+                Storage::disk('local')->put('sales-support/lto/'.$itemKey.'.pdf', 'Checklist evidence');
+            }
             LtoDraftItem::create([
                 'user_id' => $user->id,
                 'reference' => $dealer->reference_code,
@@ -434,6 +439,18 @@ class SalesSupportWorkspaceTest extends TestCase
         ])->assertForbidden();
         $this->assertDatabaseCount('lto_accreditations', 0);
         $this->travelTo($now);
+
+        Storage::disk('local')->delete('sales-support/lto/secretary_certificate.pdf');
+        $this->get($createUrl)->assertOk()->assertSee('data-lto-accreditation-locked="true"', false);
+        $this->postJson($accUrl, [
+            'version' => 0,
+            'fields' => ['accreditation-number' => 'LTO-ACC-2026-0099', 'validity-date' => '2027-12-31'],
+            'attachments' => [UploadedFile::fake()->create('accreditation.pdf', 4, 'application/pdf')],
+        ])->assertForbidden();
+        $this->postJson(route('sales-support.applications.save', ['item' => 'secretary_certificate', 'dealer' => $dealer->reference_code]), [
+            'version' => 1,
+            'attachments' => [UploadedFile::fake()->create('restored-certificate.pdf', 4, 'application/pdf')],
+        ])->assertOk();
 
         // Now unlocked on the page and accepted by the server.
         $this->get($createUrl)
@@ -613,6 +630,8 @@ class SalesSupportWorkspaceTest extends TestCase
             'files' => [['name' => 'proof.pdf', 'path' => 'proof.pdf']],
             'version' => 1,
         ];
+        Storage::fake('local');
+        Storage::disk('local')->put('proof.pdf', 'Checklist evidence');
         LtoDraftItem::create($record + ['item_key' => 'confirmation']);
 
         $this->get(route('sales-support.applications.index', [
@@ -854,6 +873,37 @@ class SalesSupportWorkspaceTest extends TestCase
             'bp_status' => 'approved',
             'bp_file_id' => $file->id,
         ]);
+    }
+
+    public function test_application_renewal_and_activity_tables_keep_filters_across_pages(): void
+    {
+        Storage::fake('local');
+        $sales = User::factory()->create(['system_role' => 'sales_support']);
+        foreach (range(1, 26) as $index) {
+            $dealer = $this->dealerWithBusinessPlan();
+            LtoAccreditation::create([
+                'site_id' => $dealer->site_id,
+                'accreditation_number' => 'TEST-'.$index,
+                'expires_on' => today('Asia/Manila')->addDays(15),
+            ]);
+        }
+        $this->actingAs($sales);
+
+        $cases = [
+            ['sales-support.applications.index', ['search' => 'Gateway'], 'applications'],
+            ['sales-support.renewals.index', ['status' => 'expiring'], 'rows'],
+            ['dashboard', ['activity' => 'applications'], 'activityRows'],
+        ];
+        foreach ($cases as [$route, $filters, $key]) {
+            $fragment = $route === 'dashboard' ? '#recent-activity' : '';
+            $this->get(route($route, $filters))->assertOk()
+                ->assertViewHas($key, fn ($rows) => $rows->count() === 25)
+                ->assertViewHas('pagination', fn ($page) => $page->total() === 26)
+                ->assertSee(route($route, $filters + ['page' => 2]).$fragment);
+            $this->get(route($route, $filters + ['page' => 100]))->assertOk()
+                ->assertViewHas($key, fn ($rows) => $rows->count() === 1)
+                ->assertViewHas('pagination', fn ($page) => $page->currentPage() === 2);
+        }
     }
 
     public function test_showroom_saves_multiple_images_and_rejects_documents(): void

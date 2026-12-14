@@ -2,6 +2,8 @@
 
 namespace App\Services\PermitsLicenses;
 
+use App\Support\WorkflowPagination;
+
 use App\Models\AuditLog;
 use App\Models\BusinessPermitApplication;
 use App\Models\Site;
@@ -13,7 +15,7 @@ use Illuminate\Support\Str;
 
 class PermitsDashboardActivity
 {
-    public function build(Request $request, Collection $sites, array $evaluations, CarbonInterface $today): array
+    public function build(Request $request, Collection $sites, array $evaluations, array $dueBySite, CarbonInterface $today): array
     {
         $search = trim($request->string('search')->toString());
         $region = trim($request->string('region')->toString());
@@ -33,7 +35,7 @@ class PermitsDashboardActivity
             $application = $site->businessPermitApplications->first();
             $rows->push($this->siteRow($site, $evaluations[$site->id], $application, $today));
 
-            $due = $site->expiringPermits($today);
+            $due = $dueBySite[$site->id];
             $issued = $site->latestIssuedBusinessPermit();
             if ($application?->application_type === BusinessPermitApplication::TYPE_RENEWAL && ! $application->isIssued()) {
                 $rows->push($this->renewalRow($site, $application, 'In Progress'));
@@ -63,10 +65,17 @@ class PermitsDashboardActivity
                 ignoreCase: true,
             )));
         $counts = $matching->countBy('type');
+        $activityRows = $matching->when($filter !== 'all', fn ($rows) => $rows->where('type', $filter))
+            ->sortByDesc('updated')->values();
+        $pagination = WorkflowPagination::fromRows($request, $activityRows, [
+            'search' => $search,
+            'region' => $region,
+            'activity' => $filter === 'all' ? '' : $filter,
+        ])->fragment('recent-activity');
 
         return [
-            'rows' => $matching->when($filter !== 'all', fn ($rows) => $rows->where('type', $filter))
-                ->sortByDesc('updated')->values(),
+            'rows' => $pagination->getCollection(),
+            'pagination' => $pagination,
             'total' => $rows->count(),
             'counts' => ['all' => $matching->count(), 'permits' => $counts->get('permits', 0), 'renewals' => $counts->get('renewals', 0)],
             'search' => $search,

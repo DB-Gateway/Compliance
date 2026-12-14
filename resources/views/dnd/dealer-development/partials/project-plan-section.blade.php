@@ -45,77 +45,7 @@
     </div>
 
     <div class="dd-parts-stack dd-project-layout">
-        {{-- 1. PROJECT TIMELINE & SCOPE --}}
-        <section id="pp-timeline" class="dd-part" aria-label="Project Timeline &amp; Scope">
-            <div class="dd-project-timeline-grid">
-                <div class="ui-field">
-                    <label for="pp_project_type" class="ui-field-label">
-                        <span>Project Type</span>
-                        <span class="ui-field-required" aria-hidden="true">*</span>
-                        <span class="sr-only">(Required)</span>
-                    </label>
-                    <x-ui.select
-                        id="pp_project_type"
-                        name="project_plan[project_type]"
-                        data-dd-coc-prerequisite
-                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                        x-model="projectPlan.project_type"
-                        x-on:change="onProjectPlanFieldChange('project_type', projectPlan.project_type)"
-                        x-bind:aria-invalid="projectPlanErrors.project_type ? 'true' : null"
-                        aria-describedby="pp_project_type-error"
-                        required
-                    >
-                        <option value="">Select project type</option>
-                        @foreach ($projectTypeOptions as $value => $label)
-                            <option value="{{ $value }}" @selected($formState['project_plan']['project_type'] === $value)>
-                                {{ $label }}
-                            </option>
-                        @endforeach
-                    </x-ui.select>
-                    <p
-                        id="pp_project_type-error"
-                        class="ui-field-error"
-                        role="alert"
-                        x-show="projectPlanErrors.project_type !== ''"
-                        x-text="projectPlanErrors.project_type"
-                        x-cloak
-                    ></p>
-                </div>
-
-                <div class="ui-field">
-                    <label for="pp_start_date" class="ui-field-label">Project Start Date</label>
-                    <x-ui.dnd-date-input
-                        id="pp_start_date"
-                        name="project_plan[start_date]"
-                        data-dd-coc-prerequisite
-                        :value="$formState['project_plan']['start_date']"
-                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                        model="projectPlan.start_date"
-                        x-on:input="onProjectPlanFieldChange('start_date', projectPlan.start_date)"
-                    />
-                </div>
-
-                <div class="ui-field">
-                    <label for="pp_actual_end_date" class="ui-field-label">Project End Date</label>
-                    <x-ui.dnd-date-input
-                        id="pp_actual_end_date"
-                        name="project_plan[actual_end_date]"
-                        data-dd-coc-prerequisite
-                        :value="$formState['project_plan']['actual_end_date']"
-                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                        model="projectPlan.actual_end_date"
-                        x-bind:min="projectPlan.start_date || null"
-                        x-on:input="onProjectPlanFieldChange('actual_end_date', projectPlan.actual_end_date)"
-                        x-bind:aria-invalid="projectPlanErrors.actual_end_date ? 'true' : null"
-                        aria-describedby="pp_actual_end_date-error"
-                    />
-                    <p id="pp_actual_end_date-error" class="ui-field-error" role="alert"
-                       x-show="projectPlanErrors.actual_end_date" x-text="projectPlanErrors.actual_end_date" x-cloak></p>
-                </div>
-            </div>
-        </section>
-
-        {{-- 2. SITE OCCULAR & ARCHITECTURAL PLANS --}}
+        {{-- 1. SITE OCCULAR & ARCHITECTURAL PLANS --}}
         <div id="pp-site-design" class="dd-parts-stack dd-company-document-list" role="group" aria-label="Site Occular and Architectural Design">
             <section class="dd-part dd-part-flat dd-document-entry" aria-labelledby="pp-site-occular-heading">
                 <div class="dd-part-head">
@@ -134,7 +64,7 @@
                     >
                         <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
                     </x-ui.file-dropzone>
-                    <label class="ui-confirmation-row bg-transparent" for="pp_ocular_inspection_completed">
+                    <label class="ui-confirmation-row bg-transparent border-0" for="pp_ocular_inspection_completed">
                         <input type="checkbox" id="pp_ocular_inspection_completed" class="rounded border-slate-400"
                             @checked($ocularInspectionCompleted) @disabled($readOnlyDnd)
                             :checked="isOcularInspectionCompleted" :disabled="sectionLocked"
@@ -196,7 +126,14 @@
             </section>
         </div>
 
-        <section id="pp-contractors" class="dd-part dd-part-flat" aria-labelledby="pp-contractors-heading">
+        <section id="pp-contractors" class="dd-part dd-part-flat" aria-labelledby="pp-contractors-heading"
+            x-data="{ attemptedField: '', attemptedIndex: null,
+                get biddingAlert() {
+                    return this.attemptedField && !this.sectionLocked
+                        ? this.biddingPrerequisite(this.attemptedField, this.attemptedIndex) : ''
+                }
+            }"
+            @focusout="attemptedField = ''">
             <div class="dd-escalation-card">
                 <div class="dd-escalation-header">
                     <h3 id="pp-contractors-heading" class="dd-part-title">Bidding</h3>
@@ -287,14 +224,21 @@
                                             <x-slot:icon><x-icons.upload width="20" height="20" /></x-slot:icon>
                                         </x-ui.file-dropzone>
                                     </td>
-                                    <td data-label="Awarded">
+                                    <td data-label="Awarded" class="relative">
                                         <input type="radio" name="project-award" :id="'pp_contractor_award_' + index"
                                             :checked="contractor.awarded === 'yes'"
                                             :aria-label="'Award bid to ' + (contractor.name || 'contractor ' + (index + 1))"
                                             :aria-invalid="biddingFieldErrors.pp_contractor_award_0 ? 'true' : null"
-                                            :aria-describedby="biddingFieldErrors.pp_contractor_award_0 ? 'pp_contractor_award_error' : (!canAwardContractor(contractor) ? 'pp_contractor_award_requirements' : null)"
+                                            :aria-describedby="biddingFieldErrors.pp_contractor_award_0 ? 'pp_contractor_award_error' : null"
                                             @change="onContractorAwardChange(index)"
                                             @disabled($readOnlyDnd) x-bind:disabled="sectionLocked || !canAwardContractor(contractor)">
+                                        @unless ($readOnlyDnd)
+                                            <button type="button" class="absolute inset-0 w-full" x-cloak
+                                                x-show="!sectionLocked && !canAwardContractor(contractor)"
+                                                :aria-label="'Show award requirements for ' + (contractor.name || 'contractor ' + (index + 1))"
+                                                aria-describedby="pp-bidding-alert"
+                                                @click="attemptedIndex = index; attemptedField = 'award'"></button>
+                                        @endunless
                                     </td>
                                 </tr>
                             </template>
@@ -302,13 +246,13 @@
                     </table>
                 </div>
                 @unless ($readOnlyDnd)
-                    <p id="pp_contractor_award_requirements" class="ui-field-hint mt-2 px-4 pb-2"
-                        x-show="!biddingFieldErrors.pp_contractor_award_0 && projectPlan.contractors.some(row => !canAwardContractor(row))" x-cloak>
-                        Enter the contractor name and upload both required documents to enable Awarded.
-                    </p>
                     <p id="pp_contractor_award_error" class="ui-field-error mt-2 px-4 pb-2" role="alert"
                         x-show="biddingFieldErrors.pp_contractor_award_0" x-text="biddingFieldErrors.pp_contractor_award_0" x-cloak></p>
                 @endunless
+
+                <x-ui.validation-banner id="pp-bidding-alert" hidden x-bind:hidden="!biddingAlert">
+                    <span x-text="biddingAlert"></span>
+                </x-ui.validation-banner>
 
                 @include('dnd.dealer-development.partials.bid-comparison-report')
 
@@ -318,7 +262,8 @@
                         <div class="ui-field">
                             <label for="pp_award_name" class="ui-field-label">Contractor Name</label>
                             <input id="pp_award_name" class="ui-input" placeholder="Awarded contractor’s name"
-                                :value="awardedContractor?.name || ''" readonly>
+                                :value="awardedContractor?.name || ''" readonly
+                                @focus="attemptedField = 'cost'" aria-describedby="pp-bidding-alert">
                         </div>
                         <div class="ui-field">
                             <label for="pp_total_contract_cost" class="ui-field-label">Total Project Cost</label>
@@ -326,8 +271,9 @@
                                 <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[var(--ui-ink-muted)]" aria-hidden="true">₱</span>
                                 <input id="pp_total_contract_cost" class="ui-input pl-8" :value="awardedContractor?.total_contract_cost ?? ''"
                                     type="number" min="0" max="999999999999.99" step="0.01" inputmode="decimal"
-                                    aria-describedby="pp_contractors-error" placeholder="0.00"
-                                    @if ($readOnlyDnd) disabled @else :disabled="sectionLocked || !awardedContractor" @endif
+                                    aria-describedby="pp_contractors-error pp-bidding-alert" placeholder="0.00"
+                                    :readonly="!awardedContractor" @focus="attemptedField = 'cost'"
+                                    @if ($readOnlyDnd) disabled @else :disabled="sectionLocked" @endif
                                     @input="awardedContractor.total_contract_cost = $event.target.value; onProjectPlanFieldChange('contractors', $event.target.value)">
                             </div>
                         </div>
@@ -335,7 +281,130 @@
                     <p id="pp_contractors-error" class="ui-field-error" role="alert" x-show="projectPlanErrors.contractors"
                         x-text="projectPlanErrors.contractors" x-cloak></p>
                 </section>
+
+                <section class="dd-bidding-step dd-part" aria-labelledby="pp-retention-heading">
+                    <h4 class="dd-part-title" id="pp-retention-heading">Retention</h4>
+                    <div class="dd-part-grid-2">
+                        <div class="ui-field">
+                            <label class="ui-field-label" for="pp_retention_percentage">Percentage</label>
+                            <div class="relative">
+                                <input id="pp_retention_percentage" name="project_plan[retention_percentage]"
+                                    class="ui-input pr-10" type="number" min="0.01" max="100" step="0.01"
+                                    inputmode="decimal" placeholder="0.00" x-model="projectPlan.retention_percentage"
+                                    @if ($readOnlyDnd) disabled @else :disabled="sectionLocked" @endif
+                                    @input="projectPlanErrors.retention_percentage = ''; onProjectPlanFieldChange('retention_percentage', $event.target.value)"
+                                    :aria-invalid="retentionPercentageError || projectPlanErrors.retention_percentage ? 'true' : null"
+                                    :readonly="!canStartSoa" @focus="attemptedField = 'percentage'"
+                                    aria-describedby="pp_retention_percentage-error pp-bidding-alert">
+                                <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[var(--ui-ink-muted)]" aria-hidden="true">%</span>
+                            </div>
+                            <p id="pp_retention_percentage-error" class="ui-field-error" role="alert" x-cloak
+                                x-show="retentionPercentageError || projectPlanErrors.retention_percentage"
+                                x-text="retentionPercentageError || projectPlanErrors.retention_percentage"></p>
+                        </div>
+                        <div class="ui-field">
+                            <label class="ui-field-label" for="pp_retention_amount">Retention Amount</label>
+                            <input id="pp_retention_amount" class="ui-input ui-readonly" readonly placeholder="₱0.00"
+                                @focus="attemptedField = 'amount'" aria-describedby="pp-bidding-alert"
+                                :value="retentionAmount === null ? '' : formatSoaCurrency(retentionAmount)">
+                        </div>
+                    </div>
+                </section>
             </div>
+        </section>
+
+        {{-- 3. PROJECT TIMELINE & SCOPE --}}
+        <section id="pp-timeline" class="dd-part" aria-label="Project Timeline &amp; Scope"
+            x-data="{ attemptedTimelineField: '', get timelineAlert() {
+                return this.attemptedTimelineField && !this.sectionLocked ? this.timelinePrerequisite(this.attemptedTimelineField) : ''
+            } }">
+            <div class="dd-project-timeline-grid">
+                <div class="ui-field relative">
+                    <label for="pp_project_type" class="ui-field-label">
+                        <span>Project Type</span>
+                        <span class="ui-field-required" aria-hidden="true">*</span>
+                        <span class="sr-only">(Required)</span>
+                    </label>
+                    <x-ui.select
+                        id="pp_project_type"
+                        name="project_plan[project_type]"
+                        data-dd-coc-prerequisite
+                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked || !!timelinePrerequisite('project_type')"
+                        x-model="projectPlan.project_type"
+                        x-on:change="onProjectPlanFieldChange('project_type', projectPlan.project_type)"
+                        x-bind:aria-invalid="projectPlanErrors.project_type ? 'true' : null"
+                        aria-describedby="pp_project_type-error"
+                        required
+                    >
+                        <option value="">Select project type</option>
+                        @foreach ($projectTypeOptions as $value => $label)
+                            <option value="{{ $value }}" @selected($formState['project_plan']['project_type'] === $value)>
+                                {{ $label }}
+                            </option>
+                        @endforeach
+                    </x-ui.select>
+                    <p
+                        id="pp_project_type-error"
+                        class="ui-field-error"
+                        role="alert"
+                        x-show="projectPlanErrors.project_type !== ''"
+                        x-text="projectPlanErrors.project_type"
+                        x-cloak
+                    ></p>
+                    @unless ($readOnlyDnd)
+                        <button type="button" class="absolute inset-0 w-full" x-cloak
+                            x-show="!sectionLocked && timelinePrerequisite('project_type')"
+                            aria-label="Show requirements for Project Type" aria-describedby="pp-timeline-alert"
+                            @click="attemptedTimelineField = 'project_type'" @blur="attemptedTimelineField = ''"></button>
+                    @endunless
+                </div>
+
+                <div class="ui-field relative">
+                    <label for="pp_start_date" class="ui-field-label">Project Start Date</label>
+                    <x-ui.dnd-date-input
+                        id="pp_start_date"
+                        name="project_plan[start_date]"
+                        data-dd-coc-prerequisite
+                        :value="$formState['project_plan']['start_date']"
+                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked || !!timelinePrerequisite('start_date')"
+                        model="projectPlan.start_date"
+                        x-on:input="onProjectPlanFieldChange('start_date', projectPlan.start_date)"
+                    />
+                    @unless ($readOnlyDnd)
+                        <button type="button" class="absolute inset-0 w-full" x-cloak
+                            x-show="!sectionLocked && timelinePrerequisite('start_date')"
+                            aria-label="Show requirements for Project Start Date" aria-describedby="pp-timeline-alert"
+                            @click="attemptedTimelineField = 'start_date'" @blur="attemptedTimelineField = ''"></button>
+                    @endunless
+                </div>
+
+                <div class="ui-field relative">
+                    <label for="pp_actual_end_date" class="ui-field-label">Project End Date</label>
+                    <x-ui.dnd-date-input
+                        id="pp_actual_end_date"
+                        name="project_plan[actual_end_date]"
+                        data-dd-coc-prerequisite
+                        :value="$formState['project_plan']['actual_end_date']"
+                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked || !!timelinePrerequisite('actual_end_date')"
+                        model="projectPlan.actual_end_date"
+                        x-bind:min="projectPlan.start_date || null"
+                        x-on:input="onProjectPlanFieldChange('actual_end_date', projectPlan.actual_end_date)"
+                        x-bind:aria-invalid="projectPlanErrors.actual_end_date ? 'true' : null"
+                        aria-describedby="pp_actual_end_date-error"
+                    />
+                    <p id="pp_actual_end_date-error" class="ui-field-error" role="alert"
+                       x-show="projectPlanErrors.actual_end_date" x-text="projectPlanErrors.actual_end_date" x-cloak></p>
+                    @unless ($readOnlyDnd)
+                        <button type="button" class="absolute inset-0 w-full" x-cloak
+                            x-show="!sectionLocked && timelinePrerequisite('actual_end_date')"
+                            aria-label="Show requirements for Project End Date" aria-describedby="pp-timeline-alert"
+                            @click="attemptedTimelineField = 'actual_end_date'" @blur="attemptedTimelineField = ''"></button>
+                    @endunless
+                </div>
+            </div>
+            <x-ui.validation-banner id="pp-timeline-alert" hidden x-bind:hidden="!timelineAlert">
+                <span x-text="timelineAlert"></span>
+            </x-ui.validation-banner>
         </section>
 
         @include('dnd.dealer-development.partials.project-soas')
@@ -422,8 +491,8 @@
                                     :on-remove="'clearProjectPlanFile('.\Illuminate\Support\Js::from($fileField).', '.\Illuminate\Support\Js::from($fileInputId).')'"
                                 />
                             @endif
-                            <p class="ui-field-hint truncate" x-text="{{ $fileModel }} || 'No file uploaded'"
-                                :title="{{ $fileModel }} || null">{{ $savedFile ?: 'No file uploaded' }}</p>
+                            <p class="ui-field-hint truncate" x-cloak x-show="{{ $fileModel }}"
+                                x-text="{{ $fileModel }}" :title="{{ $fileModel }} || null">{{ $savedFile }}</p>
                         </div>
                     </div>
                 </div>
@@ -526,10 +595,11 @@
                         @include('dnd.dealer-development.partials.locked-document-field', [
                             'visibleWhen' => '!canUploadCompletionCertificate',
                             'label' => 'Upload Locked',
-                            'lockDescription' => 'Enter the project type, start date, end date, and turnover date. Then select Yes for the punch list.',
+                            'lockDescription' => 'Complete the project dates, ocular inspection, bidding and award, Building and Occupancy Permits, and applicable construction plans. Confirm that the punch list is resolved.',
                         ])
                     @endunless
                     <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked || !canUploadCompletionCertificate'"
+                        :register-on-change="false"
                         replaceable class="dd-dealer-document-upload"
                         id="pp_certificate_of_completion_input"
                         x-show="{{ $readOnlyDnd ? 'true' : 'canUploadCompletionCertificate || Boolean(projectPlan.certificate_of_completion_file)' }}" x-cloak

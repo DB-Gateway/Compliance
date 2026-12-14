@@ -50,12 +50,14 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $suspended->update(['account_status' => User::STATUS_SUSPENDED]);
 
         $this->actingAs($bir)->post(route('bir.supporting-documents.store', $first), [
+            'applicant_company_id' => $first->site->company_id,
             'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('statement.pdf')],
         ])->assertRedirect();
 
         // Older uploads captured the uploader's host, which can have a different signed-in account.
         $stored = $owner->notifications()->sole();
-        $stored->update(['data' => array_merge($stored->data, [
+        $this->assertSame('First Dealer', $stored->data['dealer_name']);
+        $stored->update(['data' => array_merge(array_diff_key($stored->data, ['dealer_name' => true]), [
             'action_url' => 'http://127.0.0.2:8000'.route('dnd.dealer-development.edit', [
                 'dealerApplication' => $newest, 'section' => 'documents',
             ], false).'#part-d-other-documents',
@@ -65,6 +67,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
             ->assertOk()
             ->assertJsonPath('unread', 1)
             ->assertJsonPath('notifications.0.title', 'Financial Statement available')
+            ->assertJsonPath('notifications.0.dealer_name', 'First Dealer')
             ->assertJsonPath('notifications.0.message', 'BIR added this file for Test Motor Company Inc.')
             ->assertJsonPath('notifications.0.action_url', $this->documentsUrl($newest))
             ->assertJsonCount(1, 'notifications')
@@ -83,11 +86,13 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->getJson(route('notifications.count'))->assertJsonPath('unread', 0);
 
         $this->actingAs($bir)->post(route('bir.supporting-documents.store', $first), [
+            'applicant_company_id' => $first->site->company_id,
             'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('corrected-statement.pdf')],
         ])->assertRedirect();
 
         $this->actingAs($owner)->get(route('notifications.index'))
             ->assertSee('Financial Statement updated')
+            ->assertSeeInOrder(['Dealer name', 'First Dealer'])
             ->assertSee('BIR uploaded a new version for Test Motor Company Inc.');
         $this->assertSame(1, $owner->unreadNotifications()->count());
         $this->assertSame(0, $otherOwner->unreadNotifications()->count());
@@ -105,6 +110,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $entry = $this->createEntry($owner, $company, 'Test Dealer');
 
         $this->actingAs($permits)->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
+            'applicant_company_id' => $entry->site->company_id,
             'files' => [
                 CorporateDocument::TYPE_VAT_2303 => $this->pdf('vat.pdf'),
                 CorporateDocument::TYPE_SEC_REGISTRATION => $this->pdf('sec.pdf'),
@@ -115,6 +121,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->actingAs($owner)->getJson($feed)->assertOk()
             ->assertJsonPath('unread', 1)->assertJsonCount(1, 'notifications')
             ->assertJsonPath('notifications.0.title', '2 company documents available')
+            ->assertJsonPath('notifications.0.dealer_name', 'Test Dealer')
             ->assertJsonPath('notifications.0.message', 'Permits & Licenses added VAT Form 2303 and SEC Registration for Test Motor Company.')
             ->assertJsonPath('notifications.0.action_url', route('dnd.dealer-development.edit', [
                 'dealerApplication' => $entry,
@@ -123,6 +130,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
             ]).'#part-d-other-documents');
 
         $this->actingAs($permits)->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
+            'applicant_company_id' => $entry->site->company_id,
             'files' => [
                 CorporateDocument::TYPE_VAT_2303 => $this->pdf('vat-replacement.pdf'),
                 CorporateDocument::TYPE_GIS => $this->pdf('gis.pdf'),
@@ -130,6 +138,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         ])->assertSessionHasNoErrors()->assertRedirect();
 
         $this->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
+            'applicant_company_id' => $entry->site->company_id,
             'files' => [
                 CorporateDocument::TYPE_VAT_2303 => $this->pdf('vat-v3.pdf'),
                 CorporateDocument::TYPE_SEC_REGISTRATION => $this->pdf('sec-v2.pdf'),
@@ -175,6 +184,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $missingOverride = $this->createEntry($overrideOwner, $company, 'Dealer with a missing override');
         foreach ([$overridden, $missingOverride] as $entry) {
             $this->actingAs($permits)->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
+                'applicant_company_id' => $entry->site->company_id,
                 'files' => [CorporateDocument::TYPE_GIS => $this->pdf('site-gis.pdf')],
             ])->assertSessionHasNoErrors()->assertRedirect();
         }
@@ -212,6 +222,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         });
 
         $this->actingAs($permits)->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
+            'applicant_company_id' => $entry->site->company_id,
             'files' => [
                 CorporateDocument::TYPE_VAT_2303 => $this->pdf('vat.pdf'),
                 CorporateDocument::TYPE_SEC_REGISTRATION => $this->pdf('sec.pdf'),
@@ -230,6 +241,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $company = Company::create(['legal_name' => 'Statement Company', 'legal_address' => 'Makati']);
         $entry = $this->createEntry($owner, $company, 'Dealer');
         $this->actingAs(User::factory()->bir()->create())->post(route('bir.supporting-documents.store', $entry), [
+            'applicant_company_id' => $entry->site->company_id,
             'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('original.pdf')],
         ])->assertSessionHasNoErrors();
         $this->actingAs(User::factory()->permitsLicenses()->create());
@@ -264,12 +276,14 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $url = route('bir.supporting-documents.store', $entry);
 
         $this->actingAs($bir)->post($url, [
+            'applicant_company_id' => $company->id,
             'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => UploadedFile::fake()->create('invalid.txt')],
         ])->assertSessionHasErrors('files.financial_statement', null, 'uploadSupportingDocuments');
         $this->assertDatabaseCount('notifications', 0);
 
         config(['compliance.features.dnd_document_notifications' => false]);
         $this->post($url, [
+            'applicant_company_id' => $company->id,
             'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('statement.pdf')],
         ])->assertSessionHasNoErrors()->assertRedirect();
         $this->assertDatabaseCount('corporate_documents', 1);
@@ -281,8 +295,8 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         Storage::fake('local');
         $officer = User::factory()->dnd()->create();
         $company = Company::create(['legal_name' => 'Dealer Company', 'legal_address' => 'Manila']);
-        $entry = $this->createRequestReadyEntry($officer, $company, 'DND Dealer');
         $permits = User::factory()->permitsLicenses()->create();
+        $entry = $this->createRequestReadyEntry($officer, $company, 'DND Dealer');
         $url = route('permits-licenses.sites.show', ['site' => $entry->site_id, 'tab' => 'supporting-documents']).'#supporting-other-docs-upload';
         $feed = route('notifications.count');
         $item = $this->actingAs($permits)->getJson($feed)->assertOk()->assertJsonPath('unread', 1)
@@ -308,17 +322,21 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->actingAs($permits)->getJson($feed)->assertJsonPath('unread', 0)->assertJsonCount(1, 'notifications');
 
         $this->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
+            'applicant_company_id' => $entry->site->company_id,
             'files' => ['vat_2303' => $this->pdf('vat.pdf'), 'gis' => $this->pdf('gis.pdf')],
         ])->assertSessionHasNoErrors();
         $this->get(route('notifications.index'))->assertOk()->assertSee('SEC Registration')->assertDontSee('VAT Registration');
         $this->getJson($feed)->assertJsonPath('notifications.0.id', $item['id'])->assertJsonPath('unread', 0);
         $second = User::factory()->permitsLicenses()->create();
+        $this->actingAs($second)->getJson($feed)->assertJsonCount(0, 'notifications');
+        $this->artisan('compliance:reconcile-dnd-file-requests')->assertSuccessful();
         $single = $this->actingAs($second)->getJson($feed)->assertJsonCount(1, 'notifications')
             ->assertJsonPath('unread', 1)->assertJsonPath('notifications.0.action_url', $url)->json('notifications.0');
         $this->assertStringContainsString('SEC Registration', $single['message']);
         $this->assertStringNotContainsString('GIS', $single['message']);
 
         $this->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
+            'applicant_company_id' => $entry->site->company_id,
             'files' => ['sec_registration' => $this->pdf('sec.pdf')],
         ])->assertSessionHasNoErrors();
         $this->getJson($feed)->assertJsonCount(0, 'notifications')->assertJsonPath('unread', 0);
@@ -365,6 +383,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->post(route('notifications.item-read', $item['id']))->assertNotFound();
 
         $this->post(route('bir.supporting-documents.store', $otherEntry), [
+            'applicant_company_id' => $otherEntry->site->company_id,
             'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('statement.pdf')],
         ])->assertSessionHasNoErrors();
 
@@ -372,6 +391,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->actingAs($bir)->getJson($feed)->assertJsonPath('unread', 0)->assertJsonCount(1, 'notifications');
 
         $this->actingAs($otherBir)->post(route('bir.supporting-documents.store', $entry), [
+            'applicant_company_id' => $entry->site->company_id,
             'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('statement-2.pdf')],
         ])->assertSessionHasNoErrors();
 
@@ -390,11 +410,15 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $feed = route('notifications.count');
 
         $this->actingAs($bir)->post(route('bir.supporting-documents.store', $entry), [
+            'applicant_company_id' => $entry->site->company_id,
             'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('statement.pdf')],
         ])->assertSessionHasNoErrors();
         $this->getJson($feed)->assertJsonCount(0, 'notifications');
 
         Storage::disk('local')->delete($company->currentCorporateDocuments()->sole()->file_path);
+        $this->getJson($feed)->assertJsonCount(0, 'notifications');
+        $this->get(route('notifications.index'))->assertOk()->assertDontSee('Upload Financial Statement');
+        $this->artisan('compliance:reconcile-dnd-file-requests')->assertSuccessful();
         $this->getJson($feed)->assertJsonPath('unread', 1);
         $entry->update(['other_docs_dispatched' => 'yes']);
         $this->getJson($feed)->assertJsonCount(1, 'notifications')->assertJsonPath('unread', 1);
@@ -402,9 +426,11 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $entry->update(['other_docs_dispatched' => 'not_yet']);
         $this->getJson($feed)->assertJsonPath('unread', 1);
         $company->update(['is_active' => false]);
+        $this->artisan('compliance:reconcile-dnd-file-requests')->assertSuccessful();
         $this->getJson($feed)->assertJsonCount(0, 'notifications');
 
         $company->update(['is_active' => true]);
+        $this->artisan('compliance:reconcile-dnd-file-requests')->assertSuccessful();
         $this->getJson($feed)->assertJsonPath('unread', 1);
         config(['compliance.features.dnd_document_notifications' => false]);
         $this->getJson($feed)->assertJsonCount(0, 'notifications');
@@ -444,11 +470,13 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->get($permitsShow)->assertViewHas('lackingSupportingDocKeys', array_keys(CorporateDocument::SHARED_TYPES));
 
         $entry->update(['bp_status' => 'submitted', 'other_docs_dispatched' => 'yes']);
+        $this->artisan('compliance:reconcile-dnd-file-requests')->assertSuccessful();
         $this->actingAs($bir)->getJson($feed)->assertJsonCount(0, 'notifications');
         $this->actingAs($permits)->getJson($feed)->assertJsonCount(0, 'notifications');
 
         $entry->update(['bp_status' => 'approved']);
         Storage::disk('local')->delete($entry->fresh()->bpFile->file_path);
+        $this->artisan('compliance:reconcile-dnd-file-requests')->assertSuccessful();
         $this->actingAs($bir)->getJson($feed)->assertJsonCount(0, 'notifications');
         $this->actingAs($permits)->getJson($feed)->assertJsonCount(0, 'notifications');
     }
@@ -507,6 +535,44 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->assertSame($dealer->id, $permits->notifications()->sole()->data['dealer_application_id']);
     }
 
+    public function test_stale_bir_and_permits_forms_cannot_file_evidence_under_a_replacement_applicant(): void
+    {
+        Storage::fake('local');
+        $dnd = User::factory()->dnd()->create();
+        $bir = User::factory()->bir()->create();
+        $permits = User::factory()->permitsLicenses()->create();
+        $previous = Company::create(['legal_name' => 'Previous Applicant', 'legal_address' => 'Manila']);
+        $replacement = Company::create(['legal_name' => 'New Applicant', 'legal_address' => 'Makati']);
+        $entry = $this->createRequestReadyEntry($dnd, $previous, 'Dealer Changing Applicants');
+
+        $birPage = route('bir.supporting-documents.show', $entry);
+        $permitsPage = route('permits-licenses.sites.show', ['site' => $entry->site_id, 'tab' => 'supporting-documents']);
+        $this->actingAs($bir)->get($birPage)->assertOk()->assertSee('name="applicant_company_id" value="'.$previous->id.'"', false);
+        $this->actingAs($permits)->get($permitsPage)->assertOk()->assertSee('name="applicant_company_id" value="'.$previous->id.'"', false);
+        $this->actingAs($dnd)->postJson(route('dnd.dealer-development.update', $entry), [
+            'section' => 'dealer-information', 'submit_action' => 'progress', 'company_id' => (string) $replacement->id,
+        ])->assertOk();
+
+        $this->actingAs($bir)->from($birPage)->post(route('bir.supporting-documents.store', $entry), [
+            'applicant_company_id' => $previous->id,
+            'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('old-statement.pdf')],
+        ])->assertSessionHasErrors('applicant_company_id', null, 'uploadSupportingDocuments');
+        $this->actingAs($permits)->from($permitsPage)->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
+            'applicant_company_id' => $previous->id,
+            'files' => [CorporateDocument::TYPE_GIS => $this->pdf('old-gis.pdf')],
+        ])->assertSessionHasErrors('applicant_company_id', null, 'uploadSupportingDocuments');
+
+        $this->assertDatabaseCount('corporate_documents', 0);
+        $this->assertEmpty(Storage::disk('local')->allFiles('compliance-evidence/corporate-documents'));
+
+        $this->get($permitsPage)->assertSee('name="applicant_company_id" value="'.$replacement->id.'"', false);
+        $this->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
+            'applicant_company_id' => $replacement->id,
+            'files' => [CorporateDocument::TYPE_GIS => $this->pdf('new-gis.pdf')],
+        ])->assertSessionHasNoErrors();
+        $this->assertSame($replacement->id, CorporateDocument::sole()->company_id);
+    }
+
     public function test_reassigning_the_applicant_withdraws_the_old_company_evidence_and_reopens_requests(): void
     {
         Storage::fake('local');
@@ -518,9 +584,11 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $entry = $this->createRequestReadyEntry($dnd, $oldCompany, 'Dealer Changing Applicants');
 
         $this->actingAs($bir)->post(route('bir.supporting-documents.store', $entry), [
+            'applicant_company_id' => $entry->site->company_id,
             'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('statement.pdf')],
         ])->assertSessionHasNoErrors()->assertRedirect();
         $this->actingAs($permits)->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
+            'applicant_company_id' => $entry->site->company_id,
             'files' => [
                 CorporateDocument::TYPE_VAT_2303 => $this->pdf('vat.pdf'),
                 CorporateDocument::TYPE_SEC_REGISTRATION => $this->pdf('sec.pdf'),
@@ -562,6 +630,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $second = $this->createRequestReadyEntry($dnd, $company, 'Dealer using the company GIS');
 
         $this->actingAs($permits)->post(route('permits-licenses.sites.supporting-documents.store', $first->site_id), [
+            'applicant_company_id' => $first->site->company_id,
             'files' => [CorporateDocument::TYPE_GIS => $this->pdf('site-gis.pdf')],
         ])->assertSessionHasNoErrors()->assertRedirect();
         $this->get(route('permits-licenses.sites.show', $second->site_id))

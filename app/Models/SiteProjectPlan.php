@@ -14,6 +14,7 @@ class SiteProjectPlan extends Model
     protected $fillable = [
         'site_id',
         'project_type',
+        'retention_percentage',
         'project_status',
         'start_date',
         'target_completion_date',
@@ -39,9 +40,17 @@ class SiteProjectPlan extends Model
         'soas',
     ];
 
+    public static function retentionCents(int $costCents, string $percentage): int
+    {
+        $basisPoints = (int) round((float) $percentage * 100);
+
+        return intdiv($costCents * $basisPoints + 5000, 10000);
+    }
+
     protected function casts(): array
     {
         return [
+            'retention_percentage' => 'decimal:2',
             'start_date' => 'date',
             'target_completion_date' => 'date',
             'revised_target_date' => 'date',

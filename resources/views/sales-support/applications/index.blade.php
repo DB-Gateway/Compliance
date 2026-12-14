@@ -78,11 +78,11 @@
                         <div class="dd-table-header-title-wrap">
                             <h2 class="dd-table-header-title">Applications</h2>
                             <span class="dd-table-count-pill">
-                                {{ number_format($applications->count()) }}
+                                {{ number_format($pagination->total()) }}
                                 @if ($hasFilters)
                                     of {{ number_format($total) }}
                                 @endif
-                                {{ Str::plural('record', $applications->count()) }}
+                                {{ Str::plural('record', $pagination->total()) }}
                             </span>
                         </div>
                     </div>
@@ -155,6 +155,9 @@
                         </div>
                     </x-slot:empty>
                 @endforelse
+                @if ($pagination->hasPages())
+                    <x-slot:pagination>{{ $pagination->links() }}</x-slot:pagination>
+                @endif
             </x-ui.table>
         </div>
     </div>

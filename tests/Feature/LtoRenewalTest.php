@@ -492,6 +492,18 @@ class LtoRenewalTest extends TestCase
         $this->postJson($final, $finalPayload())->assertForbidden();
         Storage::disk('local')->put('compliance-evidence/permit.pdf', 'Permit');
 
+        $signed = LtoDraftItem::where('reference', LtoDraftItem::renewalReference($site->reference_code))
+            ->where('item_key', 'renewal-signed-form')->firstOrFail();
+        Storage::disk('local')->delete($signed->files[0]['path']);
+        $this->get($show)->assertOk()->assertSee('data-lto-accreditation-locked="true"', false);
+        $this->get($index)->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->sole()['progress']['Renewal Application Form'] === 'Not Started');
+        $this->postJson($final, $finalPayload())->assertForbidden();
+        $this->postJson($save('renewal-signed-form'), [
+            'version' => 1, 'signed_and_notarized' => '1', 'manual_override' => '1',
+            'attachments' => [UploadedFile::fake()->create('restored-signed.pdf', 4, 'application/pdf')],
+        ])->assertOk();
+
         $this->get($show)->assertOk()->assertSee('data-lto-accreditation-locked="false"', false);
         $this->get($index)->assertOk()
             ->assertViewHas('rows', fn ($rows) => $rows->sole()['progress']['LTO Accreditation'] === 'Not Started');
@@ -565,7 +577,13 @@ class LtoRenewalTest extends TestCase
         $this->postJson($final, ['version' => 2, 'fields' => ['validity-date' => '2029-01-15']])->assertForbidden();
 
         $this->travelTo(Carbon::parse('2027-12-12 09:00:00 Asia/Manila'));
-        $permit->update(['permit_year' => 2027, 'confirmed_expiry_date' => '2027-12-31']);
+        Storage::disk('local')->put('compliance-evidence/ctc-2027.pdf', 'Second CTC');
+        Storage::disk('local')->put('compliance-evidence/receipt-2027.pdf', 'Second Receipt');
+        $permit->update([
+            'permit_year' => 2027, 'confirmed_expiry_date' => '2027-12-31',
+            'ctc_file_path' => 'compliance-evidence/ctc-2027.pdf',
+            'receipt_file_path' => 'compliance-evidence/receipt-2027.pdf',
+        ]);
         $secondCycle = ['accreditation' => $accreditation, 'cycle' => 2];
         $this->get($show)->assertOk()->assertViewHas('renewalCycle', 2)
             ->assertSee('data-lto-accreditation-locked="true"', false)
@@ -608,8 +626,20 @@ class LtoRenewalTest extends TestCase
         ]);
         $this->get($previousFile)->assertDownload('renewed.pdf');
         $this->get(route('sales-support.renewals.inventory-file', $accreditation))->assertDownload('signed-inventory.pdf');
+        Storage::disk('local')->delete(['compliance-evidence/ctc.pdf', 'compliance-evidence/receipt.pdf']);
+        $permitEvidence = ['accreditation' => $accreditation, 'cycle' => 1];
+        $ctcArchive = route('sales-support.renewals.permit-evidence', $permitEvidence + ['fileType' => 'ctc']);
+        $receiptArchive = route('sales-support.renewals.permit-evidence', $permitEvidence + ['fileType' => 'receipt']);
+        $this->get($ctcArchive)->assertDownload('ctc.pdf')->assertStreamedContent('CTC');
+        $this->get($receiptArchive)->assertDownload('receipt.pdf')->assertStreamedContent('Receipt');
+        $this->get(route('sales-support.renewals.permit-evidence', $secondCycle + ['fileType' => 'ctc']))
+            ->assertDownload('ctc-2027.pdf')->assertStreamedContent('Second CTC');
+        $this->actingAs(User::factory()->create(['system_role' => 'sales_support']))
+            ->get($ctcArchive)->assertNotFound();
+        $this->actingAs($owner);
         $this->get(route('sales-support.renewals.show', ['accreditation' => $accreditation, 'cycle' => 1]))
             ->assertOk()->assertSee('Renewal 1 · Completed')->assertSee('renewed.pdf')->assertDontSee('second-renewal.pdf')
+            ->assertSee($ctcArchive)->assertSee($receiptArchive)
             ->assertSeeInOrder(['data-lto-accreditation-validity', 'datetime="2028-01-15"', 'Jan 15, 2028'], false)
             ->assertDontSee('datetime="2029-01-15"', false);
         $this->get(route('sales-support.documents.show', $company))->assertOk()

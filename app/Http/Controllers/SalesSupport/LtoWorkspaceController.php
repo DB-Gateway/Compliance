@@ -16,8 +16,10 @@ use App\Services\PermitsLicenses\PermitComplianceStorage;
 use App\Services\SalesSupport\LtoBusinessPermitDocuments;
 use App\Services\SalesSupport\LtoPrintableApplication;
 use App\Services\SalesSupport\LtoSignedFormReader;
+use App\Support\WorkflowPagination;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as ModelCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -62,9 +64,9 @@ class LtoWorkspaceController extends Controller
         $activity = $request->query('activity');
         $filter = is_string($activity) && isset(self::EMPTY_MESSAGES[$activity]) ? $activity : 'all';
         $enabled = config('compliance.features.sales_support');
-        $applications = $enabled ? $this->applicationRows($request, collect(LtoDraftItem::sections())) : collect();
+        $applications = $enabled ? $this->applicationEntries($request) : collect();
         $renewals = $enabled
-            ? $this->renewalRows($request, LtoAccreditation::whereHas('site'))
+            ? $this->renewalProgress($this->renewalEntries($request, LtoAccreditation::with('site.company')->whereHas('site')->get()), completionOnly: true)
             : collect();
         $expired = $renewals->where('status', 'expired');
         $expiring = $renewals->where('status', 'expiring');
@@ -72,11 +74,9 @@ class LtoWorkspaceController extends Controller
         $activityRows = $applications->map(fn ($row) => [
             ...$row,
             'type' => 'applications',
-            'url' => route('sales-support.applications.create', ['dealer' => $row['reference_code']]),
         ])->values()->concat($recentRenewals->map(fn ($row) => [
             ...$row,
             'type' => 'renewals',
-            'url' => route('sales-support.renewals.show', $row['id']),
         ]))->sortByDesc('updated_at');
 
         $rows = match ($filter) {
@@ -84,6 +84,11 @@ class LtoWorkspaceController extends Controller
             'expiring', 'expired' => $activityRows->where('type', 'renewals')->where('status', $filter),
             default => $activityRows->where('type', $filter),
         };
+        $pagination = WorkflowPagination::fromRows($request, $rows, $filter === 'all' ? [] : ['activity' => $filter])
+            ->fragment('recent-activity');
+        $page = $pagination->getCollection();
+        $visibleApplications = $this->applicationProgress($page->where('type', 'applications')->keyBy('reference_code'), collect(LtoDraftItem::sections()));
+        $visibleRenewals = $this->renewalProgress($page->where('type', 'renewals')->keyBy('id'));
 
         return view('sales-support.dashboard', [
             'pageTitle' => 'Sales Support Dashboard',
@@ -95,7 +100,10 @@ class LtoWorkspaceController extends Controller
                 'applications' => $this->workflowCounts($applications),
                 'renewals' => $this->workflowCounts($renewals),
             ],
-            'activityRows' => $rows,
+            'activityRows' => $page->map(fn ($row) => $row['type'] === 'applications'
+                ? [...$visibleApplications[$row['reference_code']], 'type' => 'applications', 'url' => route('sales-support.applications.create', ['dealer' => $row['reference_code']])]
+                : [...$visibleRenewals[$row['id']], 'url' => route('sales-support.renewals.show', $row['id'])]),
+            'pagination' => $pagination,
             'filter' => $filter,
             'emptyMessage' => self::EMPTY_MESSAGES[$filter],
         ]);
@@ -108,66 +116,77 @@ class LtoWorkspaceController extends Controller
         return ['pending' => $counts->get('pending', 0), 'completed' => $counts->get('completed', 0)];
     }
 
-    private function applicationRows(Request $request, Collection $sections): Collection
+    private function applicationEntries(Request $request): Collection
     {
         $drafts = $this->drafts($request)
             ->where('reference', 'not like', LtoDraftItem::RENEWAL_PREFIX.'%')
-            ->latest('updated_at')
-            ->get(['reference', 'item_key', 'files', 'updated_at'])->groupBy('reference');
-        $dealers = DealerApplication::with(['site.company', 'site.businessPermitApplications'])->whereIn('reference_code', $drafts->keys())
-            ->get()->keyBy('reference_code');
+            ->latest('updated_at')->orderByDesc('id')
+            ->get(['reference', 'item_key', 'files', 'updated_at'])->toBase()->groupBy('reference');
+        $dealers = DealerApplication::with(['site.company', 'bpFile'])
+            ->where(fn (Builder $query) => $query->whereIn('reference_code', $drafts->keys())
+                ->orWhere(fn (Builder $eligible) => $eligible->where('bp_status', 'approved')->whereNotNull('bp_file_id')))
+            ->orderBy('id')->get()->toBase()->keyBy('reference_code');
 
-        $applications = $drafts->map(function ($saved, $reference) use ($dealers, $sections) {
+        $applications = $drafts->map(function ($saved, $reference) use ($dealers) {
             $dealer = $dealers->get($reference);
-            $savedKeys = $saved->filter(fn ($row) => ! LtoDraftItem::allowsUpload($row->item_key) || ! empty($row->files))
-                ->pluck('item_key')
-                ->pipe(fn (Collection $keys) => $reference === LtoDraftItem::REFERENCE
-                    ? $keys
-                    : $this->withBusinessPermitKeys($keys, $dealer?->site))
-                ->unique()
-                ->values();
-            $pending = $sections->reject(
-                fn ($section) => collect($section['items'])->pluck('key')->diff($savedKeys)->isEmpty()
-            );
 
             return [
                 ...$this->dealership($reference, $dealer),
-                'stage' => $pending->keys()->first(),
-                'status' => $pending->isEmpty() ? 'ready' : 'in-progress',
-                'workflow_progress' => $savedKeys->contains(LtoDraftItem::ACCREDITATION_KEY) ? 'completed' : 'pending',
-                'completed_sections' => $sections->count() - $pending->count(),
-                'total_sections' => $sections->count(),
-                'progress' => $this->sectionProgress($sections, $savedKeys),
-                'document_request' => $this->businessPermitRequest($reference, $savedKeys),
+                'dealer' => $dealer,
+                'saved' => $saved->keyBy('item_key'),
+                'workflow_progress' => $saved->firstWhere('item_key', LtoDraftItem::ACCREDITATION_KEY)?->hasRequiredEvidence() ? 'completed' : 'pending',
                 'updated_at' => $saved->first()->updated_at->timezone('Asia/Manila'),
             ];
         });
 
-        foreach ($this->eligibleDealers($drafts->keys()) as $dealer) {
-            $permitKeys = $this->withBusinessPermitKeys(collect(), $dealer->site);
-            $pending = $sections->reject(
-                fn ($section) => collect($section['items'])->pluck('key')->diff($permitKeys)->isEmpty()
-            );
+        foreach ($dealers->except($drafts->keys()) as $dealer) {
+            if (! $dealer->site || ! $dealer->hasApprovedBusinessPlan()) {
+                continue;
+            }
+
             $applications->put($dealer->reference_code, [
                 ...$this->dealership($dealer->reference_code, $dealer),
-                'stage' => $pending->keys()->first(),
-                'status' => 'not-started',
+                'dealer' => $dealer,
+                'saved' => collect(),
                 'workflow_progress' => 'pending',
-                'completed_sections' => $sections->count() - $pending->count(),
-                'total_sections' => $sections->count(),
-                'progress' => $this->sectionProgress($sections, $permitKeys),
-                'document_request' => $this->businessPermitRequest($dealer->reference_code, $permitKeys),
                 'updated_at' => $dealer->updated_at->timezone('Asia/Manila'),
             ]);
         }
+
         return $applications->sortByDesc('updated_at');
+    }
+
+    private function applicationProgress(Collection $entries, Collection $sections): Collection
+    {
+        (new ModelCollection($entries->pluck('dealer.site')->filter()->all()))->loadMissing('businessPermitApplications');
+
+        return $entries->map(function (array $entry) use ($sections): array {
+            $savedKeys = $entry['saved']->except(LtoDraftItem::ACCREDITATION_KEY)->filter->hasRequiredEvidence()->keys();
+            if ($entry['reference_code'] !== LtoDraftItem::REFERENCE) {
+                $savedKeys = $this->withBusinessPermitKeys($savedKeys, $entry['dealer']?->site);
+            }
+            $progress = $this->sectionProgress($sections, $savedKeys);
+            $pending = $sections->filter(fn ($section) => $progress[$section['title']] !== 'Completed');
+            $status = $entry['saved']->isEmpty() ? 'not-started' : ($pending->isEmpty() ? 'ready' : 'in-progress');
+            unset($entry['dealer'], $entry['saved']);
+
+            return [
+                ...$entry,
+                'status' => $status,
+                'stage' => $pending->keys()->first(),
+                'completed_sections' => $sections->count() - $pending->count(),
+                'total_sections' => $sections->count(),
+                'progress' => $progress,
+                'saved_keys' => $savedKeys,
+            ];
+        });
 
     }
 
     public function applications(Request $request): View
     {
         $sections = collect(LtoDraftItem::sections());
-        $applications = $this->applicationRows($request, $sections);
+        $applications = $this->applicationEntries($request);
         $allCompanies = Company::query()->orderBy('legal_name')->pluck('legal_name', 'id')
             ->mapWithKeys(fn (string $name, int|string $id) => [(string) $id => $name]);
         $options = [
@@ -187,22 +206,34 @@ class LtoWorkspaceController extends Controller
             $filters[$name] = is_string($value) && isset($choices[$value]) ? $value : '';
         }
 
+        $matching = $applications->filter(fn ($application) =>
+            ($filters['search'] === '' || Str::contains(implode(' ', [
+                $application['reference_code'], $application['operating_name'], $application['legal_name'],
+            ]), $filters['search'], ignoreCase: true))
+            && in_array($filters['dealer'], ['', $application['reference_code']], true)
+            && in_array($filters['company'], ['', $application['company_code']], true)
+            && in_array($filters['progress'], ['', $application['workflow_progress']], true)
+        );
+        $requiresProgress = $filters['stage'] !== '' || $filters['status'] !== '';
+        if ($requiresProgress) {
+            $matching = $this->applicationProgress($matching, $sections)
+                ->filter(fn ($application) => in_array($filters['stage'], ['', $application['stage']], true)
+                    && in_array($filters['status'], ['', $application['status']], true));
+        }
+        $pagination = WorkflowPagination::fromRows($request, $matching, $filters);
+        $visible = $requiresProgress ? $pagination->getCollection() : $this->applicationProgress($pagination->getCollection(), $sections);
+
         return view('sales-support.applications.index', [
             'pageTitle' => 'LTO Application',
             'filters' => $filters,
             'options' => $options,
             'total' => $applications->count(),
             'hasApplications' => $applications->isNotEmpty(),
-            'applications' => $applications->filter(fn ($application) =>
-                ($filters['search'] === '' || Str::contains(implode(' ', [
-                    $application['reference_code'], $application['operating_name'], $application['legal_name'],
-                ]), $filters['search'], ignoreCase: true))
-                && in_array($filters['dealer'], ['', $application['reference_code']], true)
-                && in_array($filters['company'], ['', $application['company_code']], true)
-                && in_array($filters['stage'], ['', $application['stage']], true)
-                && in_array($filters['status'], ['', $application['status']], true)
-                && in_array($filters['progress'], ['', $application['workflow_progress']], true)
-            ),
+            'applications' => $visible->keyBy('reference_code')->map(fn ($entry) => [
+                ...$entry,
+                'document_request' => $this->businessPermitRequest($entry['reference_code'], $entry['saved_keys']),
+            ]),
+            'pagination' => $pagination,
         ]);
     }
 
@@ -294,10 +325,12 @@ class LtoWorkspaceController extends Controller
 
     private function withBusinessPermitKeys(Collection $keys, ?Site $site): Collection
     {
-        $documents = collect($this->businessPermits->requirementsForSite($site));
+        return $this->withPermitDocumentKeys($keys, collect($this->businessPermits->requirementsForSite($site)));
+    }
 
-        return $keys->diff($documents->pluck('key'))
-            ->concat($documents->where('completes_requirement', true)->pluck('key'));
+    private function withPermitDocumentKeys(Collection $keys, Collection $documents): Collection
+    {
+        return $keys->diff($documents->pluck('key'))->concat($documents->where('completes_requirement', true)->pluck('key'));
     }
 
     private function businessPermitRequest(string $reference, Collection $savedKeys): array
@@ -401,7 +434,7 @@ class LtoWorkspaceController extends Controller
                 : DealerApplication::with(['site.company', 'site.businessPermitApplications'])->where('reference_code', $reference)->first();
         }
         if ($isAccreditation && ! (clone $draft)->where('item_key', LtoDraftItem::ACCREDITATION_KEY)->exists()) {
-            $this->ensureChecklistReadyForAccreditation($draft, $dealerForForm);
+            $this->ensureChecklistReadyForAccreditation($draft, $dealerForForm?->site);
         }
         if ($signedForm && is_string($request->input('fields'))) {
             $request->merge(['fields' => json_decode($request->input('fields'), true)]);
@@ -477,15 +510,16 @@ class LtoWorkspaceController extends Controller
                 $request->user()->newQuery()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
                 // Existing dealer-linked drafts also need to serialize writes with dealer deletion.
                 $dealer = $reference === LtoDraftItem::REFERENCE ? null
-                    : DealerApplication::with('site.businessPermitApplications')->where('reference_code', $reference)->lockForUpdate()->first();
+                    : DealerApplication::where('reference_code', $reference)->lockForUpdate()->first();
                 if (! $draft->exists()) {
                     $this->ensureEligible($dealer);
                 } elseif ($reference !== LtoDraftItem::REFERENCE) {
                     abort_unless($dealer, 403, 'The linked dealer is unavailable.');
                 }
                 $row = (clone $draft)->firstOrNew(['item_key' => $item]);
+                $site = $isAccreditation && $dealer?->site_id ? Site::lockForUpdate()->findOrFail($dealer->site_id) : null;
                 if ($isAccreditation && ! $row->exists) {
-                    $this->ensureChecklistReadyForAccreditation($draft, $dealer);
+                    $this->ensureChecklistReadyForAccreditation($draft, $site, lock: true);
                 }
                 abort_if((int) $row->version !== (int) $data['version'], 409, 'This item changed. Reload to see the saved version.');
                 $existing = $row->files ?? [];
@@ -493,7 +527,7 @@ class LtoWorkspaceController extends Controller
                 if (array_diff($indices, array_keys($existing))) {
                     throw ValidationException::withMessages(['remove_indices' => 'The selected attachment is unavailable. Reload the checklist.']);
                 }
-                if ($allowsUpload && ! $uploaded && ! $existing) {
+                if ($allowsUpload && ! $uploaded && ! $indices && ! $row->hasRequiredEvidence()) {
                     throw ValidationException::withMessages(['attachments' => 'Choose a file before saving.']);
                 }
                 $replaced = $uploaded ? $existing : array_intersect_key($existing, array_flip($indices));
@@ -514,8 +548,7 @@ class LtoWorkspaceController extends Controller
                     'fields' => $fields, 'files' => $files,
                     'version' => (int) $row->version + 1,
                 ])->save();
-                if ($isAccreditation && $dealer?->site_id) {
-                    $site = Site::lockForUpdate()->findOrFail($dealer->site_id);
+                if ($site) {
                     $effective = LtoAccreditation::where('site_id', $site->id)->lockForUpdate()->first();
                     if ($effective && ! $effective->completed_renewal_cycle && $files === []) {
                         throw ValidationException::withMessages(['remove_indices' => 'Replace the current accreditation certificate before removing it.']);
@@ -599,26 +632,32 @@ class LtoWorkspaceController extends Controller
             'progress' => is_string($progress) && isset(self::WORKFLOW_PROGRESS[$progress]) ? $progress : '',
         ];
         $total = LtoAccreditation::whereHas('site')->count();
-        $accreditations = LtoAccreditation::whereHas('site')
+        $accreditations = LtoAccreditation::with('site.company')->whereHas('site')
             ->when($filters['company'] !== '', fn ($query) => $query->whereHas('site', fn ($siteQuery) => $siteQuery->where('company_id', $filters['company'])))
             ->when($filters['dealer'] !== '', fn ($query) => $query->whereHas('site', fn ($siteQuery) => $siteQuery->where('reference_code', $filters['dealer'])))
             ->when($filters['status'] === 'expired', fn ($query) => $query->where('expires_on', '<', $todayString))
             ->when($filters['status'] === 'expiring', fn ($query) => $query->where('expires_on', '>=', $todayString)->where('expires_on', '<', $afterNoticeWindow))
             ->when($filters['status'] === 'active', fn ($query) => $query->where('expires_on', '>=', $afterNoticeWindow))
-            ->orderBy('expires_on')->orderBy('id');
-        $rows = $this->renewalRows($request, $accreditations);
-        if ($filters['progress'] !== '') {
-            $rows = $rows->where('workflow_progress', $filters['progress']);
-        }
+            ->orderBy('expires_on')->orderBy('id')->get();
         if ($filters['search'] !== '') {
-            $rows = $rows->filter(fn ($row) => Str::contains(implode(' ', [
-                $row['operating_name'], $row['reference_code'], $row['legal_name'], $row['accreditation_number'],
+            $accreditations = $accreditations->filter(fn (LtoAccreditation $record) => Str::contains(implode(' ', [
+                $record->site->operating_name, $record->site->reference_code, $record->site->company?->legal_name, $record->accreditation_number,
             ]), $filters['search'], ignoreCase: true));
+        }
+        if ($filters['progress'] !== '') {
+            $matching = $this->renewalProgress($this->renewalEntries($request, $accreditations), completionOnly: true)
+                ->where('workflow_progress', $filters['progress']);
+            $pagination = WorkflowPagination::fromRows($request, $matching, $filters);
+            $visible = $pagination->getCollection();
+        } else {
+            $pagination = WorkflowPagination::fromRows($request, $accreditations, $filters);
+            $visible = $this->renewalEntries($request, new ModelCollection($pagination->items()));
         }
 
         return view('sales-support.renewals.index', [
             'pageTitle' => 'LTO Renewal',
-            'rows' => $rows,
+            'rows' => $this->renewalProgress($visible),
+            'pagination' => $pagination,
             'total' => $total,
             'companies' => $companies,
             'dealers' => $dealers,
@@ -628,44 +667,36 @@ class LtoWorkspaceController extends Controller
         ]);
     }
 
-    private function renewalRows(Request $request, Builder $accreditations): Collection
+    private function renewalEntries(Request $request, ModelCollection $accreditations): Collection
     {
+        if ($accreditations->isEmpty()) {
+            return collect();
+        }
+
         $today = today(config('compliance.sla.timezone'));
         $todayString = $today->toDateString();
         $afterNoticeWindow = $today->copy()->addDays(LtoAccreditation::RENEWAL_NOTICE_DAYS + 1)->toDateString();
-        $renewalSections = collect(LtoDraftItem::renewalSections());
+        $references = $accreditations->mapWithKeys(fn (LtoAccreditation $record) => [
+            $record->id => LtoDraftItem::renewalReference($record->site->reference_code),
+        ]);
         $renewalDrafts = $this->drafts($request)
-            ->where('reference', 'like', LtoDraftItem::RENEWAL_PREFIX.'%')
-            ->get(['reference', 'renewal_cycle', 'item_key', 'files', 'updated_at'])
+            ->whereIn('reference', $references)
+            ->get(['reference', 'renewal_cycle', 'item_key', 'files', 'updated_at'])->toBase()
             ->groupBy(['reference', 'renewal_cycle']);
-        return $accreditations->with(['site.company', 'site.businessPermitApplications', 'inventoryTasks'])->get()->map(function (LtoAccreditation $accreditation) use ($todayString, $afterNoticeWindow, $renewalSections, $renewalDrafts) {
+        $accreditations->loadMissing(['inventoryTasks:id,lto_accreditation_id,renewal_cycle,completed_at,signed_path,updated_at']);
+
+        return $accreditations->toBase()->map(function (LtoAccreditation $accreditation) use ($todayString, $afterNoticeWindow, $references, $renewalDrafts) {
             $rowStatus = match (true) {
                 $accreditation->expires_on->toDateString() < $todayString => 'expired',
                 $accreditation->expires_on->toDateString() < $afterNoticeWindow => 'expiring',
                 default => 'active',
             };
-            $reference = LtoDraftItem::renewalReference($accreditation->site->reference_code);
-            $draftCycles = $renewalDrafts->get($reference, collect());
+            $draftCycles = $renewalDrafts->get($references[$accreditation->id], collect());
             $tasks = $accreditation->inventoryTasks->keyBy('renewal_cycle');
             $nextCycle = $accreditation->nextRenewalCycle();
             $cycle = $accreditation->defaultRenewalCycle($draftCycles->has($nextCycle) || $tasks->has($nextCycle));
             $saved = $draftCycles->get($cycle, collect());
             $inventoryTask = $tasks->get($cycle);
-            $savedKeys = $saved->filter(fn ($row) => ! empty($row->files))
-                ->pluck('item_key')
-                ->pipe(fn (Collection $keys) => $this->withBusinessPermitKeys($keys, $accreditation->site))
-                ->unique()
-                ->values();
-            if ($inventoryTask?->hasSignedFile()) {
-                $savedKeys->push('unsold_units');
-            }
-            $progress = $this->sectionProgress($renewalSections, $savedKeys);
-            $progress['LTO Accreditation'] = match (true) {
-                array_diff($progress, ['Completed']) !== [] => 'Locked',
-                $savedKeys->contains(LtoDraftItem::ACCREDITATION_KEY) => 'Completed',
-                default => 'Not Started',
-            };
-
             return [
                 'id' => $accreditation->id,
                 'updated_at' => max($saved->max('updated_at') ?? $accreditation->updated_at, $inventoryTask?->updated_at)->timezone('Asia/Manila'),
@@ -676,9 +707,40 @@ class LtoWorkspaceController extends Controller
                 'expires_on' => $accreditation->expires_on,
                 'status' => $rowStatus,
                 'has_draft' => $saved->isNotEmpty() || $inventoryTask !== null,
-                'workflow_progress' => $progress['LTO Accreditation'] === 'Completed' ? 'completed' : 'pending',
-                'progress' => $progress,
+                'site' => $accreditation->site,
+                'saved' => $saved,
+                'inventory_task' => $inventoryTask,
             ];
+        });
+    }
+
+    private function renewalProgress(Collection $entries, bool $completionOnly = false): Collection
+    {
+        $sections = collect(LtoDraftItem::renewalSections());
+        $needsProgress = fn (array $entry) => ! isset($entry['progress'])
+            && (! $completionOnly || $entry['saved']->contains('item_key', LtoDraftItem::ACCREDITATION_KEY));
+        $sites = $entries->filter($needsProgress)->pluck('site')->all();
+        (new ModelCollection($sites))->loadMissing('businessPermitApplications');
+
+        return $entries->map(function (array $entry) use ($needsProgress, $sections): array {
+            if (! $needsProgress($entry)) {
+                return $entry + ['workflow_progress' => 'pending'];
+            }
+
+            $savedKeys = $entry['saved']->filter->hasRequiredEvidence()->pluck('item_key');
+            if ($entry['inventory_task']?->hasSignedFile()) {
+                $savedKeys->push('unsold_units');
+            }
+            $progress = $this->sectionProgress($sections, $this->withBusinessPermitKeys($savedKeys, $entry['site']));
+            $progress['LTO Accreditation'] = match (true) {
+                array_diff($progress, ['Completed']) !== [] => 'Locked',
+                $savedKeys->contains(LtoDraftItem::ACCREDITATION_KEY) => 'Completed',
+                default => 'Not Started',
+            };
+            $entry['workflow_progress'] = $progress['LTO Accreditation'] === 'Completed' ? 'completed' : 'pending';
+            $entry['progress'] = $progress;
+
+            return $entry;
         });
     }
 
@@ -756,6 +818,7 @@ class LtoWorkspaceController extends Controller
             'renewalHistory' => $draftCycles->keys()->merge($tasks->keys())->unique()
                 ->filter(fn (int $savedCycle) => $savedCycle <= $accreditation->completed_renewal_cycle && $savedCycle !== $cycle)
                 ->sortDesc(),
+            'permitEvidence' => $this->renewalPermitEvidence($accreditation, $cycle, $completedCertificate),
             'sections' => LtoDraftItem::renewalSections(),
             'fields' => LtoDraftItem::FIELDS,
             'saved' => $savedPresentation,
@@ -910,14 +973,19 @@ class LtoWorkspaceController extends Controller
         $disk = Storage::disk('local');
         $uploaded = [];
         $replaced = [];
+        $archived = [];
         try {
             foreach ($request->file('attachments', []) as $file) {
                 $path = $file->store('sales-support/lto/'.$request->user()->id, 'local');
                 abort_unless($path, 503, 'Upload storage is unavailable.');
                 $uploaded[] = ['path' => $path, 'name' => $file->getClientOriginalName()];
             }
-            $row = DB::transaction(function () use ($request, $accreditation, $reference, $cycle, $draft, $item, $isAccreditation, $signedForm, $manualOverride, $data, $disk, $uploaded, &$replaced) {
+            $row = DB::transaction(function () use ($request, $accreditation, $reference, $cycle, $draft, $item, $isAccreditation, $signedForm, $manualOverride, $data, $disk, $uploaded, &$replaced, &$archived) {
                 $request->user()->newQuery()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+                if ($isAccreditation) {
+                    // Keep both permit files tied to the same issued record while archiving them.
+                    Site::whereKey($accreditation->site_id)->lockForUpdate()->firstOrFail();
+                }
                 $lockedAccreditation = LtoAccreditation::whereKey($accreditation->id)->lockForUpdate()->first();
                 abort_unless($lockedAccreditation && $lockedAccreditation->site, 404);
                 $row = (clone $draft)->firstOrNew(['item_key' => $item]);
@@ -928,16 +996,13 @@ class LtoWorkspaceController extends Controller
                     && ! LtoDraftItem::where('reference', $reference)->where('renewal_cycle', $nextCycle)->exists();
                 abort_unless($cycle === $nextCycle || $correcting, 409, 'This renewal cycle has closed. Open the current checklist.');
                 abort_if($lockedAccreditation->expires_on->toDateString() !== $accreditation->expires_on->toDateString(), 409, 'The recorded accreditation has changed. Reload the checklist.');
-                if ($isAccreditation) {
-                    $this->ensureRenewalReadyForAccreditation($draft, $lockedAccreditation, $cycle);
-                }
                 abort_if((int) $row->version !== (int) $data['version'], 409, 'This item changed. Reload to see the saved version.');
                 $existing = $row->files ?? [];
                 $indices = $data['remove_indices'] ?? [];
                 if (array_diff($indices, array_keys($existing))) {
                     throw ValidationException::withMessages(['remove_indices' => 'The selected attachment is unavailable. Reload the checklist.']);
                 }
-                if (! $uploaded && ! $existing) {
+                if (! $uploaded && ! $indices && ! $row->hasRequiredEvidence()) {
                     throw ValidationException::withMessages(['attachments' => 'Choose a file before saving.']);
                 }
                 $replaced = $uploaded ? $existing : array_intersect_key($existing, array_flip($indices));
@@ -948,6 +1013,7 @@ class LtoWorkspaceController extends Controller
                     $fields['date'] ??= $row->fields['date'] ?? today(config('compliance.sla.timezone'))->toDateString();
                 }
                 if ($isAccreditation) {
+                    $documents = $this->ensureRenewalReadyForAccreditation($draft, $lockedAccreditation, $cycle);
                     $certificatePath = $files[0]['path'] ?? null;
                     if (! $certificatePath || ! $disk->fileExists($certificatePath)) {
                         throw ValidationException::withMessages(['attachments' => 'Upload the renewed certificate before saving the expiry.']);
@@ -961,6 +1027,9 @@ class LtoWorkspaceController extends Controller
                     ];
                     if ($fields['validity-date'] <= $fields['prior-expiry-date']) {
                         throw ValidationException::withMessages(['fields.validity-date' => 'The renewed expiry must follow the prior expiry.']);
+                    }
+                    if (! $correcting) {
+                        $row->permit_evidence = $this->businessPermits->snapshot($lockedAccreditation, $cycle, $documents, $archived);
                     }
                     $lockedAccreditation->update(['expires_on' => $fields['validity-date'], 'completed_renewal_cycle' => $cycle]);
                     app(AuditLogger::class)->record(
@@ -1001,7 +1070,7 @@ class LtoWorkspaceController extends Controller
                 return $row;
             });
         } catch (\Throwable $error) {
-            $disk->delete(array_column($uploaded, 'path'));
+            $disk->delete([...array_column($uploaded, 'path'), ...$archived]);
             throw $error;
         }
         $disk->delete(array_column($replaced, 'path'));
@@ -1076,6 +1145,36 @@ class LtoWorkspaceController extends Controller
         ]));
     }
 
+    private function renewalPermitEvidence(LtoAccreditation $accreditation, int $cycle, ?LtoDraftItem $certificate): array
+    {
+        $evidence = [];
+        foreach ($certificate?->permit_evidence ?? [] as $type => $file) {
+            $evidence[$type] = [
+                'name' => $file['name'],
+                'url' => PermitComplianceStorage::hasFile($file['path'])
+                    ? route('sales-support.renewals.permit-evidence', ['accreditation' => $accreditation, 'cycle' => $cycle, 'fileType' => $type])
+                    : null,
+            ];
+        }
+
+        return $evidence;
+    }
+
+    public function renewalPermitEvidenceFile(Request $request, LtoAccreditation $accreditation, string $fileType, PermitComplianceStorage $storage): StreamedResponse
+    {
+        $cycle = $this->renewalCycle($request, $accreditation);
+        abort_unless($accreditation->site && $cycle <= $accreditation->completed_renewal_cycle, 404);
+        $certificate = $this->drafts($request)
+            ->where('reference', LtoDraftItem::renewalReference($accreditation->site->reference_code))
+            ->where('renewal_cycle', $cycle)->where('item_key', LtoDraftItem::ACCREDITATION_KEY)->firstOrFail();
+        $file = $certificate->permit_evidence[$fileType] ?? null;
+        abort_unless($file, 404);
+
+        return $request->boolean('preview')
+            ? $storage->inline($file['path'], $file['name'])
+            : $storage->download($file['path'], $file['name']);
+    }
+
     private function renewalCycle(Request $request, LtoAccreditation $accreditation, int $default = 1): int
     {
         $cycle = filter_var($request->query('cycle', $default), FILTER_VALIDATE_INT);
@@ -1119,12 +1218,13 @@ class LtoWorkspaceController extends Controller
             : $storage->download((string) $path, (string) $name);
     }
 
-    private function ensureChecklistReadyForAccreditation(Builder $draft, ?DealerApplication $dealer): void
+    private function ensureChecklistReadyForAccreditation(Builder $draft, ?Site $site, bool $lock = false): void
     {
+        $documents = collect($this->businessPermits->requirementsForSite($site, $lock));
         $savedKeys = (clone $draft)->get(['item_key', 'files'])
-            ->filter(fn ($row) => ! LtoDraftItem::allowsUpload($row->item_key) || ! empty($row->files))
+            ->filter->hasRequiredEvidence()
             ->pluck('item_key')
-            ->pipe(fn (Collection $keys) => $this->withBusinessPermitKeys($keys, $dealer?->site))
+            ->pipe(fn (Collection $keys) => $this->withPermitDocumentKeys($keys, $documents))
             ->unique();
 
         $allComplete = collect(LtoDraftItem::sections())->every(
@@ -1138,17 +1238,16 @@ class LtoWorkspaceController extends Controller
         );
     }
 
-    private function ensureRenewalReadyForAccreditation(Builder $draft, LtoAccreditation $accreditation, int $cycle): void
+    private function ensureRenewalReadyForAccreditation(Builder $draft, LtoAccreditation $accreditation, int $cycle): array
     {
-        $savedKeys = (clone $draft)->get(['item_key', 'files'])
-            ->filter(fn (LtoDraftItem $row) => ! empty($row->files))
-            ->pluck('item_key');
+        $savedKeys = (clone $draft)->get(['item_key', 'files'])->filter->hasRequiredEvidence()->pluck('item_key');
+        $documents = $this->businessPermits->requirementsForSite($accreditation->site, lock: true);
         if ($accreditation->inventoryTask($cycle)->first()?->hasSignedFile()) {
             $savedKeys->push('unsold_units');
         }
         $progress = $this->sectionProgress(
             collect(LtoDraftItem::renewalSections()),
-            $this->withBusinessPermitKeys($savedKeys, $accreditation->site),
+            $this->withPermitDocumentKeys($savedKeys, collect($documents)),
         );
 
         abort_unless(
@@ -1156,6 +1255,8 @@ class LtoWorkspaceController extends Controller
             403,
             'Complete all LTO renewal checklist requirements before recording LTO Accreditation.'
         );
+
+        return $documents;
     }
 
     private function mergeBusinessPermitSaved(Collection $saved, array $documents): Collection

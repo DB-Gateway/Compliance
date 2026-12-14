@@ -236,7 +236,7 @@ export function registerSalesSupportLtoApplication(Alpine) {
             if (this.selectedFiles.length) {
                 return this.selectedFiles.map((file, index) => ({ name: file.name, file, index }));
             }
-            return (this.saved[key]?.files ?? []).map((file, index) => ({ ...file, index }))
+            return (this.saved[key]?.files ?? []).map((file, index) => ({ ...file, index: file.index ?? index }))
                 .filter(row => !this.removedIndices.includes(row.index));
         },
 
@@ -262,7 +262,7 @@ export function registerSalesSupportLtoApplication(Alpine) {
             if (this.selectedFiles.length) {
                 this.selectedFiles.splice(row.index, 1);
                 if (!this.selectedFiles.length) {
-                    this.removedIndices = (this.saved[key]?.files ?? []).map((_, index) => index);
+                    this.removedIndices = (this.saved[key]?.files ?? []).map((file, index) => file.index ?? index);
                 }
             } else {
                 this.removedIndices.push(row.index);

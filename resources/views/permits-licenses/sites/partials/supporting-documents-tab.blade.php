@@ -71,6 +71,7 @@
             }"
         >
             @csrf
+            <input type="hidden" name="applicant_company_id" value="{{ $site->company_id }}">
 
             <ul class="dd-parts-stack dd-company-document-list min-w-0" role="list">
                 @foreach ($supportingCorporateDocs as $document)

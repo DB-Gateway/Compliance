@@ -148,14 +148,12 @@ class DndDashboardTest extends TestCase
                     'business_plan' => ['status' => 'approved'],
                     'notice_of_award' => ['status' => 'signed_and_notarized'],
                     'other_documents' => ['dispatched' => 'yes'],
-                    'dealer_agreement' => ['status' => 'executed'],
                 ],
             ], JSON_THROW_ON_ERROR),
             'files' => [
                 'bp_final_file_input' => $pdf('plan.pdf'),
                 'noa_award_file_input' => $pdf('award.pdf'),
                 'sc_notarized_file_input' => $pdf('certificate.pdf'),
-                'da_executed_file_input' => $pdf('agreement.pdf'),
             ],
         ], ['Accept' => 'application/json'])->assertOk();
 

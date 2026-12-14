@@ -582,6 +582,10 @@
     </x-ui.dialog>
 
     @unless ($readOnlyDnd)
+        <p class="text-sm" x-show="pendingLeaseRenewal" x-cloak>
+            The current signed term stays active until the new end date and signed agreement are both saved.
+        </p>
+        @include('dnd.dealer-development.partials.prior-lease-terms', ['priorLeaseTerms' => $priorLeaseTerms ?? []])
         @include('dnd.dealer-development.partials.section-actions', ['section' => 'lease-details'])
     @endunless
 </x-ui.panel>

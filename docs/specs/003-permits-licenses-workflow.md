@@ -149,6 +149,10 @@ A site can have one Business Permit application per permit year. Starting, recor
 
 A renewal expiry must be on or after the issue date. When staff omit the issue date the form uses the current Manila date. Expired evidence cannot supersede a valid current site permit.
 
+The site permit card and Renewals share the expiry rule for replacing a currently valid document. A site permit card save applies to the version displayed when the card was loaded. If another save replaces that version, staff reload the card and review the current file and fields before saving again.
+
+The Permits directory, Renewals queue, and Dashboard Recent Activity display 25 matching rows per page. Pagination preserves active filters and existing ordering. Dashboard summary and activity counts still represent their full result sets.
+
 The Renew Document form omits the printed address. A renewal submitted without one records the address check as `not_applicable`. If an existing client supplies a printed address for a site-location permit, the normal address comparison still applies.
 
 DTI renewal displays the current star rating and accepts an updated rating. A renewal submission that omits the rating retains the current value. Performance Bond renewal uses the same DTI eligibility check as site uploads. Site BIR registration is maintained through the dedicated OCN/TIN form; a current registration missing either identifier is incomplete.

@@ -577,6 +577,7 @@ class BusinessPermitLifecycleTest extends TestCase
             ->post(route('permits-licenses.sites.permits.store', $site), [
                 'permit_type' => SitePermit::TYPE_BFP_FSIC,
                 'permit_number' => 'FSIC-2026-RENEWED',
+                'current_permit_id' => $bfp->id,
                 'expiry_date' => now('Asia/Manila')->addMonths(11)->toDateString(),
                 'printed_address' => $site->lease_reference_address,
                 'permit_file' => UploadedFile::fake()->create('fsic_v2.pdf', 100, 'application/pdf'),
@@ -608,6 +609,7 @@ class BusinessPermitLifecycleTest extends TestCase
             ->post(route('permits-licenses.sites.permits.store', $site), [
                 'permit_type' => SitePermit::TYPE_SANITARY_PERMIT,
                 'permit_number' => 'SAN-2026-STAMPED',
+                'current_permit_id' => $site->currentPermit(SitePermit::TYPE_SANITARY_PERMIT)->id,
                 'expiry_date' => now('Asia/Manila')->addMonths(10)->toDateString(),
                 'printed_address' => $site->lease_reference_address,
                 'permit_file' => UploadedFile::fake()->create('sanitary_v2.pdf', 100, 'application/pdf'),

@@ -2,6 +2,47 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerDealerDevelopmentEntry } from '../../resources/js/ui/dealer-development-entry.js';
 
+import { registerDealerDevelopmentCompleted } from '../../resources/js/ui/dealer-development-completed.js';
+
+test('retention follows award cost and percentage, rounding half cents up', () => {
+    const entry = newEntry();
+    const plan = entry.projectPlan;
+    plan.retention_percentage = '10';
+    assert.equal(entry.retentionAmount, null);
+    plan.contractors[0].awarded = 'yes';
+    plan.contractors[0].total_contract_cost = '1000.25';
+    assert.equal(entry.retentionAmount, 100.03);
+    plan.retention_percentage = '100';
+    assert.equal(entry.retentionAmount, 1000.25);
+    plan.contractors[0].total_contract_cost = '200';
+    plan.retention_percentage = '12.50';
+    assert.equal(entry.retentionAmount, 25);
+    for (const invalid of ['', '0', '-1', '100.01', '1.001']) {
+        plan.retention_percentage = invalid;
+        assert.equal(entry.retentionAmount, null);
+    }
+});
+
+test('lease statistics include residual days in editable and completed records', () => {
+    let completed;
+    registerDealerDevelopmentCompleted({ data: (_, factory) => { completed = factory; } });
+    for (const record of [newEntry(), completed()]) {
+        record.lease = { start_date: '2024-01-31', end_date: '2025-02-28' };
+        record.todayDate = '2025-01-31';
+        assert.equal(record.leaseAgreedTermLabel, '1 Year, 1 Month, 1 Day');
+        assert.equal(record.leaseRemainingPeriodLabel, '0 Years, 1 Month, 1 Day');
+        record.todayDate = '2025-02-28';
+        assert.equal(record.leaseRemainingPeriodLabel, '0 Years, 0 Months, 1 Day');
+        record.todayDate = '2025-03-01';
+        assert.equal(record.leaseRemainingPeriodLabel, 'Expired');
+        record.lease = { start_date: '2024-01-01', end_date: '2024-12-31' };
+        record.todayDate = '2023-12-01';
+        assert.equal(record.leaseRemainingPeriodLabel, '1 Year, 0 Months, 0 Days');
+        record.todayDate = '2024-02-28';
+        assert.equal(record.leaseRemainingPeriodLabel, '0 Years, 10 Months, 4 Days');
+    }
+});
+
 const identifiedDealer = { company_id: '1', company_name: 'Gateway Motors Corp.', dealer_name: 'Gateway Lipa Outlet' };
 
 function newEntry(initial = {}, options = {}) {
@@ -51,6 +92,48 @@ test('lifecycle validity requires both dates and spells out the time remaining',
     assert.deepEqual(describe('2026-01-01', '2027-01-11'), { date: '2027-01-11', label: '1 month left', state: 'expiring' });
     assert.deepEqual(describe('2026-01-01', '2027-02-12'), { date: '2027-02-12', label: '2.1 months left', state: 'expiring' });
     assert.deepEqual(describe('2026-01-01', '2027-02-13'), { date: '2027-02-13', label: '2.1 months left', state: 'current' });
+});
+
+test('project timeline prompts follow bidding, type and valid start date without requiring retention', () => {
+    const entry = newEntry();
+    const plan = entry.projectPlan;
+    assert.match(entry.timelinePrerequisite('project_type'), /contractor/i);
+    Object.assign(plan.contractors[0], { name: 'Apex', inspection_report_file: 'site.pdf', proposal_file: 'bid.pdf' });
+    assert.match(entry.timelinePrerequisite('start_date'), /award/i);
+    entry.onContractorAwardChange(0);
+    assert.match(entry.timelinePrerequisite('project_type'), /Total Project Cost/);
+    plan.contractors[0].total_contract_cost = '500';
+    assert.equal(entry.timelinePrerequisite('project_type'), '');
+    assert.match(entry.timelinePrerequisite('start_date'), /Project Type/);
+    plan.project_type = 'ground_up';
+    assert.equal(entry.timelinePrerequisite('start_date'), '');
+    plan.start_date = '2026-02-30';
+    assert.match(entry.timelinePrerequisite('actual_end_date'), /Project Start Date/);
+    plan.start_date = '2026-02-28';
+    assert.equal(entry.timelinePrerequisite('actual_end_date'), '');
+    plan.contractors.push({ ...plan.contractors[0], name: 'Other', awarded: 'no' });
+    assert.match(entry.timelinePrerequisite('project_type'), /Bid Comparison Report/);
+    plan.bid_comparison_file = 'comparison.pdf';
+    assert.equal(entry.timelinePrerequisite('actual_end_date'), '');
+});
+
+test('bidding alerts identify only the missing prerequisites for the attempted field', () => {
+    const entry = newEntry();
+    const contractor = entry.projectPlan.contractors[0];
+    assert.equal(entry.biddingPrerequisite('award', 0), 'Enter contractor name. Upload site report. Upload bid proposal.');
+    Object.assign(contractor, { name: 'Apex', inspection_report_file: 'site.pdf' });
+    assert.equal(entry.biddingPrerequisite('award', 0), 'Upload bid proposal.');
+    contractor.proposal_file = 'bid.pdf';
+    assert.equal(entry.biddingPrerequisite('award', 0), '');
+    assert.match(entry.biddingPrerequisite('cost'), /award/i);
+    entry.onContractorAwardChange(0);
+    assert.equal(entry.biddingPrerequisite('cost'), '');
+    assert.match(entry.biddingPrerequisite('percentage'), /Total Project Cost/);
+    contractor.total_contract_cost = '1250.50';
+    assert.equal(entry.biddingPrerequisite('percentage'), '');
+    assert.match(entry.biddingPrerequisite('amount'), /Percentage/);
+    entry.projectPlan.retention_percentage = '10';
+    assert.equal(entry.biddingPrerequisite('amount'), '');
 });
 
 test('started bidding requires both files for every contractor and exactly one award', () => {
@@ -311,6 +394,67 @@ test('Remove keeps the first SOA and removes the last added row', () => {
     entry.removeLastSoa();
     assert.equal(entry.projectPlan.soas.length, 1);
     assert.equal(entry.projectPlan.soas[0].amount, '120');
+});
+
+test('retention caps combined SOAs, allows corrections and releases only the retained balance', () => {
+    const entry = newEntry();
+    const plan = entry.projectPlan;
+    Object.assign(plan.contractors[0], { awarded: 'yes', total_contract_cost: '1000.25' });
+    plan.retention_percentage = '10';
+    assert.equal(entry.soaLimitCents, 90022);
+    const first = plan.soas[0];
+    first.amount = '500';
+    entry.addSoa();
+    const second = plan.soas[1];
+    const input = { value: '400.23' };
+    entry.onSoaMoneyInput(second, 'amount', { target: input });
+    assert.equal(input.value, '');
+    assert.match(entry.soaLimitAlert, /400.22/);
+    input.value = '400.22';
+    entry.onSoaMoneyInput(second, 'amount', { target: input });
+    assert.equal(entry.soaLimitAlert, '');
+    assert.equal(entry.soaBillingError, '');
+    assert.equal(entry.canAddSoa, false);
+    entry.addSoa();
+    assert.equal(plan.soas.length, 2);
+    assert.match(entry.soaLimitAlert, /Project Plan requirements and upload the Certificate of Completion/);
+    assert.equal(entry.soaRowMaxCents(first), 50000);
+    assert.equal(entry.canEditSoa(first), true);
+    plan.certificate_of_completion_file = 'certificate.pdf';
+    assert.equal(entry.soaAvailableCents, 10003);
+    assert.equal(entry.soaLimitAlert, '');
+    entry.addSoa();
+    assert.equal(plan.soas.length, 3);
+    plan.soas[2].amount = '100.03';
+    assert.equal(entry.canAddSoa, false);
+    plan.certificate_of_completion_file = '';
+    assert.match(entry.soaBillingError, /Certificate of Completion/);
+    entry.removeLastSoa();
+    first.amount = '499.99';
+    assert.equal(entry.soaAvailableCents, 1);
+    assert.equal(entry.canAddSoa, true);
+});
+
+test('full retention blocks billing until certificate upload', () => {
+    const entry = newEntry();
+    Object.assign(entry.projectPlan.contractors[0], { awarded: 'yes', total_contract_cost: '100' });
+    entry.projectPlan.retention_percentage = '100';
+    assert.equal(entry.canAddSoa, false);
+    assert.equal(entry.soaAvailableCents, 0);
+    assert.equal(entry.canEditSoa(entry.projectPlan.soas[0]), false);
+    assert.equal(entry.soaLimitAlert, '');
+    entry.addSoa();
+    assert.match(entry.soaLimitAlert, /bill retention/);
+    assert.equal(entry.isDirty, false);
+    assert.equal(entry.projectPlan.soas.length, 1);
+    entry.projectPlan.certificate_of_completion_file = 'done.pdf';
+    assert.equal(entry.canAddSoa, true);
+    assert.equal(entry.soaAvailableCents, 10000);
+    assert.equal(entry.soaLimitAlert, '');
+    entry.projectPlan.soas[0].amount = '100';
+    entry.addSoa();
+    assert.equal(entry.soaLimitAlert, '');
+    assert.equal(entry.projectPlan.soas.length, 1);
 });
 
 test('adding an SOA requires a valid project cost for the awarded contractor', () => {
@@ -753,7 +897,7 @@ test('Other Documents opens the shared modal and downloads from the attachment U
     assert.deepEqual(entry.downloadFile.mock.calls[0].arguments, ['/document/1/download', 'Financial Statement.pdf']);
 });
 
-test('certificate upload unlocks with project dates and a resolved punch list', (context) => {
+test('certificate upload unlocks after the required Project Plan fields are complete', (context) => {
     const entry = newEntry();
     entry.projectPlan.project_type = 'renovation';
     const previousDocument = globalThis.document;
@@ -775,7 +919,37 @@ test('certificate upload unlocks with project dates and a resolved punch list', 
     Object.assign(entry.projectPlan, { start_date: '2026-11-01', actual_end_date: '2026-11-20', turnover_date: '2026-11-24' });
     assert.equal(entry.canUploadCompletionCertificate, false);
     entry.setPunchListResolved(true);
+    assert.equal(entry.canUploadCompletionCertificate, false);
+    Object.assign(entry.projectPlan, {
+        ocular_inspection_status: 'completed',
+        ocular_inspection_report_file: 'ocular.pdf',
+        architectural_approval_status: 'approved_gateway',
+        final_architectural_plan_file: 'architecture.pdf',
+        building_permit_number: 'BP-01',
+        building_permit_date: '2026-10-01',
+        building_permit_file: 'building.pdf',
+        occupancy_permit_number: 'OP-01',
+        occupancy_permit_date: '2026-11-22',
+        occupancy_permit_file: 'occupancy.pdf',
+    });
+    const [bidder] = entry.projectPlan.contractors;
+    Object.assign(bidder, {
+        name: 'Alpha Builders',
+        awarded: 'yes',
+        total_contract_cost: '1000.00',
+        inspection_report_file: 'bid-ocular.pdf',
+        proposal_file: 'bid.pdf',
+    });
     assert.equal(entry.canUploadCompletionCertificate, true);
+    for (const field of ['building_permit_file', 'occupancy_permit_file', 'ocular_inspection_report_file', 'final_architectural_plan_file']) {
+        const saved = entry.projectPlan[field];
+        entry.projectPlan[field] = '';
+        assert.equal(entry.canUploadCompletionCertificate, false, field);
+        entry.projectPlan[field] = saved;
+    }
+    bidder.inspection_report_file = '';
+    assert.equal(entry.canUploadCompletionCertificate, false);
+    bidder.inspection_report_file = 'bid-ocular.pdf';
     assert.ok(entry.remainingProjectPlanMilestones.includes('Upload the Certificate of Completion.'));
 
     const certificate = new File(['certificate'], 'certificate.pdf', { type: 'application/pdf' });
@@ -787,8 +961,12 @@ test('certificate upload unlocks with project dates and a resolved punch list', 
 
     entry.clearDisciplineFile('mechanical', 'pp_discipline_mechanical_file');
     assert.deepEqual(entry.missingEngineeringPlans, ['mechanical']);
+    assert.equal(entry.canUploadCompletionCertificate, false);
+    assert.equal(entry.projectPlan.certificate_of_completion_file, '');
+    assert.equal(entry.uploadedFileRegistry.pp_certificate_of_completion_input, undefined);
     entry.projectPlan.disciplines.mechanical.status = 'not_applicable';
     assert.deepEqual(entry.missingEngineeringPlans, []);
+    assert.equal(entry.canUploadCompletionCertificate, true);
 
     entry.setPunchListResolved(false);
     assert.equal(entry.canUploadCompletionCertificate, false);
@@ -838,13 +1016,19 @@ test('Documents progress requires the selected company’s four available files 
     const files = entry.corporateDocumentsList.map(doc => ({ ...doc, available: true }));
     entry.steps = [{ id: 'documents' }];
     entry.companyDocumentsByCompany = { 1: files.slice(1), 2: files };
+    assert.equal(entry.isDealerAgreementUnlocked, false);
     assert.equal(entry.getStepStatus('documents'), 'incomplete');
     assert.equal(entry.isDocumentsComplete, false);
     assert.ok(entry.remainingDocumentMilestones.some(message => message.includes('Financial Statement')));
     entry.companyDocumentsByCompany[1] = files;
+    assert.equal(entry.isDealerAgreementUnlocked, true);
+    entry.uploadedFileRegistry.sc_notarized_file_input = { available: false };
+    assert.equal(entry.isDealerAgreementUnlocked, false);
+    delete entry.uploadedFileRegistry.sc_notarized_file_input;
     assert.equal(entry.getStepStatus('documents'), 'completed');
     assert.equal(entry.isDocumentsComplete, true);
     entry.documents.other_documents.dispatched = 'not_yet';
+    assert.equal(entry.isDealerAgreementUnlocked, false);
     assert.equal(entry.getStepStatus('documents'), 'incomplete');
     assert.deepEqual(entry.getStepChecklist('documents').map(item => item.label), [
         'Business Plan',

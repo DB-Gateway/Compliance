@@ -42,6 +42,9 @@
                                     <span class="text-xs text-[var(--ui-ink-subtle)]">{{ $item['created_at_human'] }}</span>
                                 </div>
                                 <p class="mt-1 text-sm text-[var(--ui-ink-muted)]">{{ $item['message'] }}</p>
+                                @if (filled($item['dealer_name']))
+                                    <p class="mt-0.5 text-xs text-[var(--ui-ink-muted)]"><span class="font-semibold">Dealer name</span> · {{ $item['dealer_name'] }}</p>
+                                @endif
                             </div>
 
                             <div class="flex shrink-0 items-center gap-2">

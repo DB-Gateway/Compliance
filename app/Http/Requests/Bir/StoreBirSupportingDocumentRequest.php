@@ -31,6 +31,7 @@ class StoreBirSupportingDocumentRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'applicant_company_id' => ['required', 'integer', 'min:1'],
             'files' => ['required', 'array', 'min:1'],
             'files.*' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
         ];
@@ -83,6 +84,7 @@ class StoreBirSupportingDocumentRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'applicant_company_id.required' => 'Reload the dealer before uploading to confirm the applicant company.',
             'files.required' => 'Choose a Financial Statement file to upload.',
             'files.*.mimes' => 'Financial Statement must be a PDF, JPG, or PNG file.',
             'files.*.max' => 'Financial Statement must not exceed 10 MB.',
