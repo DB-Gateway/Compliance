@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\AreaBranchController;
 use App\Http\Controllers\Admin\UserManagementController;
 use App\Http\Controllers\Auth\ChangePasswordController;
 use App\Http\Controllers\Bir\SupportingDocumentsController as BirSupportingDocumentsController;
+use App\Http\Controllers\BrowserPushController;
 use App\Http\Controllers\ComplianceShellController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Dnd\DealerDevelopmentController;
@@ -378,6 +379,8 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->name('notifications.item-read');
     Route::post('/notifications/read', [NotificationsController::class, 'markAllRead'])
         ->name('notifications.read');
+    Route::put('/notifications/desktop', [BrowserPushController::class, 'update'])
+        ->middleware('throttle:12,1')->name('notifications.desktop');
 
     /*
     |--------------------------------------------------------------------------

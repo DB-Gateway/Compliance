@@ -5,7 +5,9 @@ namespace Tests\Feature\PermitsLicenses;
 use App\Models\BusinessPermitApplication;
 use App\Models\Company;
 use App\Models\DealerApplication;
+use App\Models\LtoAccreditation;
 use App\Models\Site;
+use App\Models\SiteFile;
 use App\Models\SitePermit;
 use App\Models\SitePrerequisiteDecision;
 use App\Models\User;
@@ -18,6 +20,85 @@ use Tests\TestCase;
 class BusinessPermitLifecycleTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_sales_support_request_follows_business_permit_checklist_unlock_on_both_accounts(): void
+    {
+        $permits = User::factory()->permitsLicenses()->create();
+        $sales = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
+        $site = $this->createReadySite($permits);
+        $site->update(['origin_type' => Site::ORIGIN_DND_PROPOSAL]);
+        $fileIds = [];
+        foreach (['business-plan', 'award'] as $name) {
+            $path = "dnd-sites/{$site->id}/{$name}.pdf";
+            Storage::disk('local')->put($path, 'evidence');
+            $fileIds[] = SiteFile::create(['site_id' => $site->id, 'context' => $name, 'original_file_name' => "{$name}.pdf", 'file_path' => $path, 'mime_type' => 'application/pdf', 'file_size' => 8, 'uploaded_by' => $permits->id])->id;
+        }
+        DealerApplication::create(['site_id' => $site->id, 'reference_code' => 'DD-2026-555', 'bp_status' => 'approved', 'bp_file_id' => $fileIds[0], 'noa_status' => 'signed_and_notarized', 'noa_file_id' => $fileIds[1]]);
+        $sanitaryPath = $site->currentPermits()->where('permit_type', SitePermit::TYPE_SANITARY_PERMIT)->sole()->file_path;
+        Storage::disk('local')->delete($sanitaryPath);
+        $salesList = route('sales-support.applications.index');
+        $permitsList = route('permits-licenses.dealer-compliance.index');
+        $dashboard = route('permits-licenses.dashboard');
+
+        $this->actingAs($sales)->get($salesList)->assertOk()->assertDontSee('Business Permit for LTO (Sent)');
+        $this->get(route('dashboard'))->assertViewHas('sentRequestCounts', ['permits' => 0, 'inventory' => 0, 'completed' => 0]);
+        $this->actingAs($permits)->get($permitsList)->assertOk()->assertDontSee('From Sales Support -');
+        $this->get($dashboard)->assertViewHas('documentRequestCounts', fn ($counts) => $counts['lto_received'] === 0);
+        $this->get($dashboard)->assertViewHas('completedDocumentRequestCounts', ['received' => 0, 'sent' => 1]);
+        $this->get(route('permits-licenses.dealer-compliance.index', ['document_request' => 'sent_completed']))
+            ->assertOk()->assertSee($site->operating_name)->assertSee('To DND -');
+        $this->actingAs(User::factory()->dnd()->create())->get(route('dashboard'))
+            ->assertViewHas('workflow', fn ($data) => $data['counts']['received_requests_completed'] === 1);
+        $this->get(route('dnd.dealer-development.index', ['document_request' => 'incoming_completed']))
+            ->assertOk()->assertSee($site->operating_name)->assertSee('From Permits &amp; Licenses -', false);
+
+        Storage::disk('local')->put($sanitaryPath, 'sanitary');
+        $evaluation = app(GreenPrerequisiteEvaluator::class)->evaluate($site->fresh());
+        $this->assertTrue($evaluation['ready_for_business_permit'], json_encode($evaluation['blocking_reasons']));
+        $this->actingAs($sales)->get($salesList)->assertOk()->assertSee('Business Permit for LTO (Sent)')->assertSee('2 files');
+        $this->get(route('dashboard'))->assertViewHas('sentRequestCounts', ['permits' => 1, 'inventory' => 0, 'completed' => 0]);
+        $this->get(route('dashboard', ['activity' => 'request_permits']))->assertSee($site->operating_name);
+        $this->actingAs($permits)->get($permitsList)->assertOk()->assertSee('From Sales Support -')->assertSee('2 files');
+        $this->get($dashboard)->assertViewHas('documentRequestCounts', fn ($counts) => $counts['lto_received'] === 1);
+        $this->get($dashboard)->assertViewHas('completedDocumentRequestCounts', ['received' => 0, 'sent' => 1]);
+
+        foreach (['permit', 'ctc', 'receipt'] as $name) {
+            Storage::disk('local')->put("compliance-evidence/{$name}.pdf", 'file');
+        }
+        BusinessPermitApplication::create([
+            'site_id' => $site->id, 'application_reference' => 'BP-TEST-555', 'permit_year' => now()->year,
+            'application_type' => BusinessPermitApplication::TYPE_NEW, 'status' => BusinessPermitApplication::STATUS_ISSUED,
+            'confirmed_expiry_date' => today('Asia/Manila')->addYear(), 'address_check_status' => 'not_applicable',
+            'permit_file_path' => 'compliance-evidence/permit.pdf', 'receipt_number' => 'OR-555',
+            'receipt_file_path' => 'compliance-evidence/receipt.pdf', 'ctc_status' => BusinessPermitApplication::CTC_OBTAINED,
+            'ctc_file_path' => 'compliance-evidence/ctc.pdf',
+        ]);
+        $accreditation = LtoAccreditation::create(['site_id' => $site->id, 'expires_on' => today('Asia/Manila')->addDays(5)]);
+        $this->actingAs($sales)->post(route('sales-support.renewals.notify-inventory', $accreditation))->assertRedirect();
+        $this->get(route('dashboard'))->assertViewHas('sentRequestCounts', ['permits' => 0, 'inventory' => 1, 'completed' => 1]);
+        $salesComplete = $this->get($salesList)->assertSee('Business Permit for LTO (Sent)');
+        $salesDom = new \DOMDocument;
+        $salesDom->loadHTML($salesComplete->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $salesXpath = new \DOMXPath($salesDom);
+        $this->assertSame(1, $salesXpath->query('//td[@data-label="Document Request"]//button[contains(@class, "ui-badge-resolved")]')->length);
+        $permitComplete = $this->actingAs($permits)->get($permitsList)->assertSee('From Sales Support -')->assertSee('To DND -');
+        $this->get($dashboard)->assertViewHas('completedDocumentRequestCounts', ['received' => 1, 'sent' => 1]);
+        $this->get(route('permits-licenses.dealer-compliance.index', ['document_request' => 'received_completed']))->assertSee($site->operating_name);
+        $permitDom = new \DOMDocument;
+        $permitDom->loadHTML($permitComplete->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $permitXpath = new \DOMXPath($permitDom);
+        $this->assertSame(2, $permitXpath->query('//td[@data-label="Received requests" or @data-label="Sent Requests"]//*[contains(@class, "ui-badge-resolved")]')->length);
+        $this->actingAs($sales);
+        $task = $accreditation->inventoryTask()->sole();
+        Storage::disk('local')->put('signed-unsold.pdf', 'signed');
+        $task->update(['completed_at' => now(), 'signed_path' => 'signed-unsold.pdf']);
+        $this->get(route('dashboard'))->assertViewHas('sentRequestCounts', ['permits' => 0, 'inventory' => 0, 'completed' => 2]);
+        $this->get(route('dashboard', ['activity' => 'request_completed']))->assertViewHas('pagination', fn ($page) => $page->total() === 2);
+
+        Storage::disk('local')->delete($sanitaryPath);
+        $this->actingAs($sales)->get($salesList)->assertDontSee('Business Permit for LTO (Sent)');
+        $this->actingAs($permits)->get($permitsList)->assertDontSee('From Sales Support -');
+    }
 
     public function test_partial_package_keeps_files_when_reopened_and_completed(): void
     {

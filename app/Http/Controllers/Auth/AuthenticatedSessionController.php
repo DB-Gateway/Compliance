@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Auth;
 
+use App\Http\Controllers\BrowserPushController;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\AuditLog;
+use App\Models\BrowserPushSubscription;
 use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -57,6 +59,10 @@ class AuthenticatedSessionController extends Controller
     public function destroy(Request $request): RedirectResponse
     {
         $user = $request->user();
+        $device = $request->session()->get(BrowserPushController::SESSION_DEVICE);
+        if ($user && $device) {
+            rescue(fn () => BrowserPushSubscription::where('user_id', $user->id)->where('endpoint_hash', $device)->delete());
+        }
 
         Auth::guard('web')->logout();
 

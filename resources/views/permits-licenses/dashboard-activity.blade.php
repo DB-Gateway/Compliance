@@ -4,22 +4,26 @@
     $activityUrl = fn (array $query = []) => route($dashboardRoute, array_filter($query, fn ($value) => $value !== '')).'#recent-activity';
 @endphp
 
-<form class="ui-queue-filters" method="GET" action="{{ $activityUrl() }}" aria-label="Activity filters">
-    <x-ui.input type="search" name="search" :value="$activity['search']" aria-label="Search activity" placeholder="Search reference, site, or permit" />
-    <x-ui.select name="region" aria-label="Region">
-        <option value="">All regions</option>
-        @foreach ($activity['regions'] as $region)
-            <option @selected($activity['region'] === $region)>{{ $region }}</option>
-        @endforeach
-    </x-ui.select>
-    <x-ui.select name="activity" aria-label="Activity type">
-        @foreach ($types as $key => $label)
-            <option value="{{ $key }}" @selected($activity['filter'] === $key)>{{ $key === 'all' ? 'All types' : $label }}</option>
-        @endforeach
-    </x-ui.select>
-    <x-ui.button type="submit" variant="navy">Filter</x-ui.button>
-    <x-ui.button :href="$activityUrl()" variant="secondary">Reset</x-ui.button>
-</form>
+<x-ui.filter-toolbar :action="$activityUrl()" :reset-url="$activityUrl()" submit-label="Filter"
+    aria-label="Activity filters" class="permits-dashboard-filters">
+    <x-ui.filter-search id="activity-filter-search" label="" :value="$activity['search']" icon="search"
+        aria-label="Search activity" placeholder="Search activity" :class="$activity['search'] !== '' ? 'ui-filter-control-active' : null" />
+    <x-ui.filter-select id="activity-filter-company" name="company" :label="null" all-label="All companies"
+        :options="$activity['companies']" :value="$activity['company']" :highlighted="$activity['company'] !== ''" icon="building-2" select-aria-label="Company" />
+    <x-ui.filter-select id="activity-filter-region" name="region" :label="null" all-label="All regions"
+        :options="$activity['regions']->mapWithKeys(fn ($region) => [$region => $region])->all()" :value="$activity['region']"
+        :highlighted="$activity['region'] !== ''" icon="map-pin" select-aria-label="Region" />
+    <x-ui.filter-select id="activity-filter-type" name="activity" :label="null" all-label="All types"
+        :options="['permits' => 'Permits', 'renewals' => 'Renewals']" :value="$activity['filter'] === 'all' ? '' : $activity['filter']"
+        :highlighted="$activity['filter'] !== 'all'" icon="filter" select-aria-label="Activity type" />
+    <div class="ui-field permits-dashboard-date">
+        <div class="relative">
+            <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[var(--ui-ink-subtle)]" aria-hidden="true"><x-icons.calendar width="15" height="15" /></span>
+            <x-ui.input id="activity-filter-date" name="date" type="date" aria-label="Activity date" title="Activity date" :value="$activity['date']"
+                :class="trim('!pl-9 '.($activity['date'] !== '' ? 'ui-filter-control-active' : ''))" />
+        </div>
+    </div>
+</x-ui.filter-toolbar>
 
 <x-ui.table id="recent-activity" caption="Recent Activity" class="workflow-activity scroll-mt-16">
     <x-slot:toolbar>
@@ -29,7 +33,7 @@
                 <nav class="branch-filters" aria-label="Activity type">
                     @foreach ($types as $key => $label)
                         <a @class(['req-tab-btn', 'is-active' => $activity['filter'] === $key])
-                            href="{{ $activityUrl(['activity' => $key, 'search' => $activity['search'], 'region' => $activity['region']]) }}"
+                            href="{{ $activityUrl(['activity' => $key, 'search' => $activity['search'], 'region' => $activity['region'], 'company' => $activity['company'], 'date' => $activity['date']]) }}"
                             @if ($activity['filter'] === $key) aria-current="page" @endif>{{ $label }} ({{ $activity['counts'][$key] }})</a>
                     @endforeach
                 </nav>

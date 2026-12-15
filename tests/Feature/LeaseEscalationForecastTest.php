@@ -47,13 +47,13 @@ class LeaseEscalationForecastTest extends TestCase
                 '>Lease per month</th>',
                 '>Escalation rate</th>',
                 '>Total Lease</th>',
-                'View Terms',
                 'id="leaseDecisionDialog"',
                 'New lease duration',
                 'Save decision',
             ], false)
             ->assertSee('id="lease_escalation_start_date"', false)
             ->assertSee('name="lease[escalation_start_date]"', false)
+            ->assertDontSee('View Terms')
             ->assertSee('id="leaseTermsSummaryDialog"', false);
     }
 

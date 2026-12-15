@@ -521,26 +521,7 @@
         x-transition.opacity.duration.180ms
         x-cloak
     >
-        <div
-            class="dd-toast-card"
-            :class="{
-                'is-info': toast.tone === 'info',
-                'is-warning': toast.tone === 'warning'
-            }"
-        >
-            <div style="flex: 1 1 auto; min-width: 0;">
-                <strong x-text="toast.title"></strong>
-                <span x-text="toast.message"></span>
-            </div>
-            <button
-                type="button"
-                class="ui-combobox-icon-btn"
-                aria-label="Dismiss notification"
-                @click="dismissToast()"
-            >
-                <x-icons.x width="14" height="14" />
-            </button>
-        </div>
+        <x-ui.workflow-toast-card tone="toast.tone" title="toast.title" message="toast.message" dismiss="dismissToast()" />
     </div>
 </div>
 

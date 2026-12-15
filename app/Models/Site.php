@@ -215,6 +215,25 @@ class Site extends Model
         return $this->origin_type === self::ORIGIN_EXISTING_OPERATING;
     }
 
+    public function scopeAvailableToPermits(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $sites) => $sites
+            ->where('origin_type', '!=', self::ORIGIN_DND_PROPOSAL)
+            ->orWhereDoesntHave('dealerApplication')
+            ->orWhereHas('dealerApplication', fn (Builder $application) => $application
+                ->where('noa_status', 'signed_and_notarized')
+                ->whereHas('noaFile', fn (Builder $file) => $file
+                    ->whereColumn('site_files.site_id', 'dealer_applications.site_id')
+                    ->where('file_path', '!=', ''))));
+    }
+
+    public function isAvailableToPermits(): bool
+    {
+        return ! $this->isDndProposal()
+            || ! $this->dealerApplication
+            || $this->dealerApplication->hasConfirmedNoticeOfAward();
+    }
+
     public function isDndProposal(): bool
     {
         return $this->origin_type === self::ORIGIN_DND_PROPOSAL;

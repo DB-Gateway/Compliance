@@ -6,6 +6,8 @@ Gateway’s navy navigation frames a light workspace with white panels and crims
 
 Start with the shared Blade component and its supported variants. If several screens need the same refinement, make it in the shared primitive. Keep workflow-specific treatments, such as the Dealer Development entry grid, scoped to that workflow. Exact values and component APIs live in the [design tokens](resources/css/tokens.css), [primitive styles](resources/css/ui.css) and [Blade component library](resources/views/components/ui/).
 
+The current implementation remains the reference for existing screens. The typography and visual refinements below are the direction for future updates; some shared components still use smaller sizes or different treatments. Adopt these improvements through shared tokens and primitives when that work is in scope, and check the affected desktop screens before applying them broadly.
+
 ## Colors
 
 | Role | Application |
@@ -17,15 +19,32 @@ Start with the shared Blade component and its supported variants. If several scr
 
 ## Typography
 
-Use the Inter-first `--ui-font-sans` stack throughout the authenticated workspace. The shared type roles are page title (24px), panel title (16px), form control (14px), body (13px) and caption or field hint (12px). Use the component’s own sizing for buttons and badges. Standard inputs, selects and textareas use 16px type at 640px and below.
+Use the Inter-first `--ui-font-sans` stack throughout the authenticated workspace. The current shared tokens use a 24px page title, 16px panel title, 14px form control, 13px body and 12px caption; some components use smaller text. Standard inputs, selects and textareas use 16px type at 640px and below.
+
+For future shared typography updates, use these desktop roles as starting points and verify them in dense tables and long forms:
+
+| Role | Recommended size and use |
+| --- | --- |
+| Page title | 24px, prominent without overpowering the record or task. |
+| Panel and group title | 16px, with a consistent semibold or bold weight. |
+| Paragraphs and important instructions | 16px for sustained reading and requirements. Use comfortable line spacing, around 1.5 for paragraphs. |
+| Labels, controls, table content and routine secondary text | Around 14px; keep labels, validation and instructions easy to read alongside the values they describe. |
+| Compact badges and table headings | Aim for 12–14px, using the larger end when space permits. Keep status labels and headings legible; prefer sentence case for new headings. |
+| Brief, nonessential metadata | 12px may be used sparingly. Do not use it for instructions needed to complete a task. |
+
+These sizes are usability targets, not WCAG minimum font sizes. Use a small set of sizes and weights; avoid relying on all caps, extra-bold text, or color alone to create hierarchy. Keep button labels and filenames readable rather than shrinking them to fit. Use relative units in shared typography tokens where practical.
 
 Use headings to name the task or field group. Add a subtitle when it explains a requirement, consequence or next step. Keep explanatory copy near the shared panel subtitle’s maximum width (`70ch`). Align comparable counts, dates and amounts in tables.
+
+Check normal text against its rendered background at a contrast ratio of at least 4.5:1; qualifying large text needs at least 3:1. Verify muted text, badges, links and feedback on their actual surfaces. Test text resizing to 200% and user-adjusted text spacing without losing content or functionality; do not make fixed heights or clipping a barrier to reading.
 
 ## Layout
 
 Use the authenticated shell for navigation, the topbar and notifications. Give each screen one visible primary heading. List screens use `<x-ui.page-header>` with the title and optional meta/actions slots. Focused entry screens can put the heading in the layout’s `topbar-header` slot. Use `<x-ui.panel>` to group a task, with a heading, optional description and related actions. Keep primary actions reachable when the header or footer wraps. Authentication pages have a dedicated visual treatment. [Shell styles](resources/css/shell.css) · [Layouts](resources/views/layouts/) · [Login theme](public/css/login-des.css)
 
-On a directory page, place search and filters above the results and record-specific actions on their row. On a detail page, put the record identity and current state together, then group the fields people review together. At 640px and below the shell uses a menu drawer and standard stacked tables display a label beside each value. For a table that needs side-by-side comparison, keep horizontal scrolling inside its table wrapper. [Permits directory](resources/views/permits-licenses/sites/index.blade.php) · [Table primitive](resources/views/components/ui/table.blade.php)
+On a directory page, place search and filters above the results and record-specific actions on their row. On a detail page, put the record identity and current state together, then group the fields people review together. At 640px and below the shell uses a menu drawer and standard stacked tables display a label beside each value. For a table that needs side-by-side comparison, keep horizontal scrolling inside its table wrapper. [Permits directory](resources/views/permits-licenses/prototype/dealer-compliance/index.blade.php) · [Table primitive](resources/views/components/ui/table.blade.php)
+
+Use consistent spacing to make related content easy to scan: start with 8px between closely related items, 16px for common panel and field separation, and 24–32px between distinct task groups. Use the existing workflow spacing where it already provides this hierarchy. Keep desktop tables and forms compact enough for real work while leaving room for readable text, focus indicators and validation. Give important names and filenames room to wrap; where truncation is necessary, provide a keyboard-accessible way to read the full value.
 
 ### Long data-entry forms
 
@@ -38,8 +57,8 @@ On a directory page, place search and filters above the results and record-speci
 | Group heading to content | Use a visible `<h3 class="dd-part-title">` for each peer group inside a Dealer Development panel. The shared style uses the 16px panel-title size, weight 700, 1.35 line height, and `--ui-ink-strong`. Use sentence or title case as written. Wrap the heading and any group actions in `.dd-part-head`. Keep the heading above the content so `.dd-part` supplies the 12px gap. For boxed fields, `.dd-part-box` supplies 16px padding and a 14px internal gap. |
 | Between peer fields | Keep peer fields in one `.dd-form-grid`: 20px between rows, 24px between columns. At 768px and below it becomes one column with a 14px gap. Specialized grids may change column count while inheriting the gutters. Preserve field order as columns collapse. |
 | Labels and controls | Inside `.dd-entry-page`, use the shared field label and responsive control sizes with at least 44px control height. The entry heading uses the shell topbar size and panel headings use the shared panel title size. |
-| Compact uploads | Use 14px/700 document titles and 13px secondary actions or filenames, separated by 4px. Provide at least 44px of target height for upload controls. |
-| Calculated results | Place the 13px muted explanation directly above the output group with an 8px gap. Align results with their inputs and use tabular numerals for changing quantities. |
+| Compact uploads | The current pattern uses 14px/700 document titles and 13px secondary actions or filenames, separated by 4px. When updating shared typography, follow the recommended readable text roles. Provide at least 44px of target height for upload controls. |
+| Calculated results | Place the explanation directly above the output group with an 8px gap. The current pattern uses 13px muted text; follow the recommended text roles when updating it. Align results with their inputs and use tabular numerals for changing quantities. |
 
 Use `<x-ui.sticky-stepper>` for navigation between available entry sections and `<x-ui.stepper>` for a record’s lifecycle. Show progress using the section’s actual state. Where drafts are supported, distinguish **Save as Draft** from the primary validated action. Use `.dd-section-footer` for Back/Cancel and save actions. Keep validation with the affected fields and preserve entered values when showing errors.
 
@@ -49,7 +68,7 @@ Use `.dd-part-box` for grouped fields and uploads across these sections. The box
 
 ## Elevation & Depth
 
-Panels and tables use `--ui-shadow-card` to separate the white surface from the canvas. Within a panel, use spacing, a divider or the subtle group background to show relationships. Reserve `--ui-shadow-dialog` and the dialog backdrop for a layer that takes focus. Open pickers and menus where their contents and focus outline remain visible at the edge of a panel.
+Panels and tables use `--ui-shadow-card` to separate the white surface from the canvas. Keep card shadows subtle; use spacing, a divider, a border or the subtle group background to show relationships within a panel. Avoid unnecessary nesting of bordered or tinted boxes. Reserve `--ui-shadow-dialog` and the dialog backdrop for a layer that takes focus. Open pickers and menus where their contents and focus outline remain visible at the edge of a panel.
 
 ## Shapes
 
@@ -57,7 +76,7 @@ Use the shared silhouettes to distinguish actions from state at a glance. A comp
 
 ## Components
 
-In an action group, give the next task one primary button. Use a secondary or ghost button for supporting actions, and the danger variant for a destructive confirmation. Label buttons with the outcome, such as **Save Changes** or **Register Company**. Keep those labels consistent in headers, dialogs and footers.
+In an action group, give the next task one primary button. Use a secondary or ghost button for supporting actions, and the danger variant for a destructive confirmation. Keep crimson as the Gateway primary-action color and avoid competing primary actions in the same group. The existing file-action components use their established red treatment; if that shared standard is revised, consider a secondary treatment for supporting downloads and review its use across screens. Label buttons with the outcome, such as **Save Changes** or **Register Company**. Keep those labels consistent in headers, dialogs and footers.
 
 | Task | Component and usage |
 | --- | --- |
@@ -68,7 +87,7 @@ In an action group, give the next task one primary button. Use a secondary or gh
 | Preview an uploaded file | Use [`<x-ui.file-preview-dialog>`](#uploaded-file-preview) (`uploadedFilePreviewDialog`), as used for the Final Business Plan in DND Dealer Documents. |
 | Edit or save a record | Use the [record action standard](#record-and-file-actions) for **Edit**, **Cancel**, and **Save Changes**. |
 | Import or export | Use the [file action standard](#record-and-file-actions) for **Download Template**, **Import File**, and PDF export. |
-| Display results | `<x-ui.table>` supports caption, toolbar, head, empty and pagination slots. Supply the empty state when the result set is empty. Include `data-label` on cells in stacked mobile tables. |
+| Display results | `<x-ui.table>` supports caption, toolbar, head, empty and pagination slots. Use readable column headings, consistent row actions and aligned dates or amounts. Keep the applied filters and result count clear where available. Supply the empty state when the result set is empty. Include `data-label` on cells in stacked mobile tables. |
 | Filter a list | Use the [Sales Support LTO Renewal filter bar](#list-filters) as the standard. |
 | Show feedback | Use [status badges](#status-badges) for state, the [DND toast pattern](#toast-notifications) for transient feedback, and `<x-ui.submission-success>` for a submission receipt. |
 | Confirm or inspect | Use `<x-ui.dialog>` with a visible title and labeled trigger. Use `<x-ui.confirm-dialog>` for destructive actions. Keep the cancel path easy to reach and return focus to the opener when dismissed. |
@@ -77,7 +96,7 @@ In an action group, give the next task one primary button. Use a secondary or gh
 
 Use the **Permits & Licenses Dashboard** as the standard across accounts. Place the summary cards above **Recent Activity**. Use `<x-ui.dashboard-cards>` with `<x-ui.dashboard-card>` for the card grid, icons, and linked counts. Choose the metrics and labels that match the account's workflow, such as Pending/Completed counts or document-request totals. Each count should match the destination list under the same scope and filters. [Permits dashboard](resources/views/permits-licenses/dashboard.blade.php) · [Recent Activity](resources/views/permits-licenses/dashboard-activity.blade.php)
 
-Use `dashboard-card-stack` for compact totals sharing a column, `filter-cards` for a data-driven filter group, and `dashboard-summary-card` for request-aware summaries.
+Use `dashboard-card-stack` for compact totals sharing a column.
 
 **Behavior.** Link the summary card to its full list and link each subcount to its own filtered results. Keep Recent Activity filters and tabs reflected in the displayed rows and counts. Show zero for a valid empty count and show an empty message when the activity view has no matching records.
 
@@ -86,7 +105,7 @@ Use `dashboard-card-stack` for compact totals sharing a column, `filter-cards` f
 Both designs use `<x-ui.file-dropzone>`. Supply the field's own accepted formats, validation, and available actions.
 
 - **Full row.** Use the **Secretary Certificate or Board Resolution** field in **DND → Dealer Documents** for a standalone document row. It uses `replaceable` and `dd-dealer-document-upload`. [Full-row reference](resources/views/dnd/dealer-development/partials/documents-section.blade.php#L211)
-- **Small.** Use **Building Permit** in **DND → Project Plan → Government Permits & Engineering Disciplines** for an upload alongside other fields. Follow the complete dropzone around `pp_building_permit_file_input`, including `replaceable`, `inline-icon-actions`, `dd-project-upload`, `:compact="true"`, and `:full="false"`. Use its **Upload File** and **View file** labels and retain an accessible document-specific name. [Small-field reference](resources/views/dnd/dealer-development/partials/project-plan-section.blade.php#L411)
+- **Small.** Use **Building Permit** in **DND → Project Plan → Government Permits & Engineering Disciplines** for an upload alongside other fields. Follow the permit dropzone in the `$permit` loop, including `replaceable`, `inline-icon-actions`, `dd-project-upload`, `:compact="true"`, and `:full="false"`. Use its **Upload File** and **View file** labels and retain an accessible document-specific name. [Small-field reference](resources/views/dnd/dealer-development/partials/project-plan-section.blade.php#L480)
 
 **Behavior.** Selecting a valid file shows the attached state. Preview opens the shared uploaded-file dialog. Replace opens the picker again and keeps the current file if the picker is cancelled. Remove clears the selected file where the workflow allows it. Keep saved evidence available until its replacement is saved successfully. Show file validation beside the field, including the accepted formats or size limit when relevant. In locked or read-only states, show the file and any permitted preview or download actions. Follow the owning screen's save and authorization rules. [Shared dropzone](resources/views/components/ui/file-dropzone.blade.php)
 
@@ -108,13 +127,25 @@ Use the existing red **Download Template** and **Import File** buttons with thei
 
 **File actions.** Download Template downloads the current import template. Import File opens the file chooser. Cancelling it leaves the form as it was. Validate the selected file before accepting it and show specific file or row errors. PDF export opens the preview where a preview handler is wired and uses the authorized download link otherwise. [PDF export component](resources/views/components/ui/export-pdf-button.blade.php)
 
+### Request notification summaries
+
+Use the same direction as the signed-in user's request list. A request that needs action appears under **Received Requests**. Name the requested document or document count and the team asking for it. A response to a request the user sent appears under **Sent Requests**. Say which requested documents were received or updated and identify the team that provided them. Include the dealer and elapsed time in the notification summary. General uploads without a request appear under **Document Updates**.
+
+| Request sender | Recipient | Requested work |
+| --- | --- | --- |
+| DND | Permits & Licenses | VAT Form 2303, SEC Registration, and GIS for Dealer Development |
+| DND | BIR | Financial Statement for Dealer Development |
+| Permits & Licenses | DND | Supporting files for the Business Permit checklist |
+| Sales Support | Permits & Licenses | Business Permit CTC and receipt for the LTO workflow |
+| Sales Support | Inventory | Signed unsold-unit document for the LTO renewal cycle |
+
 ### Toast notifications
 
-Use the existing **DND → Dealer Development** toast stack as the standard for transient feedback. Match the title and message layout, success, info, and warning styles, and polite live announcements. Stack consecutive toasts, allow each to be dismissed independently, and automatically dismiss each toast after 4.5 seconds. Use inline alerts or validation for feedback that needs to stay visible. [DND toast markup](resources/views/dnd/dealer-development/create.blade.php#L550) · [Toast behavior](resources/js/ui/dealer-development-entry.js#L3484)
+Use the shared workflow toast card for transient feedback. Lead with a short outcome, add one line of context or the next action, and identify success, information, or warning with both an icon and color. Stack consecutive toasts and allow each to be dismissed independently. Dealer Development toasts stay visible for seven seconds, or ten seconds for warnings. Hover or keyboard focus pauses dismissal. Use inline alerts or validation for feedback that needs to stay visible. [Workflow toast card](resources/views/components/ui/workflow-toast-card.blade.php)
 
 ### Status badges
 
-Use the existing `<x-ui.badge>` implementation as the standard for workflow and deadline statuses across accounts. Keep each workflow's implemented status labels and state rules. Use the shared semantic variant that represents the actual state, and show the status in text wherever the badge appears. Use the same label and variant when displaying the same workflow state in a list, detail page, or dashboard. [Shared status badge](resources/views/components/ui/badge.blade.php)
+Use the existing `<x-ui.badge>` implementation as the standard for workflow and deadline statuses across accounts. Keep each workflow's implemented status labels and state rules. Use the shared semantic variant that represents the actual state, and show the status in text wherever the badge appears. Use the same label and variant when displaying the same workflow state in a list, detail page, or dashboard. Reserve badges for meaningful states and keep ordinary metadata as text so important statuses remain easy to scan. [Shared status badge](resources/views/components/ui/badge.blade.php)
 
 ### Compliance checklist
 
@@ -141,5 +172,5 @@ The **Sales Support → LTO Renewal** filter bar is the standard for list filter
 
 - **Review the rendered task at desktop widths.** Check that long dealer names and filenames keep actions, errors, and focused controls reachable. Compare new entry sections with Dealer Info and Documents for spacing and alignment. When narrow-width verification is requested, check the 768px entry-grid change, the 640px shell and table change, and a 320px viewport. [Desktop frontend scope](AGENTS.md#desktop-frontend)
 - **Complete the task by keyboard.** Follow the visible focus indicator through the form, open and dismiss a picker or dialog, and check where focus lands after dismissal or a filter refresh. Keep reading and tab order meaningful when columns collapse.
-- **Check the states the task can reach.** Include populated, empty, filtered-empty, pending, invalid, read-only, disabled and successful states where applicable. Target WCAG 2.2 AA. Check text and control contrast, accessible names and labeled states on the rendered backgrounds.
+- **Check the states the task can reach.** Include populated, empty, filtered-empty, pending, invalid, read-only, disabled and successful states where applicable. Target WCAG 2.2 AA. Check text and control contrast, accessible names and labeled states on the rendered backgrounds. Verify 200% text resizing and user-adjusted text spacing on representative desktop screens, including tables, dialogs and long filenames.
 - **Avoid page-specific copies of shared controls.** Check the implementation references before introducing a new color, font size or component variant. Use working screens to verify integration. [User Management and file actions](resources/views/admin/users/index.blade.php) · [Areas & Branches directories](resources/views/admin/areas-branches/index.blade.php) · [Entry interactions](resources/js/ui/dealer-development-entry.js)

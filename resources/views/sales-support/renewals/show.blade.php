@@ -17,7 +17,7 @@
         <x-ui.alert variant="success" dismissible>{{ session('success') }}</x-ui.alert>
     @endif
 
-    <div class="pl-permit-page grid w-full max-w-none gap-4" x-data="salesSupportLtoApplication(@js($sectionKeys), @js((object) $saved->all()), true)"
+    <div class="pl-permit-page grid w-full max-w-none gap-4" x-data="salesSupportLtoApplication(@js($sectionKeys), @js((object) $saved->all()), true, @js($completedRenewal))"
         @click.window="guardExitLink($event)" @submit.window="guardExitForm($event)"
         @beforeunload.window="warnBeforeUnload($event)">
         <header class="dr-overview pl-dealer-overview">
@@ -142,7 +142,11 @@
                         </x-slot:actions>
 
                         @if ($id === 'business-permit')
-                            @include('sales-support.applications.partials.business-permit-panel')
+                            @if ($completedRenewal)
+                                <p class="ui-field-hint">{{ $permitEvidence === [] ? 'Archived permit evidence is unavailable for this renewal.' : 'See the permit evidence recorded for this renewal above.' }}</p>
+                            @else
+                                @include('sales-support.applications.partials.business-permit-panel')
+                            @endif
                         @elseif ($id === 'unsold-units')
                             @include('sales-support.renewals.partials.unsold-units')
                         @else

@@ -23,7 +23,7 @@
     <x-slot:actions>
         <div @class(['pl-permit-panel-badges' => ! $readOnlyDnd])>
             @unless ($readOnlyDnd)
-                <x-ui.button type="button" variant="secondary" size="sm" x-ref="addAdditionalDocumentButton" aria-haspopup="dialog" aria-controls="addDealerDocumentDialog"
+                <x-ui.button type="button" variant="secondary" size="sm" class="dd-add-document-button" x-ref="addAdditionalDocumentButton" aria-haspopup="dialog" aria-controls="addDealerDocumentDialog"
                     x-bind:disabled="isSubmitting && !autosaveRequest" @click="openAdditionalDocumentDialog()">
                     <x-slot:icon><x-icons.plus width="14" height="14" /></x-slot:icon>
                     Add Document
@@ -43,7 +43,7 @@
 
     <div class="dd-parts-stack">
         <section @class(['dd-part dd-part-flat', 'dd-document-entry' => ! $readOnlyDnd]) aria-labelledby="part-a-business-plan">
-            <div class="dd-part-head">
+            <div class="dd-part-head {{ $readOnlyDnd ? '' : 'sr-only' }}">
                 <h3 id="part-a-business-plan" class="dd-part-title">{{ $readOnlyDnd ? 'Part A. Business Plan' : 'Business Plan' }}</h3>
             </div>
 
@@ -76,8 +76,8 @@
                     </div>
                 @endif
 
-                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
-                    replaceable
+                <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                    replaceable :document-style="! $readOnlyDnd"
                     class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" :download-when-locked="! $readOnlyDnd"
                     id="bp_final_file_input"
                     :file-error="$readOnlyDnd ? null : 'documentFileErrors.bp_final_file_input'"
@@ -94,18 +94,19 @@
                     @endunless
                 </x-ui.file-dropzone>
                 @unless ($readOnlyDnd)
-                    <label class="ui-confirmation-row bg-transparent border-0" for="bp_confirmed">
+                    <div class="ui-confirmation-row bg-transparent border-0">
                         <input type="checkbox" id="bp_confirmed" class="rounded border-slate-400" data-dd-document-confirmation
+                            aria-labelledby="bp-confirmation-text"
                             :checked="isBusinessPlanApproved" :disabled="sectionLocked || !documents.business_plan.final_plan_file"
-                            @change="confirmDocument('business_plan', $event.target.checked)">
-                        <span>I confirm that the Business Plan for <strong x-text="dealerName.trim() || 'this dealer'">{{ $confirmationDealerName }}</strong> is final and approved.</span>
-                    </label>
+                            @change="requestDocumentConfirmationChange('business_plan', $event)">
+                        <span id="bp-confirmation-text">I confirm that the Business Plan for <strong x-text="dealerName.trim() || 'this dealer'">{{ $confirmationDealerName }}</strong> is final and approved.</span>
+                    </div>
                 @endunless
             </div>
         </section>
 
         <section @class(['dd-part dd-part-flat', 'dd-document-entry' => ! $readOnlyDnd]) aria-labelledby="part-b-notice-of-award">
-            <div class="dd-part-head">
+            <div class="dd-part-head {{ $readOnlyDnd ? '' : 'sr-only' }}">
                 <h3 id="part-b-notice-of-award" class="dd-part-title">{{ $readOnlyDnd ? 'Part B. Notice of Award' : 'Notice of Award' }}</h3>
             </div>
 
@@ -137,13 +138,14 @@
                 @unless ($readOnlyDnd)
                     @include('dnd.dealer-development.partials.locked-document-field', [
                         'visibleWhen' => '!isNoticeOfAwardUnlocked',
+                        'lockTitle' => 'Notice of Award',
                         'label' => 'Upload Locked',
                     ])
                     <fieldset class="min-w-0 w-full" x-show="isNoticeOfAwardUnlocked" x-bind:disabled="!isNoticeOfAwardUnlocked" x-cloak
                         aria-label="Notice of Award upload" @disabled(($formState['documents']['business_plan']['status'] ?? '') !== 'approved' || blank($formState['documents']['business_plan']['final_plan_file'] ?? null))>
                 @endunless
-                    <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
-                        replaceable
+                    <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                        replaceable :document-style="! $readOnlyDnd"
                         class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" :download-when-locked="! $readOnlyDnd"
                         id="noa_award_file_input"
                         :file-error="$readOnlyDnd ? null : 'documentFileErrors.noa_award_file_input'"
@@ -161,18 +163,19 @@
                     </x-ui.file-dropzone>
                 @unless ($readOnlyDnd)
                     </fieldset>
-                    <label class="ui-confirmation-row bg-transparent border-0" for="noa_confirmed">
+                    <div class="ui-confirmation-row bg-transparent border-0">
                         <input type="checkbox" id="noa_confirmed" class="rounded border-slate-400" data-dd-document-confirmation
+                            aria-labelledby="noa-confirmation-text"
                             :checked="isNoticeOfAwardComplete" :disabled="sectionLocked || !isNoticeOfAwardUnlocked || !documents.notice_of_award.award_file"
-                            @change="confirmDocument('notice_of_award', $event.target.checked)">
-                        <span>I confirm receipt of the signed Notice of Award for <strong x-text="dealerName.trim() || 'this dealer'">{{ $confirmationDealerName }}</strong>.</span>
-                    </label>
+                            @change="requestDocumentConfirmationChange('notice_of_award', $event)">
+                        <span id="noa-confirmation-text">I confirm receipt of the signed Notice of Award for <strong x-text="dealerName.trim() || 'this dealer'">{{ $confirmationDealerName }}</strong>.</span>
+                    </div>
                 @endunless
             </div>
         </section>
 
         <section @class(['dd-part dd-part-flat', 'dd-document-entry' => ! $readOnlyDnd]) aria-labelledby="part-c-secretary-certificate">
-            <div class="dd-part-head">
+            <div class="dd-part-head {{ $readOnlyDnd ? '' : 'sr-only' }}">
                 <h3 id="part-c-secretary-certificate" class="dd-part-title">{{ $readOnlyDnd ? 'Part C. Secretary Certificate' : 'Secretary Certificate or Board Resolution' }}</h3>
             </div>
 
@@ -205,11 +208,12 @@
                 @unless ($readOnlyDnd)
                     @include('dnd.dealer-development.partials.locked-document-field', [
                         'visibleWhen' => "!({$showCertificate})",
+                        'lockTitle' => 'Secretary Certificate or Board Resolution',
                         'label' => 'Upload Locked',
                     ])
                 @endunless
-                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked || !areRemainingDocumentsUnlocked'"
-                    replaceable
+                <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked || !areRemainingDocumentsUnlocked'"
+                    replaceable :document-style="! $readOnlyDnd"
                     class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" :download-when-locked="! $readOnlyDnd"
                     id="sc_notarized_file_input"
                     x-show="{{ $readOnlyDnd ? 'true' : $showCertificate }}" x-cloak
@@ -235,12 +239,8 @@
             @include('dnd.dealer-development.partials.company-documents')
             @include('dnd.dealer-development.partials.additional-documents')
 
-            <section class="dd-part dd-part-flat dd-section-anchor" aria-labelledby="part-e-dispatch-heading"
+            <section class="dd-part dd-part-flat dd-section-anchor" aria-labelledby="corporate-dispatch-question"
                 id="part-e-dispatch" tabindex="-1">
-                <div class="dd-part-head">
-                    <h3 id="part-e-dispatch-heading" class="dd-part-title">Requirement Submission to Distributor</h3>
-                </div>
-
                 <fieldset :disabled="!areRemainingDocumentsUnlocked">
                     @include('dnd.dealer-development.partials.corporate-dispatch')
                 </fieldset>
@@ -248,7 +248,7 @@
         @endif
 
         <section @class(['dd-part dd-part-flat', 'dd-document-entry' => ! $readOnlyDnd]) aria-labelledby="part-e-dealer-agreement">
-            <div class="dd-part-head">
+            <div class="dd-part-head {{ $readOnlyDnd ? '' : 'sr-only' }}">
                 <h3 id="part-e-dealer-agreement" class="dd-part-title">{{ $readOnlyDnd ? 'Part E. Dealer Agreement' : 'Dealer Agreement' }}</h3>
             </div>
 
@@ -281,17 +281,18 @@
                 @unless ($readOnlyDnd)
                     @include('dnd.dealer-development.partials.locked-document-field', [
                         'visibleWhen' => '!isDealerAgreementUnlocked',
+                        'lockTitle' => 'Dealer Agreement',
                         'label' => 'Upload Locked',
                         'lockDescription' => 'Complete the documents above and confirm submission to the distributor.',
                     ])
                 @endunless
-                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked || !isDealerAgreementUnlocked'"
-                    replaceable
+                <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked || !isDealerAgreementUnlocked'"
+                    replaceable :document-style="! $readOnlyDnd"
                     class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" :download-when-locked="! $readOnlyDnd"
                     id="da_executed_file_input"
                     x-show="{{ $readOnlyDnd ? 'true' : $showAgreement }}" x-cloak
                     :file-error="$readOnlyDnd ? null : 'documentFileErrors.da_executed_file_input'"
-                    title="{{ $readOnlyDnd ? 'Executed Dealer Agreement' : 'Upload Executed Dealer Agreement' }}"
+                    title="{{ $readOnlyDnd ? 'Executed Dealer Agreement' : 'Upload Dealer Agreement' }}"
                     model="documents.dealer_agreement.executed_file"
                     accept=".pdf,.png,.jpg,.jpeg"
                     formats="{{ $readOnlyDnd ? 'PDF, PNG or JPEG' : 'PDF, PNG or JPEG up to 10 MB' }}"

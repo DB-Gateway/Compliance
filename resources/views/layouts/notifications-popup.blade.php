@@ -5,9 +5,13 @@
     </button>
     <section class="gw-notification-panel" id="gw-notification-panel" aria-label="Notifications" hidden>
         <div class="gw-notification-heading">
-            <h2>Notifications</h2>
-            <button type="button" id="gw-notification-read-all" disabled>Mark all read</button>
+            <div>
+                <h2>Notifications</h2>
+                <p id="gw-notification-summary">You're all caught up</p>
+            </div>
+            <x-ui.button type="button" size="sm" variant="ghost" id="gw-notification-read-all" disabled>Mark all as read</x-ui.button>
         </div>
+        <template id="gw-notification-icon"><x-icons.bell width="17" height="17" /></template>
         <div class="gw-notification-list" id="gw-notification-list" aria-live="polite">
             <p class="gw-notification-empty">No notifications yet.</p>
         </div>
@@ -26,6 +30,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const panel = document.getElementById('gw-notification-panel');
     const badge = document.getElementById('gw-notification-badge');
     const list = document.getElementById('gw-notification-list');
+    const summary = document.getElementById('gw-notification-summary');
+    const iconTemplate = document.getElementById('gw-notification-icon');
     const readAll = document.getElementById('gw-notification-read-all');
     const readItem = document.getElementById('gw-notification-read-item');
 
@@ -79,39 +85,42 @@ document.addEventListener('DOMContentLoaded', () => {
                     readItem.requestSubmit();
                 });
             }
-            link.style.display = 'block';
-            link.style.padding = '10px 14px';
-            link.style.borderBottom = '1px solid var(--ui-divider, #E8EEF6)';
-            link.style.textDecoration = 'none';
-            link.style.background = item.is_unread ? 'rgba(36, 107, 253, 0.05)' : '#fff';
+            link.className = item.is_unread ? 'gw-notification-item is-unread' : 'gw-notification-item';
 
-            const title = document.createElement('div');
-            title.style.fontSize = '12.5px';
-            title.style.fontWeight = item.is_unread ? '700' : '600';
-            title.style.color = 'var(--ui-ink-strong, #0B2447)';
+            const icon = document.createElement('span');
+            icon.className = 'gw-notification-item-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            if (iconTemplate?.content) icon.append(iconTemplate.content.cloneNode(true));
+
+            const content = document.createElement('div');
+            content.className = 'gw-notification-item-content';
+            const meta = document.createElement('div');
+            meta.className = 'gw-notification-item-meta';
+            const category = document.createElement('span');
+            category.textContent = [item.category, item.dealer_name].filter(Boolean).join(' · ');
+            const time = document.createElement('time');
+            time.setAttribute('datetime', item.created_at_iso || '');
+            time.title = item.created_at_human || '';
+            time.textContent = item.created_at_relative || item.created_at_human || '';
+            meta.append(category, time);
+
+            const title = document.createElement('strong');
+            title.className = 'gw-notification-item-event';
             title.textContent = item.title || 'Compliance Notification';
+            if (item.is_unread) {
+                const dot = document.createElement('span');
+                dot.className = 'gw-notification-item-unread';
+                dot.setAttribute('role', 'img');
+                dot.setAttribute('aria-label', 'Unread');
+                title.append(dot);
+            }
 
             const msg = document.createElement('div');
-            msg.style.fontSize = '12px';
-            msg.style.color = 'var(--ui-ink-muted, #526482)';
-            msg.style.marginTop = '2px';
+            msg.className = 'gw-notification-item-record';
             msg.textContent = item.message || '';
 
-            const time = document.createElement('div');
-            time.style.fontSize = '11px';
-            time.style.color = 'var(--ui-ink-subtle, #64748B)';
-            time.style.marginTop = '4px';
-            time.textContent = item.created_at_human || '';
-
-            link.append(title, msg);
-            if (item.dealer_name) {
-                const dealer = document.createElement('div');
-                dealer.style.fontSize = '12px';
-                dealer.style.color = 'var(--ui-ink-muted, #526482)';
-                dealer.textContent = `Dealer name · ${item.dealer_name}`;
-                link.append(dealer);
-            }
-            link.append(time);
+            content.append(title, msg, meta);
+            link.append(icon, content);
             fragment.append(link);
         }
 
@@ -138,6 +147,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const count = Math.max(0, Math.floor(Number(data.unread) || 0));
             badge.hidden = count === 0;
             badge.textContent = count > 99 ? '99+' : String(count);
+            summary.textContent = count ? `${count} unread` : "You're all caught up";
             trigger.setAttribute('aria-label', count ? `Notifications, ${count} unread` : 'Notifications');
             readAll.disabled = count === 0;
 
@@ -148,7 +158,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 renderedEntries = snapshot;
             }
             const ids = entries.filter(item => item.is_unread).map(item => item.id);
-            if (count > 0 && (!seen || count > seen.count || ids.some(id => !seen.ids.includes(id)))) {
+            const desktopPrompt = document.getElementById('gw-desktop-alerts');
+            const choosingDesktopAlerts = desktopPrompt?.dataset.choice === '' && !desktopPrompt.hidden;
+            if (!choosingDesktopAlerts && count > 0 && (!seen || count > seen.count || ids.some(id => !seen.ids.includes(id)))) {
                 setPanelOpen(true);
             }
             seen = { sessionKey, count, ids };

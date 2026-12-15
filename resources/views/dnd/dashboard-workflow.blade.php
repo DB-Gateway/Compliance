@@ -31,9 +31,17 @@
         $documentRequestUrl = fn (string $type) => route('dnd.dealer-development.index', array_filter([
             'document_request' => $type, 'search' => $search, 'region' => $region,
         ], fn ($value) => $value !== ''));
-        $documentSubstats = collect(DndDashboard::DOCUMENT_REQUEST_TYPES)->map(fn (array $request, string $type) => [
-            'label' => $request['label'], 'count' => $counts[$request['activity']], 'href' => $documentRequestUrl($type),
-        ])->values()->all();
+        $documentSubstat = fn (string $type, string $label, string $state) => [
+            'label' => $label, 'count' => $counts[DndDashboard::DOCUMENT_REQUEST_TYPES[$type]['activity']],
+            'href' => $documentRequestUrl($type), 'state' => $state,
+        ];
+        $receivedSubstats = [$documentSubstat('incoming', 'From Permits & Licenses', 'current'),
+            ['label' => 'Completed', 'count' => $counts['received_requests_completed'], 'href' => $documentRequestUrl('incoming_completed'), 'state' => 'completed']];
+        $sentSubstats = [
+            ['label' => 'To Permits & Licenses', 'count' => $counts['outgoing_permits'], 'href' => $documentRequestUrl('outgoing_permits'), 'state' => 'review'],
+            ['label' => 'To BIR', 'count' => $counts['outgoing_bir'], 'href' => $documentRequestUrl('outgoing_bir'), 'state' => 'review'],
+            ['label' => 'Completed', 'count' => $counts['sent_requests_completed'], 'href' => $documentRequestUrl('outgoing_completed'), 'state' => 'completed'],
+        ];
         $documentFilters = array_column(DndDashboard::DOCUMENT_REQUEST_TYPES, 'label', 'activity');
         $filterLabels = array_replace($filterLabels, $dealerFilters, $attentionFilters, DndDashboard::DOCUMENT_FILTERS, $documentFilters, [
             'ready_to_complete' => 'Ready to Complete', 'attention' => 'Deadline Tracker', 'missing' => DndDashboard::DOCUMENT_REQUEST_TITLE,
@@ -42,11 +50,7 @@
 @endphp
 
 <div class="branch-dashboard workflow-dashboard">
-    <x-ui.dashboard-cards :columns="$isBirDashboard ? 3 : 4" :aria-label="$isBirDashboard ? 'BIR workflow summary' : 'DND workflow summary'">
-        @unless ($isBirDashboard)
-            <x-ui.dashboard-card title="All Activity" icon="inbox" tone="all" :value="$counts['all']" :href="$cardUrl('all')"
-                :active="$filter === 'all'" />
-        @endunless
+    <x-ui.dashboard-cards :columns="3" :aria-label="$isBirDashboard ? 'BIR workflow summary' : 'DND workflow summary'">
         <x-ui.dashboard-card title="Dealer Development" icon="building-2" tone="review"
             :href="$isBirDashboard ? $cardUrl('applications') : $dealerDevelopmentUrl()"
             :active="$isBirDashboard && $filter === 'applications'"
@@ -64,14 +68,10 @@
                     :value="$counts['expired']" :href="$cardUrl('expired')" :active="$filter === 'expired'" :small="true" />
             </x-ui.dashboard-card-stack>
         @else
-            <x-ui.dashboard-card title="Deadline Tracker" icon="clock" tone="warning"
-                :substats="[
-                    ['label' => 'Lease End Date', 'count' => $counts['lease_end'], 'href' => $leaseEndUrl ?? $cardUrl('lease_end'), 'active' => $filter === 'lease_end', 'state' => 'in_progress'],
-                    ['label' => 'Project End Date', 'count' => $counts['project_end'], 'href' => $cardUrl('project_end'), 'active' => $filter === 'project_end', 'state' => 'in_progress'],
-                ]"
-                :href="$cardUrl('attention')" :active="$filter === 'attention'" />
-            <x-ui.dashboard-card :title="DndDashboard::DOCUMENT_REQUEST_TITLE" icon="clipboard-list" tone="neutral"
-                :substats="$documentSubstats" :href="$documentRequestUrl('all')" />
+            <x-ui.dashboard-card title="Received requests" icon="download" tone="current"
+                :substats="$receivedSubstats" :href="$documentRequestUrl('incoming')" />
+            <x-ui.dashboard-card title="Sent Requests" icon="send" tone="request"
+                :substats="$sentSubstats" :href="$documentRequestUrl('outgoing')" />
         @endif
     </x-ui.dashboard-cards>
 

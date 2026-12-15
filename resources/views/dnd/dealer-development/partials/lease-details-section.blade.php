@@ -38,7 +38,7 @@
 
     <div class="dd-parts-stack dd-lease-layout">
         {{-- Primary Property Documents --}}
-        <section class="dd-part" aria-label="Primary Property Documents">
+        <section @class(['dd-part', 'dd-document-entry' => ! $readOnlyDnd]) aria-label="Primary Property Documents">
             <div class="dd-lease-doc-grid">
                 @foreach ([
                     [
@@ -66,8 +66,9 @@
                         'icon' => 'banknote',
                     ],
                 ] as $docCard)
-                    <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
-                        replaceable
+                    <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                        replaceable :document-style="! $readOnlyDnd" :view-action="! $readOnlyDnd"
+                        class="dd-dealer-document-upload"
                         :id="$docCard['id']"
                         :title="$docCard['title']"
                         :model="'lease.' . $docCard['key']"
@@ -108,7 +109,7 @@
                         id="lease_site_address"
                         name="lease[site_address]"
                         type="text"
-                        placeholder="e.g., Km. 72 Pres. Jose P. Laurel Hwy, Brgy. Marawoy"
+                        placeholder="e.g., 123 Main Street, Lipa City"
                         :value="$formState['lease']['site_address']"
                         :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                         x-model="lease.site_address"
@@ -314,7 +315,7 @@
                             min="0"
                             step="0.01"
                             inputmode="decimal"
-                            placeholder="e.g., 450000.00"
+                            placeholder="e.g., 4,50000.00"
                             :value="$formState['lease']['monthly_rent']"
                             :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                             x-model="lease.monthly_rent"
@@ -488,9 +489,6 @@
                         </x-ui.disclosure-body>
                     </div>
 
-                    <x-ui.button type="button" variant="secondary" aria-haspopup="dialog" x-on:click="openLeaseTermsDialog()">
-                        View Terms
-                    </x-ui.button>
                 </div>
             </div>
         </section>
@@ -505,7 +503,7 @@
                     <label for="lease_renewal_intent" class="ui-field-label">Decision</label>
                     <x-ui.select id="lease_renewal_intent" x-model="decisionDraft.intent" x-bind:disabled="isSubmitting"
                         x-on:change="decisionDraft.duration = ''; decisionDraft.error = ''">
-                        <option value="">Choose a decision</option>
+                        <option value="">Select a decision</option>
                         <option value="renew">Renew lease</option>
                         <option value="extend">Extend current lease</option>
                         <option value="end">End at expiry</option>

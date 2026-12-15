@@ -1,4 +1,5 @@
 import './bootstrap';
+import './ui/desktop-notifications';
 import { initUiDialogs } from './ui/dialog';
 import { initPageFilters } from './ui/page-filters';
 import { initClickableRows } from './ui/clickable-rows';

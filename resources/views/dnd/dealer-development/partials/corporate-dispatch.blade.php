@@ -1,4 +1,4 @@
-<div @class(['dd-part-box dd-dispatch-bar', 'dd-tinted-question' => ! $readOnlyDnd])>
+<div @class(['dd-part-box dd-dispatch-bar', 'dd-tinted-question dd-tinted-question-neutral' => ! $readOnlyDnd])>
     <div class="dd-dispatch-label">
         <strong id="corporate-dispatch-question">
             {{ $readOnlyDnd ? 'Have all corporate documents been dispatched to the Distributor?' : 'Have you submitted all requirements to the distributor?' }}
@@ -13,7 +13,7 @@
                 name="other_docs_dispatched"
                 value="yes"
                 @unless ($readOnlyDnd) class="dd-choice-input" @endunless
-                @disabled($readOnlyDnd) x-bind:disabled="sectionLocked || (documents.other_documents.dispatched !== 'yes' && !corporateDocumentsList.every(document => document.available))"
+                @disabled($readOnlyDnd) x-bind:disabled="sectionLocked || (documents.other_documents.dispatched !== 'yes' && (!isSecretaryCertComplete || !corporateDocumentsList.every(document => document.available)))"
                 x-model="documents.other_documents.dispatched"
                 @change="updateStatusDate('other_documents', $event.target.value)"
             >

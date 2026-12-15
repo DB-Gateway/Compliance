@@ -45,7 +45,7 @@ class DndSupportingDocumentNotification extends Notification
             }
 
             $status = match (true) {
-                $updated === [] => 'available',
+                $updated === [] => 'ready to review',
                 $added === [] => 'updated',
                 default => 'uploaded',
             };
@@ -64,12 +64,14 @@ class DndSupportingDocumentNotification extends Notification
             fn (CorporateDocument $doc) => $doc->document_type,
             $this->documents
         )));
+        $requestResponse = $this->application->canRequestCompanyDocuments();
 
         return [
             'dealer_application_id' => $this->application->id,
             'dealer_name' => $this->application->site?->operating_name,
             'document_types' => $documentTypes,
-            'title' => $title,
+            'request_response' => $requestResponse,
+            'title' => $requestResponse ? self::requestResponseTitle($title) : $title,
             'message' => Str::finish("{$team} {$action} for {$this->company->legal_name}", '.'),
             'action_url' => route('dnd.dealer-development.edit', [
                 'dealerApplication' => $this->application,
@@ -77,6 +79,21 @@ class DndSupportingDocumentNotification extends Notification
                 'highlight' => implode(',', $documentTypes),
             ]).'#part-d-other-documents',
         ];
+    }
+
+    public static function requestResponseTitle(string $title): string
+    {
+        if (preg_match('/^(\d+) company documents (updated|uploaded|available|ready to review)$/D', $title, $parts)) {
+            $status = match ($parts[2]) {
+                'updated' => 'updated',
+                'uploaded' => 'submitted',
+                default => 'received',
+            };
+
+            return $parts[1].' requested documents '.$status;
+        }
+
+        return Str::endsWith($title, ' available') ? Str::chopEnd($title, ' available').' received' : $title;
     }
 
     private function label(CorporateDocument $document): string

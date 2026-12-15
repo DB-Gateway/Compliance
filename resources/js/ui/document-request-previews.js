@@ -34,8 +34,22 @@ export function initDocumentRequestPreviews() {
         }
 
         const { offsetWidth, offsetHeight } = activePreview;
-        const below = anchor.bottom + 4;
-        const above = anchor.top - offsetHeight - 4;
+        const stack = trigger.closest('[data-request-preview-stack]')?.getBoundingClientRect();
+
+        if (stack) {
+            // Keep the other request triggers in this cell reachable while the preview is open.
+            const toRight = stack.right + 4;
+            const toLeft = stack.left - offsetWidth - 4;
+            if (toRight + offsetWidth <= clientWidth - 8 || toLeft >= 8) {
+                const left = toRight + offsetWidth <= clientWidth - 8 ? toRight : toLeft;
+                activePreview.style.left = `${left}px`;
+                activePreview.style.top = `${Math.max(8, Math.min(anchor.top, clientHeight - offsetHeight - 8))}px`;
+                return;
+            }
+        }
+
+        const below = (stack?.bottom ?? anchor.bottom) + 4;
+        const above = (stack?.top ?? anchor.top) - offsetHeight - 4;
         const top = below + offsetHeight > clientHeight - 8 && above >= 8 ? above : below;
         activePreview.style.left = `${Math.max(8, Math.min(anchor.left, clientWidth - offsetWidth - 8))}px`;
         activePreview.style.top = `${Math.max(8, Math.min(top, clientHeight - offsetHeight - 8))}px`;

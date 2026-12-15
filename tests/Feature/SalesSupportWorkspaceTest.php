@@ -34,7 +34,9 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertOk()
             ->assertSee('Sales Support Dashboard')
             ->assertDontSee('All Activity')
-            ->assertSeeInOrder(['LTO Application', 'Pending', 'Completed', 'LTO Renewal', 'Pending', 'Completed', 'Recent Activity'])
+            ->assertSeeInOrder(['LTO Application', 'Pending', 'Completed', 'LTO Renewal', 'Pending', 'Completed', 'Deadline Tracker', 'Expiring', 'Expired', 'Sent Requests', 'To Permits &amp; Licenses', 'To Inventory', 'Completed', 'Recent Activity'], false)
+            ->assertSee(route('sales-support.renewals.index', ['status' => 'expiring']))
+            ->assertSee(route('sales-support.renewals.index', ['status' => 'expired']))
             ->assertSee('No LTO activity yet.')
             ->assertDontSee('View LTO Applications')
             ->assertDontSee('View LTO Renewals')
@@ -326,8 +328,8 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->assertTrue($notifications->every(fn ($n) => $n->type === SalesSupportBusinessPermitNotification::class));
 
         $titles = $notifications->pluck('data.title')->all();
-        $this->assertContains('Business Permit Receipt available', $titles);
-        $this->assertContains('Business Permit CTC available', $titles);
+        $this->assertContains('Business Permit Receipt received', $titles);
+        $this->assertContains('Business Permit CTC received', $titles);
 
         $expectedUrl = route('sales-support.applications.create', ['dealer' => $dealer->reference_code]).'#section-business-permit';
         $this->assertSame($expectedUrl, $notifications->first()->data['action_url']);
@@ -337,9 +339,9 @@ class SalesSupportWorkspaceTest extends TestCase
 
         $this->actingAs($activeSalesSupport)->get(route('notifications.index'))
             ->assertOk()
-            ->assertSee('Business Permit CTC available')
-            ->assertSee('Business Permit Receipt available')
-            ->assertSeeInOrder(['Dealer name', $dealer->site->operating_name]);
+            ->assertSee('Business Permit CTC received')
+            ->assertSee('Business Permit Receipt received')
+            ->assertSeeInOrder(['Sent Requests', $dealer->site->operating_name]);
     }
 
     public function test_lto_accreditation_section_is_locked_until_checklist_is_complete_and_syncs_record(): void
@@ -728,7 +730,7 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertOk()->assertSee('No LTO applications yet.')->assertDontSee(LtoDraftItem::REFERENCE);
     }
 
-    public function test_new_draft_requires_a_saved_approved_dnd_business_plan(): void
+    public function test_new_draft_requires_a_saved_approved_dnd_business_plan_and_confirmed_notice_of_award(): void
     {
         Storage::fake('local');
         $dnd = User::factory()->dnd()->create();
@@ -783,21 +785,34 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->assertDatabaseCount('lto_draft_items', 0);
 
         Storage::disk('local')->put($plan->file_path, $planContents);
-        $this->get(route('sales-support.applications.index', ['status' => 'not-started']))
+        $this->get($list)->assertDontSee($dealer->reference_code);
+        $this->postJson($save, $payload())->assertForbidden();
+
+        $this->actingAs($dnd)->post(route('dnd.dealer-development.update', $dealer), [
+            'payload' => json_encode(['submit_action' => 'progress', 'section' => 'documents']),
+            'files' => ['noa_award_file_input' => UploadedFile::fake()->createWithContent('award.pdf', "%PDF-1.4\nAward\n%%EOF")],
+        ], ['Accept' => 'application/json'])->assertOk();
+        $this->actingAs($sales)->get($list)->assertDontSee($dealer->reference_code);
+        $this->get($create)->assertForbidden();
+
+        $this->actingAs($dnd)->postJson(route('dnd.dealer-development.update', $dealer), [
+            'submit_action' => 'progress',
+            'section' => 'documents',
+            'documents' => ['notice_of_award' => ['status' => 'signed_and_notarized']],
+        ])->assertOk();
+
+        $this->actingAs($sales)->get(route('sales-support.applications.index', ['status' => 'not-started']))
             ->assertOk()
             ->assertSeeInOrder([
                 $dealer->reference_code,
                 'Gateway LTO Integration Dealer',
-                'Business Permit',
-                '2 files',
-                'CTC Business Permit',
-                'Business Permit Receipt',
                 'MAIRDOE Account',
                 'Not Started',
                 'Photos',
                 'Not Started',
             ])
             ->assertDontSee('Create LTO Application')
+            ->assertDontSee('Business Permit for LTO (Sent)')
             ->assertDontSee('<th scope="col">Application</th>', false)
             ->assertSee('href="'.e($create).'">'.e($dealer->reference_code).'</a>', false);
 
@@ -867,11 +882,16 @@ class SalesSupportWorkspaceTest extends TestCase
             'file_path' => $path,
         ]);
 
+        $award = $file->replicate();
+        $award->fill(['context' => 'noa_award_file_input', 'original_file_name' => 'award.pdf'])->save();
+
         return DealerApplication::create([
             'reference_code' => DealerApplication::nextReferenceCode(),
             'site_id' => $site->id,
             'bp_status' => 'approved',
             'bp_file_id' => $file->id,
+            'noa_status' => 'signed_and_notarized',
+            'noa_file_id' => $award->id,
         ]);
     }
 

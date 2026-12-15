@@ -54,7 +54,9 @@ class StoreDocumentRenewalRequest extends FormRequest
         $expiryMinimum = $this->filled('issued_date') ? 'issued_date' : now(config('compliance.sla.timezone', 'Asia/Manila'))->toDateString();
 
         return [
-            'permit_number' => ['required', 'string', 'max:120'],
+            ...($service->isValidDocumentType($documentType) && $documentType !== DocumentRenewalService::TYPE_BUSINESS_PERMIT
+                ? ['current_permit_id' => ['required', 'integer', 'min:0']] : []),
+            'permit_number' => ['nullable', 'string', 'max:120'],
             'issued_date' => ['nullable', 'date'],
             'expiry_date' => [$requiresExpiry ? 'required' : 'nullable', 'date', 'after_or_equal:'.$expiryMinimum],
             'expiry_override_confirmed' => ['boolean'],
@@ -100,6 +102,7 @@ class StoreDocumentRenewalRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'current_permit_id.required' => 'Reload this permit before saving to confirm the version you are renewing.',
             'permit_number.required' => 'Please enter the new permit or certificate number.',
             'expiry_date.required' => 'Please enter the new expiry date shown on the renewed document.',
             'expiry_date.after_or_equal' => 'The expiry date must be on or after the issue date.',

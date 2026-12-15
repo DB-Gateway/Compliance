@@ -16,7 +16,7 @@ Sales Support signs in to a dedicated dashboard for **New LTO Application** and 
 
 ## Workflow & State Transitions
 
-The LTO Application menu opens the application list. A dealership appears as Not started as soon as DND has saved an approved Business Plan upload. Select the dealership reference to start its checklist or resume a saved draft. Search matches the reference, dealership, or company. Filters cover dealer, company, current stage, status, and progress. The current stage is the first incomplete section in checklist order. The draft is In progress until all sections are saved and Ready when preparation is complete.
+The LTO Application menu opens the application list. A dealership appears as Not started once DND has uploaded and confirmed the Notice of Award. Once the Permits & Licenses compliance checklist unlocks the Business Permit, the outstanding Business Permit CTC and receipt appear as Business Permit for LTO (Sent) in Sales Support and Business Permit for LTO (Received) in Permits & Licenses. If the checklist becomes incomplete, the request is hidden until it is unlocked again. Select the dealership reference to start its checklist or resume a saved draft. Search matches the reference, dealership, or company. Filters cover dealer, company, current stage, status, and progress. The current stage is the first incomplete section in checklist order. The draft is In progress until all sections are saved and Ready when preparation is complete.
 
 The New LTO Application lifecycle shows 98% when all seven preparation sections are complete and the final accreditation document is awaiting save. It reaches 100% when Sales Support saves that document.
 
@@ -24,11 +24,15 @@ The LTO Application accreditation panel shows Document History under the certifi
 
 The Sales Support dashboard links the LTO Application and LTO Renewal cards to their respective lists. Each card counts Pending and Completed records using the same rules as the list’s Progress filter. An application is Completed after the final accreditation file is saved. A renewal is Completed when its lifecycle reports the final accreditation step complete. An active accreditation is available for renewal before the expiry alert window and is included in the renewal counts.
 
+The Deadline Tracker card displays Expiring and Expired accreditation counts, each linking to the corresponding renewal list filter.
+
+The Sent Requests card counts open Business Permit requests to Permits & Licenses and explicitly notified unsold-unit requests to Inventory. Completed counts each dealership once when all its applicable current requests are complete. Each substat filters Recent Activity to its matching requests; a missing file reopens the corresponding request. Inventory requests follow the currently displayed renewal cycle.
+
 The LTO Renewal list filters by dealer and displays the same expiry labels in its Status filter and column. Up to date covers dates beyond the 60-day alert window. Expiring Soon includes today through day 60. Expired covers dates before today.
 
 The Applications and Renewals lists and the dashboard's Recent Activity show 25 rows per page. Filter changes start on page one, and page links preserve the active filters.
 
-The direct URL `/sales-support/lto-application/create` opens a DND dealer picker when eligible dealers are available and returns to the application list with a warning toast otherwise. A dealer is eligible after DND marks its Business Plan Approved and the associated upload is present in private storage. Sales Support can open the checklist for an eligible dealer, and the server checks eligibility again when saving the first requirement. The application uses the DND reference and shows current dealer, company, and site address information. The application row opens the same checklist with its saved requirements. The LTO Renewal page lists recorded LTO accreditations. Sales Support can open and save a renewal before the 60-day alert window. Started renewals appear in dashboard activity, while the expiry alert counts still use the 60-day window. The list uses the recorded expiry date and puts the earliest expiry first. The registration endpoint supports recording prior accreditation for an existing site without a DND application. Completing New Application preparation alone does not establish an issued accreditation.
+The direct URL `/sales-support/lto-application/create` opens a DND dealer picker when eligible dealers are available and returns to the application list with a warning toast otherwise. A dealer is eligible after DND uploads and confirms the Notice of Award. The approved Business Plan and confirmed award uploads must be present in private storage. Sales Support can open the checklist for an eligible dealer, and the server checks eligibility again when saving the first requirement. The application uses the DND reference and shows current dealer, company, and site address information. The application row opens the same checklist with its saved requirements. The LTO Renewal page lists recorded LTO accreditations. Sales Support can open and save a renewal before the 60-day alert window. Started renewals appear in dashboard activity, while the expiry alert counts still use the 60-day window. The list uses the recorded expiry date and puts the earliest expiry first. The registration endpoint supports recording prior accreditation for an existing site without a DND application. Completing New Application preparation alone does not establish an issued accreditation.
 
 ## Data Model & Migrations
 
@@ -39,6 +43,8 @@ The account uses the existing `users.system_role` string column with the `sales_
 Use the authenticated Gateway shell and the DND dashboard's shared summary cards and Recent Activity table. The two workflow types use the same wording in the dashboard filters and corresponding pages. Preserve the shell's responsive navigation and account controls.
 
 The LTO Application and Renewal checklists use the Permits & Licenses desktop rail width and validity column. LTO Accreditation shows a dash until its certificate and validity date are saved, then shows the remaining validity and the saved date on hover. Each renewal cycle shows its own certificate validity. Completed renewal history shows the date with the archived certificate.
+
+An issued renewal stays completed when the current municipal permit changes or expires. Its Business Permit evidence comes from the renewal’s archive when available. Certificate corrections on the latest eligible issued cycle use that cycle’s recorded issuance and still require an available certificate. A new cycle checks current prerequisites before issuance.
 
 ## Company Documents
 

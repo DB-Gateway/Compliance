@@ -16,7 +16,7 @@ function itemValues(key, defaults, savedFields) {
 }
 
 export function registerSalesSupportLtoApplication(Alpine) {
-    Alpine.data('salesSupportLtoApplication', (sections, initial, isRenewal = false) => ({
+    Alpine.data('salesSupportLtoApplication', (sections, initial, isRenewal = false, issuedRenewal = false) => ({
         sections, saved: initial, dirty: {}, activeSection: Object.keys(sections)[0],
         ...draftExit,
         editedPanels: {}, savingPanels: {}, requestedSection: null,
@@ -56,7 +56,7 @@ export function registerSalesSupportLtoApplication(Alpine) {
         },
 
         panelComplete(id) {
-            return this.sectionItems(id).every(key => this.itemComplete(key));
+            return issuedRenewal || this.sectionItems(id).every(key => this.itemComplete(key));
         },
 
         panelEditing(id) {
@@ -70,7 +70,7 @@ export function registerSalesSupportLtoApplication(Alpine) {
         },
 
         get accreditationIssued() {
-            return Boolean(this.saved.lto_accreditation?.files?.length);
+            return issuedRenewal || Boolean(this.saved.lto_accreditation?.files?.length);
         },
 
         get accreditationValidity() {

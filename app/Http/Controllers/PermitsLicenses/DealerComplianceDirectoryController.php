@@ -47,13 +47,14 @@ class DealerComplianceDirectoryController extends Controller
             $filters['status'] = 'pending';
         }
 
-        $dealerOptions = Site::query()->pluck('operating_name', 'id')
+        $dealerOptions = Site::query()->availableToPermits()->with('dealerApplication.noaFile')->get()
+            ->filter->isAvailableToPermits()->pluck('operating_name', 'id')
             ->sort(SORT_NATURAL | SORT_FLAG_CASE);
         if ($dealerOptions->isEmpty()) {
             return redirect()->route('permits-licenses.dashboard')->with('permits_entry_blocked', true);
         }
 
-        $sites = Site::query()
+        $sites = Site::query()->availableToPermits()
             ->when($filters['dealer'] !== '', fn ($query) => $query->whereKey((int) $filters['dealer']))
             ->when($filters['company'] !== '', fn ($query) => $query->where('company_id', (int) $filters['company']))
             ->when(isset(Site::ORIGINS[$filters['origin']]), fn ($query) => $query->where('origin_type', $filters['origin']))
@@ -63,7 +64,7 @@ class DealerComplianceDirectoryController extends Controller
                 'currentPermits.uploader', 'currentPermits.addressReviewer', 'prerequisiteDecisions.decider',
                 'businessPermitApplications', ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS)])
             ->when($filters['brand'] !== '' || $filters['search'] !== '', fn ($query) => $query->with('branch.brands'))
-            ->latest('id')->get();
+            ->latest('id')->get()->filter->isAvailableToPermits();
 
         $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
         $onboardingCompanies = Company::query()->orderBy('legal_name')->get(['id', 'legal_name']);

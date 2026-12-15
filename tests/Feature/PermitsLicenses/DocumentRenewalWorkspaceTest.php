@@ -57,12 +57,40 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->assertViewHas('rows', fn ($rows) => $rows->pluck('permit_number')->values()->all() === ['FSIC-26', 'FSIC-27'])
             ->assertSee('permit_type=bfp_fsic');
 
-        $dashboard = route('permits-licenses.dashboard', ['activity' => 'renewals', 'region' => 'NCR', 'page' => 2]);
+        $dashboard = route('permits-licenses.dashboard', ['activity' => 'renewals', 'region' => 'NCR', 'company' => $company->id, 'date' => $today->toDateString(), 'page' => 2]);
         $this->get($dashboard)->assertOk()
             ->assertViewHas('activity', fn ($activity) => $activity['rows']->count() === 2
                 && $activity['counts'] === ['all' => 54, 'permits' => 27, 'renewals' => 27])
             ->assertSee('region=NCR')
+            ->assertSee('company='.$company->id)
+            ->assertSee('date='.$today->toDateString())
             ->assertSee('#recent-activity');
+    }
+
+    public function test_dashboard_activity_filters_company_and_local_updated_date_and_preserves_filters(): void
+    {
+        $this->freezeTime();
+        $this->seed(SampleDocumentRenewalSeeder::class);
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        $site = Site::where('reference_code', 'TEST-2026-001')->firstOrFail();
+        $company = $site->company;
+        $date = now('Asia/Manila')->toDateString();
+
+        $response = $this->get(route('permits-licenses.dashboard', [
+            'company' => $company->id, 'date' => $date, 'search' => $site->reference_code, 'region' => $site->region,
+        ]));
+        $response->assertOk()->assertViewHas('activity', fn ($activity) => $activity['rows']->isNotEmpty()
+            && $activity['rows']->every(fn ($row) => $row['company_id'] === $company->id
+                && $row['updated']->copy()->timezone('Asia/Manila')->toDateString() === $date));
+        $response->assertSee('company='.$company->id)->assertSee('date='.$date)
+            ->assertSee('aria-label="Company"', false)->assertSee('aria-label="Activity date"', false);
+
+        $otherCompany = Company::create(['legal_name' => 'No matching company', 'legal_address' => 'Manila']);
+        $this->get(route('permits-licenses.dashboard', ['company' => $otherCompany->id, 'search' => $site->reference_code]))
+            ->assertOk()->assertViewHas('activity', fn ($activity) => $activity['rows']->isEmpty());
+
+        $this->get(route('permits-licenses.dashboard', ['company' => $company->id, 'date' => '2000-01-01']))
+            ->assertOk()->assertViewHas('activity', fn ($activity) => $activity['rows']->isEmpty());
     }
 
     public function test_dashboard_filters_activity_and_shows_permit_groups_and_renewal_stages(): void
@@ -75,7 +103,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
 
         $this->get(route('dashboard', ['activity' => 'permits', 'search' => $site->reference_code, 'region' => $site->region]))
             ->assertOk()->assertSee('Recent Activity')
-            ->assertSeeInOrder(['DND Documents', 'Business Permits', 'BFP Permit', 'BIR Permit', 'Other Permits'])
+            ->assertSeeInOrder(['Requirements from DND', 'Business Permits', 'BFP Permit', 'BIR Permit', 'Other Permits'])
             ->assertViewHas('activity', fn ($activity) => $activity['rows']->count() === 1
                 && $activity['rows']->first()['type'] === 'permits');
 
@@ -174,9 +202,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
         $this->actingAs($user)
             ->get($renewalUrl)
             ->assertOk()
-            ->assertSee('ui-alert ui-alert-error', false)
-            ->assertSee('x-init="setTimeout(() => visible = false, 5000)"', false)
-            ->assertSee('x-transition:leave="dr-toast-leaving"', false)
+            ->assertDontSee('dr-status-toast', false)
             ->assertSee('<title>Renew Business Permit', false)
             ->assertDontSee('Back to Renewals')
             ->assertSeeInOrder([
@@ -186,26 +212,25 @@ class DocumentRenewalWorkspaceTest extends TestCase
                 'TEST-2026-001',
                 '1S Dealership',
                 'Quezon City, NCR District 2',
-                '<p>Gateway Fairview Motors Corp.</p>',
+                '<p class="dr-company-name">Gateway Fairview Motors Corp.</p>',
                 'Lease Reference Address',
                 'Neopolitan Business Center Blk 4 Lot 4, Regalado Avenue, Lagro, Novaliches, Quezon City',
-                'ui-alert ui-alert-error',
             ], false)
             ->assertSee('Expired')
-            ->assertSee('This document expired 5 days ago.')
             ->assertSee('Secretarys_Certificate_Gateway_Fairview.pdf')
             ->assertSee('View File')
             ->assertSee('Download')
             ->assertSeeInOrder([
-                'Current Document',
-                'Branch',
+                'Current Business Permit',
+                'Status',
+                'Expired',
                 'Expiry Date',
                 'Prerequisites',
                 'Sanitary Permit',
-                'Renew Document',
+                'Renew Business Permit',
                 'New Permit / Document Number',
                 'New Expiry Date',
-                'Upload New Document File',
+                'Upload New File',
             ])
             ->assertSee('aria-labelledby="dr-prereq-heading"', false)
             ->assertSee('aria-describedby="dr-permit-file-hint"', false)
@@ -229,9 +254,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
                 'documentType' => SitePermit::TYPE_SANITARY_PERMIT,
             ]))
             ->assertOk()
-            ->assertSee('ui-alert ui-alert-warning', false)
-            ->assertSee('x-init="setTimeout(() => visible = false, 5000)"', false)
-            ->assertSee('x-transition:leave="dr-toast-leaving"', false)
+            ->assertDontSee('dr-status-toast', false)
             ->assertSee('<title>Renew Sanitary Permit', false)
             ->assertSeeInOrder([
                 '<header class="dr-overview pl-dealer-overview">',
@@ -239,24 +262,42 @@ class DocumentRenewalWorkspaceTest extends TestCase
                 'TEST-2026-002',
                 '1S Dealership',
                 'Cebu City, Visayas',
-                '<p>Gateway Fairview Motors Corp.</p>',
+                '<p class="dr-company-name">Gateway Fairview Motors Corp.</p>',
                 'Lease Reference Address',
                 'North Reclamation Area, Subangdaku, Mandaue City, Cebu',
             ], false)
             ->assertSee('Expiring Soon')
-            ->assertSee('Expires in 14 days')
             ->assertSee('Secretarys_Certificate_Sanitary_Cebu_North.pdf')
             ->assertSee('SP-2025-01904')
-            ->assertSee('3 / 3 Ready')
+            ->assertDontSee('Prerequisites')
             ->assertSeeInOrder([
-                'Current Document',
-                'Branch',
+                'Current Sanitary Permit',
+                'Status',
+                'Expiring Soon',
                 'Expiry Date',
-                'Prerequisites',
-                'Renew Document',
+                'Secretarys_Certificate_Sanitary_Cebu_North.pdf',
+                'Renew Sanitary Permit',
             ])
             ->assertDontSee('Address Printed on the Document')
             ->assertDontSee('name="printed_address"', false);
+    }
+
+    public function test_renewal_keeps_the_current_number_when_no_replacement_is_entered(): void
+    {
+        $this->seed(SampleDocumentRenewalSeeder::class);
+        $site = Site::where('reference_code', 'TEST-2026-001')->firstOrFail();
+        $type = SitePermit::TYPE_BFP_FSIC;
+        $original = $site->currentPermit($type);
+        $this->actingAs(User::factory()->permitsLicenses()->create())
+            ->post(route('permits-licenses.renewals.document.store', [$site, $type]), [
+                'current_permit_id' => $original->id,
+                'expiry_date' => today('Asia/Manila')->addYears(2)->toDateString(),
+                'permit_file' => UploadedFile::fake()->createWithContent('renewed.pdf', "%PDF-1.4\nRenewed\n%%EOF"),
+            ])->assertSessionHasNoErrors();
+        $this->assertSame($original->permit_number, $site->currentPermit($type)->permit_number);
+        $this->get(route('permits-licenses.renewals.document.show', [$site, $type]))->assertOk()
+            ->assertSeeInOrder(['Current BFP Certificate', 'Document History', 'Filename', 'Status', 'Validity End Date', $original->original_file_name, 'Renew BFP Certificate'])
+            ->assertSee(route('permits-licenses.sites.permits.download', [$site, $original]), false);
     }
 
     public function test_inline_view_and_attachment_download_stream_real_attached_pdf_file(): void
@@ -323,6 +364,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
                 'documentType' => SitePermit::TYPE_SANITARY_PERMIT,
             ]), [
                 'permit_number' => 'SP-2027-05501',
+                'current_permit_id' => $fairviewSite->currentPermit(SitePermit::TYPE_SANITARY_PERMIT)->id,
                 'expiry_date' => now()->addYear()->toDateString(),
                 'permit_file' => UploadedFile::fake()->createWithContent('sanitary-2027.pdf', $sampleBytes),
             ]);
@@ -413,6 +455,36 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->assertSee('bp-2027.pdf');
     }
 
+    public function test_stale_site_permit_renewal_preserves_the_newer_version(): void
+    {
+        $this->seed(SampleDocumentRenewalSeeder::class);
+        $site = Site::where('reference_code', 'TEST-2026-001')->firstOrFail();
+        $type = SitePermit::TYPE_BFP_FSIC;
+        $original = $site->currentPermit($type);
+        $first = User::factory()->permitsLicenses()->create();
+        $second = User::factory()->permitsLicenses()->create();
+        $form = route('permits-licenses.renewals.document.show', [$site, $type]);
+        $store = route('permits-licenses.renewals.document.store', [$site, $type]);
+        foreach ([$first, $second] as $officer) {
+            $this->actingAs($officer)->get($form)->assertOk()
+                ->assertSee('name="current_permit_id" value="'.$original->id.'"', false);
+        }
+
+        $upload = fn (string $number) => [
+            'current_permit_id' => $original->id,
+            'permit_number' => $number,
+            'expiry_date' => today('Asia/Manila')->addYear()->toDateString(),
+            'permit_file' => UploadedFile::fake()->createWithContent("{$number}.pdf", "%PDF-1.4\n{$number}\n%%EOF"),
+        ];
+        $this->actingAs($first)->post($store, $upload('FSIC-FIRST'))->assertSessionHasNoErrors();
+        $saved = $site->currentPermit($type);
+        $this->assertSame('FSIC-FIRST', $saved->permit_number);
+        $this->actingAs($second)->from($form)->post($store, $upload('FSIC-STALE'))
+            ->assertRedirect($form)->assertSessionHasErrors('current_permit_id', null, 'renewalUpload');
+        $this->assertTrue($saved->is($site->currentPermit($type)));
+        $this->assertDatabaseMissing('site_permits', ['site_id' => $site->id, 'permit_number' => 'FSIC-STALE']);
+    }
+
     public function test_renewal_cannot_replace_a_valid_permit_with_expired_evidence(): void
     {
         $officer = User::factory()->permitsLicenses()->create();
@@ -423,6 +495,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
         $current->update(['expiry_date' => $today->copy()->addMonth()]);
         $url = route('permits-licenses.renewals.document.store', [$site, SitePermit::TYPE_BFP_FSIC]);
         $data = [
+            'current_permit_id' => $current->id,
             'permit_number' => 'FSIC-EXPIRED',
             'expiry_date' => $today->copy()->subDay()->toDateString(),
             'permit_file' => UploadedFile::fake()->createWithContent('fsic.pdf', "%PDF-1.4\nFSIC\n%%EOF"),
@@ -471,6 +544,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
             route('permits-licenses.renewals.document.store', [$site, $type]),
             $fields + [
                 'permit_number' => 'RENEW-123',
+                'current_permit_id' => $site->currentPermit($type)?->id ?? 0,
                 'expiry_date' => now()->addYear()->toDateString(),
                 'printed_address' => $site->lease_reference_address,
                 'permit_file' => UploadedFile::fake()->create('permit.pdf', 10, 'application/pdf'),
@@ -558,7 +632,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
                 'expiry_date' => '',
                 'permit_file' => UploadedFile::fake()->create('script.exe', 10),
             ])
-            ->assertSessionHasErrors(['permit_number', 'expiry_date', 'permit_file'], null, 'renewalUpload')
+            ->assertSessionHasErrors(['expiry_date', 'permit_file'], null, 'renewalUpload')
             ->assertSessionDoesntHaveErrors('printed_address', null, 'renewalUpload');
 
         // Feature gate disabled returns 404

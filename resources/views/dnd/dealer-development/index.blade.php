@@ -1,9 +1,14 @@
 @php
+    use App\Models\CorporateDocument;
     use App\Support\DndDashboard;
     use Illuminate\Support\Str;
 
     $filterQuery = array_filter($filters, fn ($value) => $value !== '');
     $canDelete = auth()->user()->isSystemAdministrator();
+    $outgoingRecipients = [
+        'permits' => ['label' => 'To Permits & Licenses', 'types' => CorporateDocument::SHARED_TYPES],
+        'bir' => ['label' => 'To BIR', 'types' => CorporateDocument::BIR_TYPES],
+    ];
     $dealerLabels = $canDelete ? $entries->where('is_session_draft', false)->mapWithKeys(fn ($entry) => [
         $entry['dealer_application_id'] => $entry['dealer_name'].' · '.$entry['reference'],
     ])->all() : [];
@@ -138,7 +143,8 @@
                         @endif
                         <th scope="col">Reference</th>
                         <th scope="col">Dealer &amp; Company</th>
-                        <th scope="col">{{ DndDashboard::DOCUMENT_REQUEST_TITLE }}</th>
+                        <th scope="col">Received requests</th>
+                        <th scope="col">Sent Requests</th>
                         <th scope="col">Last Updated</th>
                         <th scope="col" class="branch-progress-column">Dealer Development Progress</th>
                         @if ($canDelete)<th scope="col">Actions</th>@endif
@@ -172,36 +178,38 @@
                             </div>
                         </td>
 
-                        @php
-                            $outgoingDocuments = $entry['company_documents'];
-                            $outgoingCount = count($entry['company_document_needs']);
-                            $incomingCount = count($entry['business_permit_document_needs']);
-                        @endphp
-                        <td data-label="{{ DndDashboard::DOCUMENT_REQUEST_TITLE }}"
+                        <td data-label="Received requests">
+                            @if ($entry['business_permit_documents'] !== [])
+                                <x-ui.document-request-preview
+                                    :id="'permit-request-'.$entry['id']"
+                                    :label="'From Permits & Licenses'"
+                                    :count="count($entry['business_permit_document_needs'])"
+                                    variant="in-progress"
+                                    :completed="DndDashboard::requestCompleted($entry, 'received')"
+                                    :documents="array_map(fn ($item) => $item + ['url' => DndDashboard::businessPermitDocumentUrl($entry, $item['key'])], $entry['business_permit_documents'])"
+                                    empty-message="No applicable Business Permit documents."
+                                />
+                            @else
+                                <span class="text-[var(--ui-ink-subtle)]">—</span>
+                            @endif
+                        </td>
+
+                        <td data-label="Sent Requests"
                             class="max-sm:flex-col max-sm:!items-stretch max-sm:!text-left max-sm:before:!basis-auto">
-                            @if ($outgoingDocuments !== [] || $incomingCount > 0)
-                                <div class="flex flex-col items-start gap-1">
-                                    @if ($outgoingDocuments !== [])
+                            @if ($entry['company_documents'] !== [])
+                                <div data-request-preview-stack class="flex w-fit flex-col items-start gap-1">
+                                    @foreach ($outgoingRecipients as $recipient => $request)
                                         <x-ui.document-request-preview
-                                            :id="'outgoing-request-'.$entry['id']"
-                                            :label="DndDashboard::DOCUMENT_REQUEST_TYPES['outgoing']['label']"
-                                            :count="$outgoingCount"
+                                            :id="'outgoing-request-'.$entry['id'].'-'.$recipient"
+                                            :label="$request['label']"
+                                            :count="count(array_intersect_key($entry['company_document_needs'], $request['types']))"
                                             variant="info"
+                                            :completed="collect(array_intersect_key($entry['company_documents'], $request['types']))->every(fn ($document) => $document['passes_gate'])"
                                             :href="DndDashboard::outgoingDocumentRequestUrl($entry)"
-                                            :documents="$outgoingDocuments"
+                                            :documents="array_intersect_key($entry['company_documents'], $request['types'])"
                                             empty-message="No applicable Dealer Development documents."
                                         />
-                                    @endif
-                                    @if ($incomingCount > 0)
-                                        <x-ui.document-request-preview
-                                            :id="'permit-request-'.$entry['id']"
-                                            :label="DndDashboard::DOCUMENT_REQUEST_TYPES['incoming']['label']"
-                                            :count="$incomingCount"
-                                            variant="in-progress"
-                                            :documents="array_map(fn ($item) => $item + ['url' => DndDashboard::businessPermitDocumentUrl($entry, $item['key'])], $entry['business_permit_documents'])"
-                                            empty-message="No applicable Business Permit documents."
-                                        />
-                                    @endif
+                                    @endforeach
                                 </div>
                             @else
                                 <span class="text-[var(--ui-ink-subtle)]">—</span>

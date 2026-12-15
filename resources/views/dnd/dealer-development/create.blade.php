@@ -99,8 +99,8 @@
                 <x-icons.briefcase width="14" height="14" class="mt-0.5 shrink-0" aria-hidden="true" />
                 <span>Track this dealer from proposal to turnover.</span>
             </p>
-            <x-ui.validation-banner id="dealer-identity-alert" hidden x-ref="dealerIdentityAlert" x-bind:hidden="!showDealerIdentityAlert" tabindex="-1">
-                Enter the dealer name and select a company in Dealer Information to start the other sections.
+            <x-ui.validation-banner id="dealer-identity-alert" hidden x-ref="dealerIdentityAlert" x-bind:hidden="!dealerIdentityAlertMessage" tabindex="-1">
+                <span x-text="dealerIdentityAlertMessage"></span>
             </x-ui.validation-banner>
             <x-ui.validation-banner hidden x-ref="saveConflictBanner" x-bind:hidden="!saveConflict" tabindex="-1">
                 <span x-text="saveConflict"></span>
@@ -197,7 +197,7 @@
                                         class="ui-input ui-combobox-input"
                                         role="combobox"
                                         autocomplete="off"
-                                        placeholder="Search or select a registered company..."
+                                        placeholder="Search or select a company"
                                         value="{{ $formState['company_name'] }}"
                                         x-model="companyQuery"
                                         @focus="openCompanyDropdown()"
@@ -306,6 +306,12 @@
                             >{{ $errors->first('company_name') }}</p>
                         </div>
 
+                        <div class="ui-field ui-field-full">
+                            <label for="company_address" class="ui-field-label">Company Address</label>
+                            <textarea id="company_address" class="ui-textarea" rows="2" readonly
+                                placeholder="Select a company to view its address" :value="selectedCompanyAddress"></textarea>
+                        </div>
+
                         <div class="ui-field">
                             <label for="dealer_name" class="ui-field-label">
                                 <span>Dealer Name</span>
@@ -346,7 +352,7 @@
 
                             <x-ui.input
                                 id="proposed_location"
-                                placeholder="e.g., Barangay Marawoy, Lipa City, Batangas"
+                                placeholder="e.g., Lipa City, Batangas"
                                 name="proposed_location"
                                 type="text"
                                 :value="$formState['proposed_location']"
@@ -422,6 +428,34 @@
 
         <x-ui.file-preview-dialog />
         @include('dnd.dealer-development.partials.additional-document-dialog')
+        <x-ui.dialog id="dealerActionDialog" x-ref="dealerActionDialog" size="sm" variant="danger"
+            aria-labelledby="dealerActionDialog-title" aria-describedby="dealerActionDialog-description"
+            @close="pendingDealerAction = null">
+            <x-slot:icon><x-icons.triangle-alert width="19" height="19" /></x-slot:icon>
+            <x-slot:header><h2 id="dealerActionDialog-title" class="ui-dialog-title" x-text="pendingDealerAction?.title"></h2></x-slot:header>
+            <p id="dealerActionDialog-description" class="m-0 text-[var(--ui-ink-muted)]" x-text="pendingDealerAction?.message"></p>
+            <x-slot:footer>
+                <x-ui.button type="button" variant="secondary" @click="cancelDealerAction()" autofocus>Cancel</x-ui.button>
+                <x-ui.button type="button" variant="danger" @click="acceptDealerAction()">Confirm</x-ui.button>
+            </x-slot:footer>
+        </x-ui.dialog>
+        <x-ui.dialog id="documentConfirmationDialog" x-ref="documentConfirmationDialog" size="sm" variant="danger"
+            aria-labelledby="documentConfirmationDialog-title" aria-describedby="documentConfirmationDialog-description"
+            @close="pendingDocumentUnconfirmation = null">
+            <x-slot:icon><x-icons.triangle-alert width="19" height="19" /></x-slot:icon>
+            <x-slot:header>
+                <h2 id="documentConfirmationDialog-title" class="ui-dialog-title"
+                    x-text="pendingDocumentUnconfirmation === 'business_plan' ? 'Remove Business Plan confirmation?' : 'Remove Notice of Award confirmation?'"></h2>
+            </x-slot:header>
+            <p id="documentConfirmationDialog-description" class="m-0 text-[var(--ui-ink-muted)]">
+                <span x-text="pendingDocumentUnconfirmation === 'business_plan' ? 'The Notice of Award and remaining document steps will be locked.' : 'The remaining document steps will be locked.'"></span>
+                When you save, outstanding document requests to BIR and Permits &amp; Licenses may be cleared. Are you sure you want to remove this confirmation?
+            </p>
+            <x-slot:footer>
+                <x-ui.button type="button" variant="secondary" @click="cancelDocumentConfirmationRemoval()" autofocus>Cancel</x-ui.button>
+                <x-ui.button type="button" variant="danger" @click="acceptDocumentConfirmationRemoval()">Remove Confirmation</x-ui.button>
+            </x-slot:footer>
+        </x-ui.dialog>
         @if ($isSystemAdministrator)
             @include('dnd.dealer-development.partials.additional-document-remove-dialog')
         @endif
@@ -491,15 +525,23 @@
                     <div class="ui-field">
                         <label for="new_company_address" class="ui-field-label">
                             <span>Registered Corporate Address</span>
+                            <span class="ui-field-required" aria-hidden="true">*</span>
+                            <span class="sr-only">(Required)</span>
                         </label>
                         <textarea
                             id="new_company_address"
                             class="ui-textarea"
                             rows="3"
                             style="min-height: 82px;"
-                            placeholder="Corporate office address (optional)"
+                            placeholder="e.g., 123 Main Street, Makati City"
                             x-model="newCompanyAddress"
+                            @input="newCompanyAddressError = ''"
+                            :aria-invalid="newCompanyAddressError ? 'true' : null"
+                            aria-describedby="new_company_address_error"
+                            maxlength="1000"
+                            required
                         ></textarea>
+                        <p id="new_company_address_error" class="ui-field-error" role="alert" x-show="newCompanyAddressError !== ''" x-text="newCompanyAddressError" x-cloak></p>
                     </div>
                 </div>
 
@@ -518,8 +560,8 @@
         <x-ui.dialog
             id="cancelEntryDialog"
             x-ref="cancelEntryDialog"
-            title="Save changes before leaving?"
-            description="You have unsaved changes to this dealer entry."
+            aria-labelledby="cancelEntryDialog-title"
+            aria-describedby="cancelEntryDialog-description"
             size="sm"
             variant="danger"
             :dismissible="false"
@@ -528,6 +570,12 @@
             <x-slot:icon>
                 <x-icons.triangle-alert width="19" height="19" />
             </x-slot:icon>
+            <x-slot:header>
+                <h2 id="cancelEntryDialog-title" class="ui-dialog-title"
+                    x-text="isNewDealerMissingIdentity ? 'Dealer information required' : 'Save changes before leaving?'">Save changes before leaving?</h2>
+                <p id="cancelEntryDialog-description" class="ui-dialog-description"
+                    x-text="isNewDealerMissingIdentity ? missingDealerIdentityMessage : 'You have unsaved changes to this dealer entry.'">You have unsaved changes to this dealer entry.</p>
+            </x-slot:header>
             <x-slot:close>
                 <button type="button" class="ui-dialog-close dd-exit-close" aria-label="Close and keep editing" autofocus
                     x-bind:disabled="savingBeforeExit" @click="cancelPageExit()">
@@ -539,7 +587,9 @@
             <x-slot:footer>
                 <x-ui.button type="button" variant="secondary"
                     x-bind:disabled="savingBeforeExit || isSubmitting" @click="confirmPageExit(false)">Discard Changes</x-ui.button>
-                <x-ui.button type="button"
+                <x-ui.button type="button" x-show="isNewDealerMissingIdentity"
+                    @click="keepEditingDealerIdentity()">Keep Editing</x-ui.button>
+                <x-ui.button type="button" x-show="!isNewDealerMissingIdentity"
                     x-bind:disabled="savingBeforeExit || (isSubmitting && !autosaveRequest)" @click="confirmPageExit(true)">
                     <span x-text="savingBeforeExit ? 'Saving…' : 'Save Changes'">Save Changes</span>
                 </x-ui.button>
@@ -550,23 +600,13 @@
             class="dd-toast-stack"
             role="status"
             aria-live="polite"
-            aria-atomic="false"
-            x-show="toasts.length > 0"
-            x-transition.opacity.duration.180ms
-            x-cloak
+            aria-relevant="additions"
         >
             <template x-for="toast in toasts" :key="toast.id">
-                <div class="dd-toast-card"
-                    :class="{ 'is-info': toast.tone === 'info', 'is-warning': toast.tone === 'warning' }">
-                    <div style="flex: 1 1 auto; min-width: 0;">
-                        <strong x-text="toast.title"></strong>
-                        <span x-text="toast.message"></span>
-                    </div>
-                    <button type="button" class="ui-combobox-icon-btn" aria-label="Dismiss notification"
-                        @click="dismissToast(toast.id)">
-                        <x-icons.x width="14" height="14" />
-                    </button>
-                </div>
+                <x-ui.workflow-toast-card tone="toast.tone" title="toast.title" message="toast.message" dismiss="dismissToast(toast.id)"
+                    x-on:mouseenter="pauseToast(toast)" x-on:focusin="pauseToast(toast)"
+                    x-on:mouseleave="if (!$el.matches(':focus-within')) scheduleToast(toast)"
+                    x-on:focusout="if (!$el.contains($event.relatedTarget) && !$el.matches(':hover')) scheduleToast(toast)" />
             </template>
         </div>
     </div>

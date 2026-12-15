@@ -6,7 +6,7 @@
     <div class="dd-index-page">
         <x-ui.panel title="Select a Dealership">
             <form method="GET" action="{{ route('sales-support.applications.create') }}" class="grid max-w-2xl gap-4">
-                <x-ui.field label="Dealership" for="lto-dealer" hint="Only dealerships with an approved Business Plan upload are available." required>
+                <x-ui.field label="Dealership" for="lto-dealer" hint="Choose a dealership with a confirmed Notice of Award." required>
                     <x-ui.select id="lto-dealer" name="dealer" required aria-describedby="lto-dealer-hint">
                         <option value="">Select a dealership</option>
                         @foreach ($dealers as $dealer)

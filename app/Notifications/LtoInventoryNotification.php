@@ -23,11 +23,23 @@ class LtoInventoryNotification extends Notification
             'site_id' => $site->id,
             'dealer_name' => $site->operating_name,
             'renewal_cycle' => $this->cycle,
-            'title' => $this->completed ? 'Signed unsold-unit document available' : 'Unsold-unit document requested',
-            'message' => $site->operating_name.' · '.$site->reference_code,
+            'request_response' => $this->completed,
+            ...self::notificationSummary($this->completed, $this->cycle),
             'action_url' => $this->completed
                 ? route('sales-support.renewals.show', $parameters).'#section-unsold-units'
                 : route('inventory.tasks.show', $parameters),
+        ];
+    }
+
+    public static function notificationSummary(bool $completed, ?int $cycle): array
+    {
+        $renewal = $cycle ? " for LTO renewal cycle {$cycle}" : ' for LTO renewal';
+
+        return [
+            'title' => $completed ? 'Signed unsold-unit document received' : 'Unsold-unit document requested by Sales Support',
+            'message' => $completed
+                ? "Inventory returned the signed document{$renewal}."
+                : "Prepare the unsold-unit document{$renewal}.",
         ];
     }
 }

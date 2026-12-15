@@ -53,7 +53,8 @@ class DocumentRenewalController extends Controller
             'pagination' => $pagination,
             'filters' => $filters,
             'permitTypeOptions' => $permitTypeOptions,
-            'dealerOptions' => Site::query()->orderBy('operating_name')->pluck('operating_name', 'id'),
+            'dealerOptions' => Site::query()->availableToPermits()->with('dealerApplication.noaFile')->orderBy('operating_name')->get()
+                ->filter->isAvailableToPermits()->pluck('operating_name', 'id'),
             'requestOptions' => PermitDocumentRequests::FILTER_OPTIONS,
             'windowOptions' => [
                 'expired' => 'Expired',
@@ -197,6 +198,14 @@ class DocumentRenewalController extends Controller
                         ->errorBag('renewalUpload')->redirectTo($destination);
                 }
 
+                $previous = $site->businessPermitApplications()->where('status', BusinessPermitApplication::STATUS_ISSUED)
+                    ->orderByDesc('permit_year')->orderByDesc('id')->first();
+                $permitNumber = trim((string) ($data['permit_number'] ?? '')) ?: $previous?->issued_permit_number;
+                if (blank($permitNumber)) {
+                    throw ValidationException::withMessages(['permit_number' => 'Enter the permit number when no current number is recorded.'])
+                        ->errorBag('renewalUpload')->redirectTo($destination);
+                }
+
                 $addressComparison = $printedAddress !== null
                     ? $comparator->compare($site->lease_reference_address, $printedAddress)
                     : null;
@@ -230,7 +239,7 @@ class DocumentRenewalController extends Controller
 
                 $application->update([
                     'status' => BusinessPermitApplication::STATUS_ISSUED,
-                    'issued_permit_number' => trim((string) $data['permit_number']),
+                    'issued_permit_number' => $permitNumber,
                     'issued_date' => $issued->toDateString(),
                     'printed_expiry_date' => $expiry->toDateString(),
                     'confirmed_expiry_date' => $expiry->toDateString(),
@@ -328,6 +337,15 @@ class DocumentRenewalController extends Controller
                     ->where('is_current', true)
                     ->lockForUpdate()
                     ->get();
+                if ((int) $data['current_permit_id'] !== ($previousCurrent->first()?->id ?? 0)) {
+                    throw ValidationException::withMessages(['current_permit_id' => 'This permit changed. Review the current version before renewing it.'])
+                        ->errorBag('renewalUpload')->redirectTo(route('permits-licenses.renewals.document.show', [$site, $permitType]));
+                }
+                $permitNumber = trim((string) ($data['permit_number'] ?? '')) ?: $previousCurrent->first()?->permit_number;
+                if (blank($permitNumber)) {
+                    throw ValidationException::withMessages(['permit_number' => 'Enter the permit number when no current number is recorded.'])
+                        ->errorBag('renewalUpload')->redirectTo(route('permits-licenses.renewals.document.show', [$site, $permitType]));
+                }
                 $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->toDateString();
                 try {
                     SitePermitVersionPolicy::ensureExpiryCanReplaceCurrent($data['expiry_date'] ?? null, $previousCurrent);
@@ -356,7 +374,7 @@ class DocumentRenewalController extends Controller
                     'permit_type' => $permitType,
                     'version_number' => $maxVersion + 1,
                     'is_current' => true,
-                    'permit_number' => trim((string) $data['permit_number']),
+                    'permit_number' => $permitNumber,
                     'issued_date' => $data['issued_date'] ?? $today,
                     'expiry_date' => $data['expiry_date'] ?? null,
                     'dti_star_rating' => $permitType === SitePermit::TYPE_DTI_PERMIT ? $rating : null,

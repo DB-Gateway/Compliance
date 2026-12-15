@@ -152,22 +152,6 @@
     x-transition
     x-cloak
 >
-    <div
-        class="dd-toast-card"
-        :class="{
-            'is-info': $store.plProto.toast.variant === 'info',
-            'is-warning': $store.plProto.toast.variant === 'warning',
-        }"
-    >
-        <div class="min-w-0 flex-1">
-            <strong x-text="$store.plProto.toast.title"></strong>
-            <span x-text="$store.plProto.toast.message"></span>
-        </div>
-        <button
-            type="button"
-            class="border-0 bg-transparent text-lg leading-none text-[var(--ui-ink-subtle)] hover:text-[var(--ui-ink-strong)]"
-            aria-label="Dismiss notification"
-            @click="$store.plProto.dismissToast()"
-        >&times;</button>
-    </div>
+    <x-ui.workflow-toast-card tone="$store.plProto.toast.variant" title="$store.plProto.toast.title"
+        message="$store.plProto.toast.message" dismiss="$store.plProto.dismissToast()" />
 </div>

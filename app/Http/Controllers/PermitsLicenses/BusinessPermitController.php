@@ -40,6 +40,7 @@ class BusinessPermitController extends Controller
         $data = $request->validated();
         $application = DB::transaction(function () use ($request, $site, $data, $evaluator, $audit): BusinessPermitApplication {
             $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            abort_unless($site->isAvailableToPermits(), 404);
             $check = $evaluator->evaluateForStart($site, $data['application_type']);
             if (! $check['allowed']) {
                 throw ValidationException::withMessages(['green_gate' => $check['message']])

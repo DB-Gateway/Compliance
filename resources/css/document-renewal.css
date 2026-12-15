@@ -63,6 +63,8 @@
     line-height: 1.45;
 }
 
+.dr-overview .dr-company-name { font-weight: 600; }
+
 .dr-site-chip {
     display: inline-flex;
     align-items: center;
@@ -96,10 +98,10 @@
     font-weight: 700;
 }
 
-.pl-dealer-overview .pl-dealer-reference {
-    border-color: transparent;
-    background: var(--ui-crimson-600);
-    color: white;
+.dr-page .pl-dealer-overview .pl-dealer-reference {
+    border-color: var(--ui-divider);
+    background: var(--ui-surface);
+    color: var(--ui-ink-strong);
 }
 
 .pl-header-options {
@@ -208,13 +210,15 @@
 /* Document File Card — full readable filename, crisp border & aligned 38px actions */
 .dr-file-card {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 14px;
     padding: 13px 15px;
     border-radius: 10px;
     border: 1px solid var(--ui-border);
     background: var(--ui-surface);
+    margin-top: 18px;
+    min-width: 0;
 }
 
 .dr-doc-thumb {
@@ -261,8 +265,8 @@
 }
 
 .dr-file-body {
-    min-width: 150px;
-    flex: 1 1 160px;
+    min-width: 0;
+    flex: 1 1 auto;
     display: grid;
     gap: 3px;
 }
@@ -273,8 +277,9 @@
     font-weight: 700;
     line-height: 1.35;
     color: var(--ui-ink-strong);
-    overflow-wrap: anywhere;
-    word-break: break-word;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .dr-file-meta {
@@ -285,11 +290,30 @@
 
 .dr-file-actions {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 8px;
     flex: 0 0 auto;
 }
+
+.dr-file-actions .dr-icon-action {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    border-radius: 8px;
+}
+
+.dr-file-actions .dr-icon-view { color: var(--ui-status-done); }
+
+.dr-document-history { margin-top: 16px; min-width: 0; }
+.dr-document-history .pl-permit-history-table { font-size: 0.75rem; }
+.dr-document-history .pl-permit-history-table :is(th, td) { padding: 5px 4px; }
+.dr-document-history .pl-permit-history-file { min-width: 0; }
+.dr-document-history .pl-permit-history-file a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .dr-btn-view,
 .dr-btn-download {
@@ -325,7 +349,7 @@
 
 /* 2x2 Essential Info Grid — AA contrast labels and balanced breathing room */
 .dr-info-grid {
-    margin: 18px 0 0;
+    margin: 0;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px 24px;
@@ -340,7 +364,7 @@
 
 .dr-info-item dt {
     margin: 0;
-    font-size: 0.6875rem;
+    font-size: 0.625rem;
     font-weight: 700;
     letter-spacing: 0.05em;
     text-transform: uppercase;
@@ -350,7 +374,7 @@
 .dr-info-item dd {
     margin: 4px 0 0;
     font-size: 0.90625rem;
-    font-weight: 600;
+    font-weight: 700;
     line-height: 1.35;
     color: var(--ui-ink-strong);
     overflow-wrap: anywhere;
@@ -359,11 +383,19 @@
 .dr-info-item dd.is-danger {
     color: var(--ui-crimson-500);
     font-weight: 700;
+    background: var(--ui-status-danger-bg, #fee2e2);
+    border-radius: 4px;
+    padding: 3px 7px;
+    width: fit-content;
 }
 
 .dr-info-item dd.is-warning {
     color: var(--ui-status-current);
     font-weight: 700;
+    background: var(--ui-status-current-bg, #fff0d9);
+    border-radius: 4px;
+    padding: 3px 7px;
+    width: fit-content;
 }
 
 .dr-info-item dd.is-success {

@@ -92,7 +92,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
 
         $this->actingAs($owner)->get(route('notifications.index'))
             ->assertSee('Financial Statement updated')
-            ->assertSeeInOrder(['Dealer name', 'First Dealer'])
+            ->assertSeeInOrder(['Document Updates', 'First Dealer'])
             ->assertSee('BIR uploaded a new version for Test Motor Company Inc.');
         $this->assertSame(1, $owner->unreadNotifications()->count());
         $this->assertSame(0, $otherOwner->unreadNotifications()->count());
@@ -107,7 +107,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $owner = User::factory()->dnd()->create();
         $permits = User::factory()->permitsLicenses()->create();
         $company = Company::create(['legal_name' => 'Test Motor Company', 'legal_address' => 'Makati City']);
-        $entry = $this->createEntry($owner, $company, 'Test Dealer');
+        $entry = $this->createRequestReadyEntry($owner, $company, 'Test Dealer');
 
         $this->actingAs($permits)->post(route('permits-licenses.sites.supporting-documents.store', $entry->site_id), [
             'applicant_company_id' => $entry->site->company_id,
@@ -120,7 +120,8 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $feed = route('notifications.count');
         $this->actingAs($owner)->getJson($feed)->assertOk()
             ->assertJsonPath('unread', 1)->assertJsonCount(1, 'notifications')
-            ->assertJsonPath('notifications.0.title', '2 company documents available')
+            ->assertJsonPath('notifications.0.title', '2 requested documents received')
+            ->assertJsonPath('notifications.0.category', 'Sent Requests')
             ->assertJsonPath('notifications.0.dealer_name', 'Test Dealer')
             ->assertJsonPath('notifications.0.message', 'Permits & Licenses added VAT Form 2303 and SEC Registration for Test Motor Company.')
             ->assertJsonPath('notifications.0.action_url', route('dnd.dealer-development.edit', [
@@ -161,8 +162,8 @@ class DndSupportingDocumentNotificationsTest extends TestCase
 
         $items = collect($this->actingAs($owner)->getJson($feed)->assertOk()
             ->assertJsonPath('unread', 4)->assertJsonCount(4, 'notifications')->json('notifications'))->keyBy('title');
-        $this->assertSame('Permits & Licenses added GIS and updated VAT Form 2303 for Test Motor Company.', $items['2 company documents uploaded']['message']);
-        $this->assertSame('Permits & Licenses updated VAT Form 2303, SEC Registration and GIS for Test Motor Company.', $items['3 company documents updated']['message']);
+        $this->assertSame('Permits & Licenses added GIS and updated VAT Form 2303 for Test Motor Company.', $items['2 requested documents submitted']['message']);
+        $this->assertSame('Permits & Licenses updated VAT Form 2303, SEC Registration and GIS for Test Motor Company.', $items['3 requested documents updated']['message']);
         $this->assertSame('Permits & Licenses added this file for Test Motor Company.', $items['GIS available']['message']);
         $this->assertSame(route('dnd.dealer-development.edit', [
             'dealerApplication' => $fallbackEntry,
@@ -300,6 +301,8 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $url = route('permits-licenses.sites.show', ['site' => $entry->site_id, 'tab' => 'supporting-documents']).'#supporting-other-docs-upload';
         $feed = route('notifications.count');
         $item = $this->actingAs($permits)->getJson($feed)->assertOk()->assertJsonPath('unread', 1)
+            ->assertJsonPath('notifications.0.title', '3 documents requested by DND')
+            ->assertJsonPath('notifications.0.category', 'Received Requests')
             ->assertJsonCount(1, 'notifications')->assertJsonPath('notifications.0.action_url', $url)
             ->json('notifications.0');
         foreach (CorporateDocument::SHARED_TYPES as $label) {
@@ -363,9 +366,10 @@ class DndSupportingDocumentNotificationsTest extends TestCase
             ->assertJsonPath('unread', 2)->assertJsonCount(2, 'notifications')->json('notifications');
         $item = collect($items)->firstWhere('action_url', $uploadUrl);
         $this->assertNotNull($item);
-        $this->assertSame('Upload Financial Statement', $item['title']);
-        $this->assertSame('DND needs it for Dealer Company (Gateway Manila).', $item['message']);
-        $this->get(route('notifications.index'))->assertOk()->assertSee('Upload Financial Statement');
+        $this->assertSame('Financial Statement requested by DND', $item['title']);
+        $this->assertSame('Received Requests', $item['category']);
+        $this->assertSame('Upload Financial Statement for Dealer Company.', $item['message']);
+        $this->get(route('notifications.index'))->assertOk()->assertSee('Financial Statement requested by DND');
         $this->post($item['read_url'])->assertRedirect($uploadUrl);
         $this->get($uploadUrl)->assertOk()->assertSee('id="supporting-other-docs-upload"', false)
             ->assertSee('name="files[financial_statement]"', false);
@@ -397,7 +401,9 @@ class DndSupportingDocumentNotificationsTest extends TestCase
 
         $this->getJson($feed)->assertJsonPath('unread', 0)->assertJsonCount(0, 'notifications');
         $this->actingAs($bir)->getJson($feed)->assertJsonPath('unread', 0)->assertJsonCount(0, 'notifications');
-        $this->actingAs($dnd)->getJson($feed)->assertJsonPath('notifications.0.title', 'Financial Statement available');
+        $this->actingAs($dnd)->getJson($feed)
+            ->assertJsonPath('notifications.0.title', 'Financial Statement received')
+            ->assertJsonPath('notifications.0.category', 'Sent Requests');
     }
 
     public function test_bir_inbox_tracks_only_outstanding_financial_statements_for_active_companies(): void
@@ -417,7 +423,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
 
         Storage::disk('local')->delete($company->currentCorporateDocuments()->sole()->file_path);
         $this->getJson($feed)->assertJsonCount(0, 'notifications');
-        $this->get(route('notifications.index'))->assertOk()->assertDontSee('Upload Financial Statement');
+        $this->get(route('notifications.index'))->assertOk()->assertDontSee('Financial Statement requested by DND');
         $this->artisan('compliance:reconcile-dnd-file-requests')->assertSuccessful();
         $this->getJson($feed)->assertJsonPath('unread', 1);
         $entry->update(['other_docs_dispatched' => 'yes']);

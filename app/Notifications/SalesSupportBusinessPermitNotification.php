@@ -39,7 +39,7 @@ class SalesSupportBusinessPermitNotification extends Notification
             'site_id' => $this->site->id,
             'dealer_name' => $this->site->operating_name,
             'document_types' => $this->documentTypes,
-            'title' => $count === 1 ? "{$files} available" : "{$count} Business Permit documents available",
+            'title' => $count === 1 ? "{$files} received" : "{$count} requested Business Permit documents received",
             'message' => Str::finish("Permits & Licenses uploaded {$files} for {$this->site->operating_name}", '.'),
             'action_url' => $this->actionUrl,
         ];

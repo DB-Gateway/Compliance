@@ -517,3 +517,15 @@
 @media (max-width: 640px) {
     .workflow-activity .branch-type, .workflow-activity .branch-progress-column { width: auto; }
 }
+
+/* Dashboard activity filters: one compact desktop row, without a surrounding panel. */
+.permits-dashboard-filters {
+    display: grid;
+    grid-template-columns: minmax(140px, 1.1fr) minmax(160px, 1.15fr) minmax(140px, 1fr) minmax(120px, .85fr) minmax(155px, 1fr) auto;
+    align-items: end;
+    gap: 8px;
+    overflow-x: auto;
+}
+.permits-dashboard-filters > .ui-field { min-width: 0; }
+.permits-dashboard-filters :is(.ui-input, .ui-select) { width: 100%; min-width: 0; }
+.workflow-dashboard .permits-dashboard-filters { display: grid; }

@@ -76,6 +76,7 @@ final class DealerDevelopmentPersistence
             'size' => $document->file_size,
             'version_number' => $document->version_number,
             'uploaded_at' => $document->created_at?->toDateString(),
+            'uploaded_at_datetime' => $document->created_at?->toIso8601String(),
             'owner' => $document->document_type === CorporateDocument::TYPE_FINANCIAL_STATEMENT ? 'BIR' : 'Permits & Licenses',
             'updated_at' => $document->updated_at?->format('M d, Y'),
             'available' => $document->hasStoredFile(),
@@ -335,6 +336,11 @@ final class DealerDevelopmentPersistence
                 'updated_by' => $user?->id,
             ];
 
+            if ($applicantChanged) {
+                $appPayload['sec_cert_signatory'] = null;
+                $appPayload['sec_cert_reused'] = false;
+            }
+
             if (isset($data['dispatch_evidence'])) {
                 $dispatch = $data['dispatch_evidence'];
                 $authorization = $storedFiles['sc_notarized_file_input'] ?? $site->files->firstWhere('id', $appPayload['sec_cert_file_id']);
@@ -481,7 +487,7 @@ final class DealerDevelopmentPersistence
                 if ($signedContractChanged) {
                     $handoffTypes = [SitePermit::TYPE_LEASE_CONTRACT, ...$handoffTypes];
                 }
-                if ($handoffTypes !== []) {
+                if ($handoffTypes !== [] && $application->hasConfirmedNoticeOfAward()) {
                     $recipients = User::where('system_role', User::ROLE_PERMITS_LICENSES)
                         ->where('account_status', User::STATUS_ACTIVE)->get();
                     Notification::send($recipients, new BusinessPermitFilesReceived($site, array_values($handoffTypes)));
@@ -789,6 +795,7 @@ final class DealerDevelopmentPersistence
             }
             $result[$inputId] = [
                 'name' => $file->original_file_name,
+                'uploaded_at_datetime' => $file->created_at?->toIso8601String(),
                 'type' => (string) ($file->mime_type ?? ''),
                 'size' => (int) ($file->file_size ?? 0),
                 'url' => $urlBuilder

@@ -1,6 +1,6 @@
 <aside class="pl-lifecycle-rail" aria-labelledby="dealer-lifecycle-title">
     <div class="pl-lifecycle-head">
-        <h2 class="pl-lifecycle-title" id="dealer-lifecycle-title">Dealer Development lifecycle</h2>
+        <h2 class="pl-lifecycle-title" id="dealer-lifecycle-title">Dealer Development</h2>
         <div class="pl-lifecycle-sub">
             <span><span x-text="completedCount">{{ $lifecycleCompletedCount }}</span> of {{ count($lifecycleSteps) }} sections complete</span>
             <strong x-text="completionPercent + '%'">{{ $lifecyclePercent }}%</strong>
@@ -69,7 +69,7 @@
             </li>
         @endforeach
     </ul>
-    <div class="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--ui-divider)] pt-4"
+    <div class="dd-rail-actions mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--ui-divider)] pt-4"
         x-show="isCompletedEntry" x-cloak>
         <x-ui.button type="button" size="sm" variant="secondary"
             x-bind:disabled="isSubmitting"

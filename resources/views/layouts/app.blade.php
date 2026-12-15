@@ -49,6 +49,9 @@
             </header>
 
             <div class="gateway-page">
+                @if (\App\Services\BrowserPush::configured())
+                    @include('layouts.desktop-notifications', ['isNotificationSettings' => request()->routeIs('notifications.index')])
+                @endif
                 {{ $slot }}
             </div>
         </main>

@@ -33,8 +33,9 @@ class CompanyDocumentDirectory
     public function contents(Company $company, Request $request, array $filters): array
     {
         $sites = $company->sites()->with([
-            'dealerApplication:id,site_id,reference_code,bp_status,bp_file_id',
+            'dealerApplication:id,site_id,reference_code,bp_status,bp_file_id,noa_status,noa_file_id',
             'dealerApplication.bpFile:id,site_id,file_path',
+            'dealerApplication.noaFile:id,site_id,file_path',
             'businessPermitApplications:id,site_id,status,permit_year,updated_at,ctc_status,ctc_file_path,ctc_original_file_name,receipt_number,receipt_file_path,receipt_original_file_name',
         ])->orderBy('id')->get(['id', 'reference_code', 'operating_name']);
         $accreditations = LtoAccreditation::whereIn('site_id', $sites->modelKeys())->get(['id', 'site_id'])->keyBy('site_id');
@@ -58,7 +59,7 @@ class CompanyDocumentDirectory
         foreach ($sites as $site) {
             $dealer = $site->dealerApplication;
             $accreditation = $accreditations->get($site->id);
-            $applicationDraft = $dealer && isset($applicationReferences[$dealer->reference_code])
+            $applicationDraft = $dealer?->hasConfirmedNoticeOfAward() && isset($applicationReferences[$dealer->reference_code])
                 ? $drafts->get($dealer->reference_code, collect())
                 : collect();
 
@@ -69,7 +70,7 @@ class CompanyDocumentDirectory
                 array_push($files, ...$this->draftFiles($site, $drafts->get($reference, collect()), $renewalLabels, 'renewals', $accreditation));
             }
 
-            if ($accreditation || $applicationDraft->isNotEmpty() || $dealer?->hasApprovedBusinessPlan()) {
+            if ($accreditation || $applicationDraft->isNotEmpty() || $dealer?->canRequestCompanyDocuments()) {
                 array_push($files, ...$this->permitFiles($site));
             }
         }

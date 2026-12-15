@@ -161,12 +161,13 @@ class CorporateDocumentRepository
         $applications = DealerApplication::query()
             ->when($site !== null, fn ($query) => $query->where('site_id', $site->id))
             ->whereHas('site', fn ($query) => $query->where('company_id', $company->id))
-            ->with(['site:id,company_id,operating_name', 'site.currentCorporateDocuments:id,site_id,company_id,document_type'])
+            ->with(['site:id,company_id,operating_name', 'site.currentCorporateDocuments:id,site_id,company_id,document_type',
+                'bpFile:id,site_id,file_path', 'noaFile:id,site_id,file_path'])
             ->withWhereHas('creator', fn ($query) => $query
                 ->where('system_role', User::ROLE_DND)
                 ->where('account_status', User::STATUS_ACTIVE))
             ->latest('id')
-            ->get(['id', 'site_id', 'created_by'])
+            ->get(['id', 'site_id', 'created_by', 'bp_status', 'bp_file_id', 'noa_status', 'noa_file_id'])
             ->groupBy('created_by');
 
         foreach ($applications as $entries) {

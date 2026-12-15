@@ -156,20 +156,22 @@ class DashboardController extends Controller
         GreenPrerequisiteEvaluator $evaluator,
         PermitsDashboardActivity $activity
     ): View {
-        $sites = Site::query()
+        $sites = Site::query()->availableToPermits()
             ->with([
                 ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS),
                 ...PermitDocumentRequests::RELATIONS,
+                'company:id,legal_name',
                 'currentPermits.uploader:id,name',
                 'currentPermits.addressReviewer:id,name',
                 'prerequisiteDecisions.decider:id,name',
                 'businessPermitApplications',
             ])
             ->orderByDesc('id')
-            ->get();
+            ->get()->filter->isAvailableToPermits();
 
         $evaluations = [];
         $documentRequestCounts = array_fill_keys(array_keys(PermitDocumentRequests::TYPES), 0);
+        $completedDocumentRequestCounts = ['received' => 0, 'sent' => 0];
         $permitStatusCounts = ['not_started' => 0, 'completed' => 0];
         $businessPermitStatusCounts = ['pending' => 0, 'completed' => 0];
         $readyCount = 0;
@@ -191,10 +193,14 @@ class DashboardController extends Controller
             if (isset($businessPermitStatusCounts[$businessPermitStatus])) {
                 $businessPermitStatusCounts[$businessPermitStatus]++;
             }
-            foreach (PermitDocumentRequests::forSite($site, $eval) as $type => $documentRequest) {
+            $documentRequests = PermitDocumentRequests::forSite($site, $eval);
+            foreach ($documentRequests as $type => $documentRequest) {
                 if ($documentRequest['count'] > 0) {
                     $documentRequestCounts[$type]++;
                 }
+            }
+            foreach (['received' => ['received', 'lto_received'], 'sent' => ['sent']] as $direction => $types) {
+                $completedDocumentRequestCounts[$direction] += PermitDocumentRequests::completedCount($documentRequests, $types);
             }
             if ($eval['ready_for_business_permit']) {
                 $readyCount++;
@@ -229,6 +235,7 @@ class DashboardController extends Controller
             ],
             'activity' => $activity->build($request, $sites, $evaluations, $dueBySite, $today),
             'documentRequestCounts' => $documentRequestCounts,
+            'completedDocumentRequestCounts' => $completedDocumentRequestCounts,
             'permitStatusCounts' => $permitStatusCounts,
             'businessPermitStatusCounts' => $businessPermitStatusCounts,
         ]);

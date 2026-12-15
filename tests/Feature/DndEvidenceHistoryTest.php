@@ -15,6 +15,47 @@ class DndEvidenceHistoryTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_reassignment_requires_fresh_applicant_authorization_and_agreement(): void
+    {
+        Storage::fake('local');
+        $entry = $this->createEntry(User::factory()->dnd()->create());
+        $url = route('dnd.dealer-development.update', $entry);
+        $originalCompany = $entry->site->company;
+        $newCompany = Company::create(['legal_name' => 'Replacement Applicant', 'legal_address' => 'Manila']);
+        foreach (CorporateDocument::BIR_TYPES + CorporateDocument::SHARED_TYPES as $type => $label) {
+            $this->fileCorporateDocument($originalCompany, $entry->site_id, $type, 1);
+            $this->fileCorporateDocument($newCompany, $entry->site_id, $type, 2);
+        }
+        $save = fn (array $documents, array $files = []) => $this->post($url, [
+            'payload' => json_encode(['submit_action' => 'progress', 'section' => 'documents', 'documents' => $documents], JSON_THROW_ON_ERROR),
+            'files' => $files,
+        ], ['Accept' => 'application/json']);
+        $dispatch = ['other_documents' => ['dispatched' => 'yes']];
+        $save($dispatch + ['business_plan' => ['status' => 'approved'], 'notice_of_award' => ['status' => 'signed_and_notarized']], [
+            'bp_final_file_input' => $this->pdf('plan.pdf'), 'noa_award_file_input' => $this->pdf('award.pdf'),
+            'sc_notarized_file_input' => $this->pdf('old-authorization.pdf'), 'da_executed_file_input' => $this->pdf('old-agreement.pdf'),
+        ])->assertOk();
+        $entry->refresh();
+        $oldAuthorization = $entry->sec_cert_file_id;
+        $oldAgreement = $entry->da_file_id;
+
+        $this->postJson($url, ['submit_action' => 'progress', 'section' => 'dealer-information', 'company_id' => (string) $newCompany->id])
+            ->assertOk()->assertJsonPath('documents_after_company_change.secretary_certificate.notarized_file', '')
+            ->assertJsonPath('documents_after_company_change.dealer_agreement.executed_file', '');
+        $this->assertNull($entry->refresh()->sec_cert_file_id);
+        $this->assertNull($entry->da_file_id);
+        $this->assertSame($oldAuthorization, $entry->corporate_dispatch_history[0]['authorization_file_id']);
+        $this->assertDatabaseHas('site_files', ['id' => $oldAgreement]);
+        $save($dispatch)->assertJsonValidationErrors('documents.other_documents.dispatched');
+        $save($dispatch, ['sc_notarized_file_input' => $this->pdf('new-authorization.pdf')])->assertOk();
+        $save([], ['da_executed_file_input' => $this->pdf('new-agreement.pdf')])->assertOk();
+        $entry->refresh();
+        $this->assertSame($newCompany->id, $entry->corporate_dispatch_history[1]['company_id']);
+        $this->assertSame($entry->sec_cert_file_id, $entry->corporate_dispatch_history[1]['authorization_file_id']);
+        $this->assertNotSame($oldAuthorization, $entry->sec_cert_file_id);
+        $this->assertNotSame($oldAgreement, $entry->da_file_id);
+    }
+
     public function test_dispatch_keeps_the_exact_statement_version_after_bir_replaces_it(): void
     {
         Storage::fake('local');

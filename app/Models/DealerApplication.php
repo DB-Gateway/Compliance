@@ -115,8 +115,12 @@ class DealerApplication extends Model
 
     public function canRequestCompanyDocuments(): bool
     {
-        return $this->hasApprovedBusinessPlan()
-            && $this->noa_status === 'signed_and_notarized'
+        return $this->hasApprovedBusinessPlan() && $this->hasConfirmedNoticeOfAward();
+    }
+
+    public function hasConfirmedNoticeOfAward(): bool
+    {
+        return $this->noa_status === 'signed_and_notarized'
             && $this->noa_file_id && $this->hasUploadedDocument($this->noaFile);
     }
 

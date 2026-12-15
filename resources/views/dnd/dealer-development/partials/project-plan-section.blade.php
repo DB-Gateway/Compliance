@@ -48,12 +48,12 @@
         {{-- 1. SITE OCCULAR & ARCHITECTURAL PLANS --}}
         <div id="pp-site-design" class="dd-parts-stack dd-company-document-list" role="group" aria-label="Site Occular and Architectural Design">
             <section class="dd-part dd-part-flat dd-document-entry" aria-labelledby="pp-site-occular-heading">
-                <div class="dd-part-head">
+                <div class="dd-part-head {{ $readOnlyDnd ? '' : 'sr-only' }}">
                     <h3 class="dd-part-title" id="pp-site-occular-heading">Site Occular</h3>
                 </div>
                 <div class="dd-part-box">
-                    <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
-                        replaceable class="dd-dealer-document-upload" :view-action="! $readOnlyDnd"
+                    <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                        replaceable :document-style="! $readOnlyDnd" class="dd-dealer-document-upload" :view-action="! $readOnlyDnd"
                         id="pp_ocular_inspection_report_input"
                         title="Site Occular by Gateway & Architect"
                         model="projectPlan.ocular_inspection_report_file"
@@ -75,7 +75,7 @@
             </section>
 
             <section class="dd-part dd-part-flat dd-document-entry" aria-labelledby="pp-architectural-design-heading">
-                <div class="dd-part-head">
+                <div class="dd-part-head {{ $readOnlyDnd ? '' : 'sr-only' }}">
                     <h3 class="dd-part-title" id="pp-architectural-design-heading">Architectural Design</h3>
                 </div>
                 <div class="dd-part-box">
@@ -104,12 +104,13 @@
                     @unless ($readOnlyDnd)
                         @include('dnd.dealer-development.partials.locked-document-field', [
                             'visibleWhen' => '!isArchitecturalDesignApproved && !projectPlan.final_architectural_plan_file',
+                            'lockTitle' => 'Architectural Design',
                             'label' => 'Upload Locked',
                         ])
                     @endunless
 
-                    <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked || !isArchitecturalDesignApproved'"
-                        replaceable class="dd-dealer-document-upload" :view-action="! $readOnlyDnd"
+                    <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked || !isArchitecturalDesignApproved'"
+                        replaceable :document-style="! $readOnlyDnd" class="dd-dealer-document-upload" :view-action="! $readOnlyDnd"
                         id="pp_final_architectural_plan_input"
                         x-show="{{ $readOnlyDnd ? 'true' : 'isArchitecturalDesignApproved || Boolean(projectPlan.final_architectural_plan_file)' }}" x-cloak
                         title="{{ $readOnlyDnd ? 'Architectural Design' : 'Upload Architectural Design' }}"
@@ -142,7 +143,7 @@
                             <button type="button" class="dd-inline-action-link dd-remove-row-action" x-cloak
                                 x-show="!sectionLocked && projectPlan.contractors.length > 1" x-bind:disabled="isSubmitting"
                                 :aria-label="'Remove contractor ' + projectPlan.contractors.length" title="Remove last contractor"
-                                @click="removeContractor(projectPlan.contractors.length - 1)">
+                                @click="requestContractorRemoval(projectPlan.contractors.length - 1)">
                                 <x-icons.x width="14" height="14" /> Remove
                             </button>
                             <button type="button" class="dd-inline-action-link" x-bind:disabled="sectionLocked" @click="addContractor()">
@@ -181,13 +182,13 @@
                                         @endunless
                                     </td>
                                     <td data-label="Site Occular Report">
-                                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                                        <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                                             replaceable
-                                            inline-icon-actions
+                                            inline-icon-actions small-icon-actions
                                             class="dd-bid-upload"
                                             id="pp_contractor_inspection_"
                                             indexed
-                                            title="Site Occular Report"
+                                            title="Site Occular Report" upload-label="Upload File" preview-label="View file"
                                             model="contractor.inspection_report_file"
                                             accept=".pdf,.png,.jpg,.jpeg"
                                             formats="PDF, PNG or JPEG"
@@ -203,13 +204,13 @@
                                         </x-ui.file-dropzone>
                                     </td>
                                     <td data-label="Bid Proposal">
-                                        <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                                        <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                                             replaceable
-                                            inline-icon-actions
+                                            inline-icon-actions small-icon-actions
                                             class="dd-bid-upload"
                                             id="pp_contractor_proposal_"
                                             indexed
-                                            title="Bid Proposal"
+                                            title="Bid Proposal" upload-label="Upload File" preview-label="View file"
                                             model="contractor.proposal_file"
                                             accept=".pdf,.xlsx,.doc,.docx"
                                             formats="PDF, Excel or Word"
@@ -230,7 +231,7 @@
                                             :aria-label="'Award bid to ' + (contractor.name || 'contractor ' + (index + 1))"
                                             :aria-invalid="biddingFieldErrors.pp_contractor_award_0 ? 'true' : null"
                                             :aria-describedby="biddingFieldErrors.pp_contractor_award_0 ? 'pp_contractor_award_error' : null"
-                                            @change="onContractorAwardChange(index)"
+                                            @change="requestContractorAwardChange(index, $event)"
                                             @disabled($readOnlyDnd) x-bind:disabled="sectionLocked || !canAwardContractor(contractor)">
                                         @unless ($readOnlyDnd)
                                             <button type="button" class="absolute inset-0 w-full" x-cloak
@@ -261,7 +262,7 @@
                     <div class="dd-part-grid-2">
                         <div class="ui-field">
                             <label for="pp_award_name" class="ui-field-label">Contractor Name</label>
-                            <input id="pp_award_name" class="ui-input" placeholder="Awarded contractor’s name"
+                            <input id="pp_award_name" class="ui-input" placeholder="Selected from bidding"
                                 :value="awardedContractor?.name || ''" readonly
                                 @focus="attemptedField = 'cost'" aria-describedby="pp-bidding-alert">
                         </div>
@@ -434,7 +435,7 @@
                                 :id="'pp_'.$numberField"
                                 :name="'project_plan['.$numberField.']'"
                                 type="text"
-                                :placeholder="$permit === 'building' ? 'BP-2026-XXXX' : 'OP-2026-XXXX'"
+                                :placeholder="$permit === 'building' ? 'e.g., BP-2026-001' : 'e.g., OP-2026-001'"
                                 :value="$formState['project_plan'][$numberField]"
                                 :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                                 :x-model="'projectPlan.'.$numberField"
@@ -477,8 +478,8 @@
                                 @endunless
                             </span>
                             @if (! $readOnlyDnd || filled($savedFile))
-                                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
-                                    replaceable inline-icon-actions class="dd-project-upload"
+                                <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                                    replaceable inline-icon-actions small-icon-actions class="dd-project-upload"
                                     :id="$fileInputId"
                                     :title="$readOnlyDnd ? $permitLabel : 'Upload '.$permitLabel"
                                     upload-label="Upload File" preview-label="View file"
@@ -512,13 +513,12 @@
                                 <x-dynamic-component :component="'icons.'.$discipline['icon']" width="18" height="18" aria-hidden="true" />
                                 <div class="min-w-0">
                                     <p class="ui-field-label">{{ $planLabel }}</p>
-                                    <p class="ui-field-hint truncate" x-text="{{ $planModel }} || 'No file uploaded'"
-                                        :title="{{ $planModel }} || null">{{ $savedPlan ?: 'No file uploaded' }}</p>
+                                    <p class="ui-field-hint" x-text="{{ $planModel }} ? uploadedFileDate('pp_discipline_{{ $disciplineKey }}_file') : 'No file uploaded'">{{ $savedPlan ? 'Upload date unavailable' : 'No file uploaded' }}</p>
                                 </div>
                             </div>
                             @if (! $readOnlyDnd || filled($savedPlan))
-                                <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
-                                    replaceable inline-icon-actions class="dd-project-upload"
+                                <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                                    replaceable inline-icon-actions small-icon-actions class="dd-project-upload"
                                     :id="'pp_discipline_'.$disciplineKey.'_file'"
                                     :title="$readOnlyDnd ? $planLabel : 'Upload '.$planLabel"
                                     upload-label="Upload File" preview-label="View file"
@@ -588,19 +588,20 @@
                 </div>
 
                 <section class="dd-part dd-part-flat dd-document-entry" aria-labelledby="pp-coc-heading">
-                    <div class="dd-part-head">
+                    <div class="dd-part-head {{ $readOnlyDnd ? '' : 'sr-only' }}">
                         <h4 id="pp-coc-heading" class="dd-part-title">Certificate of Completion</h4>
                     </div>
                     @unless ($readOnlyDnd)
                         @include('dnd.dealer-development.partials.locked-document-field', [
                             'visibleWhen' => '!canUploadCompletionCertificate',
+                            'lockTitle' => 'Certificate of Completion',
                             'label' => 'Upload Locked',
                             'lockDescription' => 'Complete the project dates, ocular inspection, bidding and award, Building and Occupancy Permits, and applicable construction plans. Confirm that the punch list is resolved.',
                         ])
                     @endunless
-                    <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked || !canUploadCompletionCertificate'"
+                    <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked || !canUploadCompletionCertificate'"
                         :register-on-change="false"
-                        replaceable class="dd-dealer-document-upload"
+                        replaceable :document-style="! $readOnlyDnd" :view-action="! $readOnlyDnd" class="dd-dealer-document-upload"
                         id="pp_certificate_of_completion_input"
                         x-show="{{ $readOnlyDnd ? 'true' : 'canUploadCompletionCertificate || Boolean(projectPlan.certificate_of_completion_file)' }}" x-cloak
                         title="{{ $readOnlyDnd ? 'Certificate of Completion' : 'Upload Certificate of Completion' }}"

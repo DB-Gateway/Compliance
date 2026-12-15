@@ -25,6 +25,28 @@ final class DndDashboard
         CorporateDocument::TYPE_GIS => 'GIS',
     ];
 
+    public static function requestCompleted(array $entry, string $direction): bool
+    {
+        if ($direction === 'sent') {
+            return self::completedSentRequestCount($entry) > 0;
+        }
+        $documents = $direction === 'received' ? $entry['business_permit_documents'] : $entry['company_documents'];
+
+        return $documents !== [] && collect($documents)->every(fn (array $document) => $document['passes_gate']);
+    }
+
+    public static function completedSentRequestCount(array $entry): int
+    {
+        $documents = $entry['company_documents'];
+
+        return collect([CorporateDocument::SHARED_TYPES, CorporateDocument::BIR_TYPES])
+            ->filter(function (array $types) use ($documents): bool {
+                $request = array_intersect_key($documents, $types);
+
+                return $request !== [] && collect($request)->every(fn (array $document) => $document['passes_gate']);
+            })->count();
+    }
+
     private const FILE_GROUPS = [
         'business' => [
             'lease.lease_contract_file', 'lease.tax_declaration_file', 'lease.rpt_file',
@@ -134,8 +156,20 @@ final class DndDashboard
                 }
             }
             $companyNeeds = $forDnd ? ($entry['company_document_needs'] ?? []) : [];
+            if ($forDnd && self::requestCompleted($entry, 'received')) {
+                $tags[] = 'received_requests_completed';
+            }
+            if ($forDnd && self::requestCompleted($entry, 'sent')) {
+                $tags[] = 'sent_requests_completed';
+            }
             if ($companyNeeds !== []) {
                 $tags = [...$tags, 'missing', 'waiting_for_dealer_development', ...array_keys($companyNeeds)];
+                if (array_intersect_key($companyNeeds, CorporateDocument::SHARED_TYPES) !== []) {
+                    $tags[] = 'outgoing_permits';
+                }
+                if (array_intersect_key($companyNeeds, CorporateDocument::BIR_TYPES) !== []) {
+                    $tags[] = 'outgoing_bir';
+                }
             }
             $visibleCompanyNeeds = in_array($filter, ['missing', 'waiting_for_dealer_development'], true)
                 ? $companyNeeds : Arr::only($companyNeeds, [$filter]);
@@ -173,6 +207,7 @@ final class DndDashboard
                 'missing_files' => array_map(self::fileLabel(...), array_unique($visibleMissing)),
                 'company_document_needs' => $visibleCompanyNeeds,
                 'business_permit_document_needs' => $visiblePermitNeeds,
+                'completed_sent_requests' => $forDnd ? self::completedSentRequestCount($entry) : 0,
                 'project_deadline' => $projectDeadline,
             ]);
 
@@ -206,11 +241,15 @@ final class DndDashboard
         $countKeys = ['applications', 'incomplete', 'completed', 'renewals', 'expiring', 'expired'];
         if ($forDnd) {
             $countKeys = [...$countKeys, 'in_progress', 'ready_to_complete', 'attention', 'lease_end', 'project_end',
-                'missing', 'waiting_for_dealer_development', 'business', ...array_keys(self::DOCUMENT_FILTERS)];
+                'missing', 'waiting_for_dealer_development', 'business', 'outgoing_permits', 'outgoing_bir',
+                'received_requests_completed', 'sent_requests_completed', ...array_keys(self::DOCUMENT_FILTERS)];
         }
         $counts = [];
         foreach ($countKeys as $key) {
             $counts[$key] = self::matching($countedRows, $key)->count();
+        }
+        if ($forDnd) {
+            $counts['sent_requests_completed'] = $countedRows->sum('completed_sent_requests');
         }
         $counts += $missingCounts;
         $counts['all'] = $countedRows->count();

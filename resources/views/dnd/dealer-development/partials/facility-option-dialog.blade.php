@@ -16,6 +16,7 @@
             <x-ui.input
                 id="facility-option-name"
                 name="facility-option-name"
+                placeholder="Enter a name"
                 x-model="newFacilityOption"
                 @input="facilityOptionError = ''"
                 x-bind:aria-invalid="facilityOptionError ? 'true' : null"

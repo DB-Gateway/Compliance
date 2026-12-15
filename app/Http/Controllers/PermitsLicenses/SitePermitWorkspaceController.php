@@ -92,6 +92,8 @@ class SitePermitWorkspaceController extends Controller
         Site $site,
         GreenPrerequisiteEvaluator $evaluator,
     ): View {
+        abort_unless($site->isAvailableToPermits(), 404);
+
         $site->load([
             'company.currentCompanyWideCorporateDocuments',
             'currentCorporateDocuments',

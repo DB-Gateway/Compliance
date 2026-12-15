@@ -3,7 +3,7 @@
 <section class="dd-part dd-part-flat dd-document-entry"
     @isset($companyDocument) x-data="{ doc: @js($companyDocument) }" @endisset
     :aria-labelledby="'company-document-' + doc.type">
-    <div class="dd-part-head">
+    <div class="dd-part-head {{ isset($companyDocument) ? '' : 'sr-only' }}">
         <h3 class="dd-part-title" :id="'company-document-' + doc.type" x-text="doc.title">{{ $companyDocument['title'] ?? '' }}</h3>
     </div>
 
@@ -15,13 +15,19 @@
                 <x-icons.clock width="16" height="16" x-show="!doc.available" x-cloak />
                 <x-icons.file-text width="20" height="20" x-show="doc.available" x-cloak />
             </span>
-            <span class="dd-company-document-label" x-show="!doc.available" x-cloak
-                x-text="'Waiting for ' + doc.owner + ' Team to upload'"></span>
+            <span class="grid gap-0.5" x-show="!doc.available" x-cloak>
+                <strong class="dd-dropzone-title" x-text="doc.title"></strong>
+                <span class="dd-company-document-label" x-text="'Waiting for ' + doc.owner + ' Team to upload'"></span>
+            </span>
             <button type="button" class="dd-company-document-preview" x-show="doc.available" x-cloak
                 @click="{{ $companyDocumentPreview }}"
                 :aria-label="'Preview ' + doc.title">
                 <span class="dd-dropzone-title" x-text="doc.title"></span>
-                <span class="dd-dropzone-filename" x-text="doc.file_name" :title="doc.file_name"></span>
+                @if (! isset($companyDocument))
+                    <span class="dd-dropzone-sub" x-text="formatFileDate(doc.uploaded_at_datetime)"></span>
+                @else
+                    <span class="dd-dropzone-filename" x-text="doc.file_name" :title="doc.file_name"></span>
+                @endif
             </button>
         </div>
 
@@ -34,7 +40,7 @@
             <a class="dd-view-pdf-btn" :href="doc.download_url" :aria-label="'Download ' + doc.title"
                 x-show="doc.available" x-cloak>
                 <x-icons.download width="13" height="13" aria-hidden="true" />
-                <span>Download</span>
+                @isset($companyDocument)<span>Download</span>@endisset
             </a>
             <x-ui.badge variant="pending" size="sm" x-show="!doc.available" x-cloak>Pending</x-ui.badge>
         </div>
@@ -42,6 +48,7 @@
     @unless (isset($companyDocument))
         @include('dnd.dealer-development.partials.locked-document-field', [
             'visibleWhen' => '!areRemainingDocumentsUnlocked',
+            'lockTitleExpression' => 'doc.title',
             'label' => 'Request locked',
         ])
     @endunless

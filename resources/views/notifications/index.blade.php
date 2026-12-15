@@ -39,11 +39,11 @@
                                         {{ $item['is_unread'] ? 'Unread' : 'Read' }}
                                     </x-ui.badge>
                                     <span class="font-semibold text-[var(--ui-ink-strong)]">{{ $item['title'] }}</span>
-                                    <span class="text-xs text-[var(--ui-ink-subtle)]">{{ $item['created_at_human'] }}</span>
+                                    <time datetime="{{ $item['created_at_iso'] }}" title="{{ $item['created_at_human'] }}" class="text-xs text-[var(--ui-ink-subtle)]">{{ $item['created_at_relative'] }}</time>
                                 </div>
                                 <p class="mt-1 text-sm text-[var(--ui-ink-muted)]">{{ $item['message'] }}</p>
                                 @if (filled($item['dealer_name']))
-                                    <p class="mt-0.5 text-xs text-[var(--ui-ink-muted)]"><span class="font-semibold">Dealer name</span> · {{ $item['dealer_name'] }}</p>
+                                    <p class="mt-0.5 text-xs text-[var(--ui-ink-muted)]"><span class="font-semibold">{{ $item['category'] }}</span> · {{ $item['dealer_name'] }}</p>
                                 @endif
                             </div>
 

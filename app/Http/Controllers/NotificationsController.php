@@ -2,10 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Company;
 use App\Models\DealerApplication;
 use App\Models\Site;
 use App\Models\User;
+use App\Notifications\BusinessPermitFilesReceived;
 use App\Notifications\DndSupportingDocumentNotification;
+use App\Notifications\LtoInventoryNotification;
+use App\Notifications\SalesSupportBusinessPermitNotification;
 use App\Services\Dnd\DndFileRequestInbox;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Http\JsonResponse;
@@ -13,6 +17,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class NotificationsController extends Controller
@@ -101,35 +106,116 @@ class NotificationsController extends Controller
             ->whereIntegerInRaw('dealer_applications.id', $applicationIds)
             ->pluck('sites.operating_name', 'dealer_applications.id');
 
-        return $notifications->map(function (DatabaseNotification $item) use ($timezone, $siteNames, $applicationNames): array {
+        $legacyResponseIds = $notifications->where('type', DndSupportingDocumentNotification::class)
+            ->filter(fn ($item) => ! array_key_exists('request_response', $item->data))
+            ->pluck('data.dealer_application_id')->filter()->unique();
+        $requested = $legacyResponseIds->isEmpty() ? collect() : DealerApplication::query()
+            ->whereIntegerInRaw('id', $legacyResponseIds)
+            ->with(['bpFile:id,site_id,file_path', 'noaFile:id,site_id,file_path'])
+            ->get(['id', 'site_id', 'bp_status', 'bp_file_id', 'noa_status', 'noa_file_id'])
+            ->mapWithKeys(fn (DealerApplication $entry) => [$entry->id => $entry->canRequestCompanyDocuments()]);
+        $legacyCompanyIds = $notifications->where('type', DndFileRequestInbox::TYPE)
+            ->filter(fn ($item) => blank($item->data['company_name'] ?? null))
+            ->pluck('data.company_id')->filter()->unique();
+        $companyNames = $legacyCompanyIds->isEmpty() ? collect() : Company::query()
+            ->whereIntegerInRaw('id', $legacyCompanyIds)->pluck('legal_name', 'id');
+
+        return $notifications->map(function (DatabaseNotification $item) use ($timezone, $siteNames, $applicationNames, $requested, $companyNames): array {
             $name = $item->data['dealer_name'] ?? $item->data['site_name'] ?? null;
             if (! filled($name)) {
                 $name = $siteNames->get($item->data['site_id'] ?? null) ?? $applicationNames->get($item->data['dealer_application_id'] ?? null);
             }
 
-            return $this->formatNotification($item, $timezone, is_string($name) ? $name : null);
+            $data = $item->data;
+            $requestResponse = $data['request_response'] ?? $requested->get($data['dealer_application_id'] ?? null, false);
+            $companyName = $data['company_name'] ?? $companyNames->get($data['company_id'] ?? null);
+
+            return $this->formatNotification($item, $timezone, is_string($name) ? $name : null, $requestResponse, $companyName);
         });
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function formatNotification(DatabaseNotification $notification, string $timezone, ?string $dealerName): array
+    private function formatNotification(DatabaseNotification $notification, string $timezone, ?string $dealerName, bool $requestResponse, ?string $companyName): array
     {
         $data = is_array($notification->data) ? $notification->data : [];
+        $createdAt = $notification->created_at;
+        $summary = $this->notificationSummary($notification->type, $data, $requestResponse, $companyName);
 
         return [
             'id' => $notification->id,
-            'title' => (string) ($data['title'] ?? 'Compliance Notification'),
-            'message' => (string) ($data['message'] ?? ''),
+            ...$summary,
             'dealer_name' => $dealerName,
             'severity' => (string) ($data['severity'] ?? 'info'),
             'action_url' => $this->actionUrl($notification),
             'read_url' => route('notifications.item-read', $notification->id),
             'is_unread' => $notification->read_at === null,
             'read_at' => $notification->read_at?->timezone($timezone)->format('M d, Y g:i A'),
-            'created_at_human' => $notification->created_at?->timezone($timezone)->format('M d, Y g:i A') ?? '',
+            'created_at_human' => $createdAt?->timezone($timezone)->format('M d, Y g:i A') ?? '',
+            'created_at_iso' => $createdAt?->toIso8601String(),
+            'created_at_relative' => $this->relativeTime($createdAt),
         ];
+    }
+
+    private function notificationSummary(string $type, array $data, bool $requestResponse, ?string $companyName): array
+    {
+        $title = (string) ($data['title'] ?? 'Compliance Notification');
+        $message = (string) ($data['message'] ?? '');
+        $category = 'Compliance';
+
+        switch ($type) {
+            case DndSupportingDocumentNotification::class:
+                $category = $requestResponse ? 'Sent Requests' : 'Document Updates';
+                if ($requestResponse) {
+                    $title = DndSupportingDocumentNotification::requestResponseTitle($title);
+                }
+                break;
+            case DndFileRequestInbox::TYPE:
+                $category = 'Received Requests';
+                if (! empty($data['file_types'])) {
+                    ['title' => $title, 'message' => $message] = DndFileRequestInbox::notificationSummary($data['file_types'], $companyName);
+                }
+                break;
+            case BusinessPermitFilesReceived::class:
+                $category = 'Sent Requests';
+                $title = preg_replace('/^(\d+) Business Permit files received$/', '$1 requested Business Permit documents received', $title);
+                break;
+            case SalesSupportBusinessPermitNotification::class:
+                $category = 'Sent Requests';
+                if (Str::endsWith($title, ' available')) {
+                    $title = Str::chopEnd($title, ' available').' received';
+                    $title = preg_replace('/^(\d+) Business Permit documents received$/', '$1 requested Business Permit documents received', $title);
+                }
+                break;
+            case LtoInventoryNotification::class:
+                $completed = $data['request_response'] ?? str_contains($data['action_url'] ?? '', '#section-unsold-units');
+                $category = $completed ? 'Sent Requests' : 'Received Requests';
+                ['title' => $title, 'message' => $message] = LtoInventoryNotification::notificationSummary($completed, $data['renewal_cycle'] ?? null);
+                break;
+            case 'dnd_lease_expiry':
+                $category = 'Lease deadline';
+                break;
+        }
+
+        return compact('title', 'message', 'category');
+    }
+
+    private function relativeTime(?\DateTimeInterface $date): string
+    {
+        if (! $date) {
+            return '';
+        }
+
+        $seconds = max(0, now()->timestamp - $date->getTimestamp());
+
+        return match (true) {
+            $seconds < 60 => 'Just now',
+            $seconds < 3600 => intdiv($seconds, 60).' min ago',
+            $seconds < 86400 => intdiv($seconds, 3600).' hr ago',
+            $seconds < 604800 => intdiv($seconds, 86400).' d ago',
+            default => $date->format('M j, Y'),
+        };
     }
 
     private function actionUrl(DatabaseNotification $notification): string

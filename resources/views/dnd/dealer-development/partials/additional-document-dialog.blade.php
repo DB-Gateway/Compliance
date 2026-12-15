@@ -2,7 +2,7 @@
     <form id="add-dealer-document-form" class="grid gap-4" @submit.prevent="addAdditionalDocument()">
         <x-ui.field label="Document name" for="additional-document-name" required>
             <x-ui.input id="additional-document-name" x-ref="additionalDocumentName"
-                x-model="newAdditionalDocument.name" @input="additionalDocumentNameError = ''"
+                placeholder="e.g., Certificate of Registration" x-model="newAdditionalDocument.name" @input="additionalDocumentNameError = ''"
                 x-bind:aria-invalid="additionalDocumentNameError ? 'true' : null"
                 aria-describedby="additional-document-name-error" maxlength="160" required autofocus />
             <p id="additional-document-name-error" class="ui-field-error" role="alert"

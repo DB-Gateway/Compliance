@@ -930,9 +930,10 @@ button.gateway-menu-link {
 .gw-notification-trigger:focus-visible, .gw-notification-panel a:focus-visible, .gw-notification-panel button:focus-visible { outline: 3px solid #679bff; outline-offset: 2px; }
 .gw-notification-badge { position: absolute; right: -4px; top: -5px; min-width: 21px; height: 21px; padding: 0 4px; border: 2px solid #fff; border-radius: 99px; background: #d51e31; color: #fff; font-size: 11px; font-weight: 800; line-height: 17px; text-align: center; }
 .gw-notification-badge[hidden], .gw-notification-panel[hidden], .gw-notification-toast[hidden] { display: none; }
-.gw-notification-panel { position: absolute; z-index: 200; top: calc(100% + 12px); right: 0; width: min(390px, calc(100vw - 24px)); max-height: min(560px, calc(100vh - 90px)); display: flex; flex-direction: column; overflow: hidden; background: #fff; color: #17283e; border: 1px solid #dce5ef; border-radius: 12px; box-shadow: 0 18px 48px rgba(0, 15, 32, .25); }
+.gw-notification-panel { position: absolute; z-index: 200; top: calc(100% + 12px); right: 0; width: min(440px, calc(100vw - 24px)); max-height: min(560px, calc(100vh - 90px)); display: flex; flex-direction: column; overflow: hidden; background: var(--ui-surface); color: var(--ui-ink-strong); border: 1px solid var(--ui-border); border-radius: 12px; box-shadow: 0 14px 36px rgba(11, 36, 71, .17); }
 .gw-notification-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 17px 18px; border-bottom: 1px solid #e8edf3; }
-.gw-notification-heading h2 { margin: 0; font-size: 17px; font-weight: 800; }
+.gw-notification-heading h2 { margin: 0; font-size: var(--ui-type-panel-title); font-weight: 700; }
+.gw-notification-heading p { margin: 3px 0 0; color: var(--ui-ink-muted); font-size: var(--ui-type-caption); }
 .gw-notification-heading button { border: 0; background: transparent; color: #b42338; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .gw-notification-heading button:disabled { color: #8793a2; cursor: default; }
 .gw-notification-list { overflow-y: auto; overscroll-behavior: contain; }
@@ -945,7 +946,7 @@ button.gateway-menu-link {
     color: inherit;
     text-decoration: none;
 }
-.gw-notification-item.is-unread { background: var(--ui-crimson-soft); }
+.gw-notification-item.is-unread { background: color-mix(in srgb, var(--ui-cobalt-soft) 45%, var(--ui-surface)); }
 .gw-notification-item:hover { background: var(--ui-cobalt-soft); color: inherit; }
 .gw-notification-list .gw-notification-item:focus-visible { outline-offset: -3px; }
 .gw-notification-item-icon {
@@ -991,6 +992,9 @@ button.gateway-menu-link {
     font-weight: 600;
 }
 .gw-notification-item-meta small { font-size: inherit; font-weight: 400; }
+.gw-notification-item-meta { margin-top: 6px; font-weight: 400; }
+.gw-notification-item-meta time { white-space: nowrap; }
+.gw-notification-item-meta span { overflow-wrap: anywhere; }
 .gw-notification-item-event {
     display: flex;
     align-items: center;
@@ -1032,6 +1036,22 @@ button.gateway-menu-link {
 .notifications-feed-row a:focus-visible { outline: 2px solid var(--ui-cobalt-500, #245dc1); outline-offset: -2px; }
 .gw-notification-empty { margin: 0; padding: 28px 18px; text-align: center; color: #64748b; font-size: 13px; }
 .gw-notification-footer { display: block; padding: 13px; text-align: center; color: #174870; font-size: 12px; font-weight: 700; text-decoration: none; }
+.gw-notification-footer:hover { background: var(--ui-surface-subtle); }
+.gw-desktop-alerts {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface);
+    padding: 10px 14px;
+    margin-bottom: 16px;
+    color: var(--ui-ink-strong);
+}
+.gw-desktop-alerts[hidden], .gw-desktop-alerts button[hidden] { display: none; }
+.gw-desktop-alerts-copy { flex: 1; min-width: 0; font-size: var(--ui-type-control); }
+.gw-desktop-alerts-copy p { margin: 2px 0 0; color: var(--ui-ink-muted); font-size: var(--ui-type-body); }
+.gw-desktop-alerts-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .gw-notification-toast { position: fixed; z-index: 300; top: 78px; right: 20px; max-width: min(340px, calc(100vw - 32px)); padding: 13px 16px; border-left: 4px solid #c52639; border-radius: 8px; background: #fff; color: #17283e; box-shadow: 0 10px 30px rgba(0, 15, 32, .22); font-size: 13px; }
 .gw-notification-toast[data-ui-toast] {
     top: calc(78px + var(--toast-offset, 0px));

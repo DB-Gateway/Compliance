@@ -1,8 +1,8 @@
-@props(['id', 'label', 'count', 'variant', 'documents', 'emptyMessage', 'href' => null])
+@props(['id', 'label', 'count', 'variant', 'documents', 'emptyMessage', 'href' => null, 'completed' => false])
 
 @php
     $triggerClass = 'inline-flex w-fit cursor-pointer items-center rounded border px-1.5 py-0.5 text-left text-[11px] leading-tight font-medium transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-[var(--ui-focus-outline)]';
-    $triggerClass .= ' '.($count > 0 ? 'ui-badge-'.$variant : 'ui-badge-neutral');
+    $triggerClass .= ' '.($completed ? 'ui-badge-resolved' : ($count > 0 ? 'ui-badge-'.$variant : 'ui-badge-neutral'));
     $rowClass = 'flex items-center gap-1.5 px-1 py-1';
     $linkClass = $rowClass.' rounded text-inherit no-underline transition-colors hover:bg-[var(--ui-surface-subtle)] focus-visible:outline-2 focus-visible:outline-[var(--ui-focus-outline)]';
 @endphp

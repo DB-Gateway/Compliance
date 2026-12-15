@@ -16,13 +16,6 @@
     $pcoSiteError = $renewalErrors->first('pco_covered_site_confirmed');
     $permitFileError = $renewalErrors->first('permit_file');
 
-    $alertVariant = match ($status['tone']) {
-        'danger' => 'error',
-        'warning' => 'warning',
-        'success' => 'success',
-        default => 'info',
-    };
-
     $expiryToneClass = match ($status['state']) {
         'expired', 'missing' => 'is-danger',
         'expiring' => 'is-warning',
@@ -38,7 +31,7 @@
         <span class="gateway-topbar-title">Renewals</span>
     </x-slot:topbar-header>
 
-    <div class="dr-page">
+    <div class="dr-page" x-data="{}">
         <header class="dr-overview pl-dealer-overview">
             <div class="flex min-w-0 flex-wrap items-center gap-2">
                 <h1>{{ $site->operating_name }}</h1>
@@ -57,7 +50,7 @@
                 @endif
             </div>
             <div class="flex flex-wrap items-baseline gap-x-4 gap-y-2">
-                <p>{{ $site->company?->legal_name ?: 'Company not recorded' }}</p>
+                <p class="dr-company-name">{{ $site->company?->legal_name ?: 'Company not recorded' }}</p>
                 <p class="flex min-w-0 items-start gap-1.5">
                     <x-icons.map-pin width="14" height="14" class="mt-0.5 shrink-0" aria-hidden="true" />
                     <span>Lease Reference Address: {{ $site->lease_reference_address ?: 'Address not recorded' }}</span>
@@ -73,32 +66,35 @@
             <x-ui.alert variant="warning" title="Attention Needed" :dismissible="true" class="dr-alert">
                 {{ session('warning') }}
             </x-ui.alert>
-        @elseif (auth()->user()->isSystemAdministrator())
-            <x-ui.toast :variant="$alertVariant" :title="$status['badge']">
-                {{ $status['message'] }}
-            </x-ui.toast>
-        @else
-            {{-- Existing Gateway Alert Banner for Expired / Expiring Soon / Up to Date --}}
-            <div
-                class="dr-status-toast"
-                x-data="{ visible: true }"
-                x-init="setTimeout(() => visible = false, 5000)"
-                x-show="visible"
-                x-transition:leave="dr-toast-leaving"
-                x-transition:leave-end="dr-toast-closed"
-            >
-                <div class="min-h-0 overflow-hidden">
-                    <x-ui.alert :variant="$alertVariant" :title="$status['badge']" class="dr-alert">
-                        {{ $status['message'] }}
-                    </x-ui.alert>
-                </div>
-            </div>
         @endif
 
         {{-- Equal-Height Two-Column Workspace Fitted to Desktop Viewport --}}
         <div class="dr-grid">
             {{-- Left Panel: Current Document File, Info, and Compact Prerequisites List --}}
-            <x-ui.panel title="Current Document" class="dr-panel">
+            <x-ui.panel :title="'Current '.$renewal['short_title']" class="dr-panel">
+                {{-- 4 Essential Info Fields --}}
+                <dl class="dr-info-grid">
+                    <div class="dr-info-item">
+                        <dt>Document Type</dt>
+                        <dd>{{ $info['document_type'] }}</dd>
+                    </div>
+
+                    <div class="dr-info-item">
+                        <dt>Permit Number</dt>
+                        <dd>{{ $info['permit_number'] }}</dd>
+                    </div>
+
+                    <div class="dr-info-item">
+                        <dt>Status</dt>
+                        <dd><x-ui.badge :variant="match ($status['state']) { 'expired', 'missing' => 'danger', 'expiring' => 'in-progress', default => 'resolved' }" size="sm">{{ $status['badge'] }}</x-ui.badge></dd>
+                    </div>
+
+                    <div class="dr-info-item">
+                        <dt>Expiry Date</dt>
+                        <dd class="{{ $expiryToneClass }}">{{ $info['expiry_date_label'] }}</dd>
+                    </div>
+                </dl>
+
                 @if ($file['exists'])
                     <div class="dr-file-card">
                         <div class="dr-doc-thumb" aria-hidden="true">
@@ -111,7 +107,7 @@
                         </div>
 
                         <div class="dr-file-body">
-                            <p class="dr-file-name">{{ $file['name'] }}</p>
+                            <p class="dr-file-name" title="{{ $file['name'] }}">{{ $file['name'] }}</p>
                             <p class="dr-file-meta">
                                 @if ($file['uploaded_label'])
                                     Uploaded {{ $file['uploaded_label'] }}
@@ -129,24 +125,17 @@
                         <div class="dr-file-actions">
                             <button
                                 type="button"
-                                class="dr-btn-view"
-                                data-dialog-open="viewCurrentFileDialog"
+                                class="dd-view-pdf-btn dr-icon-action dr-icon-view"
+                                @click="$dispatch('company-document-preview', @js(['title' => $info['document_type'].' — '.$site->operating_name, 'file_name' => $file['name'], 'preview_url' => $file['inline_url'], 'download_url' => $file['download_url']]))"
                                 aria-label="View File {{ $file['name'] }}"
+                                title="View file"
                             >
-                                <x-icons.eye width="15" height="15" aria-hidden="true" />
-                                <span>View File</span>
+                                <x-icons.eye width="18" height="18" stroke-width="2.4" aria-hidden="true" />
                             </button>
 
-                            <x-ui.button
-                                :href="$file['download_url']"
-                                variant="secondary"
-                                size="md"
-                                class="dr-btn-download"
-                                :aria-label="'Download '.$file['name']"
-                            >
-                                <x-slot:icon><x-icons.download width="15" height="15" /></x-slot:icon>
-                                Download
-                            </x-ui.button>
+                            <a href="{{ $file['download_url'] }}" class="dd-view-pdf-btn dr-icon-action" aria-label="Download {{ $file['name'] }}" title="Download file">
+                                <x-icons.download width="18" height="18" stroke-width="2.4" aria-hidden="true" />
+                            </a>
                         </div>
                     </div>
                 @else
@@ -165,28 +154,29 @@
                     </div>
                 @endif
 
-                {{-- 4 Essential Info Fields --}}
-                <dl class="dr-info-grid">
-                    <div class="dr-info-item">
-                        <dt>Document Type</dt>
-                        <dd>{{ $info['document_type'] }}</dd>
-                    </div>
-
-                    <div class="dr-info-item">
-                        <dt>Permit Number</dt>
-                        <dd>{{ $info['permit_number'] }}</dd>
-                    </div>
-
-                    <div class="dr-info-item">
-                        <dt>Branch</dt>
-                        <dd>{{ $info['branch'] }}</dd>
-                    </div>
-
-                    <div class="dr-info-item">
-                        <dt>Expiry Date</dt>
-                        <dd class="{{ $expiryToneClass }}">{{ $info['expiry_date_label'] }}</dd>
-                    </div>
-                </dl>
+                <x-permits-licenses.document-history :title="$renewal['short_title']" class="dr-document-history">
+                    <x-slot:count>{{ $renewal['history']->count() }}</x-slot:count>
+                    @forelse ($renewal['history'] as $version)
+                        @php
+                            $available = \App\Services\PermitsLicenses\PermitComplianceStorage::hasFile($version['path']);
+                            $expired = $version['expiry'] && $version['expiry']->isPast() && ! $version['expiry']->isToday();
+                        @endphp
+                        <tr>
+                            <td><span class="pl-permit-history-file"><x-icons.file-text width="16" height="16" />
+                                @if ($available)
+                                    <a href="{{ $version['preview'] }}" title="{{ $version['name'] }}" aria-label="Preview {{ $version['name'] }}"
+                                        @click.prevent="$dispatch('company-document-preview', @js(['title' => $renewal['short_title'].' — '.$site->operating_name, 'file_name' => $version['name'], 'preview_url' => $version['preview'], 'download_url' => $version['download']]))">{{ $version['name'] }}</a>
+                                @else
+                                    <span>{{ $version['name'] }} (file unavailable)</span>
+                                @endif
+                            </span></td>
+                            <td><x-ui.badge :variant="$expired ? 'danger' : 'neutral'" size="sm">{{ $expired ? 'Expired' : 'Superseded' }}</x-ui.badge></td>
+                            <td>@if ($version['expiry'])<time datetime="{{ $version['expiry']->toDateString() }}">{{ $version['expiry']->format('M j, Y') }}</time>@else — @endif</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="3" class="text-[var(--ui-ink-muted)]">No previous uploads.</td></tr>
+                    @endforelse
+                </x-permits-licenses.document-history>
 
                 {{-- Compact Prerequisites List Directly Below Branch & Expiry --}}
                 @if ($prerequisites !== [])
@@ -241,17 +231,20 @@
             </x-ui.panel>
 
             {{-- Right Panel: Renew Document Form with Submit Button at Bottom --}}
-            <x-ui.panel title="Renew Document" class="dr-panel">
+            <x-ui.panel :title="'Renew '.$renewal['short_title']" class="dr-panel">
                 <form
                     id="renewDocumentForm"
                     method="POST"
                     action="{{ route('permits-licenses.renewals.document.store', ['site' => $site, 'documentType' => $renewal['document_type']]) }}"
                     enctype="multipart/form-data"
                     class="dr-renew-form"
-                    x-data="{ fileName: '', submitting: false }"
+                    x-data="{ fileName: '', submitting: false, expiryDate: @js(old('expiry_date', $renewal['default_new_expiry'])), formatDealerDate(value) { if (!value) return ''; const [year, month, day] = value.split('-').map(Number); return new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(year, month - 1, day)); } }"
                     @submit="submitting = true"
                 >
                     @csrf
+                    @unless ($renewal['is_business_permit'])
+                        <input type="hidden" name="current_permit_id" value="{{ $renewal['current_permit_id'] }}">
+                    @endunless
 
                     @if ($hasUploadErrors)
                         <x-ui.alert variant="error" title="Please check the details below" :messages="$renewalErrors->all()" class="dr-alert" />
@@ -269,10 +262,9 @@
                     @endif
 
                     <x-ui.field
-                        label="New Permit / Document Number"
+                        label="New Permit / Document Number (optional)"
                         name="permit_number"
                         for="dr-permit-number"
-                        :required="true"
                         error-bag="renewalUpload"
                     >
                         <x-ui.input
@@ -281,10 +273,9 @@
                             type="text"
                             :value="old('permit_number')"
                             error-bag="renewalUpload"
-                            placeholder="e.g. BP-2026-05120"
+                            placeholder="Keep current number"
                             :aria-describedby="$permitNumberError ? 'dr-permit-number-error' : null"
                             :disabled="! $renewal['can_renew']"
-                            required
                         />
                     </x-ui.field>
 
@@ -296,10 +287,10 @@
                             :required="true"
                             error-bag="renewalUpload"
                         >
-                            <x-ui.input
+                            <x-ui.dnd-date-input
                                 id="dr-expiry-date"
                                 name="expiry_date"
-                                type="date"
+                                model="expiryDate"
                                 :value="old('expiry_date', $renewal['default_new_expiry'])"
                                 error-bag="renewalUpload"
                                 :aria-describedby="$expiryDateError ? 'dr-expiry-date-error' : null"
@@ -391,7 +382,7 @@
 
                     <div class="ui-field">
                         <span id="dr-permit-file-label" class="ui-field-label">
-                            <span>Upload New Document File</span>
+                            <span>Upload New File</span>
                             <span class="ui-field-required" aria-hidden="true">*</span>
                             <span class="sr-only">(Required)</span>
                         </span>
@@ -463,43 +454,5 @@
         </div>
     </div>
 
-    {{-- View Current Document File Dialog --}}
-    @if ($file['exists'])
-        <x-ui.dialog
-            id="viewCurrentFileDialog"
-            :title="$file['name']"
-            :description="$info['document_type'].' — '.$site->operating_name"
-            size="xl"
-        >
-            <div class="dr-preview-frame-wrap">
-                @if ($file['is_image'])
-                    <img
-                        src="{{ $file['inline_url'] }}"
-                        alt="{{ $file['name'] }}"
-                        class="dr-image-preview"
-                    >
-                @else
-                    <iframe
-                        src="{{ $file['inline_url'] }}"
-                        title="{{ $file['name'] }}"
-                        class="dr-pdf-frame"
-                    ></iframe>
-                @endif
-            </div>
-
-            <x-slot:footer>
-                <x-ui.button :href="$file['inline_url']" target="_blank" rel="noopener" variant="secondary" size="sm">
-                    <x-slot:icon><x-icons.external-link width="15" height="15" /></x-slot:icon>
-                    Open in New Tab
-                </x-ui.button>
-                <x-ui.button :href="$file['download_url']" variant="secondary" size="sm">
-                    <x-slot:icon><x-icons.download width="15" height="15" /></x-slot:icon>
-                    Download
-                </x-ui.button>
-                <x-ui.button type="button" variant="primary" size="sm" data-dialog-close>
-                    Close
-                </x-ui.button>
-            </x-slot:footer>
-        </x-ui.dialog>
-    @endif
+    @include('permits-licenses.corporate-documents.preview')
 </x-app-layout>

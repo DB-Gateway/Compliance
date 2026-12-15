@@ -73,6 +73,17 @@ test('new applications stay at 98 percent until the final accreditation file is 
     assert.equal(state.percent, 100);
 });
 
+test('an issued renewal retains its status without live permit files', () => {
+    const sections = { 'business-permit': ['business_permit_ctc', 'business_permit_receipt'] };
+    const issued = components.salesSupportLtoApplication(sections, {}, true, true);
+    const open = components.salesSupportLtoApplication(sections, {}, true);
+
+    assert.equal(issued.status('business-permit'), 'Completed');
+    assert.equal(issued.accreditationStatus, 'issued');
+    assert.equal(issued.percent, 100);
+    assert.equal(open.accreditationStatus, 'locked');
+});
+
 test('renewal accreditation unlocks after the checklist and counts as its own step', () => {
     const state = components.salesSupportLtoApplication({
         'renewal-form': ['renewal-signed-form'],

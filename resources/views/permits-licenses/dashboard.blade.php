@@ -1,5 +1,3 @@
-@use('App\Services\PermitsLicenses\PermitDocumentRequests')
-
 @php
     $documentRequestUrl = fn (string $type) => route('permits-licenses.dealer-compliance.index', ['document_request' => $type]);
     $permitStatusUrl = fn (string $status) => route('permits-licenses.dealer-compliance.index', ['status' => $status]);
@@ -7,11 +5,17 @@
         'stage' => 'business-permit',
         'status' => $status,
     ]);
-    $documentSubstats = collect(PermitDocumentRequests::TYPES)->map(fn (string $label, string $type) => [
-        'label' => $label,
-        'count' => $documentRequestCounts[$type],
-        'href' => $documentRequestUrl($type),
-    ])->values()->all();
+    $documentSubstat = fn (string $type, string $label, string $state) => [
+        'label' => $label, 'count' => $documentRequestCounts[$type],
+        'href' => $documentRequestUrl($type), 'state' => $state,
+    ];
+    $receivedSubstats = [
+        $documentSubstat('received', 'From DND', 'current'),
+        $documentSubstat('lto_received', 'From Sales Support', 'current'),
+        ['label' => 'Completed', 'count' => $completedDocumentRequestCounts['received'], 'href' => $documentRequestUrl('received_completed'), 'state' => 'completed'],
+    ];
+    $sentSubstats = [$documentSubstat('sent', 'To DND', 'review'),
+        ['label' => 'Completed', 'count' => $completedDocumentRequestCounts['sent'], 'href' => $documentRequestUrl('sent_completed'), 'state' => 'completed']];
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
@@ -29,7 +33,7 @@
             <x-ui.alert variant="success" :dismissible="true">{{ session('success') }}</x-ui.alert>
         @endif
 
-        <x-ui.dashboard-cards :columns="4" aria-label="Permits and Licenses summary">
+        <x-ui.dashboard-cards :columns="5" aria-label="Permits and Licenses summary">
             <x-ui.dashboard-card title="Permits" icon="clipboard-check" tone="review"
                 :href="route('permits-licenses.dealer-compliance.index')"
                 :pending="['count' => $permitStatusCounts['not_started'], 'href' => $permitStatusUrl('not_started')]"
@@ -44,8 +48,10 @@
                     ['label' => 'Expiring permits', 'count' => $metrics['expiring_total'] - $metrics['expired_total'], 'href' => route('permits-licenses.renewals.index', ['window' => 'expiring'])],
                     ['label' => 'Due permits', 'count' => $metrics['expired_total'], 'href' => route('permits-licenses.renewals.index', ['window' => 'expired'])],
                 ]" />
-            <x-ui.dashboard-card title="Document Request" icon="clipboard-list" tone="neutral"
-                :substats="$documentSubstats" :href="$documentRequestUrl('all')" />
+            <x-ui.dashboard-card title="Received requests" icon="download" tone="current"
+                :substats="$receivedSubstats" />
+            <x-ui.dashboard-card title="Sent Requests" icon="send" tone="request"
+                :substats="$sentSubstats" :href="$documentRequestUrl('sent')" />
         </x-ui.dashboard-cards>
 
         @include('permits-licenses.dashboard-activity')

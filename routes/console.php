@@ -1,11 +1,13 @@
 <?php
 
+use App\Services\BrowserPush;
 use App\Services\DatabaseResetService;
 use App\Services\Dnd\DndFileRequestInbox;
 use App\Services\Dnd\LeaseReminders;
 use App\Services\PermitsLicenses\PermitReminderDispatcher;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
 
@@ -53,3 +55,13 @@ Artisan::command('compliance:reconcile-dnd-file-requests', function (DndFileRequ
 })->purpose('Repair department inboxes after account changes or missing files');
 
 Schedule::command('compliance:reconcile-dnd-file-requests')->everyFiveMinutes()->withoutOverlapping();
+
+Artisan::command('notifications:dispatch-desktop', function (BrowserPush $push, DndFileRequestInbox $requests): void {
+    $sent = Cache::lock('gateway-desktop-push-dispatch', 900)->get(fn () => $push->dispatch($requests));
+    if ($sent !== false) {
+        $this->info('Desktop alerts sent: '.$sent);
+    }
+})->purpose('Deliver unread Gateway notifications to opted-in browsers');
+
+Schedule::command('notifications:dispatch-desktop')->everyMinute()->withoutOverlapping()
+    ->when(fn () => BrowserPush::configured());

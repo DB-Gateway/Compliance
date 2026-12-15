@@ -5,6 +5,7 @@ namespace App\Services\Dnd;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\User;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -132,9 +133,9 @@ final class DndFileRequestInbox
                     'dealer_application_id' => $entry->id,
                     'dealer_name' => $site->operating_name,
                     'company_id' => $company->id,
+                    'company_name' => $company->legal_name,
                     'file_types' => array_keys($missing),
-                    'title' => $isBir ? 'Upload Financial Statement' : 'DND needs '.count($missing).' '.Str::plural('file', count($missing)).' for '.$site->operating_name,
-                    'message' => $isBir ? "DND needs it for {$company->legal_name} ({$site->operating_name})." : $company->legal_name.' — '.implode(', ', $missing).'.',
+                    ...self::notificationSummary(array_keys($missing), $company->legal_name),
                     'action_url' => $isBir
                         ? route('bir.supporting-documents.show', $entry).'#supporting-other-docs-upload'
                         : route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']).'#supporting-other-docs-upload',
@@ -168,6 +169,25 @@ final class DndFileRequestInbox
 
             return $requestSent;
         }, 3);
+    }
+
+    public static function notificationSummary(array $fileTypes, ?string $companyName): array
+    {
+        $labels = array_values(array_intersect_key(CorporateDocument::BIR_TYPES + CorporateDocument::SHARED_TYPES, array_flip($fileTypes)));
+        $count = count($labels);
+        if ($labels === []) {
+            return [
+                'title' => 'Documents requested by DND',
+                'message' => 'Open the request to review the required documents.',
+            ];
+        }
+        $files = Arr::join($labels, ', ', ' and ');
+        $recipient = filled($companyName) ? ' for '.$companyName : '';
+
+        return [
+            'title' => ($count === 1 ? $labels[0].' requested' : $count.' documents requested').' by DND',
+            'message' => "Upload {$files}{$recipient}.",
+        ];
     }
 
     private function enabled(): bool

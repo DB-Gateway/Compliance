@@ -2,7 +2,8 @@
     $isRenewal = $isRenewal ?? false;
     $accKey = \App\Models\LtoDraftItem::ACCREDITATION_KEY;
     $accSaved = $saved->get($accKey);
-    $accIssued = ! empty($accSaved['files']);
+    $issuedRenewal = $isRenewal && ($completedRenewal ?? false);
+    $accIssued = $issuedRenewal || ! empty($accSaved['files']);
     $checklistComplete = collect($sections)->every(
         fn ($section) => collect($section['items'])->every(
             fn ($item) => $item['key'] === 'confirmation'
@@ -10,7 +11,7 @@
                 : ! empty($saved->get($item['key'])['files'])
         )
     );
-    $accInitiallyLocked = ! $checklistComplete && ($isRenewal || ! $accIssued);
+    $accInitiallyLocked = ! $checklistComplete && ! $accIssued;
     $accVisibleStatus = $accInitiallyLocked ? 'locked' : ($accIssued ? 'issued' : 'not-started');
     $accBadges = [
         'locked' => ['label' => 'Locked', 'variant' => 'neutral', 'icon' => 'lock-keyhole'],
@@ -187,6 +188,7 @@
                         <p class="ui-field-hint" x-show="accreditationLocked && accreditationIssued" x-cloak>{{ $accLockMessage }}</p>
                     @endif
 
+                    @if (! $issuedRenewal || $canCorrectRenewal)
                     <div class="pl-permit-actions-row mt-4" x-show="!accreditationLocked" @if ($accInitiallyLocked) x-cloak @endif>
                         <div class="pl-permit-actions-end">
                             <x-ui.button type="button" variant="secondary" size="sm" x-cloak
@@ -201,6 +203,7 @@
                             </x-ui.button>
                         </div>
                     </div>
+                    @endif
                 </div>
             </fieldset>
         </form>

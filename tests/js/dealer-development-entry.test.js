@@ -225,13 +225,13 @@ test('other panels unlock only after entering a dealer name and selecting a comp
 test('the dealer identity alert appears after a blocked edit, without starting the panel', async () => {
     const entry = newEntry();
     entry.steps = [{ id: 'lease-details' }];
-    assert.equal(entry.showDealerIdentityAlert, false);
+    assert.equal(entry.dealerIdentityAlertMessage, '');
     await entry.navigateToStep('lease-details');
-    assert.equal(entry.showDealerIdentityAlert, false);
+    assert.equal(entry.dealerIdentityAlertMessage, '');
 
     const target = { closest: () => null, matches: () => true };
     await entry.activateUnfinishedSection('lease-details', { type: 'pointerdown', target });
-    assert.equal(entry.showDealerIdentityAlert, true);
+    assert.match(entry.dealerIdentityAlertMessage, /to start the other sections/);
     assert.equal(entry.editingSection, null);
 });
 
@@ -269,7 +269,7 @@ test('automatic saves are shared and a failure leaves the edits available to ret
 });
 
 test('leaving waits for a successful save and a failed save retains edits', async context => {
-    const entry = newEntry();
+    const entry = newEntry(identifiedDealer);
     const actions = [];
     entry.isDirty = true;
     entry.$refs = { cancelEntryDialog: { open: false, showModal() { this.open = true; }, close() { this.open = false; } } };
@@ -338,6 +338,42 @@ test('cancel stays on the dealer page and leaving without saving makes no save r
     await entry.confirmPageExit(false);
     assert.deepEqual(actions, ['left']);
     assert.equal(save.mock.callCount(), 0);
+});
+
+test('a new dealer with missing identity uses an alert for save and a dialog for exit', async context => {
+    const entry = newEntry({ remarks: 'Keep these notes' });
+    entry.beginSectionEdit('dealer-information');
+    entry.isDirty = true;
+    const dialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; } };
+    const focus = context.mock.fn();
+    entry.$nextTick = callback => callback();
+    entry.$refs = { cancelEntryDialog: dialog, dealerIdentityAlert: { focus } };
+    const fetch = context.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true }));
+    const leave = context.mock.fn();
+
+    assert.equal(entry.autosaveChanges(), null);
+    assert.equal(dialog.open, false);
+    await entry.saveEditingSection('dealer-information');
+    assert.equal(dialog.open, false);
+    assert.equal(entry.pendingPageExit, null);
+    assert.match(entry.dealerIdentityAlertMessage, /Enter a dealer name and select a company/);
+    assert.equal(focus.mock.callCount(), 1);
+    assert.equal(entry.remarks, 'Keep these notes');
+
+    entry.dealerName = identifiedDealer.dealer_name;
+    assert.match(entry.dealerIdentityAlertMessage, /^Select a company/);
+    entry.requestPageExit(leave);
+    assert.equal(dialog.open, true);
+    assert.match(entry.missingDealerIdentityMessage, /^Select a company/);
+    await entry.confirmPageExit(true);
+    assert.equal(leave.mock.callCount(), 0);
+    assert.equal(fetch.mock.callCount(), 0);
+    await entry.confirmPageExit(false);
+    assert.equal(leave.mock.callCount(), 1);
+
+    entry.companyId = identifiedDealer.company_id;
+    entry.dealerName = '   ';
+    assert.match(entry.missingDealerIdentityMessage, /^Enter a dealer name/);
 });
 
 test('only saved complete panels require Edit when opening a dealer', () => {
@@ -1092,6 +1128,69 @@ test('the Business Plan must be uploaded and explicitly approved to unlock the N
     }
 });
 
+test('removing either document confirmation waits for explicit approval', () => {
+    for (const group of ['business_plan', 'notice_of_award']) {
+        const entry = newEntry(identifiedDealer);
+        Object.assign(entry.documents.business_plan, { status: 'approved', final_plan_file: 'Plan.pdf', date: '2026-12-15' });
+        Object.assign(entry.documents.notice_of_award, { status: 'signed_and_notarized', award_file: 'Award.pdf', date: '2026-12-15' });
+        const dialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; } };
+        entry.$refs = { documentConfirmationDialog: dialog };
+        const checkbox = { checked: false };
+        entry.requestDocumentConfirmationChange(group, { target: checkbox });
+        assert.equal(checkbox.checked, true);
+        assert.equal(dialog.open, true);
+        assert.equal(entry.areRemainingDocumentsUnlocked, true);
+        assert.equal(entry.isDirty, false);
+        entry.cancelDocumentConfirmationRemoval();
+        assert.equal(entry.areRemainingDocumentsUnlocked, true);
+        assert.equal(entry.pendingDocumentUnconfirmation, null);
+        checkbox.checked = false;
+        entry.requestDocumentConfirmationChange(group, { target: checkbox });
+        entry.acceptDocumentConfirmationRemoval();
+        assert.equal(dialog.open, false);
+        assert.equal(entry.areRemainingDocumentsUnlocked, false);
+        assert.equal(entry.documents[group].status, group === 'business_plan' ? '' : 'pending');
+        assert.equal(entry.isDirty, true);
+    }
+});
+
+test('file removal and changes to an awarded contractor wait for confirmation', () => {
+    const entry = newEntry(identifiedDealer);
+    const dialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; } };
+    entry.$refs = { dealerActionDialog: dialog };
+    entry.$nextTick = callback => callback();
+    let removed = false;
+    entry.requestDealerFileRemoval('Notice of Award', () => { removed = true; });
+    assert.equal(dialog.open, true);
+    entry.cancelDealerAction();
+    assert.equal(removed, false);
+    entry.requestDealerFileRemoval('Notice of Award', () => { removed = true; });
+    entry.acceptDealerAction();
+    assert.equal(removed, true);
+
+    const contractors = entry.projectPlan.contractors;
+    Object.assign(contractors[0], { name: 'First', inspection_report_file: 'first.pdf', proposal_file: 'first-bid.pdf', awarded: 'yes' });
+    entry.addContractor();
+    Object.assign(contractors[1], { name: 'Second', inspection_report_file: 'second.pdf', proposal_file: 'second-bid.pdf' });
+    const previous = { checked: false };
+    const selected = { checked: true, form: { querySelector: () => previous } };
+    entry.requestContractorAwardChange(1, { target: selected });
+    assert.equal(contractors[0].awarded, 'yes');
+    assert.equal(contractors[1].awarded, 'no');
+    assert.equal(previous.checked, true);
+    assert.equal(selected.checked, false);
+    entry.cancelDealerAction();
+    assert.equal(contractors[0].awarded, 'yes');
+    entry.requestContractorAwardChange(1, { target: selected });
+    entry.acceptDealerAction();
+    assert.equal(contractors[0].awarded, 'no');
+    assert.equal(contractors[1].awarded, 'yes');
+    entry.requestContractorRemoval(1);
+    assert.equal(contractors.length, 2);
+    entry.cancelDealerAction();
+    assert.equal(contractors.length, 2);
+});
+
 test('attaching a Secretary Certificate selects Signed and Notarized without changing the status manually', () => {
     const entry = newEntry();
     const certificate = entry.documents.secretary_certificate;
@@ -1157,14 +1256,33 @@ test('document unlock and saved request toasts stack and can be dismissed indepe
         entry.confirmDocument('notice_of_award', true);
         assert.deepEqual(entry.toasts.map(toast => toast.title), ['Remaining uploads unlocked']);
         assert.equal(await entry.autosaveRequest, true);
-        assert.deepEqual(entry.toasts.map(toast => toast.title), ['Remaining uploads unlocked', 'Company document request sent']);
+        assert.deepEqual(entry.toasts.map(toast => toast.title), ['Remaining uploads unlocked', 'Document requests sent']);
         assert.match(entry.toasts[1].message, /BIR and Permits & Licenses/);
 
         entry.dismissToast(entry.toasts[0].id);
-        assert.deepEqual(entry.toasts.map(toast => toast.title), ['Company document request sent']);
+        assert.deepEqual(entry.toasts.map(toast => toast.title), ['Document requests sent']);
     } finally {
         entry.toasts?.forEach(toast => clearTimeout(toast.timer));
     }
+});
+
+test('a paused toast remains visible while the other toasts expire on their own timers', (context) => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const entry = newEntry();
+    entry.showToast('Document requests sent', 'BIR and Permits & Licenses were notified.');
+    entry.showToast('Changes could not be saved', 'Review the highlighted fields.', 'warning');
+    entry.showToast('Section saved', '');
+
+    const requestToast = entry.toasts[0];
+    entry.pauseToast(requestToast);
+    context.mock.timers.tick(7000);
+    assert.deepEqual(entry.toasts.map(toast => toast.title), ['Document requests sent', 'Changes could not be saved']);
+
+    entry.scheduleToast(requestToast);
+    context.mock.timers.tick(3000);
+    assert.deepEqual(entry.toasts.map(toast => toast.title), ['Document requests sent']);
+    context.mock.timers.tick(4000);
+    assert.deepEqual(entry.toasts, []);
 });
 
 test('attaching an executed Dealer Agreement selects Signed & notarized', () => {
@@ -1205,4 +1323,18 @@ test('filteredCompanies matches company names without matching addresses', () =>
 
     entry.companyQuery = 'Neopolitan';
     assert.deepEqual(entry.filteredCompanies, []);
+});
+
+test('company address follows the selected company and clears with the selection', () => {
+    const companies = [
+        { id: '1', name: 'Fairview', address: 'Regalado Avenue' },
+        { id: '2', name: 'Autowelt', address: 'Mandaue City' },
+    ];
+    const entry = newEntry({ company_id: '1', company_name: 'Fairview' }, { companies });
+    assert.equal(entry.selectedCompanyAddress, 'Regalado Avenue');
+    entry.selectCompany(companies[1]);
+    assert.equal(entry.selectedCompanyAddress, 'Mandaue City');
+    entry.companyQuery = '';
+    entry.onCompanyQueryInput();
+    assert.equal(entry.selectedCompanyAddress, '');
 });

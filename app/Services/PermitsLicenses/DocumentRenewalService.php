@@ -36,6 +36,9 @@ class DocumentRenewalService
 
     public function documentLabel(string $documentType): string
     {
+        if ($documentType === SitePermit::TYPE_BFP_FSIC) {
+            return 'BFP Certificate';
+        }
         if ($documentType === self::TYPE_BUSINESS_PERMIT) {
             return "Mayor's / Business Permit";
         }
@@ -47,7 +50,7 @@ class DocumentRenewalService
     {
         return match ($documentType) {
             self::TYPE_BUSINESS_PERMIT => 'Business Permit',
-            SitePermit::TYPE_BFP_FSIC => 'BFP Fire Safety Certificate (FSIC)',
+            SitePermit::TYPE_BFP_FSIC => 'BFP Certificate',
             SitePermit::TYPE_SANITARY_PERMIT => 'Sanitary Permit',
             SitePermit::TYPE_DTI_PERMIT => 'DTI Permit',
             SitePermit::TYPE_PCO_DENR_ACCREDITATION => 'PCO DENR Accreditation',
@@ -85,8 +88,8 @@ class DocumentRenewalService
             ? SitePermit::EXPIRING_TYPES_REQUIRING_DATE
             : array_intersect(SitePermit::EXPIRING_TYPES_REQUIRING_DATE, [$permitType]);
 
-        $siteQuery = Site::query()
-            ->with('company:id,legal_name')
+        $siteQuery = Site::query()->availableToPermits()
+            ->with(['company:id,legal_name', 'dealerApplication.noaFile'])
             ->when($dealer !== '', fn ($query) => $query->whereKey($dealer))
             ->when($includeBusinessPermits, fn ($query) => $query->with([
                 'businessPermitApplications' => fn ($applications) => $applications
@@ -112,7 +115,7 @@ class DocumentRenewalService
 
         $rows = collect();
 
-        foreach ($siteQuery->orderBy('operating_name')->get() as $site) {
+        foreach ($siteQuery->orderBy('operating_name')->get()->filter->isAvailableToPermits() as $site) {
             if ($requestType !== '' && ! PermitDocumentRequests::matchesFilter(
                 PermitDocumentRequests::forSite($site, $this->evaluator->evaluate($site, $today)),
                 $requestType,
@@ -232,6 +235,23 @@ class DocumentRenewalService
         }
 
         $prerequisites = $this->buildPrerequisites($site, $documentType, $evaluation, $user, $today);
+        $history = $isBusinessPermit
+            ? $site->businessPermitApplications->where('status', BusinessPermitApplication::STATUS_ISSUED)
+                ->reject(fn ($version) => $version->id === $currentRecord?->id || blank($version->permit_file_path) || $version->permit_file_path === $filePath)
+                ->sortByDesc('permit_year')->unique('permit_file_path')->map(fn ($version) => [
+                    'name' => $version->permit_original_file_name ?: 'Unnamed file', 'path' => $version->permit_file_path,
+                    'expiry' => $version->confirmed_expiry_date,
+                    'preview' => route('permits-licenses.sites.business-permits.download', [$site, $version, 'permit', 'preview' => 1]),
+                    'download' => route('permits-licenses.sites.business-permits.download', [$site, $version, 'permit']),
+                ])
+            : $site->permits()->where('permit_type', $documentType)->where('is_current', false)
+                ->orderByDesc('version_number')->get()->filter(fn ($version) => filled($version->file_path) && $version->file_path !== $filePath)
+                ->unique('file_path')->map(fn ($version) => [
+                    'name' => $version->original_file_name ?: 'Unnamed file', 'path' => $version->file_path,
+                    'expiry' => $version->expiry_date,
+                    'preview' => route('permits-licenses.sites.permits.download', [$site, $version, 'preview' => 1]),
+                    'download' => route('permits-licenses.sites.permits.download', [$site, $version]),
+                ]);
         $readyPrereqCount = collect($prerequisites)->where('status', 'ready')->count();
         $totalPrereqCount = count($prerequisites);
         $blockingPrerequisites = collect($prerequisites)
@@ -274,7 +294,9 @@ class DocumentRenewalService
             'document_type' => $documentType,
             'document_label' => $label,
             'short_title' => $shortTitle,
+            'history' => $history,
             'is_business_permit' => $isBusinessPermit,
+            'current_permit_id' => $isBusinessPermit ? null : ($currentRecord?->id ?? 0),
             'requires_expiry_date' => $this->requiresExpiryDate($documentType),
             'is_pco' => $documentType === SitePermit::TYPE_PCO_DENR_ACCREDITATION,
             'is_dti' => $documentType === SitePermit::TYPE_DTI_PERMIT,
@@ -430,29 +452,7 @@ class DocumentRenewalService
             return $items;
         }
 
-        // Standard site permit (e.g., Sanitary Permit, BFP FSIC, PCO):
-        // Show the site's core supporting baseline documents evaluated from live database records.
-        $permitsByType = $site->currentPermits->keyBy('permit_type');
-        $supportingKeys = array_values(array_diff([
-            SitePermit::TYPE_LEASE_CONTRACT,
-            SitePermit::TYPE_TAX_DECLARATION,
-            SitePermit::TYPE_RPT_DOCUMENT,
-        ], [$documentType]));
-
-        $items = [];
-        foreach ($supportingKeys as $key) {
-            $canOpen = ! in_array($key, SitePermit::DND_HANDOFF_TYPES, true) || $site->canUserManageBaselineDocs($user);
-            $items[] = $this->formatSimplePermitPrerequisite(
-                $site,
-                $key,
-                $permitsByType->get($key),
-                $today,
-                false,
-                $canOpen
-            );
-        }
-
-        return $items;
+        return [];
     }
 
     /**

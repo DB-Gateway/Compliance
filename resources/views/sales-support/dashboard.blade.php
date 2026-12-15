@@ -18,19 +18,25 @@
         @endphp
 
         <div class="branch-dashboard workflow-dashboard">
-            <x-ui.dashboard-cards :columns="3" aria-label="Sales Support workflow summary">
+            <x-ui.dashboard-cards :columns="4" aria-label="Sales Support workflow summary">
                 <x-ui.dashboard-card :title="$types['applications']" icon="file-text" tone="review"
                     :href="route('sales-support.applications.index')"
                     :pending="$workflowStat('applications', 'pending')" :completed="$workflowStat('applications', 'completed')" />
                 <x-ui.dashboard-card :title="$types['renewals']" icon="clipboard-list" tone="neutral"
                     :href="route('sales-support.renewals.index')"
                     :pending="$workflowStat('renewals', 'pending')" :completed="$workflowStat('renewals', 'completed')" />
-                <x-ui.dashboard-card-stack>
-                    <x-ui.dashboard-card title="Expiring Accreditations" icon="clock" tone="warning"
-                        :value="$expiringCount" :href="route('sales-support.renewals.index', ['status' => 'expiring'])" :small="true" />
-                    <x-ui.dashboard-card title="Expired Accreditations" icon="calendar" tone="danger"
-                        :value="$expiredCount" :href="route('sales-support.renewals.index', ['status' => 'expired'])" :small="true" />
-                </x-ui.dashboard-card-stack>
+                <x-ui.dashboard-card title="Deadline Tracker" icon="clock" tone="danger"
+                    :href="route('sales-support.renewals.index')"
+                    :substats="[
+                        ['label' => 'Expiring', 'count' => $expiringCount, 'href' => route('sales-support.renewals.index', ['status' => 'expiring']), 'state' => 'current'],
+                        ['label' => 'Expired', 'count' => $expiredCount, 'href' => route('sales-support.renewals.index', ['status' => 'expired']), 'state' => 'danger'],
+                    ]" />
+                <x-ui.dashboard-card title="Sent Requests" icon="send" tone="request"
+                    :substats="[
+                        ['label' => 'To Permits & Licenses', 'count' => $sentRequestCounts['permits'], 'href' => $activityUrl('request_permits'), 'state' => 'review'],
+                        ['label' => 'To Inventory', 'count' => $sentRequestCounts['inventory'], 'href' => $activityUrl('request_inventory'), 'state' => 'review'],
+                        ['label' => 'Completed', 'count' => $sentRequestCounts['completed'], 'href' => $activityUrl('request_completed'), 'state' => 'completed'],
+                    ]" />
             </x-ui.dashboard-cards>
 
             <x-ui.table id="recent-activity" caption="Recent Activity" class="workflow-activity">
@@ -38,6 +44,9 @@
                     <div class="branch-activity-heading">
                         <div class="branch-activity-controls">
                             <h2>Recent Activity</h2>
+                            @if (str_starts_with($filter, 'request_'))
+                                <span class="text-sm text-[var(--ui-ink-muted)]">{{ match ($filter) { 'request_permits' => 'Requests to Permits & Licenses', 'request_inventory' => 'Requests to Inventory', default => 'Completed requests' } }}</span>
+                            @endif
                             <nav class="branch-filters" aria-label="Activity type">
                                 @foreach ($types as $key => $label)
                                     <a @class(['req-tab-btn', 'is-active' => $filter === $key])

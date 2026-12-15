@@ -19,6 +19,12 @@ class PermitsDashboardActivity
     {
         $search = trim($request->string('search')->toString());
         $region = trim($request->string('region')->toString());
+        $company = trim($request->string('company')->toString());
+        $date = trim($request->string('date')->toString());
+        if (! preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $parts) || ! checkdate((int) ($parts[2] ?? 0), (int) ($parts[3] ?? 0), (int) ($parts[1] ?? 0))) {
+            $date = '';
+        }
+
         $filter = $request->string('activity')->toString();
         if (! in_array($filter, ['permits', 'renewals'], true)) {
             $filter = 'all';
@@ -58,7 +64,12 @@ class PermitsDashboardActivity
         }
 
         $regions = $rows->pluck('region')->filter()->unique()->sort()->values();
+        $companies = $rows->filter(fn (array $row) => $row['company_id'] && $row['company'])
+            ->unique('company_id')->sortBy('company', SORT_NATURAL | SORT_FLAG_CASE)
+            ->mapWithKeys(fn (array $row) => [$row['company_id'] => $row['company']])->all();
         $matching = $rows->filter(fn (array $row) => ($region === '' || $row['region'] === $region)
+            && ($company === '' || (string) $row['company_id'] === $company)
+            && ($date === '' || $row['updated']?->copy()->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->toDateString() === $date)
             && ($search === '' || Str::contains(
                 implode(' ', [$row['reference'], $row['site'], $row['company'], $row['subject']]),
                 $search,
@@ -70,6 +81,8 @@ class PermitsDashboardActivity
         $pagination = WorkflowPagination::fromRows($request, $activityRows, [
             'search' => $search,
             'region' => $region,
+            'company' => $company,
+            'date' => $date,
             'activity' => $filter === 'all' ? '' : $filter,
         ])->fragment('recent-activity');
 
@@ -81,6 +94,9 @@ class PermitsDashboardActivity
             'search' => $search,
             'region' => $region,
             'regions' => $regions,
+            'company' => $company,
+            'companies' => $companies,
+            'date' => $date,
             'filter' => $filter,
         ];
     }
@@ -109,7 +125,7 @@ class PermitsDashboardActivity
                 ->concat($site->businessPermitApplications->pluck('updated_at'))->max(),
             'url' => route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']),
             'progress' => [
-                'DND Documents' => $this->permitGroupStatus($baseline),
+                'Requirements from DND' => $this->permitGroupStatus($baseline),
                 'Business Permits' => match (true) {
                     $application === null => 'Not Started',
                     $application->isLtoBusinessPermitReady($today) => 'Completed',
@@ -158,6 +174,6 @@ class PermitsDashboardActivity
 
     private function siteDetails(Site $site): array
     {
-        return ['site' => $site->operating_name, 'company' => $site->company?->legal_name, 'region' => $site->region];
+        return ['site' => $site->operating_name, 'company_id' => $site->company_id, 'company' => $site->company?->legal_name, 'region' => $site->region];
     }
 }

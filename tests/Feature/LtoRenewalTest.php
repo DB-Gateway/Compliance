@@ -571,10 +571,15 @@ class LtoRenewalTest extends TestCase
         $this->get($completedUrl)->assertOk()->assertViewHas('rows', fn ($rows) => $rows->sole()['id'] === $accreditation->id);
 
         $permit->update(['confirmed_expiry_date' => '2026-12-08']);
-        $this->get($show)->assertOk()->assertSee('data-lto-accreditation-locked="true"', false);
+        $this->get($show)->assertOk()->assertSee('data-lto-accreditation-locked="false"', false)
+            ->assertSee('data-lto-accreditation-status="issued"', false);
         $this->get($index)->assertOk()
-            ->assertViewHas('rows', fn ($rows) => $rows->sole()['progress']['LTO Accreditation'] === 'Locked');
-        $this->postJson($final, ['version' => 2, 'fields' => ['validity-date' => '2029-01-15']])->assertForbidden();
+            ->assertViewHas('rows', fn ($rows) => $completed($rows->sole()));
+        $this->get(route('dashboard', ['activity' => 'renewals']))->assertOk()
+            ->assertViewHas('workflowCounts.renewals', ['pending' => 0, 'completed' => 1]);
+        $archivedPermit = $savedCertificate->fresh()->permit_evidence;
+        $this->postJson($final, ['version' => 2, 'fields' => ['validity-date' => '2028-01-15']])->assertOk();
+        $this->assertSame($archivedPermit, $savedCertificate->fresh()->permit_evidence);
 
         $this->travelTo(Carbon::parse('2027-12-12 09:00:00 Asia/Manila'));
         Storage::disk('local')->put('compliance-evidence/ctc-2027.pdf', 'Second CTC');
@@ -591,7 +596,7 @@ class LtoRenewalTest extends TestCase
             ->assertDontSee('datetime="2028-01-15"', false)
             ->assertDontSee('signed-inventory.pdf')->assertDontSee('renewed.pdf');
         $this->get($pendingUrl)->assertOk()->assertViewHas('rows', fn ($rows) => $rows->sole()['id'] === $accreditation->id);
-        $this->postJson($final, ['version' => 2, 'fields' => ['validity-date' => '2029-01-15']])->assertConflict();
+        $this->postJson($final, ['version' => 3, 'fields' => ['validity-date' => '2029-01-15']])->assertConflict();
         $secondSave = fn ($item) => route('sales-support.renewals.save', $secondCycle + ['item' => $item]);
         $nextCertificate = fn () => [
             'version' => 0, 'fields' => ['validity-date' => '2029-01-15'],
@@ -622,7 +627,7 @@ class LtoRenewalTest extends TestCase
         $this->assertSame('2029-01-15', $accreditation->refresh()->expires_on->toDateString());
         $this->assertDatabaseCount('lto_inventory_tasks', 2);
         $previousFile = route('sales-support.renewals.file', [
-            $accreditation, LtoDraftItem::ACCREDITATION_KEY, 0, 'version' => 2,
+            $accreditation, LtoDraftItem::ACCREDITATION_KEY, 0, 'version' => $savedCertificate->fresh()->version,
         ]);
         $this->get($previousFile)->assertDownload('renewed.pdf');
         $this->get(route('sales-support.renewals.inventory-file', $accreditation))->assertDownload('signed-inventory.pdf');

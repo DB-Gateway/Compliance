@@ -5,14 +5,19 @@ namespace App\Services\PermitsLicenses;
 use App\Models\CorporateDocument;
 use App\Models\Site;
 use App\Models\SitePermit;
+use App\Services\SalesSupport\LtoBusinessPermitDocuments;
 
 final class PermitDocumentRequests
 {
     public const TYPES = [
         'received' => 'Dealer Development (Received)',
         'sent' => 'Business Permit (Sent)',
+        'lto_received' => 'Business Permit for LTO (Received)',
     ];
-    public const FILTER_OPTIONS = ['all' => 'All open requests'] + self::TYPES;
+    public const FILTER_OPTIONS = ['all' => 'All open requests'] + self::TYPES + [
+        'received_completed' => 'Received requests (Completed)',
+        'sent_completed' => 'Sent requests (Completed)',
+    ];
 
     public const RELATIONS = [
         'dealerApplication:id,site_id,reference_code,updated_at,status,bp_status,bp_file_id,noa_status,noa_file_id,other_docs_dispatched',
@@ -26,12 +31,15 @@ final class PermitDocumentRequests
     public static function forSite(Site $site, array $evaluation): array
     {
         $received = self::receivedDocuments($site);
-        $sent = $site->isDndProposal()
+        $sent = $site->isDndProposal() && $site->isAvailableToPermits()
             ? collect($evaluation['items'])->only(SitePermit::DND_HANDOFF_TYPES)
                 ->where('status', '!=', 'not_applicable')->values()->all()
             : [];
 
+        $lto = self::ltoDocuments($site, $evaluation);
+
         return [
+            'lto_received' => ['documents' => $lto, 'count' => collect($lto)->where('status', 'missing')->count()],
             'received' => ['documents' => $received, 'count' => collect($received)->where('status', 'missing')->count()],
             'sent' => ['documents' => $sent, 'count' => collect($sent)->where('status', 'missing')->count()],
         ];
@@ -46,9 +54,40 @@ final class PermitDocumentRequests
     {
         return match ($type) {
             '' => true,
-            'all' => $requests['received']['count'] > 0 || $requests['sent']['count'] > 0,
+            'all' => collect($requests)->contains(fn (array $request) => $request['count'] > 0),
+            'received_completed' => self::completedCount($requests, ['received', 'lto_received']) > 0,
+            'sent_completed' => self::completed($requests, ['sent']),
             default => $requests[$type]['count'] > 0,
         };
+    }
+
+    public static function completed(array $requests, array $types): bool
+    {
+        $documents = collect($types)->flatMap(fn (string $type) => $requests[$type]['documents']);
+
+        return $documents->isNotEmpty() && $documents->every(fn (array $document) => $document['passes_gate']);
+    }
+
+    public static function completedCount(array $requests, array $types): int
+    {
+        return collect($types)->filter(fn (string $type) => self::completed($requests, [$type]))->count();
+    }
+
+    private static function ltoDocuments(Site $site, array $evaluation): array
+    {
+        if (! config('compliance.features.sales_support') || ! $site->dealerApplication?->canRequestCompanyDocuments()
+            || ! $evaluation['ready_for_business_permit']) {
+            return [];
+        }
+
+        $url = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']).'#section-business-permit';
+
+        return array_map(fn (array $document) => [
+            'label' => $document['title'],
+            'status' => $document['completes_requirement'] ? 'valid' : 'missing',
+            'passes_gate' => $document['completes_requirement'],
+            'url' => $url,
+        ], app(LtoBusinessPermitDocuments::class)->requirementsForSite($site));
     }
 
     /** @return list<array{label: string, status: string, passes_gate: bool}> */

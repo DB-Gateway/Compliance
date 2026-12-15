@@ -1,16 +1,15 @@
 @php($savedComparisonReport = $formState['project_plan']['bid_comparison_file'] ?? '')
 <section id="pp-bid-comparison" class="dd-bidding-step dd-part" aria-labelledby="pp-bid-comparison-heading">
     <div class="dd-part dd-part-flat dd-document-entry">
-        <div class="dd-part-head">
+        <div class="dd-part-head {{ $readOnlyDnd ? '' : 'sr-only' }}">
             <h4 id="pp-bid-comparison-heading" class="dd-part-title">Bid Comparison Report</h4>
         </div>
 
         @if (! $readOnlyDnd || filled($savedComparisonReport))
-            <x-ui.file-dropzone :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
-                replaceable class="dd-dealer-document-upload"
+            <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                replaceable :document-style="! $readOnlyDnd" :view-action="! $readOnlyDnd" class="dd-dealer-document-upload"
                 id="pp_bid_comparison_input"
                 title="Bid Comparison Report"
-                upload-label="Upload File"
                 model="projectPlan.bid_comparison_file"
                 accept=".pdf,.xls,.xlsx,.doc,.docx" formats="PDF, Excel or Word"
                 :readonly="$readOnlyDnd"
@@ -32,7 +31,7 @@
             <template x-for="(contractor, index) in projectPlan.contractors" :key="contractor.rowKey">
                 <div class="dd-part dd-part-flat dd-document-entry" x-show="contractor.bid_comparison_file">
                     <span class="ui-field-label" x-text="contractor.name || 'Contractor ' + (index + 1)"></span>
-                    <x-ui.file-dropzone
+                    <x-ui.file-dropzone confirm-removal
                         readonly replaceable class="dd-dealer-document-upload"
                         id="pp_contractor_comparison_" indexed
                         title="Contractor Comparison"

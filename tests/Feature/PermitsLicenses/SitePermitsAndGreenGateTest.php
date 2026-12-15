@@ -399,13 +399,13 @@ class SitePermitsAndGreenGateTest extends TestCase
 
         $this->get($directory.'?stage=dnd_documents&status=in_progress')->assertOk()
             ->assertSee($existingSite->reference_code)
-            ->assertSeeInOrder(['DND Documents', 'Business Permits', 'BFP Permit', 'BIR Permit', 'Other Permits']);
+            ->assertSeeInOrder(['Requirements from DND', 'Business Permits', 'BFP Permit', 'BIR Permit', 'Other Permits']);
         $this->get($directory.'?status=completed')->assertOk()->assertDontSee($existingSite->reference_code);
         $this->get(route('permits-licenses.dashboard'))->assertOk()
             ->assertViewHas('permitStatusCounts', ['not_started' => 0, 'completed' => 0]);
         $this->get($directory.'?status=pending')->assertOk()
             ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$existingSite->id]
-                && $rows->first()['entry']['progress']['DND Documents'] === 'Pending');
+                && $rows->first()['entry']['progress']['Requirements from DND'] === 'Pending');
         $this->get($directory.'?status=in_progress')->assertOk()
             ->assertViewHas('filters', fn ($filters) => $filters['status'] === 'pending')
             ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$existingSite->id]);

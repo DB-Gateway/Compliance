@@ -540,7 +540,7 @@ class DealerDevelopmentController extends Controller
                 && config('compliance.features.permits_licenses', true);
             $missingCompanyDocuments = $needsCompanyDocuments ? $this->persistence->missingCompanyDocuments($companyDocuments) : [];
             $businessPermitDocuments = collect();
-            if ($businessPermitDate !== null && $site->isDndProposal()) {
+            if ($businessPermitDate !== null && $site->isDndProposal() && $application->hasConfirmedNoticeOfAward()) {
                 $site->lease?->setRelation('leaseContractFile', $files->get($site->lease->lease_contract_file_id));
                 $site->lease?->setRelation('taxDeclarationFile', $files->get($site->lease->tax_declaration_file_id));
                 $site->lease?->setRelation('rptFile', $files->get($site->lease->rpt_file_id));
@@ -578,7 +578,6 @@ class DealerDevelopmentController extends Controller
                             'status' => array_key_exists($type, $missingCompanyDocuments) ? 'missing' : 'valid',
                             'passes_gate' => ! array_key_exists($type, $missingCompanyDocuments),
                         ])
-                        ->values()
                         ->all()
                     : [],
                 'business_permit_document_needs' => $businessPermitDocuments->where('status', 'missing')->pluck('label', 'key')->all(),
@@ -706,7 +705,12 @@ class DealerDevelopmentController extends Controller
         $steps = self::workflowSteps();
         $stageOptions = collect($steps)->pluck('label', 'id')->all();
         $statusOptions = self::statusLabels();
-        $documentRequestOptions = ['all' => 'All open requests'] + array_map(fn (array $type) => $type['label'], DndDashboard::DOCUMENT_REQUEST_TYPES);
+        $documentRequestOptions = ['all' => 'All open requests'] + array_map(fn (array $type) => $type['label'], DndDashboard::DOCUMENT_REQUEST_TYPES) + [
+            'outgoing_permits' => 'To Permits & Licenses',
+            'outgoing_bir' => 'To BIR',
+            'incoming_completed' => 'Received requests (Completed)',
+            'outgoing_completed' => 'Sent requests (Completed)',
+        ];
         $documentRequest = $request->query('document_request');
         $documentRequest = is_string($documentRequest) && isset($documentRequestOptions[$documentRequest]) ? $documentRequest : '';
         $region = $request->query('region');
@@ -828,6 +832,10 @@ class DealerDevelopmentController extends Controller
             return match ($documentRequest) {
                 '' => true,
                 'all' => $entry['company_document_needs'] !== [] || $entry['business_permit_document_needs'] !== [],
+                'outgoing_permits' => array_intersect_key($entry['company_document_needs'], CorporateDocument::SHARED_TYPES) !== [],
+                'outgoing_bir' => array_intersect_key($entry['company_document_needs'], CorporateDocument::BIR_TYPES) !== [],
+                'incoming_completed' => DndDashboard::requestCompleted($entry, 'received'),
+                'outgoing_completed' => DndDashboard::requestCompleted($entry, 'sent'),
                 default => $entry[DndDashboard::DOCUMENT_REQUEST_TYPES[$documentRequest]['files']] !== [],
             };
         })->values();
@@ -1799,14 +1807,18 @@ class DealerDevelopmentController extends Controller
         }
         $identityErrors = [];
         if (! $company) {
-            $identityErrors['company_name'] = 'Select a company in Dealer Information to start the other sections.';
+            $identityErrors['company_name'] = $dealerApplication
+                ? 'Select a company in Dealer Information to start the other sections.'
+                : 'Select a company in Dealer Information before saving this dealer.';
         }
         if ($dealerName === '') {
-            $identityErrors['dealer_name'] = 'Enter the dealer name in Dealer Information to start the other sections.';
+            $identityErrors['dealer_name'] = $dealerApplication
+                ? 'Enter the dealer name in Dealer Information to start the other sections.'
+                : 'Enter a dealer name in Dealer Information before saving this dealer.';
         }
         $hasDealerIdentity = $identityErrors === [];
         $uploadedFiles = $validated['files'] ?? [];
-        if (! $hasDealerIdentity && ($section !== 'dealer-information' || $uploadedFiles !== [])) {
+        if (! $hasDealerIdentity && (! $dealerApplication || $section !== 'dealer-information' || $uploadedFiles !== [])) {
             throw ValidationException::withMessages($identityErrors);
         }
 
@@ -1868,8 +1880,14 @@ class DealerDevelopmentController extends Controller
 
         // The package belongs to the selected legal company. File selections already
         // recorded for a different applicant cannot carry over to this application.
-        if ($dealerApplication && (string) $dealerApplication->site->company_id !== (string) $company?->id) {
-            $documentsState['other_documents'] = self::defaultDocumentsState()['other_documents'];
+        $applicantChanged = $dealerApplication && (string) $dealerApplication->site->company_id !== (string) $company?->id;
+        if ($applicantChanged) {
+            if ($certificateUpload || $agreementUpload) {
+                throw ValidationException::withMessages(['company_name' => 'Save the new company before uploading its Secretary Certificate or Dealer Agreement.']);
+            }
+            $documentsState = array_replace($documentsState, Arr::only(self::defaultDocumentsState(), [
+                'secretary_certificate', 'other_documents', 'dealer_agreement',
+            ]));
         } else {
             foreach (['selected_fs_id', 'selected_vat_id', 'selected_sec_id', 'selected_gis_id'] as $key) {
                 $documentsState['other_documents'][$key] = $previousDocuments['other_documents'][$key] ?? '';
@@ -2111,10 +2129,11 @@ class DealerDevelopmentController extends Controller
         }
         $companyDocs = $this->persistence->corporateDocumentsForApplicant($company, $dealerApplication?->site);
         $agreement = $documentsState['dealer_agreement'];
-        if ($agreementUpload || Arr::only($agreement, ['status', 'executed_file']) !== Arr::only($previousDocuments['dealer_agreement'], ['status', 'executed_file'])) {
-            $certificatePath = $dealerApplication?->site->files->firstWhere('id', $dealerApplication->sec_cert_file_id)?->file_path;
+        $certificatePath = $dealerApplication?->site->files->firstWhere('id', $dealerApplication->sec_cert_file_id)?->file_path;
+        $hasAuthorization = $certificateUpload || (filled($certificatePath) && Storage::disk('local')->fileExists($certificatePath));
+        if (! $applicantChanged && ($agreementUpload || Arr::only($agreement, ['status', 'executed_file']) !== Arr::only($previousDocuments['dealer_agreement'], ['status', 'executed_file']))) {
             if (! $this->persistence->canEditDealerAgreement($documentsState, $companyDocs)
-                || (! $certificateUpload && (blank($certificatePath) || ! Storage::disk('local')->fileExists($certificatePath)))) {
+                || ! $hasAuthorization) {
                 throw ValidationException::withMessages([
                     'files.da_executed_file_input' => 'Complete the documents above and confirm submission to the distributor to unlock the Dealer Agreement.',
                 ]);
@@ -2126,6 +2145,12 @@ class DealerDevelopmentController extends Controller
         }
         $dispatchEvidence = null;
         if ($recordingDispatch && $this->persistence->missingCompanyDocuments($companyDocs) === []) {
+            if (! $hasAuthorization || $documentsState['secretary_certificate']['notarization_status'] !== 'notarized'
+                || blank($documentsState['secretary_certificate']['notarized_file'])) {
+                throw ValidationException::withMessages([
+                    'documents.other_documents.dispatched' => 'Upload the signed and notarized Secretary Certificate or Board Resolution for this company before confirming submission.',
+                ]);
+            }
             $expectedIds = $validated['corporate_dispatch_document_ids'] ?? null;
             $currentIds = array_column($companyDocs, 'id');
             if ($expectedIds !== null && (array_diff($expectedIds, $currentIds) !== [] || array_diff($currentIds, $expectedIds) !== [])) {
@@ -2165,6 +2190,7 @@ class DealerDevelopmentController extends Controller
 
         $hadPendingRenewal = $dealerApplication?->site->lease?->renewal_draft !== null;
         $documentRequestDepartments = [];
+        $previousApplicantEvidence = $applicantChanged ? $dealerApplication->only(['sec_cert_file_id', 'da_file_id']) : [];
         $savedApplication = $this->persistence->save(
             $dealerApplication,
             $company,
@@ -2203,7 +2229,13 @@ class DealerDevelopmentController extends Controller
                 ? "Created dealer application {$savedApplication->reference_code} for {$subjectName}."
                 : "Updated dealer application {$savedApplication->reference_code} ({$section}) for {$subjectName}.",
             subject: $savedApplication,
+            oldValues: $applicantChanged ? [
+                'company_id' => $existingDraft['company_id'],
+                'sec_cert_file_id' => $previousApplicantEvidence['sec_cert_file_id'],
+                'da_file_id' => $previousApplicantEvidence['da_file_id'],
+            ] : null,
             newValues: [
+                ...($applicantChanged ? ['company_id' => $company->id] : []),
                 'reference_code' => $savedApplication->reference_code,
                 'dealer_name' => $subjectName,
                 'section' => $section,
@@ -2242,7 +2274,7 @@ class DealerDevelopmentController extends Controller
                 'completion_url' => route('dnd.dealer-development.complete', $savedApplication),
                 'ready_to_complete' => $requirementsComplete && $savedApplication->status !== 'completed',
                 'section_revisions' => $this->sectionRevisions($savedApplication),
-                'documents_after_company_change' => $dealerApplication && (string) $company?->id !== $existingDraft['company_id']
+                'documents_after_company_change' => $applicantChanged
                     ? [...$documentsState, 'additional_documents' => $additionalDocuments] : null,
                 'additional_documents' => $additionalDocuments,
                 'additional_document_removal_url' => $request->user()->isSystemAdministrator()
@@ -2413,9 +2445,10 @@ class DealerDevelopmentController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:200'],
-            'address' => ['nullable', 'string', 'max:1000'],
+            'address' => ['required', 'string', 'max:1000'],
         ], [
             'name.required' => 'Company Name is required.',
+            'address.required' => 'Registered Corporate Address is required.',
         ]);
 
         $name = trim((string) $validated['name']);
@@ -2436,7 +2469,7 @@ class DealerDevelopmentController extends Controller
 
         $created = Company::create([
             'legal_name' => $name,
-            'legal_address' => $address !== '' ? $address : 'Address not provided',
+            'legal_address' => $address,
             'is_active' => true,
             'created_by' => $request->user()?->id,
         ]);

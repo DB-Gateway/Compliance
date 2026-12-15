@@ -1,5 +1,3 @@
-@use('App\Services\PermitsLicenses\PermitDocumentRequests')
-
 @php
     $filterQuery = array_filter($filters, fn ($value) => $value !== '');
     $activeFilters = [
@@ -124,7 +122,8 @@
                     <tr>
                         <th scope="col">Reference</th>
                         <th scope="col">Dealer &amp; Company</th>
-                        <th scope="col">Document Request</th>
+                        <th scope="col">Received requests</th>
+                        <th scope="col">Sent Requests</th>
                         <th scope="col">Last Updated</th>
                         <th scope="col" class="branch-progress-column">Permits Progress</th>
                     </tr>
@@ -148,35 +147,54 @@
                             </div>
                         </td>
 
-                        <td data-label="Document Request">
-                            @php
-                                $receivedCount = $row['documentRequests']['received']['count'];
-                                $sentCount = $row['documentRequests']['sent']['count'];
-                            @endphp
-                            @if ($receivedCount > 0 || $sentCount > 0)
-                                <div class="flex flex-col items-start gap-1">
-                                    @if ($receivedCount > 0)
+                        @php
+                            $received = $row['documentRequests']['received'];
+                            $ltoReceived = $row['documentRequests']['lto_received'];
+                            $sent = $row['documentRequests']['sent'];
+                        @endphp
+                        <td data-label="Received requests">
+                            @if ($received['documents'] !== [] || $ltoReceived['documents'] !== [])
+                                <div data-request-preview-stack class="flex w-fit flex-col items-start gap-1">
+                                    @if ($received['documents'] !== [])
                                         <x-ui.document-request-preview
                                             :id="'permits-received-request-'.$site->id"
-                                            :label="PermitDocumentRequests::TYPES['received']"
-                                            :count="$receivedCount"
-                                            variant="info"
+                                            label="From DND"
+                                            :count="$received['count']"
+                                            variant="in-progress"
+                                            :completed="\App\Services\PermitsLicenses\PermitDocumentRequests::completed($row['documentRequests'], ['received'])"
                                             :href="route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']).'#supporting-other-docs-upload'"
-                                            :documents="$row['documentRequests']['received']['documents']"
+                                            :documents="$received['documents']"
                                             empty-message="No applicable Dealer Development documents."
                                         />
                                     @endif
-                                    @if ($sentCount > 0)
+                                    @if ($ltoReceived['documents'] !== [])
                                         <x-ui.document-request-preview
-                                            :id="'permits-sent-request-'.$site->id"
-                                            :label="PermitDocumentRequests::TYPES['sent']"
-                                            :count="$sentCount"
+                                            :id="'permits-lto-request-'.$site->id"
+                                            label="From Sales Support"
+                                            :count="$ltoReceived['count']"
                                             variant="in-progress"
-                                            :documents="array_map(fn ($item) => $item + ['url' => route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']).'#rail-doc-'.$item['key']], $row['documentRequests']['sent']['documents'])"
-                                            empty-message="No applicable Business Permit documents."
+                                            :completed="\App\Services\PermitsLicenses\PermitDocumentRequests::completed($row['documentRequests'], ['lto_received'])"
+                                            :documents="$ltoReceived['documents']"
+                                            empty-message="No applicable Business Permit for LTO documents."
                                         />
                                     @endif
                                 </div>
+                            @else
+                                <span class="text-xs text-[var(--ui-ink-subtle)]">—</span>
+                            @endif
+                        </td>
+
+                        <td data-label="Sent Requests">
+                            @if ($sent['documents'] !== [])
+                                <x-ui.document-request-preview
+                                    :id="'permits-sent-request-'.$site->id"
+                                    label="To DND"
+                                    :count="$sent['count']"
+                                    variant="info"
+                                    :completed="\App\Services\PermitsLicenses\PermitDocumentRequests::completed($row['documentRequests'], ['sent'])"
+                                    :documents="array_map(fn ($item) => $item + ['url' => route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']).'#rail-doc-'.$item['key']], $sent['documents'])"
+                                    empty-message="No applicable Business Permit documents."
+                                />
                             @else
                                 <span class="text-xs text-[var(--ui-ink-subtle)]">—</span>
                             @endif

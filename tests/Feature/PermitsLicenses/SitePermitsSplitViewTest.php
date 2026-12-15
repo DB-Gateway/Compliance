@@ -49,10 +49,6 @@ class SitePermitsSplitViewTest extends TestCase
                 'other_documents' => [
                     'dispatched' => 'not_yet',
                 ],
-                'dealer_agreement' => [
-                    'status' => 'executed',
-                    'executed_file' => 'lipa-da.pdf',
-                ],
             ],
             'lease' => [
                 'lease_contract_file' => 'lipa-lease.pdf',
@@ -85,6 +81,41 @@ class SitePermitsSplitViewTest extends TestCase
         return [$application, $application->site, $pdfBytes];
     }
 
+    public function test_dnd_dealer_and_both_request_directions_wait_for_confirmed_notice_of_award(): void
+    {
+        Storage::fake('local');
+        config(['compliance.features.dnd_document_notifications' => true]);
+        $company = Company::create(['legal_name' => 'Award Gate Company', 'legal_address' => 'Lipa']);
+        $dnd = User::factory()->dnd()->create();
+        $permits = User::factory()->permitsLicenses()->create();
+        [$dealer, $site] = $this->createDndSiteWithFiles($dnd, $company);
+        $awardFileId = $dealer->noa_file_id;
+        $dashboard = route('permits-licenses.dashboard');
+        $show = route('permits-licenses.dealer-compliance.show', $site);
+        foreach ([['pending', $awardFileId], ['signed_and_notarized', null]] as [$status, $fileId]) {
+            $dealer->update(['noa_status' => $status, 'noa_file_id' => $fileId]);
+            $this->actingAs($permits)->get($dashboard)->assertOk()->assertViewHas('documentRequestCounts', ['received' => 0, 'sent' => 0, 'lto_received' => 0])
+                ->assertDontSee($site->operating_name);
+            $this->get($show)->assertNotFound();
+            foreach (['outgoing', 'incoming'] as $direction) {
+                $this->actingAs($dnd)->get(route('dnd.dealer-development.index', ['document_request' => $direction]))
+                    ->assertOk()->assertDontSee($site->operating_name);
+            }
+        }
+
+        $dealer->update(['noa_status' => 'signed_and_notarized', 'noa_file_id' => $awardFileId]);
+        foreach (['outgoing', 'incoming'] as $direction) {
+            $this->actingAs($dnd)->get(route('dnd.dealer-development.index', ['document_request' => $direction]))
+                ->assertOk()->assertSee($site->operating_name);
+        }
+        $this->actingAs($permits)->get($dashboard)->assertOk()->assertViewHas('documentRequestCounts', ['received' => 1, 'sent' => 1, 'lto_received' => 0]);
+        foreach (['received', 'sent'] as $direction) {
+            $this->get(route('permits-licenses.dealer-compliance.index', ['document_request' => $direction]))
+                ->assertOk()->assertSee($site->operating_name);
+        }
+        $this->get($show)->assertOk();
+    }
+
     public function test_permits_directory_shows_received_and_sent_document_requests(): void
     {
         Storage::fake('local');
@@ -98,7 +129,8 @@ class SitePermitsSplitViewTest extends TestCase
         $checklist = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']).'#rail-doc-tax_declaration';
 
         $response = $this->actingAs($permits)->get($directory)->assertOk()
-            ->assertSeeInOrder(['Document Request', 'Dealer Development (Received)', '3 files', 'Business Permit (Sent)', '4 files'])
+            ->assertSeeInOrder(['Received requests', 'Sent Requests', 'From DND -', '3 files', 'To DND -', '4 files'])
+            ->assertDontSee('From Sales Support -')
             ->assertSee($upload, false)
             ->assertSee($checklist, false)
             ->assertDontSee('data-label="Completion"', false)
@@ -107,9 +139,12 @@ class SitePermitsSplitViewTest extends TestCase
         $page = new \DOMDocument;
         $page->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
         $xpath = new \DOMXPath($page);
-        $cell = $xpath->query('//td[@data-label="Document Request"]')->item(0);
+        $receivedCell = $xpath->query('//td[@data-label="Received requests"]')->item(0);
+        $cell = $xpath->query('//td[@data-label="Sent Requests"]')->item(0);
+        $this->assertNotNull($receivedCell);
         $this->assertNotNull($cell);
-        $this->assertSame(2.0, $xpath->evaluate('count(.//div[@popover="auto" and @data-permit-request-preview])', $cell));
+        $this->assertSame(1.0, $xpath->evaluate('count(.//div[@popover="auto" and @data-permit-request-preview])', $receivedCell));
+        $this->assertSame(1.0, $xpath->evaluate('count(.//div[@popover="auto" and @data-permit-request-preview])', $cell));
         $this->assertSame(1.0, $xpath->evaluate('count(.//li[contains(., "Lease Contract") and contains(., "Complete")])', $cell));
         $this->assertSame(1.0, $xpath->evaluate('count(.//li[contains(., "Tax Declaration") and contains(., "Pending")])', $cell));
 
@@ -117,7 +152,7 @@ class SitePermitsSplitViewTest extends TestCase
         $received = route('permits-licenses.dealer-compliance.index', ['document_request' => 'received']);
         $sent = route('permits-licenses.dealer-compliance.index', ['document_request' => 'sent']);
         $this->get($dashboard)->assertOk()
-            ->assertViewHas('documentRequestCounts', ['received' => 1, 'sent' => 1])
+            ->assertViewHas('documentRequestCounts', ['received' => 1, 'sent' => 1, 'lto_received' => 0])
             ->assertSee($received, false)
             ->assertSee($sent, false);
         $this->get($received)->assertOk()
@@ -132,16 +167,16 @@ class SitePermitsSplitViewTest extends TestCase
             'files' => [CorporateDocument::TYPE_GIS => UploadedFile::fake()->createWithContent('gis.pdf', $pdfBytes)],
         ])->assertSessionHasNoErrors();
         $this->get($directory)->assertOk()
-            ->assertSeeInOrder(['Dealer Development (Received)', '2 files', 'Business Permit (Sent)', '4 files']);
+            ->assertSeeInOrder(['From DND -', '2 files', 'To DND -', '4 files']);
 
         $dealer->update(['other_docs_dispatched' => 'yes']);
         $this->get($dashboard)->assertOk()
-            ->assertViewHas('documentRequestCounts', ['received' => 1, 'sent' => 1]);
+            ->assertViewHas('documentRequestCounts', ['received' => 1, 'sent' => 1, 'lto_received' => 0]);
         $this->get($received)->assertOk()->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$site->id]);
         $this->get($sent)->assertOk()->assertSee($site->operating_name);
         $this->get($directory)->assertOk()
             ->assertDontSee('0 files')
-            ->assertSeeInOrder(['Business Permit (Sent)', '4 files']);
+            ->assertSeeInOrder(['To DND -', '4 files']);
 
         $this->actingAs($dnd)->post(route('dnd.dealer-development.update', $dealer), [
             'submit_action' => 'draft',
@@ -155,7 +190,48 @@ class SitePermitsSplitViewTest extends TestCase
         ])->assertSessionHasNoErrors()->assertRedirect();
         $this->actingAs($permits)->get($directory)->assertOk()
             ->assertDontSee('0 files')
-            ->assertSeeInOrder(['Business Permit (Sent)', '3 files']);
+            ->assertSeeInOrder(['To DND -', '3 files']);
+
+        $this->post(route('permits-licenses.sites.supporting-documents.store', $site), [
+            'applicant_company_id' => $site->company_id,
+            'files' => [
+                CorporateDocument::TYPE_VAT_2303 => UploadedFile::fake()->createWithContent('vat.pdf', $pdfBytes),
+                CorporateDocument::TYPE_SEC_REGISTRATION => UploadedFile::fake()->createWithContent('sec.pdf', $pdfBytes),
+            ],
+        ])->assertSessionHasNoErrors();
+        $this->get($dashboard)->assertViewHas('completedDocumentRequestCounts', ['received' => 1, 'sent' => 0]);
+        $this->get(route('permits-licenses.dealer-compliance.index', ['document_request' => 'received_completed']))
+            ->assertOk()->assertSee($site->operating_name)->assertSee('From DND -');
+        $this->actingAs($dnd)->get(route('dashboard'))->assertViewHas('workflow', fn ($data) => $data['counts']['sent_requests_completed'] === 1);
+        $this->get(route('dnd.dealer-development.index', ['document_request' => 'outgoing_completed']))
+            ->assertOk()->assertSee($site->operating_name);
+        $this->actingAs(User::factory()->bir()->create())->post(route('bir.supporting-documents.store', $dealer), [
+            'applicant_company_id' => $site->company_id,
+            'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => UploadedFile::fake()->createWithContent('financial.pdf', $pdfBytes)],
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($dnd)->get(route('dashboard'))->assertViewHas('workflow', fn ($data) => $data['counts']['sent_requests_completed'] === 2);
+        $this->get(route('dnd.dealer-development.index', ['document_request' => 'outgoing_completed']))
+            ->assertOk()->assertSee($site->operating_name)->assertSee('To BIR -');
+        $statement = $company->currentCorporateDocuments()->where('document_type', CorporateDocument::TYPE_FINANCIAL_STATEMENT)->sole();
+        Storage::disk('local')->delete($statement->file_path);
+        $this->get(route('dashboard'))->assertViewHas('workflow', fn ($data) => $data['counts']['sent_requests_completed'] === 1);
+        $this->get(route('dnd.dealer-development.index', ['document_request' => 'outgoing_completed']))
+            ->assertSee($site->operating_name);
+    }
+
+    public function test_completed_requests_require_at_least_one_applicable_request_and_all_files(): void
+    {
+        $none = ['documents' => [], 'count' => 0];
+        $done = ['documents' => [['passes_gate' => true]], 'count' => 0];
+        $open = ['documents' => [['passes_gate' => false]], 'count' => 1];
+        $requests = ['received' => $none, 'lto_received' => $none, 'sent' => $none];
+        $this->assertFalse(\App\Services\PermitsLicenses\PermitDocumentRequests::completed($requests, ['received', 'lto_received']));
+        $requests['received'] = $done;
+        $this->assertTrue(\App\Services\PermitsLicenses\PermitDocumentRequests::completed($requests, ['received', 'lto_received']));
+        $requests['lto_received'] = $open;
+        $this->assertFalse(\App\Services\PermitsLicenses\PermitDocumentRequests::completed($requests, ['received', 'lto_received']));
+        $requests['lto_received'] = $done;
+        $this->assertTrue(\App\Services\PermitsLicenses\PermitDocumentRequests::completed($requests, ['received', 'lto_received']));
     }
 
     public function test_dnd_handoff_counts_real_files_and_preserves_the_submitted_version(): void
@@ -214,7 +290,8 @@ class SitePermitsSplitViewTest extends TestCase
         ])->assertSessionHasNoErrors()->assertRedirect();
         $this->assertSame(2, $permits->notifications()->where('type', BusinessPermitFilesReceived::class)->count());
         $this->actingAs($permits)->getJson(route('notifications.count'))->assertOk()->assertJsonFragment([
-            'title' => '2 Business Permit files received',
+            'title' => '2 requested Business Permit documents received',
+            'category' => 'Sent Requests',
             'message' => 'DND uploaded Building Permit and Occupancy Permit for Gateway Lipa Flagship.',
             'action_url' => $url,
         ]);

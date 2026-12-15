@@ -102,6 +102,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
         newAdditionalDocument: { name: '', has_validity: false, has_document_number: false },
         additionalDocumentNameError: '',
+        pendingDocumentUnconfirmation: null,
+        pendingDealerAction: null,
+        soaPrerequisiteAttempted: false,
         selectedAdditionalDocumentIds: [],
         additionalDocumentRemovalError: '',
         documentFileErrors: {},
@@ -261,7 +264,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
         isCompletedEntry: Boolean(config.isCompletedEntry),
         completedUrl: config.completedUrl || null,
         editingSection: null,
-        showDealerIdentityAlert: false,
+        dealerIdentityAlertAction: null,
         autosaveRequest: null,
         sectionEditRequest: 0,
         editSnapshot: null,
@@ -291,6 +294,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
         newCompanyName: '',
         newCompanyAddress: '',
         newCompanyError: '',
+        newCompanyAddressError: '',
         isSavingCompany: false,
 
         // Uploaded file preview modal state (in-session blob URLs or server download URLs keyed by inputId)
@@ -312,7 +316,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         init() {
             this.$watch('hasDealerIdentity', (ready) => {
-                if (ready) this.showDealerIdentityAlert = false;
+                if (ready) this.dealerIdentityAlertAction = null;
             });
             this.$watch('canUploadCompletionCertificate', ready => {
                 if (!ready) this.discardLockedCompletionCertificate();
@@ -685,6 +689,27 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return Boolean(this.companyId) && this.dealerName.trim() !== '';
         },
 
+        get isNewDealerMissingIdentity() {
+            return !this.dealerApplicationId && !this.hasDealerIdentity;
+        },
+
+        get dealerIdentityAlertMessage() {
+            if (!this.dealerIdentityAlertAction) return '';
+            return this.dealerIdentityAlertAction === 'save'
+                ? this.missingDealerIdentityMessage
+                : 'Enter the dealer name and select a company in Dealer Information to start the other sections.';
+        },
+
+        get missingDealerIdentityMessage() {
+            if (!this.companyId && !this.dealerName.trim()) {
+                return 'Enter a dealer name and select a company in Dealer Information before saving this dealer.';
+            }
+            if (!this.companyId) {
+                return 'Select a company in Dealer Information before saving this dealer.';
+            }
+            return 'Enter a dealer name in Dealer Information before saving this dealer.';
+        },
+
         get hasCompleteFacilityHub() {
             return this.facilityHub.trim() !== '' || (this.recordStatus === 'completed' && this.savedFacilityHub.trim() === '');
         },
@@ -716,6 +741,34 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return this.isNoticeOfAwardUnlocked && this.isNoticeOfAwardComplete;
         },
 
+        requestDocumentConfirmationChange(group, event) {
+            if (event.target.checked) {
+                this.confirmDocument(group, true);
+                return;
+            }
+
+            // Keep the saved confirmation in place until the warning is accepted.
+            event.target.checked = true;
+            if (!['business_plan', 'notice_of_award'].includes(group)) return;
+            const dialog = this.$refs.documentConfirmationDialog;
+            if (!dialog || dialog.open) return;
+            this.pendingDocumentUnconfirmation = group;
+            dialog.showModal();
+        },
+
+        cancelDocumentConfirmationRemoval() {
+            this.pendingDocumentUnconfirmation = null;
+            this.$refs.documentConfirmationDialog?.close();
+        },
+
+        acceptDocumentConfirmationRemoval() {
+            const group = this.pendingDocumentUnconfirmation;
+            if (!group) return;
+            this.confirmDocument(group, false);
+            this.pendingDocumentUnconfirmation = null;
+            this.$refs.documentConfirmationDialog?.close();
+        },
+
         confirmDocument(group, confirmed) {
             const rule = this.documentUploadDateRules[group];
             if (!this.documents[group][rule.fileField] || (group === 'notice_of_award' && !this.isNoticeOfAwardUnlocked)) return;
@@ -727,7 +780,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (confirmed) {
                 this.stampDocumentDateNow(group);
                 if (!remainingWereUnlocked && this.areRemainingDocumentsUnlocked) {
-                    this.showToast('Remaining uploads unlocked', 'You can now upload the Secretary Certificate or Board Resolution and request the company documents.');
+                    this.showToast('Remaining uploads unlocked', 'You can now upload the Secretary Certificate or Board Resolution.');
                 } else if (!noticeWasUnlocked && this.isNoticeOfAwardUnlocked) {
                     this.showToast('Notice of Award ready to upload', 'Upload the signed Notice of Award.');
                 }
@@ -890,7 +943,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 const summary = notice
                     ? `${yearCount}-year schedule calculated (${forecast.rateLabel} yearly). First lease reminder ${notice.dueMonthYear}.`
                     : `${yearCount}-year schedule calculated (${forecast.rateLabel} yearly).`;
-                this.showToast('Rent Escalation Forecast Ready', summary, 'warning');
+                    this.showToast('Rent escalation forecast ready', summary, 'info');
             }, delay);
         },
 
@@ -1097,6 +1150,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         get activeStepLabel() {
             return this.steps[this.activeStepIndex]?.label || 'Dealer Information';
+        },
+
+        get selectedCompanyAddress() {
+            return this.companies.find((company) => String(company.id) === String(this.companyId))?.address || '';
         },
 
         get filteredCompanies() {
@@ -1910,6 +1967,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             this.newCompanyName = prefillName || (this.hasExactCompanyMatch ? '' : this.companyQuery.trim());
             this.newCompanyAddress = '';
             this.newCompanyError = '';
+            this.newCompanyAddressError = '';
 
             const dialog = document.getElementById('addNewCompanyDialog');
             if (dialog && typeof dialog.showModal === 'function') {
@@ -1939,6 +1997,12 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 return;
             }
 
+            if (!trimmedAddress) {
+                this.newCompanyAddressError = 'Registered Corporate Address is required.';
+                document.getElementById('new_company_address')?.focus();
+                return;
+            }
+
             const duplicate = this.companies.find(
                 (company) => company.name.toLowerCase() === trimmedName.toLowerCase()
             );
@@ -1951,6 +2015,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
             this.isSavingCompany = true;
             this.newCompanyError = '';
+            this.newCompanyAddressError = '';
 
             try {
                 const response = await fetch(this.companyStoreUrl, {
@@ -1969,6 +2034,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 const payload = await response.json().catch(() => ({}));
 
                 if (!response.ok) {
+                    if (payload?.errors?.address?.[0]) {
+                        this.newCompanyAddressError = payload.errors.address[0];
+                        document.getElementById('new_company_address')?.focus();
+                        return;
+                    }
                     this.newCompanyError =
                         payload?.errors?.name?.[0] ||
                         payload?.message ||
@@ -2034,6 +2104,18 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return 'other';
         },
 
+        uploadedFileDate(inputId) {
+            const entry = this.uploadedFileRegistry[inputId];
+            return this.formatFileDate(entry?.uploaded_at_datetime, entry?.isObjectUrl);
+        },
+
+        formatFileDate(value, selected = false) {
+            if (!value) return 'Upload date unavailable';
+            const date = new Date(value);
+            if (Number.isNaN(date.getTime())) return 'Upload date unavailable';
+            return `${selected ? 'Selected' : 'Uploaded'} ${new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(date)}`;
+        },
+
         registerUploadedFile(inputId, file) {
             if (!inputId || !file) return;
             const existing = this.uploadedFileRegistry[inputId];
@@ -2042,6 +2124,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }
             this.uploadedFileRegistry[inputId] = {
                 name: file.name,
+                uploaded_at_datetime: new Date().toISOString(),
                 type: file.type || '',
                 size: file.size,
                 url: URL.createObjectURL(file),
@@ -2627,6 +2710,64 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 || bidders.every(row => row.bid_comparison_file || String(row.bid_comparison ?? '').trim() !== '');
         },
 
+        requestDealerAction(title, message, action) {
+            const dialog = this.$refs?.dealerActionDialog;
+            if (!dialog || dialog.open) return;
+            this.pendingDealerAction = { title, message, action };
+            dialog.showModal();
+        },
+
+        cancelDealerAction() {
+            this.pendingDealerAction = null;
+            this.$refs.dealerActionDialog?.close();
+        },
+
+        acceptDealerAction() {
+            const action = this.pendingDealerAction?.action;
+            this.pendingDealerAction = null;
+            this.$refs.dealerActionDialog?.close();
+            if (action) action();
+        },
+
+        requestDealerFileRemoval(title, action, affectsAward = false) {
+            this.requestDealerAction(
+                `Remove ${title}?`,
+                `This will remove the file from this dealer. ${affectsAward ? 'The contractor’s award will also be cleared. ' : ''}Dependent steps and requests may be affected when changes are saved.`,
+                action,
+            );
+        },
+
+        requestContractorRemoval(index) {
+            const contractor = this.projectPlan.contractors[index];
+            if (!contractor || this.isSubmitting || this.projectPlan.contractors.length <= 1) return;
+            if (contractor.awarded === 'yes' || contractor.inspection_report_file || contractor.proposal_file || contractor.bid_comparison_file) {
+                const awardMessage = contractor.awarded === 'yes' ? ' The award and its project cost will also be removed, which may affect billing.' : '';
+                this.requestDealerAction('Remove contractor?', `This removes ${contractor.name || 'this contractor'} and its bidding files.${awardMessage}`, () => this.removeContractor(index));
+                return;
+            }
+            this.removeContractor(index);
+        },
+
+        requestContractorAwardChange(selectedIndex, event) {
+            const contractor = this.projectPlan.contractors[selectedIndex];
+            if (!contractor || !this.canAwardContractor(contractor)) return;
+            const oldIndex = this.projectPlan.contractors.findIndex(row => row.awarded === 'yes');
+            if (oldIndex < 0 || oldIndex === selectedIndex) {
+                this.onContractorAwardChange(selectedIndex);
+                return;
+            }
+            const selectedInput = event.target;
+            selectedInput.checked = false;
+            const oldInput = selectedInput.form?.querySelector(`#pp_contractor_award_${oldIndex}`);
+            if (oldInput) oldInput.checked = true;
+            this.requestDealerAction('Change awarded contractor?',
+                'Changing the award changes the Project Award and its cost. Review the project cost, retention, and SOA billing before saving.',
+                () => {
+                    this.onContractorAwardChange(selectedIndex);
+                    this.$nextTick(() => { selectedInput.checked = true; });
+                });
+        },
+
         addContractor() {
             if (this.isSubmitting) return;
             this.projectPlan.contractors.push({
@@ -3076,7 +3217,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         autosaveChanges() {
             if (this.autosaveRequest) return this.autosaveRequest;
-            if (this.readOnlyDnd || !this.editingSection || !this.isDirty || this.isSubmitting) return null;
+            if (this.readOnlyDnd || !this.editingSection || !this.isDirty || this.isSubmitting || this.isNewDealerMissingIdentity) return null;
 
             this.autosaveRequest = this.submitSection('autosave', this.editingSection).finally(() => {
                 this.autosaveRequest = null;
@@ -3089,12 +3230,16 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return this.autosaveChanges();
         },
 
+        async showDealerIdentityAlert(action) {
+            this.dealerIdentityAlertAction = action;
+            const alert = this.$refs?.dealerIdentityAlert;
+            if (alert) await this.$nextTick(() => alert.focus());
+        },
+
         async requestSectionEdit(section, target = null) {
             if (this.readOnlyDnd || (this.isSubmitting && !this.autosaveRequest)) return;
             if (this.requiresDealerIdentity(section)) {
-                this.showDealerIdentityAlert = true;
-                const alert = this.$refs?.dealerIdentityAlert;
-                if (alert) await this.$nextTick(() => alert.focus());
+                await this.showDealerIdentityAlert('edit');
                 return;
             }
             const request = ++this.sectionEditRequest;
@@ -3140,7 +3285,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         saveEditingSection(section) {
             if (this.editingSection !== section || !this.isDirty || this.isSubmitting) return;
-            if (section === 'dealer-information' && !this.hasCompleteFacilityHub) {
+            if (section === 'dealer-information' && !this.isNewDealerMissingIdentity && !this.hasCompleteFacilityHub) {
                 this.errors.facility_hub = 'Please select a Facility Hub.';
                 document.getElementById('facility_hub')?.focus();
                 return;
@@ -3168,7 +3313,18 @@ export function registerDealerDevelopmentEntry(Alpine) {
             dialog.showModal();
         },
 
+        keepEditingDealerIdentity() {
+            this.cancelPageExit();
+            const field = this.companyId ? '#dealer_name' : '#company_name_search';
+            this.$nextTick(() => this.$root.querySelector(field)?.focus());
+        },
+
         async submitSection(action, section = 'dealer-information', decision = null) {
+            if (this.isNewDealerMissingIdentity) {
+                if (action !== 'autosave') await this.showDealerIdentityAlert('save');
+                return false;
+            }
+
             if (this.isSubmitting || this.requiresDealerIdentity(section)) {
                 return;
             }
@@ -3420,6 +3576,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 }
                 if (payload.documents_after_company_change) {
                     this.documents = payload.documents_after_company_change;
+                    for (const inputId of ['sc_notarized_file_input', 'da_executed_file_input']) {
+                        this.revokeUploadedFile(inputId);
+                        const input = document.getElementById(inputId);
+                        if (input) input.value = '';
+                    }
                     this.statusChangedAt = {};
                     if (payload.section_revisions) this.sectionRevisions.documents = payload.section_revisions.documents;
                 }
@@ -3486,8 +3647,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     if (fileBelongsToSection(input.id, scope)) input.value = '';
                 });
                 if (payload.document_request_departments?.length) {
-                    const departments = payload.document_request_departments.join(' and ');
-                    this.showToast('Company document request sent', `Notified ${departments} about the missing company documents.`);
+                    const teams = payload.document_request_departments;
+                    const departments = new Intl.ListFormat('en').format(teams);
+                    const title = teams.length === 1 ? 'Document request sent' : 'Document requests sent';
+                    this.showToast(title, `Requested the missing documents from ${departments}.`);
                 }
                 if (isAutosave) {
                     if (this.isDirty) return false;
@@ -3564,8 +3727,19 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         showToast(title, message, tone = 'success') {
             const id = ++this.nextToastId;
-            const timer = setTimeout(() => this.dismissToast(id), 4500);
-            this.toasts.push({ id, title, message, tone, timer });
+            this.toasts.push({ id, title, message, tone, timer: null });
+            this.scheduleToast(this.toasts.at(-1));
+        },
+
+        scheduleToast(toast) {
+            if (toast.timer !== null) return;
+            const duration = toast.tone === 'warning' ? 10000 : 7000;
+            toast.timer = setTimeout(() => this.dismissToast(toast.id), duration);
+        },
+
+        pauseToast(toast) {
+            clearTimeout(toast.timer);
+            toast.timer = null;
         },
 
         dismissToast(id) {

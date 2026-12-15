@@ -113,13 +113,14 @@
                             </div>
                         </td>
                         <td data-label="Document Request">
-                            @if ($application['document_request']['count'] > 0)
+                            @if ($application['show_permit_request'] && ($application['document_request']['count'] > 0 || $application['has_lto_permit_request']))
                                 <div class="flex flex-col items-start gap-1">
                                     <x-ui.document-request-preview
                                         :id="'lto-business-permit-request-'.Str::slug($application['reference_code'])"
-                                        label="Business Permit"
+                                        :label="$application['has_lto_permit_request'] ? 'Business Permit for LTO (Sent)' : 'Business Permit'"
                                         :count="$application['document_request']['count']"
                                         variant="in-progress"
+                                        :completed="$application['has_lto_permit_request'] && $application['document_request']['count'] === 0"
                                         :documents="$application['document_request']['documents']"
                                         empty-message="No applicable Business Permit documents."
                                     />
@@ -145,7 +146,7 @@
                         <div class="dd-empty-state">
                             <p class="dd-empty-title">{{ $hasApplications ? 'No applications match your filters.' : 'No LTO applications yet.' }}</p>
                             @unless ($hasApplications)
-                                <p class="dd-empty-copy">Dealerships appear once DND has approved and uploaded the Business Plan.</p>
+                                <p class="dd-empty-copy">Dealerships appear once DND uploads and confirms the Notice of Award.</p>
                             @endunless
                             @if ($hasFilters)
                                 <div class="dd-empty-actions">
