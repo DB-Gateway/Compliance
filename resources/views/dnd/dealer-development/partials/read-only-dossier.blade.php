@@ -95,10 +95,6 @@
                             <dd>{{ $dealerInfo['dealer_name'] }}</dd>
                         </div>
                         <div class="dd-completed-dl-item">
-                            <dt>Location</dt>
-                            <dd>{{ $dealerInfo['proposed_location'] }}</dd>
-                        </div>
-                        <div class="dd-completed-dl-item">
                             <dt>Facility Classification</dt>
                             <dd>{{ $dealerInfo['facility_classification'] }}</dd>
                         </div>
@@ -396,11 +392,11 @@
                                             <a
                                                 href="{{ $primaryFile['download_url'] }}"
                                                 download="{{ $primaryFile['name'] }}"
+                                                aria-label="Download {{ $primaryFile['name'] }}" title="Download"
                                                 class="dd-doc-action-btn"
                                                 @click.stop
                                             >
                                                 <x-icons.download width="14" height="14" aria-hidden="true" />
-                                                <span>Download</span>
                                             </a>
                                         @else
                                             <span class="dd-completed-action-muted">{{ $unavailableLabel }}</span>
@@ -518,11 +514,11 @@
                                                         <a
                                                             href="{{ $permitFile['download_url'] }}"
                                                             download="{{ $permitFile['name'] }}"
+                                                            aria-label="Download {{ $permitFile['name'] }}" title="Download"
                                                             class="dd-doc-action-btn"
                                                             @click.stop
                                                         >
                                                             <x-icons.download width="14" height="14" aria-hidden="true" />
-                                                            <span>Download</span>
                                                         </a>
                                                     @else
                                                         <span class="dd-completed-action-muted">{{ $unavailableLabel }}</span>
@@ -693,9 +689,8 @@
                                                         <span>View</span>
                                                     </button>
                                                     <a href="{{ $file['download_url'] }}" download="{{ $file['name'] }}" class="dd-doc-action-btn"
-                                                        aria-label="Download {{ $file['label'] }}" @click.stop>
+                                                        aria-label="Download {{ $file['label'] }}" title="Download" @click.stop>
                                                         <x-icons.download width="14" height="14" aria-hidden="true" />
-                                                        <span>Download</span>
                                                     </a>
                                                 @else
                                                     <span class="dd-completed-action-muted">{{ $unavailableLabel }}</span>
@@ -780,11 +775,11 @@
                                             <a
                                                 href="{{ $planFile['download_url'] }}"
                                                 download="{{ $planFile['name'] }}"
+                                                aria-label="Download {{ $planFile['name'] }}" title="Download"
                                                 class="dd-doc-action-btn"
                                                 @click.stop
                                             >
                                                 <x-icons.download width="14" height="14" aria-hidden="true" />
-                                                <span>Download</span>
                                             </a>
                                         @else
                                             <span class="dd-completed-action-muted">{{ $planRow['is_na'] ? 'N/A' : $unavailableLabel }}</span>
@@ -850,11 +845,11 @@
                                         <a
                                             href="{{ $cocFile['download_url'] }}"
                                             download="{{ $cocFile['name'] }}"
+                                            aria-label="Download {{ $cocFile['name'] }}" title="Download"
                                             class="dd-doc-action-btn"
                                             @click.stop
                                         >
                                             <x-icons.download width="14" height="14" aria-hidden="true" />
-                                            <span>Download</span>
                                         </a>
                                     @else
                                         <span class="dd-completed-action-muted">{{ $unavailableLabel }}</span>

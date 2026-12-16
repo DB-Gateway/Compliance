@@ -118,6 +118,8 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         ])->assertSessionHasNoErrors()->assertRedirect();
 
         $feed = route('notifications.count');
+        $this->actingAs($owner)->get(route('dnd.dealer-development.edit', $entry))->assertOk()
+            ->assertSee('data-document-read="'.route('notifications.item-read', $owner->unreadNotifications()->sole()->id).'"', false);
         $this->actingAs($owner)->getJson($feed)->assertOk()
             ->assertJsonPath('unread', 1)->assertJsonCount(1, 'notifications')
             ->assertJsonPath('notifications.0.title', '2 requested documents received')
@@ -170,6 +172,10 @@ class DndSupportingDocumentNotificationsTest extends TestCase
             'section' => 'corporate-documents',
             'highlight' => CorporateDocument::TYPE_GIS,
         ]).'#part-d-other-documents', $items['GIS available']['action_url']);
+        $gis = $owner->unreadNotifications()->whereKey($items['GIS available']['id'])->sole();
+        $this->get(route('corporate-documents.download', [$gis->data['document_ids'][0], 'preview' => 1]))->assertOk();
+        $this->assertNotNull($gis->fresh()->read_at);
+        $this->assertSame(3, $owner->unreadNotifications()->count());
     }
 
     public function test_company_upload_notifies_each_owner_once_at_a_dealer_using_the_new_document(): void
@@ -291,6 +297,30 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->assertDatabaseCount('notifications', 0);
     }
 
+    public function test_manual_document_visits_offer_only_matching_unread_notifications(): void
+    {
+        Storage::fake('local');
+        $dnd = User::factory()->dnd()->create();
+        $permits = User::factory()->permitsLicenses()->create();
+        $other = User::factory()->permitsLicenses()->create();
+        $company = Company::create(['legal_name' => 'Dealer Company', 'legal_address' => 'Manila']);
+        $entry = $this->createRequestReadyEntry($dnd, $company, 'North');
+        $this->createRequestReadyEntry($dnd, $company, 'South');
+        $notice = $permits->unreadNotifications()->where('data->dealer_application_id', $entry->id)->sole();
+        $url = route('permits-licenses.sites.show', ['site' => $entry->site_id]);
+        $marker = 'data-document-read="'.route('notifications.item-read', $notice->id).'"';
+        $this->actingAs($permits)->get($url.'?tab=permits')->assertOk()->assertDontSee($marker, false);
+        $this->get($url.'?tab=supporting-documents')->assertOk()->assertSee($marker, false)
+            ->assertDontSee($permits->unreadNotifications()->whereKeyNot($notice->id)->sole()->id);
+        $version = hash('sha256', $notice->getRawOriginal('data'));
+        $read = route('notifications.item-read', $notice->id);
+        $this->postJson($read, ['document_version' => 'stale'])->assertStatus(409);
+        $this->assertSame(2, $permits->unreadNotifications()->count());
+        $this->postJson($read, ['document_version' => $version])->assertJsonPath('unread', 1);
+        $this->get($url.'?tab=supporting-documents')->assertDontSee($marker, false);
+        $this->assertSame(2, $other->unreadNotifications()->count());
+    }
+
     public function test_permits_inbox_bundles_missing_files_for_each_dealer_and_preserves_read_state(): void
     {
         Storage::fake('local');
@@ -370,6 +400,8 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->assertSame('Received Requests', $item['category']);
         $this->assertSame('Upload Financial Statement for Dealer Company.', $item['message']);
         $this->get(route('notifications.index'))->assertOk()->assertSee('Financial Statement requested by DND');
+        $this->get(route('bir.supporting-documents.show', $entry))->assertOk()
+            ->assertSee('data-document-read="'.$item['read_url'].'"', false);
         $this->post($item['read_url'])->assertRedirect($uploadUrl);
         $this->get($uploadUrl)->assertOk()->assertSee('id="supporting-other-docs-upload"', false)
             ->assertSee('name="files[financial_statement]"', false);
@@ -457,7 +489,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->actingAs($bir)->getJson($feed)->assertJsonCount(0, 'notifications');
         $this->get($birShow)->assertViewHas('lackingSupportingDocKeys', []);
         $this->actingAs($permits)->getJson($feed)->assertJsonCount(0, 'notifications');
-        $this->get($permitsShow)->assertViewHas('lackingSupportingDocKeys', []);
+        $this->get($permitsShow)->assertNotFound();
 
         $entry->update(['bp_status' => 'approved']);
         $this->actingAs($bir)->getJson($feed)->assertJsonCount(0, 'notifications');

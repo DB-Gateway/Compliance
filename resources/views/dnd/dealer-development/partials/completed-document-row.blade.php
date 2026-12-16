@@ -64,11 +64,11 @@
             <a
                 href="{{ $primaryFile['download_url'] }}"
                 download="{{ $primaryFile['name'] }}"
+                aria-label="Download {{ $title }}" title="Download"
                 class="dd-doc-action-btn"
                 @click.stop
             >
                 <x-icons.download width="14" height="14" aria-hidden="true" />
-                <span>Download</span>
             </a>
         @else
             <span class="dd-completed-action-muted">{{ $unavailableLabel }}</span>

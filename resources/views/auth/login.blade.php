@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0B0F1A">
     <title>{{ config('app.name', 'Compliance Management System') }}</title>
-    <link rel="icon" type="image/png" href="{{ asset('images/gateway-logo.png') }}">
+    <link rel="icon" type="image/png" href="{{ asset('images/gateway-favicon.png') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">

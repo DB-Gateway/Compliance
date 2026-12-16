@@ -201,7 +201,7 @@ class SitePermitsSplitViewTest extends TestCase
         ])->assertSessionHasNoErrors();
         $this->get($dashboard)->assertViewHas('completedDocumentRequestCounts', ['received' => 1, 'sent' => 0]);
         $this->get(route('permits-licenses.dealer-compliance.index', ['document_request' => 'received_completed']))
-            ->assertOk()->assertSee($site->operating_name)->assertSee('From DND -');
+            ->assertOk()->assertSee($site->operating_name)->assertSee('<span>From DND</span>', false)->assertDontSee('0 files');
         $this->actingAs($dnd)->get(route('dashboard'))->assertViewHas('workflow', fn ($data) => $data['counts']['sent_requests_completed'] === 1);
         $this->get(route('dnd.dealer-development.index', ['document_request' => 'outgoing_completed']))
             ->assertOk()->assertSee($site->operating_name);
@@ -211,7 +211,7 @@ class SitePermitsSplitViewTest extends TestCase
         ])->assertSessionHasNoErrors();
         $this->actingAs($dnd)->get(route('dashboard'))->assertViewHas('workflow', fn ($data) => $data['counts']['sent_requests_completed'] === 2);
         $this->get(route('dnd.dealer-development.index', ['document_request' => 'outgoing_completed']))
-            ->assertOk()->assertSee($site->operating_name)->assertSee('To BIR -');
+            ->assertOk()->assertSee($site->operating_name)->assertSee('<span>To BIR</span>', false)->assertDontSee('0 files');
         $statement = $company->currentCorporateDocuments()->where('document_type', CorporateDocument::TYPE_FINANCIAL_STATEMENT)->sole();
         Storage::disk('local')->delete($statement->file_path);
         $this->get(route('dashboard'))->assertViewHas('workflow', fn ($data) => $data['counts']['sent_requests_completed'] === 1);
@@ -295,6 +295,14 @@ class SitePermitsSplitViewTest extends TestCase
             'message' => 'DND uploaded Building Permit and Occupancy Permit for Gateway Lipa Flagship.',
             'action_url' => $url,
         ]);
+        $this->get(route('permits-licenses.sites.show', [$site, 'tab' => 'permits']))
+            ->assertOk()->assertSee('data-document-read="'.route('notifications.item-read', $notice->id).'"', false)
+            ->assertSee('#rail-doc-lease_contract')->assertSee('#rail-doc-building_permit');
+        $this->get(route('permits-licenses.sites.files.download', [$site, $site->fresh()->lease->leaseContractFile, 'preview' => 1]))
+            ->assertOk();
+        $this->assertNotNull($notice->fresh()->read_at);
+        $this->assertSame(1, $permits->unreadNotifications()->where('type', BusinessPermitFilesReceived::class)->count());
+        $this->assertSame(2, $second->unreadNotifications()->where('type', BusinessPermitFilesReceived::class)->count());
         $this->post(route('notifications.item-read', $notice->id))->assertRedirect($url);
         $this->get($url)->assertOk()->assertSee('id="business-permit-heading"', false);
     }

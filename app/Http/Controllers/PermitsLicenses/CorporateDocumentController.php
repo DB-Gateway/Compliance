@@ -9,6 +9,7 @@ use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\User;
+use App\Notifications\DndSupportingDocumentNotification;
 use App\Services\Dnd\CompletedDealerDossier;
 use App\Services\PermitsLicenses\CompanyDocumentDirectory;
 use App\Services\PermitsLicenses\CorporateDocumentRepository;
@@ -206,8 +207,16 @@ class CorporateDocumentController extends Controller
         CorporateDocument $corporateDocument,
         PermitComplianceStorage $storage
     ): StreamedResponse {
-        return $request->boolean('preview')
+        $response = $request->boolean('preview')
             ? $storage->inline($corporateDocument->file_path, $corporateDocument->downloadName(), $corporateDocument->mime_type)
             : $storage->download($corporateDocument->file_path, $corporateDocument->downloadName(), $corporateDocument->mime_type);
+
+        if ($request->isMethod('GET') && $request->user()->isDnd()) {
+            $request->user()->unreadNotifications()->where('type', DndSupportingDocumentNotification::class)
+                ->whereJsonContains('data->document_ids', $corporateDocument->id)
+                ->update(['read_at' => now()]);
+        }
+
+        return $response;
     }
 }

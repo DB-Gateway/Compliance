@@ -66,7 +66,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
         companyName: config.initial?.company_name || '',
         companyQuery: config.initial?.company_name || '',
         dealerName: config.initial?.dealer_name || '',
-        proposedLocation: config.initial?.proposed_location || '',
         facilityClassification: config.initial?.facility_classification || '',
         facilityType: config.initial?.facility_type || '',
         facilityHub: config.initial?.facility_hub || '',
@@ -280,7 +279,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
         errors: {
             company_name: config.serverErrors?.company_name || '',
             dealer_name: config.serverErrors?.dealer_name || '',
-            proposed_location: config.serverErrors?.proposed_location || '',
             facility_classification: config.serverErrors?.facility_classification || '',
             facility_type: config.serverErrors?.facility_type || '',
             facility_hub: config.serverErrors?.facility_hub || '',
@@ -681,7 +679,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         // ---- Completion & Stepper Status ----
         get hasDealerInfoActivity() {
-            return [this.companyId, this.dealerName, this.proposedLocation, this.facilityClassification, this.facilityType, this.facilityHub, this.remarks]
+            return [this.companyId, this.dealerName, this.facilityClassification, this.facilityType, this.facilityHub, this.remarks]
                 .some(value => String(value).trim() !== '');
         },
 
@@ -717,7 +715,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
         get isDealerInfoComplete() {
             return (
                 this.hasDealerIdentity &&
-                this.proposedLocation.trim() !== '' &&
                 this.facilityClassification.trim() !== '' &&
                 this.facilityType.trim() !== '' &&
                 this.hasCompleteFacilityHub
@@ -869,6 +866,19 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 return null;
             }
             return { year, month, day, utc };
+        },
+
+        get earliestLeaseEndDate() {
+            const start = this.parseIsoDate(this.lease.start_date);
+            if (!start) return null;
+            const next = new Date(start.utc);
+            next.setUTCDate(next.getUTCDate() + 1);
+            return next.toISOString().slice(0, 10);
+        },
+
+        get canChooseLeaseEscalationDate() {
+            const end = this.parseIsoDate(this.lease.end_date);
+            return Boolean(end && this.earliestLeaseEndDate && this.lease.end_date >= this.earliestLeaseEndDate);
         },
 
         get leaseAgreedTermLabel() {
@@ -1297,7 +1307,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 return [
                     { label: 'Company Name', completed: this.companyName.trim() !== '', focusSelector: '#company_name_search', focusField: true },
                     { label: 'Dealer Name', completed: this.dealerName.trim() !== '', focusSelector: '#dealer_name', focusField: true },
-                    { label: 'Location', completed: this.proposedLocation.trim() !== '', focusSelector: '#proposed_location', focusField: true },
                     { label: 'Facility Classification', completed: this.facilityClassification.trim() !== '', focusSelector: '#facility_classification', focusField: true },
                     { label: 'Facility Type', completed: this.facilityType.trim() !== '', focusSelector: '#facility_type', focusField: true },
                     { label: 'Facility Hub', completed: this.hasCompleteFacilityHub, focusSelector: this.readOnlyDnd ? '#bir_ro_facility_hub' : '#facility_hub', focusField: true },
@@ -2334,6 +2343,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 if (!escStart) {
                     this.leaseErrors.escalation_start_date = 'Enter a valid Escalation Start Date.';
                     firstInvalidId = firstInvalidId || 'lease_escalation_start_date';
+                } else if (!this.canChooseLeaseEscalationDate) {
+                    this.leaseErrors.escalation_start_date = 'Enter valid lease start and end dates first.';
+                    firstInvalidId = firstInvalidId || 'lease_end_date';
                 } else if (start && escStart.utc < start.utc) {
                     this.leaseErrors.escalation_start_date = 'Escalation Start Date cannot precede the Lease Start Date.';
                     firstInvalidId = firstInvalidId || 'lease_escalation_start_date';
@@ -2704,16 +2716,20 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return false;
         },
 
+        get canUploadBidComparison() {
+            return this.projectPlan.contractors.filter(row => this.canAwardContractor(row)).length >= 2;
+        },
+
         get hasBidComparison() {
             const bidders = this.projectPlan.contractors.filter(row => row.name.trim());
             return bidders.length <= 1 || Boolean(this.projectPlan.bid_comparison_file)
                 || bidders.every(row => row.bid_comparison_file || String(row.bid_comparison ?? '').trim() !== '');
         },
 
-        requestDealerAction(title, message, action) {
+        requestDealerAction(title, message, action, confirmLabel = 'Confirm') {
             const dialog = this.$refs?.dealerActionDialog;
             if (!dialog || dialog.open) return;
-            this.pendingDealerAction = { title, message, action };
+            this.pendingDealerAction = { title, message, action, confirmLabel };
             dialog.showModal();
         },
 
@@ -2758,14 +2774,14 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }
             const selectedInput = event.target;
             selectedInput.checked = false;
-            const oldInput = selectedInput.form?.querySelector(`#pp_contractor_award_${oldIndex}`);
+            const oldInput = selectedInput.ownerDocument.getElementById(`pp_contractor_award_${oldIndex}`);
             if (oldInput) oldInput.checked = true;
             this.requestDealerAction('Change awarded contractor?',
-                'Changing the award changes the Project Award and its cost. Review the project cost, retention, and SOA billing before saving.',
+                'Review the project cost, retention, and SOA billing before saving the new award.',
                 () => {
                     this.onContractorAwardChange(selectedIndex);
                     this.$nextTick(() => { selectedInput.checked = true; });
-                });
+                }, 'Change Contractor');
         },
 
         addContractor() {
@@ -2860,7 +2876,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
         onProjectPlanFileSelected(fieldKey, event) {
             const files = event?.target?.files;
             if (files && files.length) {
-                if (fieldKey === 'certificate_of_completion_file' && !this.canUploadCompletionCertificate) {
+                if ((fieldKey === 'certificate_of_completion_file' && !this.canUploadCompletionCertificate)
+                    || (fieldKey === 'bid_comparison_file' && !this.canUploadBidComparison)) {
                     event.target.value = '';
                     return;
                 }
@@ -3126,11 +3143,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 firstInvalidId = firstInvalidId || 'dealer_name';
             }
 
-            if (this.proposedLocation.trim() === '') {
-                this.errors.proposed_location = 'Location is required before continuing.';
-                firstInvalidId = firstInvalidId || 'proposed_location';
-            }
-
             if (this.facilityClassification.trim() === '') {
                 this.errors.facility_classification = 'Please select a Facility Classification.';
                 firstInvalidId = firstInvalidId || 'facility_classification';
@@ -3259,7 +3271,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         captureSectionSnapshot() {
             // Files in view mode are persisted metadata. Keep them separate from editable JSON values.
-            const keys = ['companyId', 'companyName', 'companyQuery', 'dealerName', 'proposedLocation',
+            const keys = ['companyId', 'companyName', 'companyQuery', 'dealerName',
                 'facilityClassification', 'facilityType', 'facilityHub', 'remarks', 'documents', 'lease', 'projectPlan', 'statusChangedAt'];
             const values = Object.fromEntries(keys.map(key => [key, this[key]]));
             return { values: JSON.stringify(values), files: { ...this.uploadedFileRegistry } };
@@ -3374,7 +3386,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         company_id: this.companyId,
                         company_name: this.companyName.trim(),
                         dealer_name: this.dealerName.trim(),
-                        proposed_location: this.proposedLocation.trim(),
                         facility_classification: this.facilityClassification.trim(),
                         facility_type: this.facilityType.trim(),
                         facility_hub: submittedFacilityHub,
@@ -3549,7 +3560,6 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     this.openSections['dealer-information'] = true;
                     this.errors.company_name = payload.errors.company_name?.[0] || '';
                     this.errors.dealer_name = payload.errors.dealer_name?.[0] || '';
-                    this.errors.proposed_location = payload.errors.proposed_location?.[0] || '';
                     this.errors.facility_classification = payload.errors.facility_classification?.[0] || '';
                     this.errors.facility_type = payload.errors.facility_type?.[0] || '';
                     this.errors.facility_hub = payload.errors.facility_hub?.[0] || '';

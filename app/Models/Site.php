@@ -110,8 +110,8 @@ class Site extends Model
             $query->whereNot(function (Builder $sample) use ($hash) {
                 $sample->where('origin_type', self::ORIGIN_EXISTING_OPERATING)
                     ->where(fn ($sites) => $sites
-                        ->where(['reference_code' => 'SITE-2026-001', 'operating_name' => 'Gateway Fairview Motors (Quezon City)'])
-                        ->orWhere(fn ($cebu) => $cebu->where('reference_code', 'SITE-2026-002')->where('operating_name', 'Gateway Cebu North')))
+                        ->where(['reference_code' => 'DEALER-2026-001', 'operating_name' => 'Gateway Fairview Motors (Quezon City)'])
+                        ->orWhere(fn ($cebu) => $cebu->where('reference_code', 'DEALER-2026-002')->where('operating_name', 'Gateway Cebu North')))
                     ->whereDoesntHave('dealerApplication')
                     ->whereHas('permits', fn ($permit) => $permit->where('file_sha256', $hash))
                     ->whereDoesntHave('permits', fn ($permit) => $permit
@@ -127,7 +127,7 @@ class Site extends Model
     public static function nextReferenceCode(): string
     {
         $year = now(config('compliance.sla.timezone', 'Asia/Manila'))->year;
-        return PermitReferenceSequence::reserve("SITE-{$year}-", 3, static::withoutGlobalScope('renewal_samples')->toBase(), 'reference_code');
+        return PermitReferenceSequence::reserve("DEALER-{$year}-", 3, static::withoutGlobalScope('renewal_samples')->toBase(), 'reference_code');
     }
 
     public function company(): BelongsTo

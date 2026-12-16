@@ -381,9 +381,7 @@ class DocumentRenewalController extends Controller
                     'pco_name' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION
                         ? trim((string) $data['pco_name'])
                         : null,
-                    'pco_covered_site_confirmed' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION
-                        ? (bool) $data['pco_covered_site_confirmed']
-                        : false,
+                    'pco_covered_site_confirmed' => false,
                     'file_path' => $storedFile['file_path'],
                     'original_file_name' => $storedFile['original_file_name'],
                     'mime_type' => $storedFile['mime_type'],

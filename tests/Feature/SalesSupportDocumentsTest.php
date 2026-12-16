@@ -70,7 +70,7 @@ class SalesSupportDocumentsTest extends TestCase
         $company = Company::where('document_acronym', 'GFMC')->firstOrFail();
         $site = $this->site($company, 'LTO dealership');
         $unrelated = $this->site($company, 'Unrelated dealership');
-        $dealer = DealerApplication::create(['reference_code' => DealerApplication::nextReferenceCode(), 'site_id' => $site->id]);
+        $dealer = DealerApplication::create(['reference_code' => $site->reference_code, 'site_id' => $site->id]);
         $accreditation = LtoAccreditation::create(['site_id' => $site->id, 'expires_on' => today()->addDays(90)]);
         $renewalReference = LtoDraftItem::renewalReference($site->reference_code);
         $this->draftFile($user, $dealer->reference_code, 'signed-form', 'signed-application.pdf');
@@ -126,7 +126,7 @@ class SalesSupportDocumentsTest extends TestCase
         $colleague = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
         foreach (range(1, 30) as $index) {
             $site = $this->site($company, sprintf('Dealer %02d', $index));
-            $dealer = DealerApplication::create(['reference_code' => DealerApplication::nextReferenceCode(), 'site_id' => $site->id]);
+            $dealer = DealerApplication::create(['reference_code' => $site->reference_code, 'site_id' => $site->id]);
             $this->draftFile($owner, $dealer->reference_code, 'invoice', sprintf('invoice-%02d.pdf', $index));
         }
         $accreditation = LtoAccreditation::create(['site_id' => $site->id, 'expires_on' => today()->addDays(90)]);

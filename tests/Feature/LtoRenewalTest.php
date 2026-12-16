@@ -386,7 +386,7 @@ class LtoRenewalTest extends TestCase
         $owner = User::factory()->create(['system_role' => 'sales_support']);
         $company = Company::create(['legal_name' => 'Gateway Motors', 'legal_address' => 'Cebu City']);
         $site = $this->site($company, 'Cebu Dealer');
-        $dealer = DealerApplication::create(['site_id' => $site->id, 'reference_code' => DealerApplication::nextReferenceCode()]);
+        $dealer = DealerApplication::create(['site_id' => $site->id, 'reference_code' => $site->reference_code]);
         $accreditation = LtoAccreditation::create([
             'site_id' => $site->id,
             'accreditation_number' => 'ACC-Original-104',

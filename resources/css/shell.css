@@ -654,7 +654,6 @@ button.gateway-menu-link {
 @media (max-width: 410px) {
     .database-reset-dialog .ui-dialog-footer { gap: 8px; }
     .database-reset-dialog .ui-dialog-body,
-    .database-reset-dialog .ui-dialog-header { padding-inline: 16px; }
 
     #confirm-reset .ui-dialog-footer {
         display: grid;

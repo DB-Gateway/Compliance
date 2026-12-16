@@ -7,7 +7,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
     <title>{{ $pageTitle ?? config('app.name', 'Compliance Management System') }}</title>
-    <link rel="icon" type="image/png" href="{{ asset('images/gateway-logo.png') }}">
+    <link rel="icon" type="image/png" href="{{ asset('images/gateway-favicon.png') }}">
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>

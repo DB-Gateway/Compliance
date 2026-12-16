@@ -73,7 +73,6 @@ final class CompletedDealerDossier
             'dealerInfo' => [
                 'company_name' => $state['company_name'] ?: '—',
                 'dealer_name' => $state['dealer_name'] ?: '—',
-                'proposed_location' => $state['proposed_location'] ?: '—',
                 'facility_classification' => $state['facility_classification'] ?: '—',
                 'facility_type' => $state['facility_type'] ?: '—',
                 'facility_hub' => $state['facility_hub'],

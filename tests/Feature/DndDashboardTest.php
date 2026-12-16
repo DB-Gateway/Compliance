@@ -336,7 +336,8 @@ class DndDashboardTest extends TestCase
             ]);
         }
         $complete = $this->get($directory)->assertOk()->assertSee($trigger, false)->assertSee($birTrigger, false)
-            ->assertSeeInOrder(['To Permits & Licenses -', '0 files', 'To BIR -', '0 files']);
+            ->assertSeeInOrder(['<span>To Permits &amp; Licenses</span>', '<span>To BIR</span>'], false)
+            ->assertDontSee('0 files');
         $document = new \DOMDocument;
         $document->loadHTML($complete->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new \DOMXPath($document);

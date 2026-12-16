@@ -78,7 +78,7 @@ Starting a Business Permit application (`new` or `renewal`) requires all 12 gree
 | `building_inspection_certificate` | Permits & Licenses | Auto-`Not applicable` for `ground_up` construction (reason displayed); team assesses for `renovation` / existing sites | Checked if expiry set |
 | `dti_permit` | Permits & Licenses | Auto-`Not applicable` unless `3S` or `has_workshop`. For those sites, the Compliance checklist can record a separate exception. | Dec 31 expiry; 2-month reminder; star rating 1–5 |
 | `dealer_denr_certificate` | Permits & Licenses | Required by default with a recorded exception allowed | No expiry |
-| `pco_denr_accreditation` | Permits & Licenses | Required by default with a recorded exception allowed. Confirm the certificate covers the site. | 3-year validity with a **6-month** initial reminder and a **2-month** follow-up if pending |
+| `pco_denr_accreditation` | Permits & Licenses | Required by default with a recorded exception allowed. Initial recording uses the selected site, COA number, validity date and certificate file. Renewal records the selected site and certificate details. | 3-year validity with a **6-month** initial reminder and a **2-month** follow-up if pending |
 | `dealer_hwgr_certificate` | Permits & Licenses | Required by default with a recorded exception allowed | No expiry |
 
 #### Separate Non-Gate Trackers

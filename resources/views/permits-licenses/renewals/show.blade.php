@@ -13,7 +13,6 @@
     $expiryDateError = $renewalErrors->first('expiry_date');
     $expiryOverrideError = $renewalErrors->first('expiry_override_confirmed');
     $pcoNameError = $renewalErrors->first('pco_name');
-    $pcoSiteError = $renewalErrors->first('pco_covered_site_confirmed');
     $permitFileError = $renewalErrors->first('permit_file');
 
     $expiryToneClass = match ($status['state']) {
@@ -357,27 +356,6 @@
                             />
                         </x-ui.field>
 
-                        <div class="ui-field">
-                            <label for="dr-pco-covered-site-confirmed" class="dr-checkbox-row">
-                                <input
-                                    id="dr-pco-covered-site-confirmed"
-                                    type="checkbox"
-                                    name="pco_covered_site_confirmed"
-                                    value="1"
-                                    class="dr-checkbox"
-                                    @if ($pcoSiteError)
-                                        aria-invalid="true"
-                                        aria-describedby="dr-pco-covered-site-confirmed-error"
-                                    @endif
-                                    @disabled(! $renewal['can_renew'])
-                                    @checked(old('pco_covered_site_confirmed'))
-                                >
-                                <span>I confirm this PCO accreditation covers {{ $site->operating_name }}.</span>
-                            </label>
-                            @if ($pcoSiteError)
-                                <p id="dr-pco-covered-site-confirmed-error" class="ui-field-error" role="alert">{{ $pcoSiteError }}</p>
-                            @endif
-                        </div>
                     @endif
 
                     <div class="ui-field">

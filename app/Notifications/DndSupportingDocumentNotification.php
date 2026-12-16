@@ -69,6 +69,7 @@ class DndSupportingDocumentNotification extends Notification
         return [
             'dealer_application_id' => $this->application->id,
             'dealer_name' => $this->application->site?->operating_name,
+            'document_ids' => array_column($this->documents, 'id'),
             'document_types' => $documentTypes,
             'request_response' => $requestResponse,
             'title' => $requestResponse ? self::requestResponseTitle($title) : $title,

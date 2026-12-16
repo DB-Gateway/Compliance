@@ -96,6 +96,12 @@ class LeaseEscalationForecastTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['lease.escalation_start_date']);
 
+        $this->postJson(route('dnd.dealer-development.store'), $identity + [
+            'section' => 'lease-details',
+            'submit_action' => 'draft',
+            'lease' => array_replace($baseLease, ['end_date' => '', 'escalation_start_date' => '2026-03-15']),
+        ])->assertJsonValidationErrors('lease.escalation_start_date');
+
         $saved = $this->actingAs($dnd)
             ->postJson(route('dnd.dealer-development.store'), $identity + [
                 'section' => 'lease-details',

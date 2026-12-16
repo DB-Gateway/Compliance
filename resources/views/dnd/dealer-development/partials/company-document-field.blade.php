@@ -37,10 +37,9 @@
                 @click="{{ $companyDocumentPreview }}">
                 <x-icons.eye width="16" height="16" aria-hidden="true" />
             </button>
-            <a class="dd-view-pdf-btn" :href="doc.download_url" :aria-label="'Download ' + doc.title"
+            <a class="dd-view-pdf-btn" :href="doc.download_url" :aria-label="'Download ' + doc.title" title="Download"
                 x-show="doc.available" x-cloak>
                 <x-icons.download width="13" height="13" aria-hidden="true" />
-                @isset($companyDocument)<span>Download</span>@endisset
             </a>
             <x-ui.badge variant="pending" size="sm" x-show="!doc.available" x-cloak>Pending</x-ui.badge>
         </div>

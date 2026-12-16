@@ -287,6 +287,7 @@
                             :value="$formState['lease']['end_date']"
                             :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
                             model="lease.end_date"
+                            x-bind:min="earliestLeaseEndDate"
                             x-on:input="onLeaseFieldChange('end_date', lease.end_date)"
                             x-bind:aria-invalid="leaseErrors.end_date ? 'true' : null"
                             aria-describedby="lease_end_date-error"
@@ -372,14 +373,19 @@
                             id="lease_escalation_start_date"
                             name="lease[escalation_start_date]"
                             :value="$formState['lease']['escalation_start_date'] ?? ''"
-                            :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
+                            :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked || !canChooseLeaseEscalationDate"
                             model="lease.escalation_start_date"
                             x-bind:min="lease.start_date || null"
                             x-bind:max="lease.end_date || null"
                             x-on:input="onLeaseFieldChange('escalation_start_date', lease.escalation_start_date)"
                             x-bind:aria-invalid="leaseErrors.escalation_start_date ? 'true' : null"
-                            aria-describedby="lease_escalation_start_date-error"
+                            aria-describedby="lease_escalation_start_date-alert lease_escalation_start_date-error"
                         />
+                        @unless ($readOnlyDnd)
+                            <div id="lease_escalation_start_date-alert" x-show="!sectionLocked && !canChooseLeaseEscalationDate" x-cloak>
+                                <x-ui.alert variant="info">Enter valid lease start and end dates to choose an escalation date.</x-ui.alert>
+                            </div>
+                        @endunless
                         <p
                             id="lease_escalation_start_date-error"
                             class="ui-field-error"

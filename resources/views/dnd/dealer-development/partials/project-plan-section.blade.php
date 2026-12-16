@@ -60,7 +60,7 @@
                         accept=".pdf,.png,.jpg,.jpeg"
                         formats="PDF, PNG or JPEG"
                         :readonly="$readOnlyDnd"
-                        :download-url="($readOnlyDnd ? '' : 'sectionLocked && ').'uploadedFileRegistry.pp_ocular_inspection_report_input?.url'"
+                        download-icon-only :download-url="($readOnlyDnd ? '' : 'sectionLocked && ').'uploadedFileRegistry.pp_ocular_inspection_report_input?.url'"
                     >
                         <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
                     </x-ui.file-dropzone>
@@ -118,7 +118,7 @@
                         accept=".pdf,.dwg,.dxf,.zip,.png,.jpg,.jpeg"
                         formats="PDF, DWG, DXF, ZIP, PNG or JPEG"
                         :readonly="$readOnlyDnd"
-                        :download-url="($readOnlyDnd ? '' : '(sectionLocked || !isArchitecturalDesignApproved) && ').'uploadedFileRegistry.pp_final_architectural_plan_input?.url'"
+                        download-icon-only :download-url="($readOnlyDnd ? '' : '(sectionLocked || !isArchitecturalDesignApproved) && ').'uploadedFileRegistry.pp_final_architectural_plan_input?.url'"
                         :file-error="$readOnlyDnd ? null : 'projectPlanErrors.final_architectural_plan_file'"
                     >
                         <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
@@ -611,7 +611,7 @@
                         :readonly="$readOnlyDnd"
                         on-change="onProjectPlanFileSelected('certificate_of_completion_file', $event)"
                         on-remove="clearProjectPlanFile('certificate_of_completion_file', 'pp_certificate_of_completion_input')"
-                        :download-url="($readOnlyDnd ? '' : '(sectionLocked || !canUploadCompletionCertificate) && ').'uploadedFileRegistry.pp_certificate_of_completion_input?.url'"
+                        download-icon-only :download-url="($readOnlyDnd ? '' : '(sectionLocked || !canUploadCompletionCertificate) && ').'uploadedFileRegistry.pp_certificate_of_completion_input?.url'"
                     >
                         <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
                     </x-ui.file-dropzone>

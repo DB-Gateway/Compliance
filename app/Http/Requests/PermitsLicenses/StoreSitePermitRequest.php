@@ -34,7 +34,6 @@ class StoreSitePermitRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $this->merge([
-            'pco_covered_site_confirmed' => $this->boolean('pco_covered_site_confirmed'),
             'keep_existing_file' => $this->boolean('keep_existing_file'),
         ]);
     }
@@ -46,7 +45,6 @@ class StoreSitePermitRequest extends FormRequest
     {
         $permitType = (string) $this->input('permit_type', '');
         $requiresExpiry = in_array($permitType, SitePermit::EXPIRING_TYPES_REQUIRING_DATE, true);
-        $isPco = $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION;
         $isDti = $permitType === SitePermit::TYPE_DTI_PERMIT;
         $isBir = $permitType === SitePermit::TYPE_BIR_REGISTRATION_OCN;
         /** @var Site|null $site */
@@ -67,7 +65,6 @@ class StoreSitePermitRequest extends FormRequest
                 : [$requiresExpiry ? 'required' : 'nullable', 'date'],
             'dti_star_rating' => $isDti ? ['nullable', 'integer', 'between:1,5'] : ['nullable'],
             'pco_name' => ['nullable', 'string', 'max:180'],
-            'pco_covered_site_confirmed' => $isPco ? ['accepted'] : ['boolean'],
             'bir_ocn' => $isBir ? ['required', 'string', 'max:120'] : ['nullable', 'string', 'max:120'],
             'bir_tin' => $isBir ? ['required', 'string', 'max:50'] : ['nullable', 'string', 'max:50'],
             'printed_address' => ['nullable', 'string', 'max:1000'],
@@ -86,7 +83,6 @@ class StoreSitePermitRequest extends FormRequest
         return [
             'current_permit_id.required' => 'Reload the page before saving this permit.',
             'printed_address.required' => 'Enter the address printed on the permit for lease-address verification.',
-            'pco_covered_site_confirmed.accepted' => 'Confirm that the PCO accreditation explicitly covers this dealership site.',
             'bir_ocn.required' => 'Enter the BIR Official Certificate Number (OCN).',
             'bir_tin.required' => 'Enter the site/branch TIN.',
         ];

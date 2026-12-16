@@ -35,7 +35,8 @@
         <h1 class="gateway-topbar-title">Unsold Units</h1>
     </x-slot:topbar-header>
 
-    <div class="grid gap-4"
+    <x-ui.document-reads section="inventory" :record="$site->id" :cycle="$task->renewal_cycle" />
+    <div id="inventory-task" class="grid gap-4"
         @unless ($completed)
             x-data="inventoryWorksheet(@js($restoreDraft), @js($rows), @js($blank), @js($placeholders), @js($errors->getMessages()))"
         @endunless>

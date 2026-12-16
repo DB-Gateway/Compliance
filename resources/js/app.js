@@ -4,6 +4,7 @@ import { initUiDialogs } from './ui/dialog';
 import { initPageFilters } from './ui/page-filters';
 import { initClickableRows } from './ui/clickable-rows';
 import { initDocumentRequestPreviews } from './ui/document-request-previews';
+import { initDocumentReads } from './ui/document-reads';
 import { initAuditLogs } from './ui/audit-logs';
 import { initUsersAndRoles } from './ui/users-and-roles';
 import { registerNotificationToast } from './ui/notification-toast';
@@ -26,6 +27,7 @@ registerSalesSupportLtoApplication(Alpine);
 registerInventoryWorksheet(Alpine);
 
 Alpine.start();
+initDocumentReads();
 initUsersAndRoles();
 initUiDialogs();
 initPageFilters();

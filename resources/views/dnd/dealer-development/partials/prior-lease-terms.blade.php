@@ -24,11 +24,11 @@
                 @if ($term['documents'] !== [])
                     <ul class="flex flex-wrap items-center gap-2 mt-2">
                         @foreach ($term['documents'] as $document)
-                            <li>
+                            <li class="flex items-center gap-1.5">
                                 @if ($document['download_url'])
-                                    <a class="dd-view-pdf-btn" href="{{ $document['download_url'] }}">
+                                    <span>{{ $document['label'] }}</span>
+                                    <a class="dd-view-pdf-btn" href="{{ $document['download_url'] }}" aria-label="Download {{ $document['label'] }}" title="Download">
                                         <x-icons.download width="13" height="13" aria-hidden="true" />
-                                        {{ $document['label'] }}
                                     </a>
                                 @else
                                     <span>{{ $document['label'] }} unavailable</span>

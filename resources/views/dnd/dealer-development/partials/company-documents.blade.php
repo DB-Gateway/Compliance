@@ -1,3 +1,4 @@
+<x-ui.document-reads section="corporate" :record="$dealerApplicationId ?? $dealerApplication->id ?? null" />
 <section id="section-corporate-documents" class="dd-part dd-part-flat dd-section-anchor"
     aria-label="Company Documents">
     <div id="part-d-other-documents" class="dd-parts-stack dd-company-document-list">

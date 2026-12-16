@@ -88,7 +88,7 @@ class ComplianceSiteSampleSeeder extends Seeder
 
         // Site 1: DND Proposal — 3S Ground-up (Building Inspection auto-N/A, DTI applicable)
         $otis = Site::firstOrCreate(
-            ['reference_code' => 'SITE-2026-001'],
+            ['reference_code' => 'DEALER-2026-001'],
             [
                 'company_id' => $motors->id,
                 'area_id' => $ncrArea?->id,
@@ -109,7 +109,7 @@ class ComplianceSiteSampleSeeder extends Seeder
 
         // Site 2: DND Proposal — 2S Renovation with workshop (5-star DTI awaiting Performance Bond + address mismatch)
         $sanFernando = Site::firstOrCreate(
-            ['reference_code' => 'SITE-2026-002'],
+            ['reference_code' => 'DEALER-2026-002'],
             [
                 'company_id' => $northCorp->id,
                 'area_id' => $northLuzon?->id,
@@ -130,7 +130,7 @@ class ComplianceSiteSampleSeeder extends Seeder
 
         // Site 3: Existing Operating Site — 1S without workshop (DTI auto-N/A, expiring PCO & BFP, Issued BP awaiting CTC)
         $mandaue = Site::firstOrCreate(
-            ['reference_code' => 'SITE-2026-003'],
+            ['reference_code' => 'DEALER-2026-003'],
             [
                 'company_id' => $visayasCorp->id,
                 'area_id' => $visayas?->id,

@@ -97,3 +97,7 @@ Completed dealer section folders display each available upload as a Company Docu
 In the System Admin and Permits & Licenses directories, the only subfolders at a company’s root are its completed new dealers. The root lists current company-owned Lease Contract, Tax Declaration, Real Property Tax (RPT) Document, Building Permit and Occupancy Permit uploads. Each company maintains its own versions through Manage company documents. A dealer’s site evidence stays inside its dealer folder, including current permits and the latest issued business permit package in Documents.
 
 The directory, company, category, dealer and dealer section folders share Grid and List controls. Changing the layout in any folder sets the browser preference for subsequent folder navigation and visits.
+
+## BIR dashboard and DND Documents
+
+Show Received Requests (From DND pending and Completed) and All Activity for eligible Financial Statement requests only. Recent Activity links to each dealer. Separate Last Updated and Status and display only BIR uploader names.

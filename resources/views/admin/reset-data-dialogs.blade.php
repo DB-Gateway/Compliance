@@ -1,6 +1,6 @@
 @php
     $resetOptions = \App\Services\DatabaseResetService::OPTIONS;
-    $dealerOptions = array_intersect_key($resetOptions, array_flip(['sites', 'inventory']));
+    $dealerOptions = array_intersect_key($resetOptions, array_flip(['dnd', 'permits', 'lto', 'inventory']));
     $otherOptions = array_diff_key($resetOptions, $dealerOptions);
     $resetConfirmation = session('reset_confirmation');
     $reviewedCategories = $resetConfirmation ? session('verified_reset.categories', []) : [];
@@ -15,7 +15,7 @@
     ]);
 @endphp
 
-<x-ui.dialog id="verify-reset" title="Reset Database" description="Choose what to delete, then verify your administrator password."
+<x-ui.dialog id="verify-reset" title="Reset Database" description="Choose which workspaces to clear for all users. Verify your administrator password."
     :open="$errors->has('reset_password') || filled($categoryError)" class="database-reset-dialog"
     :x-data="$resetSelection"
     x-on:close="$refs.password.value = ''; passwordVisible = false"
@@ -57,7 +57,7 @@
             @endif
         </fieldset>
 
-        <p class="database-reset-detail mt-3">Protected data includes user accounts, company folders, areas, branches and audit history.</p>
+        <p class="database-reset-detail mt-3">Accounts, companies, organization data and audit history stay. Shared sites and files stay where still in use.</p>
         <a class="ui-table-ref mt-1 inline-block" href="{{ route('admin.audit-logs.index', ['cleanup' => 'start']) }}">Clear audit logs</a>
 
         <x-ui.field class="mt-4" label="Administrator password" for="reset-password" name="reset_password" required>
@@ -102,7 +102,7 @@
                     </li>
                 @endforeach
             </ul>
-            <p class="mt-4"><strong>This reset cannot be undone.</strong> Pause work in the selected areas before resetting.</p>
+            <p class="mt-4"><strong>This reset cannot be undone.</strong> This affects all users. Shared sites and files still in use are kept. Pause work in the selected areas before resetting.</p>
         </form>
 
         <x-slot:footer>

@@ -18,6 +18,7 @@ use App\Models\Site;
 use App\Models\SiteFile;
 use App\Models\SitePermit;
 use App\Models\SitePrerequisiteDecision;
+use App\Notifications\BusinessPermitFilesReceived;
 use App\Services\PermitsLicenses\CompanyDocumentDirectory;
 use App\Services\PermitsLicenses\CorporateDocumentRepository;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
@@ -398,8 +399,7 @@ class SitePermitWorkspaceController extends Controller
                         ? ($data['pco_name'] ?? ($storedNewFile === null ? $prior?->pco_name : null))
                         : null,
                     'pco_covered_site_confirmed' => $permitType === SitePermit::TYPE_PCO_DENR_ACCREDITATION
-                        ? (bool) $data['pco_covered_site_confirmed']
-                        : false,
+                        && $storedNewFile === null && ($prior?->pco_covered_site_confirmed ?? false),
                     'bir_ocn' => $isBir ? trim((string) $data['bir_ocn']) : null,
                     'bir_tin' => $isBir ? trim((string) $data['bir_tin']) : null,
                     'file_path' => $storedFile['file_path'],
@@ -500,6 +500,17 @@ class SitePermitWorkspaceController extends Controller
             && Storage::disk('local')->exists($filePath),
             404
         );
+
+        if ($request->isMethod('GET')) {
+            foreach (GreenPrerequisiteEvaluator::DND_FILE_RELATIONS as $type => $relation) {
+                if (data_get($site, $relation)?->is($siteFile)) {
+                    $request->user()->unreadNotifications()->where('type', BusinessPermitFilesReceived::class)
+                        ->where('data->site_id', $site->id)->whereJsonContains('data->document_types', $type)
+                        ->update(['read_at' => now()]);
+                    break;
+                }
+            }
+        }
 
         $safeName = basename(str_replace('\\', '/', $siteFile->original_file_name ?: 'document'));
         $resolvedMime = Storage::disk('local')->mimeType($filePath) ?: ($siteFile->mime_type ?: 'application/octet-stream');

@@ -137,8 +137,11 @@ class AdminManagementTest extends TestCase
     public static function databaseResetSelections(): array
     {
         return [
-            'all categories' => [['sites', 'inventory', 'company_documents', 'notifications', 'legacy_files']],
-            'sites only' => [['sites']],
+            'all categories' => [['dnd', 'permits', 'lto', 'inventory', 'company_documents', 'notifications', 'legacy_files']],
+            'dealer development only' => [['dnd']],
+            'permits only' => [['permits']],
+            'lto only' => [['lto']],
+            'dealer operations' => [['dnd', 'permits', 'lto', 'inventory']],
             'inventory only' => [['inventory']],
             'company documents only' => [['company_documents']],
             'notifications only' => [['notifications']],
@@ -244,10 +247,31 @@ class AdminManagementTest extends TestCase
         Storage::disk('public')->put('profile-photos/sample.txt', 'retained profile photo');
         Cache::put('unrelated-cache-item', 'preserved', 60);
 
+        $clearedDnd = in_array('dnd', $categories, true);
+        $clearedPermits = in_array('permits', $categories, true);
+        $clearedLto = in_array('lto', $categories, true);
+        $clearedInventory = in_array('inventory', $categories, true);
+        $disk = Storage::disk('local');
+        $disk->put('sales-support/lto/orphan.pdf', 'old upload');
+        if ($categories === ['dnd'] || $categories === ['lto']) {
+            $this->actingAs($admin)->post(route('admin.database.verify'), ['password' => 'password', 'categories' => $categories])
+                ->assertSessionHas('reset_confirmation');
+            $this->post(route('admin.database.reset'), ['confirmation' => session('verified_reset.token')])
+                ->assertSessionHasErrors('categories');
+            $this->assertModelExists($linked);
+            $this->assertModelExists($inventoryTask);
+            $disk->assertExists([$linkedPath, $inventoryPath]);
+            if ($clearedDnd) {
+                $linked->delete();
+            } else {
+                $inventoryTask->delete();
+            }
+        }
+
         $this->actingAs($admin)->get(route('admin.dashboard'))->assertOk()
             ->assertSee('data-dialog-open="verify-reset"', false)->assertSee('Reset Data')
             ->assertSee('Select all')->assertSee('value="inventory"', false)
-            ->assertSeeInOrder(['id="reset-dealer-options"', 'id="reset-sites-label"', 'id="reset-inventory-label"', 'id="reset-company_documents-label"'], false)
+            ->assertSeeInOrder(['id="reset-dealer-options"', 'id="reset-dnd-label"', 'id="reset-permits-label"', 'id="reset-lto-label"', 'id="reset-inventory-label"', 'id="reset-company_documents-label"'], false)
             ->assertSeeInOrder(['Select data to reset', 'name="categories[]"', 'id="reset-password"'], false);
         $this->post(route('admin.database.reset'), ['password' => 'password'])->assertSessionHasErrors('reset_password');
         $this->post(route('admin.database.verify'), ['password' => 'password'])->assertSessionHasErrors('categories');
@@ -270,34 +294,31 @@ class AdminManagementTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['id' => $entry->id, 'action' => 'user_updated']);
         $this->assertSame($categories, AuditLog::where('action', 'database_reset')->sole()->new_values['categories']);
         $this->assertSame('preserved', Cache::get('unrelated-cache-item'));
-        $clearedSites = in_array('sites', $categories, true);
-        $clearedInventory = $clearedSites || in_array('inventory', $categories, true);
         $clearedDocuments = in_array('company_documents', $categories, true);
         $clearedNotifications = in_array('notifications', $categories, true);
         $clearedLegacyFiles = in_array('legacy_files', $categories, true);
-        $this->assertDatabaseCount('sites', $clearedSites ? 0 : 1);
-        $this->assertSame(! $clearedSites, $accreditation->fresh() !== null);
-        $this->assertSame(! $clearedInventory, $inventoryTask->fresh() !== null);
-        $this->assertSame(! $clearedInventory, Storage::disk('local')->exists($inventoryPath));
-        $this->assertDatabaseCount('dealer_applications', $clearedSites ? 0 : 1);
-        $this->assertSame(! $clearedSites, LtoDraftItem::whereKey($linked->id)->exists());
-        $this->assertSame(! $clearedSites, Storage::disk('local')->fileExists($linkedPath));
-        $this->assertSame(! $clearedSites, LtoDraftItem::whereKey($renewal->id)->exists());
-        $this->assertSame(! $clearedSites, Storage::disk('local')->fileExists($renewalPath));
-        $this->assertSame(! $clearedSites, Storage::disk('local')->fileExists($permitEvidencePath));
-        $this->assertDatabaseHas('lto_draft_items', ['id' => $standalone->id]);
-        Storage::disk('local')->assertExists([$standalonePath, $sharedLtoPath]);
-        $this->assertDatabaseCount('site_permits', $clearedSites ? 0 : 2);
-        $keepsSiteDocument = ! $clearedSites && ! $clearedDocuments;
+        $this->assertDatabaseCount('sites', $clearedDnd && $clearedDocuments ? 0 : 1);
+        $this->assertSame(! $clearedLto, $accreditation->fresh() !== null);
+        $this->assertSame(! $clearedInventory && ! $clearedLto, $inventoryTask->fresh() !== null);
+        $this->assertSame(! $clearedInventory, $disk->exists($inventoryPath));
+        $this->assertDatabaseCount('dealer_applications', $clearedDnd ? 0 : 1);
+        $this->assertSame(! $clearedLto && ! $clearedDnd, $linked->fresh() !== null);
+        $this->assertSame(! $clearedLto, $renewal->fresh() !== null);
+        $this->assertSame(! $clearedLto, $standalone->fresh() !== null);
+        foreach ([$linkedPath, $renewalPath, $permitEvidencePath, $standalonePath, $sharedLtoPath, 'sales-support/lto/orphan.pdf'] as $file) {
+            $this->assertSame(! $clearedLto, $disk->exists($file), $file);
+        }
+        $this->assertDatabaseCount('site_permits', $clearedPermits ? 0 : 2);
+        $keepsSiteDocument = ! $clearedDocuments;
         $this->assertSame($keepsSiteDocument, $siteDocument->fresh() !== null);
         $this->assertSame($keepsSiteDocument, Storage::disk('local')->exists($siteDocumentPath));
         $this->assertDatabaseCount('corporate_documents', ($clearedDocuments ? 0 : 2) + (int) $keepsSiteDocument);
         $this->assertDatabaseCount('notifications', $clearedNotifications ? 0 : $notificationCount);
-        $this->assertDatabaseCount('permit_reminder_dispatches', $clearedNotifications || $clearedSites ? 0 : 1);
+        $this->assertDatabaseCount('permit_reminder_dispatches', $clearedNotifications || $clearedPermits ? 0 : 1);
         $this->assertSame(! $clearedDocuments, Storage::disk('local')->exists($path));
-        $this->assertSame(! $clearedSites, Storage::disk('local')->exists($permitPath));
-        $this->assertSame(! $clearedSites, Storage::disk('local')->exists('dnd-sites/1/proposal.pdf'));
-        $this->assertSame(! ($clearedSites && $clearedDocuments), Storage::disk('local')->exists($sharedPath));
+        $this->assertSame(! $clearedPermits, Storage::disk('local')->exists($permitPath));
+        $this->assertSame(! $clearedDnd, Storage::disk('local')->exists('dnd-sites/1/proposal.pdf'));
+        $this->assertSame(! ($clearedPermits && $clearedDocuments), Storage::disk('local')->exists($sharedPath));
         $this->assertSame(! $clearedLegacyFiles, Storage::disk('public')->exists('compliance-attachments/sample.txt'));
         Storage::disk('public')->assertExists('profile-photos/sample.txt');
         $this->assertTrue(Storage::disk('local')->directoryExists($folder));
@@ -332,7 +353,7 @@ class AdminManagementTest extends TestCase
             }
         });
 
-        $this->actingAs($admin)->post(route('admin.database.verify'), ['password' => 'password', 'categories' => ['sites']])
+        $this->actingAs($admin)->post(route('admin.database.verify'), ['password' => 'password', 'categories' => ['dnd', 'lto']])
             ->assertSessionHas('reset_confirmation');
         $this->post(route('admin.database.reset'), ['confirmation' => session('verified_reset.token')])
             ->assertSessionHas('database_reset_error');

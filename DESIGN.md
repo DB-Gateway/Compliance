@@ -90,7 +90,7 @@ In an action group, give the next task one primary button. Use a secondary or gh
 | Display results | `<x-ui.table>` supports caption, toolbar, head, empty and pagination slots. Use readable column headings, consistent row actions and aligned dates or amounts. Keep the applied filters and result count clear where available. Supply the empty state when the result set is empty. Include `data-label` on cells in stacked mobile tables. |
 | Filter a list | Use the [Sales Support LTO Renewal filter bar](#list-filters) as the standard. |
 | Show feedback | Use [status badges](#status-badges) for state, the [DND toast pattern](#toast-notifications) for transient feedback, and `<x-ui.submission-success>` for a submission receipt. |
-| Confirm or inspect | Use `<x-ui.dialog>` with a visible title and labeled trigger. Use `<x-ui.confirm-dialog>` for destructive actions. Keep the cancel path easy to reach and return focus to the opener when dismissed. |
+| Confirm or inspect | Use `<x-ui.dialog>` with a visible title and labeled trigger. Use `<x-ui.confirm-dialog>` for destructive actions. Keep the cancel path easy to reach and return focus to the opener when dismissed. Use the shared compact header with a centered title and a large close control in the upper-right corner. Confirmation copy states the consequence and labels the action by its outcome. |
 
 ### Dashboards and summary cards
 
@@ -126,6 +126,10 @@ Use the existing red **Download Template** and **Import File** buttons with thei
 **Record actions.** Edit opens the current values in an editable state. Cancel discards the current unsaved edits and restores the last saved values. Save Changes runs validation and shows **Saving…** while pending. Follow the shared [interaction states](#interaction-states-and-copy) and show success after the save completes. [DND section actions](resources/views/dnd/dealer-development/partials/section-actions.blade.php)
 
 **File actions.** Download Template downloads the current import template. Import File opens the file chooser. Cancelling it leaves the form as it was. Validate the selected file before accepting it and show specific file or row errors. PDF export opens the preview where a preview handler is wired and uses the authorized download link otherwise. [PDF export component](resources/views/components/ui/export-pdf-button.blade.php)
+
+### Document request badges
+
+Use `<x-ui.document-request-preview>` for sent and received requests. Completed badges show only the request label. Pending badges keep the outstanding file count.
 
 ### Request notification summaries
 

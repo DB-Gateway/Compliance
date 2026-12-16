@@ -12,6 +12,9 @@
     ]];
 @endphp
 
+@if ($signedFile)
+    <x-ui.document-reads section="signed" :record="$accreditation->site_id" :cycle="$renewalCycle" />
+@endif
 @include('sales-support.renewals.partials.unsold-units-table')
 
 @if (! $completedRenewal && ! $signedFile && config('compliance.features.inventory'))

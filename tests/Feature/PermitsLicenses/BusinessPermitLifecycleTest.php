@@ -46,11 +46,11 @@ class BusinessPermitLifecycleTest extends TestCase
         $this->get($dashboard)->assertViewHas('documentRequestCounts', fn ($counts) => $counts['lto_received'] === 0);
         $this->get($dashboard)->assertViewHas('completedDocumentRequestCounts', ['received' => 0, 'sent' => 1]);
         $this->get(route('permits-licenses.dealer-compliance.index', ['document_request' => 'sent_completed']))
-            ->assertOk()->assertSee($site->operating_name)->assertSee('To DND -');
+            ->assertOk()->assertSee($site->operating_name)->assertSee('<span>To DND</span>', false)->assertDontSee('0 files');
         $this->actingAs(User::factory()->dnd()->create())->get(route('dashboard'))
             ->assertViewHas('workflow', fn ($data) => $data['counts']['received_requests_completed'] === 1);
         $this->get(route('dnd.dealer-development.index', ['document_request' => 'incoming_completed']))
-            ->assertOk()->assertSee($site->operating_name)->assertSee('From Permits &amp; Licenses -', false);
+            ->assertOk()->assertSee($site->operating_name)->assertSee('<span>From Permits &amp; Licenses</span>', false);
 
         Storage::disk('local')->put($sanitaryPath, 'sanitary');
         $evaluation = app(GreenPrerequisiteEvaluator::class)->evaluate($site->fresh());
@@ -76,12 +76,12 @@ class BusinessPermitLifecycleTest extends TestCase
         $accreditation = LtoAccreditation::create(['site_id' => $site->id, 'expires_on' => today('Asia/Manila')->addDays(5)]);
         $this->actingAs($sales)->post(route('sales-support.renewals.notify-inventory', $accreditation))->assertRedirect();
         $this->get(route('dashboard'))->assertViewHas('sentRequestCounts', ['permits' => 0, 'inventory' => 1, 'completed' => 1]);
-        $salesComplete = $this->get($salesList)->assertSee('Business Permit for LTO (Sent)');
+        $salesComplete = $this->get($salesList)->assertSee('<span>Business Permit for LTO (Sent)</span>', false)->assertDontSee('0 files');
         $salesDom = new \DOMDocument;
         $salesDom->loadHTML($salesComplete->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $salesXpath = new \DOMXPath($salesDom);
         $this->assertSame(1, $salesXpath->query('//td[@data-label="Document Request"]//button[contains(@class, "ui-badge-resolved")]')->length);
-        $permitComplete = $this->actingAs($permits)->get($permitsList)->assertSee('From Sales Support -')->assertSee('To DND -');
+        $permitComplete = $this->actingAs($permits)->get($permitsList)->assertSee('<span>From Sales Support</span>', false)->assertSee('<span>To DND</span>', false)->assertDontSee('0 files');
         $this->get($dashboard)->assertViewHas('completedDocumentRequestCounts', ['received' => 1, 'sent' => 1]);
         $this->get(route('permits-licenses.dealer-compliance.index', ['document_request' => 'received_completed']))->assertSee($site->operating_name);
         $permitDom = new \DOMDocument;
@@ -424,7 +424,7 @@ class BusinessPermitLifecycleTest extends TestCase
         $year = now('Asia/Manila')->year;
         foreach ([999, 1000] as $number) {
             $copy = $site->replicate();
-            $copy->reference_code = "SITE-{$year}-{$number}";
+            $copy->reference_code = "DEALER-{$year}-{$number}";
             $copy->save();
         }
         foreach ([9999, 10000] as $number) {
@@ -435,8 +435,8 @@ class BusinessPermitLifecycleTest extends TestCase
             ]);
         }
 
-        $this->assertSame("SITE-{$year}-1001", Site::nextReferenceCode());
-        $this->assertSame("SITE-{$year}-1002", Site::nextReferenceCode());
+        $this->assertSame("DEALER-{$year}-1001", Site::nextReferenceCode());
+        $this->assertSame("DEALER-{$year}-1002", Site::nextReferenceCode());
         $this->assertSame("BP-{$year}-10001", BusinessPermitApplication::nextReference($year));
         $this->assertSame("BP-{$year}-10002", BusinessPermitApplication::nextReference($year));
         $nextYear = $year + 1;

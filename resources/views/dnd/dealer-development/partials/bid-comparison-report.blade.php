@@ -6,15 +6,21 @@
         </div>
 
         @if (! $readOnlyDnd || filled($savedComparisonReport))
-            <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+            @unless ($readOnlyDnd)
+                <div id="bid-comparison-upload-alert" class="mb-2" x-show="!sectionLocked && !canUploadBidComparison" x-cloak>
+                    <x-ui.alert variant="info">Complete the name, site report, and bid proposal for two contractors to upload a comparison.</x-ui.alert>
+                </div>
+            @endunless
+            <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked || !canUploadBidComparison'"
                 replaceable :document-style="! $readOnlyDnd" :view-action="! $readOnlyDnd" class="dd-dealer-document-upload"
                 id="pp_bid_comparison_input"
                 title="Bid Comparison Report"
                 model="projectPlan.bid_comparison_file"
                 accept=".pdf,.xls,.xlsx,.doc,.docx" formats="PDF, Excel or Word"
                 :readonly="$readOnlyDnd"
-                :download-url="($readOnlyDnd ? '' : 'sectionLocked && ').'uploadedFileRegistry.pp_bid_comparison_input?.url'"
+                download-icon-only :download-url="($readOnlyDnd ? '' : '(sectionLocked || !canUploadBidComparison) && ').'uploadedFileRegistry.pp_bid_comparison_input?.url'"
                 file-error="projectPlanErrors.bid_comparison_file"
+                :register-on-change="false"
                 on-change="onProjectPlanFileSelected('bid_comparison_file', $event)"
                 on-remove="clearProjectPlanFile('bid_comparison_file', 'pp_bid_comparison_input')"
             >
@@ -38,7 +44,7 @@
                         model="contractor.bid_comparison_file"
                         accept=".pdf,.xls,.xlsx,.doc,.docx" formats="PDF, Excel or Word"
                         on-preview="openUploadedFileModal('pp_contractor_comparison_' + index, contractor.bid_comparison_file, contractor.name || 'Contractor Comparison')"
-                        download-url="uploadedFileRegistry['pp_contractor_comparison_' + index]?.url"
+                        download-icon-only download-url="uploadedFileRegistry['pp_contractor_comparison_' + index]?.url"
                     >
                         <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
                     </x-ui.file-dropzone>

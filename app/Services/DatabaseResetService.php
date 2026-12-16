@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\BusinessPermitApplication;
 use App\Models\BusinessPermitSubmission;
 use App\Models\LtoDraftItem;
+use App\Models\Site;
 use App\Models\SitePermit;
 use App\Models\User;
 use Closure;
@@ -14,15 +15,24 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Throwable;
 
 class DatabaseResetService
 {
     public const OPTIONS = [
-        'sites' => [
-            'label' => 'Dealers, Permits & LTO',
-            'description' => 'Dealer records, leases, projects, permits, and linked LTO and Inventory data.',
+        'dnd' => [
+            'label' => 'Dealer Development (DND)',
+            'description' => 'Applications, leases, projects and uploads. Linked LTO drafts require selecting LTO.',
+        ],
+        'permits' => [
+            'label' => 'Permits & Licenses',
+            'description' => 'Site and business permits, submissions, decisions, reminders and permit files.',
+        ],
+        'lto' => [
+            'label' => 'LTO (Sales Support)',
+            'description' => 'Accreditations, renewals, all drafts and uploads. Linked worksheets require selecting Inventory.',
         ],
         'inventory' => [
             'label' => 'Inventory',
@@ -50,8 +60,11 @@ class DatabaseResetService
     ];
 
     private const CATEGORY_DIRECTORIES = [
-        'sites' => ['local' => [
-            'dnd-sites', 'compliance-evidence/site-permits', 'compliance-evidence/business-permits', 'compliance-evidence/samples',
+        'dnd' => ['local' => ['dnd-sites']],
+        'lto' => ['local' => ['sales-support/lto', 'compliance-evidence/lto-renewals']],
+        'inventory' => ['local' => ['compliance-evidence/lto-inventory']],
+        'permits' => ['local' => [
+            'compliance-evidence/site-permits', 'compliance-evidence/business-permits', 'compliance-evidence/samples',
         ]],
         'company_documents' => ['local' => ['compliance-evidence/corporate-documents']],
         'legacy_files' => ['public' => ['compliance-attachments'], 'local' => ['compliance-records', 'compliance-exports']],
@@ -78,28 +91,48 @@ class DatabaseResetService
             $manifestAttempted = false;
             try {
                 $files = DB::transaction(function () use ($local, $resetId, $actor, $categories, $ip, $userAgent, &$manifestAttempted): array {
-                    $resetSites = in_array('sites', $categories, true);
-                    // Lock sites before dealers so LTO saves and dealer deletion serialize with reset.
-                    $sites = $resetSites ? DB::table('sites')->orderBy('id')->lockForUpdate()->pluck('reference_code', 'id') : collect();
-                    $siteIds = $sites->keys()->all();
-                    $files = $this->selectedFiles($categories);
-                    if ($resetSites) {
-                        $renewalReferences = $sites->map(LtoDraftItem::renewalReference(...))->values()->all();
-                        $files['local'] = array_values(array_unique([
-                            ...$files['local'], ...$this->deleteLinkedLtoDrafts($siteIds, $renewalReferences),
-                        ]));
-                        // Deleting these sites cascades to their dealer, lease, permit and accreditation records.
-                        DB::table('sites')->whereIntegerInRaw('id', $siteIds)->delete();
-                        DB::table('permit_reminder_dispatches')->whereIn('remindable_type', [SitePermit::class, BusinessPermitApplication::class])->delete();
-                    } elseif (in_array('inventory', $categories, true)) {
-                        // Inventory requests and worksheet writes lock their accreditation first.
-                        DB::table('lto_accreditations')->orderBy('id')->lockForUpdate()->pluck('id');
-                        $tasks = DB::table('lto_inventory_tasks');
-                        array_push($files['local'], ...$this->inventoryPaths($tasks));
-                        $tasks->delete();
+                    $selected = array_flip($categories);
+                    if (isset($selected['dnd']) || isset($selected['permits']) || isset($selected['lto'])) {
+                        DB::table('sites')->orderBy('id')->lockForUpdate()->pluck('id');
                     }
-                    if (in_array('company_documents', $categories, true)) {
+                    if (isset($selected['dnd'])) {
+                        $references = DB::table('dealer_applications')->orderBy('id')->lockForUpdate()->pluck('reference_code');
+                        if (! isset($selected['lto']) && DB::table('lto_draft_items')->whereIn('reference', $references)
+                            ->where('reference', '!=', LtoDraftItem::REFERENCE)->lockForUpdate()->first()) {
+                            throw ValidationException::withMessages(['categories' => 'Select LTO too. Some LTO drafts depend on these dealer applications.']);
+                        }
+                    }
+                    if (isset($selected['lto']) || isset($selected['inventory'])) {
+                        DB::table('lto_accreditations')->orderBy('id')->lockForUpdate()->pluck('id');
+                        if (! isset($selected['inventory']) && DB::table('lto_inventory_tasks')->lockForUpdate()->first()) {
+                            throw ValidationException::withMessages(['categories' => 'Select Inventory too. Its worksheets depend on these LTO accreditations.']);
+                        }
+                    }
+                    $files = $this->selectedFiles($categories);
+                    if (isset($selected['inventory'])) {
+                        DB::table('lto_inventory_tasks')->delete();
+                    }
+                    if (isset($selected['lto'])) {
+                        DB::table('lto_draft_items')->delete();
+                        DB::table('lto_accreditations')->delete();
+                    }
+                    if (isset($selected['permits'])) {
+                        DB::table('business_permit_applications')->delete();
+                        DB::table('site_prerequisite_decisions')->delete();
+                        DB::table('site_permits')->delete();
+                        DB::table('permit_reminder_dispatches')->whereIn('remindable_type', [SitePermit::class, BusinessPermitApplication::class])->delete();
+                    }
+                    if (isset($selected['company_documents'])) {
                         DB::table('corporate_documents')->delete();
+                    }
+                    if (isset($selected['dnd'])) {
+                        DB::table('dealer_applications')->delete();
+                        DB::table('site_leases')->delete();
+                        DB::table('site_project_plans')->delete();
+                        DB::table('site_files')->delete();
+                    }
+                    if (isset($selected['dnd']) || isset($selected['permits'])) {
+                        $this->deleteUnusedSites($selected);
                     }
                     if (in_array('notifications', $categories, true)) {
                         DB::table('permit_reminder_dispatches')->delete();
@@ -146,32 +179,18 @@ class DatabaseResetService
         });
     }
 
-    /** @param list<int> $siteIds
-     *  @param list<string> $renewalReferences
-     */
-    private function deleteLinkedLtoDrafts(array $siteIds, array $renewalReferences): array
+    private function deleteUnusedSites(array $selected): void
     {
-        $references = DB::table('dealer_applications')->whereIntegerInRaw('site_id', $siteIds)
-            ->where('reference_code', '!=', LtoDraftItem::REFERENCE)
-            ->orderBy('id')->lockForUpdate()->pluck('reference_code');
-        // Renewal saves lock the accreditation before writing a draft.
-        $accreditationIds = DB::table('lto_accreditations')->whereIntegerInRaw('site_id', $siteIds)
-            ->orderBy('id')->lockForUpdate()->pluck('id');
-        $paths = $this->inventoryPaths(DB::table('lto_inventory_tasks')->whereIn('lto_accreditation_id', $accreditationIds));
-        $snapshotPrefixes = array_map(fn (int $id): string => "compliance-evidence/lto-renewals/site-{$id}/", $siteIds);
-        LtoDraftItem::whereIn('reference', $references->concat($renewalReferences))->lockForUpdate()->chunkById(500, function ($drafts) use (&$paths, $snapshotPrefixes): void {
-            foreach ($drafts as $draft) {
-                foreach ($draft->uploadPaths() as $path) {
-                    if (Str::startsWith($path, ["sales-support/lto/{$draft->user_id}/", ...$snapshotPrefixes])
-                        && $this->isResetPath('local', $path)) {
-                        $paths[] = $path;
-                    }
-                }
-            }
-            LtoDraftItem::whereKey($drafts->modelKeys())->delete();
-        });
-
-        return $paths;
+        $sites = DB::table('sites');
+        if (! isset($selected['dnd'], $selected['permits'])) {
+            $sites->where('origin_type', isset($selected['dnd']) ? Site::ORIGIN_DND_PROPOSAL : Site::ORIGIN_EXISTING_OPERATING);
+        }
+        // A site is the shared parent of these records. Never cascade into another workspace.
+        foreach (['dealer_applications', 'site_leases', 'site_project_plans', 'site_files', 'site_permits',
+            'business_permit_applications', 'site_prerequisite_decisions', 'corporate_documents', 'lto_accreditations'] as $table) {
+            $sites->whereNotIn('id', DB::table($table)->select('site_id')->whereNotNull('site_id'));
+        }
+        $sites->delete();
     }
 
     /** @return list<string> */
@@ -227,12 +246,12 @@ class DatabaseResetService
         $files = [];
         if (in_array('company_documents', $categories, true)) {
             $files = DB::table('corporate_documents')->pluck('file_path')->all();
-        } elseif (in_array('sites', $categories, true)) {
-            $files = DB::table('corporate_documents')->whereNotNull('site_id')->pluck('file_path')->all();
         }
 
-        if (in_array('sites', $categories, true)) {
+        if (in_array('dnd', $categories, true)) {
             array_push($files, ...DB::table('site_files')->pluck('file_path')->all());
+        }
+        if (in_array('permits', $categories, true)) {
             array_push($files, ...DB::table('site_permits')->pluck('file_path')->all());
             foreach (['permit_file_path', 'receipt_file_path', 'ctc_file_path'] as $column) {
                 array_push($files, ...DB::table('business_permit_applications')->whereNotNull($column)->pluck($column)->all());
@@ -309,12 +328,12 @@ class DatabaseResetService
         try {
             if ($files['local'] !== []) {
                 // Sample evidence and older uploads can be shared across workspaces.
-                $files['local'] = array_diff($files['local'], $this->referencedLocalFiles(['sites', 'company_documents']));
+                $files['local'] = array_diff($files['local'], $this->referencedLocalFiles(['dnd', 'permits', 'company_documents']));
                 if (array_any($files['local'], fn (string $path) => Str::startsWith($path, 'compliance-evidence/lto-inventory/'))) {
                     $files['local'] = array_diff($files['local'], $this->inventoryPaths(DB::table('lto_inventory_tasks')));
                 }
 
-                if (array_any($files['local'], fn (string $path) => Str::startsWith($path, ['sales-support/lto/', 'compliance-evidence/lto-renewals/']))) {
+                if ($files['local'] !== []) {
                     $remaining = array_fill_keys($files['local'], true);
                     foreach (LtoDraftItem::select('id', 'files', 'permit_evidence')->lazyById() as $draft) {
                         foreach ($draft->uploadPaths() as $path) {

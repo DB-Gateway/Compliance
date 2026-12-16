@@ -159,13 +159,14 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->name('permits-licenses.')
         ->group(function () {
             Route::get('/company-documents', [CorporateDocumentController::class, 'directory'])
+                ->middleware('role:dnd,system_admin')
                 ->name('company-documents.index');
 
-            Route::get('/company-documents/{company}', [CorporateDocumentController::class, 'show'])->whereNumber('company')
+            Route::get('/company-documents/{company}', [CorporateDocumentController::class, 'show'])->middleware('role:dnd,system_admin')->whereNumber('company')
                 ->name('company-documents.show');
 
             Route::get('/company-documents/{company}/dealers/{dealerApplication}/{section?}', [CorporateDocumentController::class, 'completedDealerFolder'])
-                ->middleware('role:permits_licenses,system_admin')
+                ->middleware('role:system_admin')
                 ->whereNumber(['company', 'dealerApplication'])
                 ->name('company-documents.dealer');
 
@@ -186,7 +187,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
             Route::get('/dashboard', [DashboardController::class, 'permits'])
                 ->name('dashboard');
 
-            Route::post('/company-documents/{company}', [CorporateDocumentController::class, 'store'])->whereNumber('company')
+            Route::post('/company-documents/{company}', [CorporateDocumentController::class, 'store'])->middleware('role:system_admin')->whereNumber('company')
                 ->name('company-documents.store');
 
             Route::get('/dealer-compliance', fn () => redirect()->route('permits-licenses.dealer-compliance.index', request()->query()));

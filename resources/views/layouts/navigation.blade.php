@@ -133,7 +133,7 @@
 
         @endif
 
-        @if (config('compliance.features.permits_licenses', true) && $user->hasRole(\App\Models\User::ROLE_PERMITS_LICENSES, \App\Models\User::ROLE_SYSTEM_ADMIN))
+        @if (config('compliance.features.permits_licenses', true) && $user->isSystemAdministrator())
             @php
                 $companyDocsActive = request()->routeIs('permits-licenses.company-documents.*', 'permits-licenses.corporate-documents.*');
             @endphp

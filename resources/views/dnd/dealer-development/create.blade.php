@@ -56,7 +56,6 @@
         'serverErrors' => [
             'company_name' => $errors->first('company_name'),
             'dealer_name' => $errors->first('dealer_name'),
-            'proposed_location' => $errors->first('proposed_location'),
             'facility_classification' => $errors->first('facility_classification'),
             'facility_type' => $errors->first('facility_type'),
             'facility_hub' => $errors->first('facility_hub'),
@@ -312,7 +311,7 @@
                                 placeholder="Select a company to view its address" :value="selectedCompanyAddress"></textarea>
                         </div>
 
-                        <div class="ui-field">
+                        <div class="ui-field ui-field-full">
                             <label for="dealer_name" class="ui-field-label">
                                 <span>Dealer Name</span>
                                 <span class="ui-field-required" aria-hidden="true">*</span>
@@ -341,36 +340,6 @@
                                 x-text="errors.dealer_name"
                                 @if (! $errors->has('dealer_name')) x-cloak @endif
                             >{{ $errors->first('dealer_name') }}</p>
-                        </div>
-
-                        <div class="ui-field">
-                            <label for="proposed_location" class="ui-field-label">
-                                <span>Location</span>
-                                <span class="ui-field-required" aria-hidden="true">*</span>
-                                <span class="sr-only">(Required)</span>
-                            </label>
-
-                            <x-ui.input
-                                id="proposed_location"
-                                placeholder="e.g., Lipa City, Batangas"
-                                name="proposed_location"
-                                type="text"
-                                :value="$formState['proposed_location']"
-                                x-model="proposedLocation"
-                                x-on:input="onFieldChange('proposed_location', proposedLocation)"
-                                x-bind:aria-invalid="errors.proposed_location ? 'true' : null"
-                                aria-describedby="proposed_location-error"
-                                required
-                            />
-
-                            <p
-                                id="proposed_location-error"
-                                class="ui-field-error"
-                                role="alert"
-                                x-show="errors.proposed_location !== ''"
-                                x-text="errors.proposed_location"
-                                @if (! $errors->has('proposed_location')) x-cloak @endif
-                            >{{ $errors->first('proposed_location') }}</p>
                         </div>
 
                         @include('dnd.dealer-development.partials.facility-field', [
@@ -436,7 +405,7 @@
             <p id="dealerActionDialog-description" class="m-0 text-[var(--ui-ink-muted)]" x-text="pendingDealerAction?.message"></p>
             <x-slot:footer>
                 <x-ui.button type="button" variant="secondary" @click="cancelDealerAction()" autofocus>Cancel</x-ui.button>
-                <x-ui.button type="button" variant="danger" @click="acceptDealerAction()">Confirm</x-ui.button>
+                <x-ui.button type="button" variant="danger" @click="acceptDealerAction()" x-text="pendingDealerAction?.confirmLabel || 'Confirm'">Confirm</x-ui.button>
             </x-slot:footer>
         </x-ui.dialog>
         <x-ui.dialog id="documentConfirmationDialog" x-ref="documentConfirmationDialog" size="sm" variant="danger"

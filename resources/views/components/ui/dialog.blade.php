@@ -57,7 +57,7 @@
                     <span class="ui-dialog-badge-icon {{ $badgeVariantClass }}" aria-hidden="true">{{ $icon }}</span>
                 @endisset
 
-                <div style="min-width: 0; flex: 1 1 auto;">
+                <div class="min-w-0">
                     @if ($eyebrow)
                         <span class="ui-dialog-eyebrow {{ $eyebrowVariantClass }}">{{ $eyebrow }}</span>
                     @endif
@@ -76,7 +76,7 @@
             @if (isset($close))
                 {{ $close }}
             @elseif ($dismissible)
-                <button type="button" class="ui-dialog-close" data-dialog-close aria-label="Close dialog">&times;</button>
+                <button type="button" class="ui-dialog-close" data-dialog-close aria-label="Close dialog"><x-icons.x width="20" height="20" aria-hidden="true" /></button>
             @endif
         </div>
     @endif

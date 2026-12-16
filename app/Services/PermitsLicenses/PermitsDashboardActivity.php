@@ -15,6 +15,8 @@ use Illuminate\Support\Str;
 
 class PermitsDashboardActivity
 {
+    public function __construct(private readonly DocumentRenewalService $renewals) {}
+
     public function build(Request $request, Collection $sites, array $evaluations, array $dueBySite, CarbonInterface $today): array
     {
         $search = trim($request->string('search')->toString());
@@ -162,7 +164,7 @@ class PermitsDashboardActivity
         return $this->siteDetails($site) + [
             'type' => 'renewals',
             'reference' => $business ? $permit->application_reference : ($permit->permit_number ?: $site->reference_code),
-            'subject' => $business ? 'Business Permit' : $permit->typeLabel(),
+            'subject' => $business ? 'Business Permit' : $this->renewals->documentLabel($permit->permit_type),
             'updated' => $permit->updated_at,
             'url' => route('permits-licenses.renewals.document.show', [
                 'site' => $site,

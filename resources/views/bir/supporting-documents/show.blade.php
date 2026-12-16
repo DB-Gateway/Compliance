@@ -7,6 +7,7 @@
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
+    <x-ui.document-reads section="supporting" :record="$dealerApplication->id" />
     <x-slot:topbar-header>
         <div class="flex min-w-0 items-center gap-3">
             <x-ui.back-button :href="route('bir.supporting-documents.index')" label="DND Documents" />

@@ -187,7 +187,7 @@ class AdminDashboardActivity
                     'category' => 'dealer_development',
                     'category_label' => 'Dealer Development',
                     'category_variant' => 'info',
-                    'reference' => $application->reference_code ?: "DD-#{$application->id}",
+                    'reference' => $application->reference_code,
                     'entity_name' => $site->operating_name ?: 'Untitled Dealer',
                     'entity_meta' => $this->joinMeta([$site->company?->legal_name, $site->region]),
                     'activity_title' => $isCompleted
@@ -239,7 +239,7 @@ class AdminDashboardActivity
                     'category' => $isRenewal ? 'renewals' : 'permits',
                     'category_label' => $isRenewal ? 'Renewal' : 'Permits',
                     'category_variant' => $isRenewal ? 'in-progress' : 'under-review',
-                    'reference' => $permit->permit_number ?: ($site->reference_code ?: "SITE-#{$site->id}"),
+                    'reference' => $permit->permit_number ?: $site->reference_code,
                     'entity_name' => $site->operating_name ?: 'Dealership Site',
                     'entity_meta' => $this->joinMeta([$site->company?->legal_name, $site->region]),
                     'activity_title' => $isRenewal ? "Renewed {$permitLabel}" : "Recorded {$permitLabel}",

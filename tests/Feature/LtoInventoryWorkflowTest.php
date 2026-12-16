@@ -61,6 +61,7 @@ class LtoInventoryWorkflowTest extends TestCase
         $this->get(route('dashboard'))->assertOk()->assertSee('Test Dealership')
             ->assertSee('data-row-href="'.$taskPage.'"', false);
         $this->get($taskPage)->assertOk()
+            ->assertSee('data-document-read="'.route('notifications.item-read', $inventory->unreadNotifications()->sole()->id).'"', false)
             ->assertSee('<h1 class="gateway-topbar-title">Unsold Units</h1>', false)
             ->assertSee('inventory-worksheet-panel', false)
             ->assertSee('id="viewCurrentFileDialog"', false)
@@ -145,8 +146,11 @@ class LtoInventoryWorkflowTest extends TestCase
         $this->get(route('dashboard'))->assertViewHas('sentRequestCounts', ['permits' => 0, 'inventory' => 0, 'completed' => 1]);
         $this->get(route('dashboard', ['activity' => 'request_completed']))->assertSee('Test Dealership');
         $this->actingAs($sales)->get($salesPage)->assertOk()->assertDontSee('Waiting for document')->assertSee($salesFile)
+            ->assertSee('data-document-read="'.route('notifications.item-read', $sales->unreadNotifications()->sole()->id).'"', false)
             ->assertSeeInOrder(['data-lifecycle-step="unsold-units"', 'pl-lifecycle-node is-completed', 'Completed', 'data-inventory-document', 'dd-repo-check', 'Signed Unsold-Unit Document', 'Completed'], false);
         $this->get($salesFile)->assertOk()->assertDownload('signed.pdf');
+        $this->assertSame(0, $sales->unreadNotifications()->count());
+        $this->assertSame(1, $teammate->unreadNotifications()->count());
         $this->get($inventoryPreview)->assertForbidden();
 
         Storage::disk('local')->delete($accreditation->inventoryTask()->sole()->signed_path);

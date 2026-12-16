@@ -635,11 +635,11 @@
     .ui-dialog-xl { width: min(900px, calc(100% - 32px)); }
 
     .ui-dialog-header {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 14px;
-        padding: 18px 22px 15px;
+        position: relative;
+        display: grid;
+        align-items: center;
+        min-height: 54px;
+        padding: 14px 58px;
         border-bottom: 1px solid var(--ui-divider);
         background: var(--ui-surface);
     }
@@ -660,11 +660,18 @@
     }
 
     .ui-dialog-header-main {
-        display: flex;
-        align-items: flex-start;
-        gap: 12px;
         min-width: 0;
-        flex: 1 1 auto;
+        text-align: center;
+        overflow-wrap: anywhere;
+    }
+
+    .ui-dialog-header-main > .ui-dialog-badge-icon {
+        position: absolute;
+        inset-inline-start: 12px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 32px;
+        height: 32px;
     }
 
     .ui-dialog-badge-icon {
@@ -714,9 +721,9 @@
     .ui-dialog-title {
         margin: 0;
         color: var(--ui-ink-strong);
-        font-size: 17px;
-        font-weight: 800;
-        line-height: 1.25;
+        font-size: 1rem;
+        font-weight: 700;
+        line-height: 1.3;
     }
 
     .ui-dialog-description {
@@ -739,6 +746,21 @@
         font-size: 20px;
         line-height: 1;
         cursor: pointer;
+    }
+
+    .ui-dialog-header > .ui-dialog-close {
+        position: absolute;
+        inset-block-start: 5px;
+        inset-inline-end: 6px;
+        width: 42px;
+        height: 42px;
+        color: var(--ui-ink-strong);
+        font-size: 26px;
+    }
+
+    .ui-dialog-header > .ui-dialog-close svg {
+        width: 20px;
+        height: 20px;
     }
 
     .ui-dialog-close:hover {

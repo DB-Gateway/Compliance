@@ -71,7 +71,7 @@ final class DndDashboard
         $otherDocsDispatched = ($documents['other_documents']['dispatched'] ?? '') === 'yes';
         $started = [
             'dealer-information' => array_any(Arr::only($state, [
-                'company_id', 'dealer_name', 'proposed_location', 'facility_classification', 'facility_type', 'facility_hub', 'remarks',
+                'company_id', 'dealer_name', 'facility_classification', 'facility_type', 'facility_hub', 'remarks',
             ]), $hasValue),
             'documents' => filled($documents['business_plan']['status'])
                 || filled($documents['business_plan']['final_plan_file'])

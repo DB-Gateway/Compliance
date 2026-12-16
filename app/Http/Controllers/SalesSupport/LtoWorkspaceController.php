@@ -11,6 +11,7 @@ use App\Models\LtoDraftItem;
 use App\Models\Site;
 use App\Models\User;
 use App\Notifications\LtoInventoryNotification;
+use App\Notifications\SalesSupportBusinessPermitNotification;
 use App\Services\AuditLogger;
 use App\Services\PermitsLicenses\PermitComplianceStorage;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
@@ -311,6 +312,7 @@ class LtoWorkspaceController extends Controller
         );
 
         return view('sales-support.applications.create', [
+            'permitSiteId' => $dealer?->site_id,
             'pageTitle' => 'New LTO Application',
             'sections' => LtoDraftItem::sections(),
             'fields' => LtoDraftItem::FIELDS,
@@ -334,7 +336,7 @@ class LtoWorkspaceController extends Controller
             'company_code' => (string) $site?->company_id,
             'legal_name' => $site?->company?->legal_name ?? '',
             'facility_classification' => $site?->facility_classification,
-            'address' => $site?->lease_reference_address ?: ($dealer?->proposed_location ?: $site?->company?->legal_address),
+            'address' => $site?->lease?->site_address,
         ];
     }
 
@@ -916,7 +918,14 @@ class LtoWorkspaceController extends Controller
 
         $cycle = $this->renewalCycle($request, $accreditation);
 
-        return $accreditation->inventoryTask($cycle)->firstOrFail()->signedResponse($request->boolean('preview'));
+        $response = $accreditation->inventoryTask($cycle)->firstOrFail()->signedResponse($request->boolean('preview'));
+        if ($request->isMethod('GET')) {
+            $request->user()->unreadNotifications()->where('type', LtoInventoryNotification::class)
+                ->where('data->site_id', $accreditation->site_id)->where('data->renewal_cycle', $cycle)
+                ->where('data->request_response', true)->update(['read_at' => now()]);
+        }
+
+        return $response;
     }
 
     public function printableRenewalForm(Request $request, LtoAccreditation $accreditation, LtoPrintableApplication $pdf): Response
@@ -1180,7 +1189,9 @@ class LtoWorkspaceController extends Controller
             'company_code' => (string) $site->company_id,
             'legal_name' => $site->company?->legal_name ?? '',
             'facility_classification' => $site->facility_classification,
-            'address' => $site->lease_reference_address ?: $site->company?->legal_address,
+            'address' => $site->isDndProposal()
+                ? $site->lease?->site_address
+                : ($site->lease_reference_address ?: $site->company?->legal_address),
             'accreditation_number' => $accreditation->accreditation_number ?? '',
             'expires_on' => $accreditation->expires_on->toDateString(),
         ];
@@ -1275,9 +1286,16 @@ class LtoWorkspaceController extends Controller
 
         abort_unless($available && filled($path) && filled($name), 404);
 
-        return $request->boolean('preview')
+        $response = $request->boolean('preview')
             ? $storage->inline((string) $path, (string) $name)
             : $storage->download((string) $path, (string) $name);
+        if ($request->isMethod('GET')) {
+            $request->user()->unreadNotifications()->where('type', SalesSupportBusinessPermitNotification::class)
+                ->where('data->site_id', $site->id)->whereJsonContains('data->document_types', $fileType)
+                ->update(['read_at' => now()]);
+        }
+
+        return $response;
     }
 
     private function ensureChecklistReadyForAccreditation(Builder $draft, ?Site $site, bool $lock = false): void

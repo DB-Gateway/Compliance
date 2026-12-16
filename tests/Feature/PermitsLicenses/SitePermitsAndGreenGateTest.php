@@ -96,7 +96,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->assertCount(2, Storage::disk('local')->allFiles());
     }
 
-    public function test_pco_accreditation_can_satisfy_the_checklist_without_a_separate_pco_name(): void
+    public function test_pco_accreditation_can_satisfy_the_checklist_without_a_separate_pco_name_or_coverage_checkbox(): void
     {
         Storage::fake('local');
         $user = User::factory()->permitsLicenses()->create();
@@ -115,7 +115,6 @@ class SitePermitsAndGreenGateTest extends TestCase
             'permit_number' => 'PCO-001',
             'current_permit_id' => 0,
             'expiry_date' => now('Asia/Manila')->addYear()->toDateString(),
-            'pco_covered_site_confirmed' => '1',
             'permit_file' => UploadedFile::fake()->create('accreditation.pdf', 100, 'application/pdf'),
         ])->assertSessionHasNoErrors();
 
@@ -123,7 +122,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->assertTrue(app(GreenPrerequisiteEvaluator::class)->evaluate($site)['items'][$permitType]['passes_gate']);
         $this->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))->assertOk()
             ->assertDontSee('name="pco_name"', false)
-            ->assertSee('name="pco_covered_site_confirmed"', false);
+            ->assertDontSee('name="pco_covered_site_confirmed"', false);
     }
 
     public function test_building_inspection_certificate_can_be_uploaded_without_expiry_and_edited(): void
@@ -207,7 +206,6 @@ class SitePermitsAndGreenGateTest extends TestCase
                 'permit_number' => 'DENR-001',
                 'current_permit_id' => 0,
                 'expiry_date' => now()->addWeek()->toDateString(),
-                'pco_covered_site_confirmed' => '1',
                 'permit_file' => UploadedFile::fake()->create($type.'.pdf', 10, 'application/pdf'),
             ])->assertSessionHasNoErrors();
             if ($index === 0) {
@@ -236,7 +234,7 @@ class SitePermitsAndGreenGateTest extends TestCase
                     $this->assertSame(1, $xpath->query($item.'//input[@name="'.$name.'"]')->length);
                 }
             }
-            $this->assertSame(1, $xpath->query($panel.'//input[@name="pco_covered_site_confirmed"]')->length);
+            $this->assertSame(0, $xpath->query($panel.'//input[@name="pco_covered_site_confirmed"]')->length);
         };
 
         $checkPanel($this->get($show)->assertSeeInOrder([

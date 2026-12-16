@@ -463,24 +463,6 @@ class GreenPrerequisiteEvaluator
             ]);
         }
 
-        if ($key === SitePermit::TYPE_PCO_DENR_ACCREDITATION && ! $permit->pco_covered_site_confirmed) {
-            return $this->makeItemResult($key, $label, $source, [
-                'applicability' => SitePrerequisiteDecision::APPLICABLE,
-                'is_auto_resolved' => false,
-                'can_decide' => $canMarkNa,
-                'can_mark_na' => $canMarkNa,
-                'not_applicable_reason' => null,
-                'status' => 'incomplete',
-                'passes_gate' => false,
-                'blocking_reason' => 'Confirm that the PCO accreditation covers this dealership site.',
-                'permit' => $permit,
-                'decision' => $decision,
-                'requires_address_check' => $requiresAddressCheck,
-                'expiring_soon' => $permit->isExpiringWithinMonths($reminderMonths, $today),
-                'reminder_months' => $reminderMonths,
-            ]);
-        }
-
         $expiringSoon = $permit->expiry_date !== null && $permit->isExpiringWithinMonths($reminderMonths, $today);
 
         return $this->makeItemResult($key, $label, $source, [

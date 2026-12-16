@@ -59,6 +59,8 @@ class DocumentRenewalWorkspaceTest extends TestCase
 
         $dashboard = route('permits-licenses.dashboard', ['activity' => 'renewals', 'region' => 'NCR', 'company' => $company->id, 'date' => $today->toDateString(), 'page' => 2]);
         $this->get($dashboard)->assertOk()
+            ->assertSee('BFP Certificate')
+            ->assertDontSee('BFP Fire Safety Inspection Certificate')
             ->assertViewHas('activity', fn ($activity) => $activity['rows']->count() === 2
                 && $activity['counts'] === ['all' => 54, 'permits' => 27, 'renewals' => 27])
             ->assertSee('region=NCR')
@@ -139,7 +141,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
         $this->seed(SampleDocumentRenewalSeeder::class);
         $sites = Site::orderBy('id')->get();
         foreach ($sites as $site) {
-            $site->update(['reference_code' => str_replace('TEST-', 'SITE-', $site->reference_code)]);
+            $site->update(['reference_code' => str_replace('TEST-', 'DEALER-', $site->reference_code)]);
         }
         $this->actingAs(User::factory()->permitsLicenses()->create());
         $directory = route('permits-licenses.dealer-compliance.index');
@@ -453,6 +455,25 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->assertSee('Up to Date')
             ->assertSee('BP-2027-09001')
             ->assertSee('bp-2027.pdf');
+    }
+
+    public function test_pco_renewal_does_not_require_site_coverage_confirmation(): void
+    {
+        Storage::fake('local');
+        $this->seed(SampleDocumentRenewalSeeder::class);
+        $site = Site::where('reference_code', 'TEST-2026-001')->firstOrFail();
+        $type = SitePermit::TYPE_PCO_DENR_ACCREDITATION;
+        $officer = User::factory()->permitsLicenses()->create();
+        $this->actingAs($officer)->get(route('permits-licenses.renewals.document.show', [$site, $type]))
+            ->assertOk()->assertDontSee('name="pco_covered_site_confirmed"', false);
+        $this->post(route('permits-licenses.renewals.document.store', [$site, $type]), [
+            'current_permit_id' => $site->currentPermit($type)?->id ?? 0,
+            'permit_number' => 'PCO-RENEWED',
+            'pco_name' => 'PCO Officer',
+            'expiry_date' => today('Asia/Manila')->addYear()->toDateString(),
+            'permit_file' => UploadedFile::fake()->createWithContent('pco.pdf', "%PDF-1.4\nPCO\n%%EOF"),
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('PCO-RENEWED', $site->currentPermit($type)->permit_number);
     }
 
     public function test_stale_site_permit_renewal_preserves_the_newer_version(): void

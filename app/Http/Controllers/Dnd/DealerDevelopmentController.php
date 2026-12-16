@@ -56,7 +56,7 @@ class DealerDevelopmentController extends Controller
 
     private const DRAFT_SECTION_FIELDS = [
         'dealer-information' => [
-            'company_id', 'company_name', 'dealer_name', 'proposed_location',
+            'company_id', 'company_name', 'dealer_name',
             'facility_classification', 'facility_type', 'facility_hub', 'remarks',
         ],
         'documents' => ['documents', 'status_changed_at', 'corporate_dispatch_document_ids'],
@@ -429,7 +429,6 @@ class DealerDevelopmentController extends Controller
             || filled($draft['lease']['end_date'] ?? null)
             || filled($draft['dealer_name'] ?? null)
             || filled($draft['company_name'] ?? null)
-            || filled($draft['proposed_location'] ?? null)
             || filled($draft['facility_hub'] ?? null)
             || filled($draft['lease']['site_address'] ?? null)
             || filled($draft['project_plan']['project_type'] ?? null)
@@ -472,7 +471,7 @@ class DealerDevelopmentController extends Controller
                 'updated_iso' => $draft['saved_at_iso'] ?? null,
                 'dealer_name' => filled($draft['dealer_name'] ?? null) ? $draft['dealer_name'] : 'Untitled Dealer Entry',
                 'company_name' => $company?->legal_name ?? 'Company not yet selected',
-                'company_address' => (string) ($draft['proposed_location'] ?? $draft['company_address'] ?? ''),
+                'company_address' => (string) ($draft['lease']['site_address'] ?? ''),
                 'stage_id' => $stageId,
                 'stage_label' => $stageLabel,
                 'status' => 'incomplete',
@@ -585,7 +584,7 @@ class DealerDevelopmentController extends Controller
                 'reference' => $application->reference_code,
                 'dealer_name' => $state['dealer_name'] ?: 'Untitled Dealer Entry',
                 'company_name' => $state['company_name'] ?: 'Company not yet selected',
-                'company_address' => (string) ($state['proposed_location'] ?: $state['lease']['site_address']),
+                'company_address' => (string) $state['lease']['site_address'],
                 'stage_id' => $stageId,
                 'stage_label' => $stageLabel,
                 'completed_sections' => $completedSections,
@@ -625,14 +624,14 @@ class DealerDevelopmentController extends Controller
             ->leftJoin('sites', 'sites.id', '=', 'dealer_applications.site_id')
             ->leftJoin('companies', 'companies.id', '=', 'sites.company_id')
             ->leftJoin('site_leases', 'site_leases.site_id', '=', 'sites.id')
-            ->select('dealer_applications.id', 'dealer_applications.reference_code', 'dealer_applications.proposed_location',
+            ->select('dealer_applications.id', 'dealer_applications.reference_code',
                 'sites.operating_name', 'companies.legal_name', 'site_leases.site_address')
             ->get()
             ->filter(function (object $row) use ($needle, $stages): bool {
                 $dealer = $row->operating_name ?: 'Untitled Dealer Entry';
                 $company = $row->legal_name ?: 'Company not yet selected';
                 $identity = "{$row->reference_code} {$dealer}";
-                $address = $row->proposed_location ?: $row->site_address;
+                $address = $row->site_address;
                 if (str_contains(Str::lower("{$identity} Lease Contract"), $needle)) {
                     return true;
                 }
@@ -1233,7 +1232,6 @@ class DealerDevelopmentController extends Controller
     {
         return filled($state['company_name'] ?? '')
             && filled($state['dealer_name'] ?? '')
-            && filled($state['proposed_location'] ?? '')
             && filled($state['facility_classification'] ?? '')
             && filled($state['facility_type'] ?? '')
             && (filled($state['facility_hub'] ?? '') || ($allowLegacyHub && ($state['status'] ?? null) === 'completed'));
@@ -1336,7 +1334,6 @@ class DealerDevelopmentController extends Controller
         $selectedCompany = $this->persistence->resolveCompany($companyId, $dealerApplication?->site?->company_id);
         $companyId = (string) $selectedCompany?->id;
         $companyName = (string) $selectedCompany?->legal_name;
-        $proposedLocation = (string) old('proposed_location', $draft['proposed_location'] ?? '');
         $facilityClassification = (string) old('facility_classification', $draft['facility_classification'] ?? '');
         $hasLegacy4sClassification = $dealerApplication?->site?->facility_classification === '4S';
         if (! $hasLegacy4sClassification && $facilityClassification === Site::LEGACY_4S_CLASSIFICATION_LABEL) {
@@ -1366,7 +1363,6 @@ class DealerDevelopmentController extends Controller
             'dealer_name' => $dealerName,
             'company_id' => $companyId,
             'company_name' => $companyName,
-            'proposed_location' => $proposedLocation,
             'facility_classification' => $facilityClassification,
             'facility_type' => $facilityType,
             'facility_hub' => $facilityHub,
@@ -1559,7 +1555,7 @@ class DealerDevelopmentController extends Controller
         $sections = [
             'dealer-information' => [
                 $site->only(['company_id', 'operating_name', 'facility_classification', 'facility_type', 'facility_hub']),
-                $application->only(['proposed_location', 'remarks']),
+                $application->only(['remarks']),
             ],
             'documents' => [
                 $site->company_id,
@@ -1658,7 +1654,6 @@ class DealerDevelopmentController extends Controller
             'company_id' => ['nullable', 'string', 'max:64'],
             'company_name' => [$requireIdentity ? 'required' : 'nullable', 'string', 'max:200'],
             'dealer_name' => [$requireIdentity ? 'required' : 'nullable', 'string', 'max:160'],
-            'proposed_location' => [$requireDealerInfo ? 'required' : 'nullable', 'string', 'max:500'],
             'facility_classification' => [$requireDealerInfo ? 'required' : 'nullable', 'string', $classificationRule],
             'facility_type' => [$requireDealerInfo ? 'required' : 'nullable', 'string', $facilityTypeRule],
             'facility_hub' => [$requireDealerInfo ? 'required' : 'nullable', 'string', Rule::in(self::facilityHubOptions())],
@@ -1687,6 +1682,7 @@ class DealerDevelopmentController extends Controller
             'status_changed_at' => ['sometimes', 'array:'.implode(',', array_keys(self::STATUS_DATES))],
             'status_changed_at.*' => ['required', 'date_format:Y-m-d\TH:i:s.v\Z'],
             'files' => ['nullable', 'array'],
+            'files.bp_final_file_input' => ['nullable', 'file', 'max:10240', 'mimes:pdf,png,jpg,jpeg'],
             'files.sc_notarized_file_input' => ['nullable', 'file', 'max:10240', 'mimes:pdf,png,jpg,jpeg'],
             'files.pp_certificate_of_completion_input' => ['nullable', 'file', 'max:10240', 'mimes:pdf,png,jpg,jpeg'],
             'files.pp_building_permit_file_input' => ['nullable', 'file', 'max:10240', 'mimes:pdf,png,jpg,jpeg'],
@@ -1697,7 +1693,6 @@ class DealerDevelopmentController extends Controller
             'files.*' => Rule::forEach(fn ($file, string $attribute) => preg_match('/^files\.pp_soa_(?:statement|voucher)_/', $attribute)
                 ? ['file', 'max:10240', 'mimes:pdf,png,jpg,jpeg']
                 : ['nullable', 'file', 'max:10240', 'mimes:'.$uploadMimes.match ($attribute) {
-                    'files.bp_final_file_input' => ',ppt,pptx',
                     'files.pp_final_architectural_plan_input' => ',zip',
                     default => '',
                 }]),
@@ -1712,7 +1707,6 @@ class DealerDevelopmentController extends Controller
             'project_plan.contractors.*.total_contract_cost.numeric' => 'Enter a numeric Total Project Cost.',
             'company_name.required' => 'Please select a registered company or register a new one.',
             'dealer_name.required' => 'Proposed Dealer Name is required before continuing.',
-            'proposed_location.required' => 'Location is required before continuing.',
             'facility_classification.required' => 'Please select a Facility Classification.',
             'facility_type.required' => 'Please select a Facility Type.',
             'facility_hub.required' => 'Please select a Facility Hub.',
@@ -1822,7 +1816,6 @@ class DealerDevelopmentController extends Controller
             throw ValidationException::withMessages($identityErrors);
         }
 
-        $proposedLocation = trim((string) ($validated['proposed_location'] ?? $existingDraft['proposed_location'] ?? ''));
         $facilityClassification = trim((string) ($validated['facility_classification'] ?? $existingDraft['facility_classification'] ?? ''));
         $facilityType = trim((string) ($validated['facility_type'] ?? $existingDraft['facility_type'] ?? ''));
         $facilityHub = array_key_exists('facility_hub', $validated)
@@ -1983,6 +1976,16 @@ class DealerDevelopmentController extends Controller
             'project_plan.certificate_of_completion_file' => ['nullable', 'string', 'max:255'],
         ], $messages);
 
+        $leaseDateFields = array_flip(['start_date', 'end_date', 'escalation_start_date']);
+        $leaseDatesChanged = array_intersect_key($leaseState, $leaseDateFields) !== array_intersect_key($previousLease, $leaseDateFields);
+        if ($section === 'lease-details' || $leaseDatesChanged) {
+            $sectionValidator->after(function ($validator) use ($leaseState): void {
+                if (filled($leaseState['escalation_start_date']) && (blank($leaseState['start_date']) || blank($leaseState['end_date']))) {
+                    $validator->errors()->add('lease.escalation_start_date', 'Enter lease start and end dates before setting an escalation date.');
+                }
+            });
+        }
+
         if (filled($incomingLease['renewal_intent'] ?? null)) {
             $sectionValidator->after(function ($validator) use ($leaseState, $dealerApplication): void {
                 if ($validator->errors()->has('lease.end_date')) {
@@ -2004,6 +2007,14 @@ class DealerDevelopmentController extends Controller
         $sectionValidator->after(function ($v) use ($documentsState, $previousDocuments, $certificateUpload, $previousCertificateName, $requireProjectPlan, $validateBidding, $projectPlanState, $incomingProjectPlan, $uploadedFiles, $architecturalFileAdded): void {
             $soas = $projectPlanState['soas'];
             $contractors = $projectPlanState['contractors'];
+            if (isset($uploadedFiles['pp_bid_comparison_input'])) {
+                $completeBidders = array_filter($contractors, fn (array $row): bool => filled($row['name'])
+                    && filled($row['inspection_report_file']) && filled($row['proposal_file']));
+                if (count($completeBidders) < 2) {
+                    $v->errors()->add('files.pp_bid_comparison_input', 'Complete the name, site report, and bid proposal for two contractors to upload a comparison.');
+                }
+            }
+
             foreach (array_keys($uploadedFiles) as $inputId) {
                 if (preg_match('/^pp_soa_(?:statement|voucher)_(.*)$/D', $inputId, $match) && ! isset($soas[$match[1]])) {
                     $v->errors()->add('files.'.$inputId, 'Add the SOA row before attaching a file.');
@@ -2116,7 +2127,6 @@ class DealerDevelopmentController extends Controller
         $dealerInfoComplete = self::hasCompleteDealerInformation([
             'company_name' => $companyName,
             'dealer_name' => $dealerName,
-            'proposed_location' => $proposedLocation,
             'facility_classification' => $facilityClassification,
             'facility_type' => $facilityType,
             'facility_hub' => $facilityHub,
@@ -2196,7 +2206,6 @@ class DealerDevelopmentController extends Controller
             $company,
             [
                 'dealer_name' => $dealerName,
-                'proposed_location' => $proposedLocation,
                 'facility_classification' => $facilityClassification,
                 'facility_type' => $facilityType,
                 ...Arr::only($validated, ['facility_hub']),

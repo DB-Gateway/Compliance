@@ -118,7 +118,9 @@
                                             >
                                                 Preview
                                             </button>
-                                            <a class="dd-inline-action-link" href="{{ $corpDoc['download_url'] }}">Download</a>
+                                            <a class="dd-inline-action-link" href="{{ $corpDoc['download_url'] }}" aria-label="Download {{ $corpDoc['label'] }}" title="Download">
+                                                <x-icons.download width="16" height="16" aria-hidden="true" />
+                                            </a>
                                         </div>
                                     </div>
                                 @endif
@@ -195,9 +197,8 @@
                             <x-icons.eye width="13" height="13" class="text-[var(--ui-crimson-600)]" />
                             <span>View</span>
                         </button>
-                        <a class="dd-view-pdf-btn dd-repo-row-download" :href="doc.download_url" :aria-label="'Download ' + doc.title">
+                        <a class="dd-view-pdf-btn dd-repo-row-download" :href="doc.download_url" :aria-label="'Download ' + doc.title" title="Download">
                             <x-icons.download width="13" height="13" class="text-[var(--ui-crimson-600)]" />
-                            <span x-text="doc.file_name?.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Download'"></span>
                         </a>
                     </div>
                 </div>

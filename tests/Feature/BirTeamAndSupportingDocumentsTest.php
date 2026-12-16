@@ -58,14 +58,15 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->get(route('dashboard'))
             ->assertOk()
             ->assertSee('BIR Compliance Dashboard')
-            ->assertDontSee('aria-label="All Activity"', false)
-            ->assertSee('Lacking Documents')
+            ->assertSee('aria-label="All Activity"', false)
+            ->assertDontSee('Lacking Documents')
+            ->assertSee('Received Requests')->assertSee('From DND')
             ->assertSee('View DND Documents')
             ->assertSee('<span>DND Documents</span>', false)
             ->assertDontSee('<span>Notifications</span>', false)
             ->assertSee('id="gw-notification-trigger"', false)
             ->assertDontSee('Create New Dealer')
-            ->assertViewHas('workflow', fn ($data) => $data['counts']['all'] === 0);
+            ->assertViewHas('total', 0);
 
         $company = Company::create([
             'legal_name' => 'Gateway BIR Sync Motors Corp.',
@@ -91,17 +92,9 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         $application = DealerApplication::latest('id')->firstOrFail();
 
         $response = $this->actingAs($bir)->get(route('dashboard'))->assertOk();
-        $workflow = $response->viewData('workflow');
-
-        $this->assertSame(1, $workflow['counts']['applications']);
-        $this->assertSame(1, $workflow['counts']['expiring']);
-        $this->assertGreaterThan(0, $workflow['counts']['missing']);
-
-        $applicationRow = $workflow['rows']->firstWhere('type', 'Dealer Application');
-        $this->assertSame(route('bir.supporting-documents.show', $application), $applicationRow['url']);
-        $this->assertSame('Gateway Makati BIR Sync', $applicationRow['dealer']);
-        $this->assertSame('Gateway BIR Sync Motors Corp.', $applicationRow['subject']);
-        $this->assertSame('NCR District 1', $applicationRow['region']);
+        $response->assertViewHas('total', 0)
+            ->assertDontSee('Gateway Makati BIR Sync')
+            ->assertDontSee('Lease Expiry');
     }
 
     public function test_bir_supporting_documents_list_syncs_with_dnd_dealers_and_filters(): void
@@ -165,7 +158,8 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
                 '<th scope="col">Reference</th>',
                 '<th scope="col">Dealer &amp; Company</th>',
                 '<th scope="col">Document</th>',
-                '<th scope="col">Last Updated / Status</th>',
+                '<th scope="col">Last Updated</th>',
+                '<th scope="col">Status</th>',
             ], false)
             ->assertSee('Gateway Cebu North')
             ->assertSee('Alpha Motors Corp.')
@@ -298,6 +292,13 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ],
         ], ['Accept' => 'application/json'])->assertOk();
 
+        $this->actingAs($bir)->get(route('dashboard', ['activity' => 'pending']))->assertOk()
+            ->assertViewHas('total', 1)
+            ->assertViewHas('pending', 1)
+            ->assertViewHas('entries', fn ($rows) => $rows->sole()['updated_by'] === null)
+            ->assertViewHas('entries', fn ($rows) => $rows->sole()['status'] === 'pending')
+            ->assertSee('Gateway BGC Flagship');
+
         $this->actingAs($bir)
             ->get(route('bir.supporting-documents.index', ['status' => 'pending']))
             ->assertOk()
@@ -366,11 +367,19 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
 
         $this->assertSame(1, $document->version_number);
 
+        $this->get(route('dashboard'))->assertOk()
+            ->assertViewHas('total', 1)
+            ->assertViewHas('entries', fn ($rows) => $rows->sole()['status'] === 'completed')
+            ->assertSee('Gateway BGC Flagship');
+
         $this->get(route('bir.supporting-documents.index', ['status' => 'completed']))
             ->assertOk()
             ->assertSee('Gateway BGC Flagship')
             ->assertSee($bir->name)
             ->assertViewHas('entries', fn ($entries) => $entries->sole()['status'] === 'completed');
+
+        $this->get(route('dashboard', ['activity' => 'pending']))
+            ->assertViewHas('entries', fn ($rows) => $rows->isEmpty());
 
         $this->get(route('bir.supporting-documents.index', ['status' => 'pending']))
             ->assertOk()

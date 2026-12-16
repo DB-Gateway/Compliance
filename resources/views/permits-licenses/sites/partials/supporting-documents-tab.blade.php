@@ -16,6 +16,7 @@
     <x-ui.toast variant="error" title="Upload could not be completed" :messages="$uploadErrors->all()" :duration="0" />
 @endif
 
+<x-ui.document-reads section="supporting" :record="$site->dealerApplication?->id" />
 <div class="pl-permits-main">
     <x-ui.panel id="supporting-other-docs-upload" variant="dossier" class="pl-supporting-docs scroll-mt-4"
         title="Dealer development Documents" title-id="required-dnd-documents-title"

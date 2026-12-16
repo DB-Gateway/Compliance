@@ -78,13 +78,13 @@
 
                 <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                     replaceable :document-style="! $readOnlyDnd"
-                    class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" :download-when-locked="! $readOnlyDnd"
+                    class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" download-icon-only :download-when-locked="! $readOnlyDnd"
                     id="bp_final_file_input"
                     :file-error="$readOnlyDnd ? null : 'documentFileErrors.bp_final_file_input'"
-                    title="Final Business Plan"
+                    title="Business Plan"
                     model="documents.business_plan.final_plan_file"
-                    accept=".pdf,.ppt,.pptx,.xlsx,.doc,.docx"
-                    formats="{{ $readOnlyDnd ? 'PDF, PowerPoint, Excel or Word' : 'PDF, PowerPoint, XLSX or Word up to 10 MB' }}"
+                    accept=".pdf,.png,.jpg,.jpeg"
+                    formats="PDF, PNG or JPEG up to 10 MB"
                     :readonly="$readOnlyDnd"
                     on-change="onDocumentFileSelected('business_plan', 'final_plan_file', $event)"
                     on-remove="clearDocumentFile('business_plan', 'final_plan_file', 'bp_final_file_input')"
@@ -146,7 +146,7 @@
                 @endunless
                     <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                         replaceable :document-style="! $readOnlyDnd"
-                        class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" :download-when-locked="! $readOnlyDnd"
+                        class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" download-icon-only :download-when-locked="! $readOnlyDnd"
                         id="noa_award_file_input"
                         :file-error="$readOnlyDnd ? null : 'documentFileErrors.noa_award_file_input'"
                         title="{{ $readOnlyDnd ? 'Notice of Award' : 'Upload Notice of Award' }}"
@@ -214,7 +214,7 @@
                 @endunless
                 <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked || !areRemainingDocumentsUnlocked'"
                     replaceable :document-style="! $readOnlyDnd"
-                    class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" :download-when-locked="! $readOnlyDnd"
+                    class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" download-icon-only :download-when-locked="! $readOnlyDnd"
                     id="sc_notarized_file_input"
                     x-show="{{ $readOnlyDnd ? 'true' : $showCertificate }}" x-cloak
                     :file-error="$readOnlyDnd ? null : 'documentFileErrors.sc_notarized_file_input'"
@@ -288,7 +288,7 @@
                 @endunless
                 <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked || !isDealerAgreementUnlocked'"
                     replaceable :document-style="! $readOnlyDnd"
-                    class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" :download-when-locked="! $readOnlyDnd"
+                    class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" download-icon-only :download-when-locked="! $readOnlyDnd"
                     id="da_executed_file_input"
                     x-show="{{ $readOnlyDnd ? 'true' : $showAgreement }}" x-cloak
                     :file-error="$readOnlyDnd ? null : 'documentFileErrors.da_executed_file_input'"

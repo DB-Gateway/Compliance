@@ -5276,11 +5276,14 @@
     margin: 0;
     padding: 4px 0 0;
     gap: 8px;
-    font-size: var(--ui-type-caption);
+    font-size: var(--ui-type-body);
     font-weight: 400;
     line-height: 1.4;
 }
 .dd-dealer-form #section-documents .dd-document-entry .ui-confirmation-row strong { font-weight: 600; }
+.dd-dealer-form #section-project-plan-billing .ui-confirmation-row.bg-transparent {
+    font-size: var(--ui-type-body);
+}
 
 /* Subtle background for the distributor submission question. */
 .dd-dealer-form #section-documents #part-e-dispatch .dd-dispatch-bar.dd-tinted-question {

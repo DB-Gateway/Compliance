@@ -44,13 +44,13 @@ class PermitsRoleAndAccessTest extends TestCase
             ->assertSee('<span>Renewals</span>', false)
             ->assertDontSee('<span>Notifications</span>', false)
             ->assertSee('id="gw-notification-trigger"', false)
-            ->assertSee('<span>Documents</span>', false)
+            ->assertDontSee('<span>Documents</span>', false)
             ->assertDontSee('<span>Dealer Development</span>', false)
             ->assertDontSee(route('dnd.dealer-development.index'));
 
         $this->actingAs($permitsUser)->get(route('permits-licenses.dealer-compliance.index'))
             ->assertRedirect(route('permits-licenses.dashboard'));
-        $this->actingAs($permitsUser)->get(route('permits-licenses.corporate-documents.index'))->assertOk();
+        $this->actingAs($permitsUser)->get(route('permits-licenses.company-documents.index'))->assertForbidden();
 
         // Denied /admin/* and /dnd/*
         foreach ([

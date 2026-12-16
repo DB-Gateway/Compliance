@@ -4,6 +4,28 @@ import { registerDealerDevelopmentEntry } from '../../resources/js/ui/dealer-dev
 
 import { registerDealerDevelopmentCompleted } from '../../resources/js/ui/dealer-development-completed.js';
 
+test('lease escalation needs an ordered term and the end picker starts the next day', () => {
+    const entry = newEntry();
+    entry.lease.start_date = '2028-02-28';
+    assert.equal(entry.earliestLeaseEndDate, '2028-02-29');
+    assert.equal(entry.canChooseLeaseEscalationDate, false);
+    entry.lease.end_date = entry.lease.start_date;
+    assert.equal(entry.canChooseLeaseEscalationDate, false);
+    entry.lease.end_date = '2028-02-29';
+    assert.equal(entry.canChooseLeaseEscalationDate, true);
+});
+
+test('bid comparison upload requires two bidders with both documents', () => {
+    const entry = newEntry();
+    entry.addContractor();
+    const [first, second] = entry.projectPlan.contractors;
+    Object.assign(first, { name: 'First', inspection_report_file: 'site.pdf', proposal_file: 'bid.pdf' });
+    Object.assign(second, { name: 'Second', inspection_report_file: 'site.pdf' });
+    assert.equal(entry.canUploadBidComparison, false);
+    second.proposal_file = 'bid.pdf';
+    assert.equal(entry.canUploadBidComparison, true);
+});
+
 test('retention follows award cost and percentage, rounding half cents up', () => {
     const entry = newEntry();
     const plan = entry.projectPlan;
@@ -794,7 +816,6 @@ test('saving completed dealer information returns it to view mode in place', asy
     entry.companyId = '1';
     entry.companyName = 'Gateway Motors Corp.';
     entry.dealerName = 'Gateway Quezon Ave';
-    entry.proposedLocation = 'Quezon Ave';
     entry.facilityClassification = '3S (Sales, Service, Spare Parts)';
     entry.facilityType = 'Main Branch';
     entry.remarks = 'Follow up.';
@@ -832,7 +853,6 @@ test('saving completed dealer information returns it to view mode in place', asy
 test('missing Facility Hub preserves legacy completion only when the completed record never had a hub', () => {
     const completedDealer = {
         ...identifiedDealer,
-        proposed_location: 'Quezon Ave',
         facility_classification: '3S',
         facility_type: 'Main Branch',
         status: 'completed',
@@ -1173,7 +1193,7 @@ test('file removal and changes to an awarded contractor wait for confirmation', 
     entry.addContractor();
     Object.assign(contractors[1], { name: 'Second', inspection_report_file: 'second.pdf', proposal_file: 'second-bid.pdf' });
     const previous = { checked: false };
-    const selected = { checked: true, form: { querySelector: () => previous } };
+    const selected = { checked: true, form: null, ownerDocument: { getElementById: () => previous } };
     entry.requestContractorAwardChange(1, { target: selected });
     assert.equal(contractors[0].awarded, 'yes');
     assert.equal(contractors[1].awarded, 'no');

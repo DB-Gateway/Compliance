@@ -494,13 +494,17 @@ class AdministrationController extends Controller
         $verified = $request->session()->pull('verified_reset');
         $confirmation = $request->input('confirmation');
         if (empty($verified['categories']) || $verified['user'] !== $currentUser->id || $verified['expires'] <= now()->timestamp
+            || array_diff($verified['categories'], array_keys(DatabaseResetService::OPTIONS))
             || ! is_string($confirmation) || ! hash_equals($verified['token'], $confirmation)) {
             return to_route('admin.dashboard')->withErrors(['reset_password' => 'Verify your password again to review the reset.'])
-                ->withInput(['categories' => $verified['categories'] ?? []]);
+                ->withInput(['categories' => array_values(array_intersect(array_keys(DatabaseResetService::OPTIONS), $verified['categories'] ?? []))]);
         }
 
         try {
             $result = $reset->reset($currentUser, $verified['categories'], $request->ip(), $request->userAgent());
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            return to_route('admin.dashboard')->withErrors($exception->errors())
+                ->withInput(['categories' => $verified['categories']]);
         } catch (Throwable $exception) {
             Log::error('Database reset outcome could not be confirmed.', ['exception_type' => $exception::class]);
 

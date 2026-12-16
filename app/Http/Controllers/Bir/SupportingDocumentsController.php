@@ -3,14 +3,11 @@
 namespace App\Http\Controllers\Bir;
 
 use App\Http\Controllers\Controller;
-use App\Http\Controllers\Dnd\DealerDevelopmentController;
 use App\Http\Requests\Bir\StoreBirSupportingDocumentRequest;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\SiteFile;
 use App\Services\PermitsLicenses\CorporateDocumentRepository;
-use App\Support\DndDashboard;
-use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -21,49 +18,42 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SupportingDocumentsController extends Controller
 {
-    public function __construct(private readonly DealerDevelopmentController $dealerDevelopment) {}
-
     public function dashboard(Request $request): View
     {
-        $filter = $request->query('activity', 'all');
-        $entries = $this->dealerDevelopment->persistedEntries(
-            fn (DealerApplication $application): string => route('bir.supporting-documents.show', $application)
-        );
+        $requests = $this->documentEntries(true)->sortByDesc('timestamp');
+        $status = $request->query('activity');
+        $activity = in_array($status, ['pending', 'completed'], true) ? $status : 'all';
 
-        return view('dashboard', [
+        return view('bir.dashboard', [
             'pageTitle' => 'BIR Compliance Dashboard',
-            'dashboardRole' => 'bir',
-            'hasDealerDraft' => false,
-            'workflow' => DndDashboard::build(
-                $entries,
-                DealerDevelopmentController::workflowSteps(),
-                is_string($filter) ? $filter : 'all',
-                CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila')),
-                is_string($request->query('search')) ? trim($request->query('search')) : '',
-                is_string($request->query('region')) ? trim($request->query('region')) : '',
-            ),
+            'total' => $requests->count(),
+            'pending' => $requests->where('status', 'pending')->count(),
+            'completed' => $requests->where('status', 'completed')->count(),
+            'entries' => $activity === 'all' ? $requests : $requests->where('status', $activity),
+            'activity' => $activity,
         ]);
     }
 
-    public function index(Request $request): View
+    private function documentEntries(bool $requestsOnly = false): \Illuminate\Support\Collection
     {
         $timezone = config('compliance.sla.timezone', 'Asia/Manila');
         $type = CorporateDocument::TYPE_FINANCIAL_STATEMENT;
-        $allEntries = DealerApplication::query()
+        return DealerApplication::query()
             ->with([
                 'site.company',
                 'site.lease',
                 'site.company.currentCompanyWideCorporateDocuments' => fn ($query) => $query
-                    ->where('document_type', $type)->with('uploader:id,name'),
+                    ->where('document_type', $type)->with('uploader:id,name,system_role'),
                 'site.currentCorporateDocuments' => fn ($query) => $query
-                    ->where('document_type', $type)->with('uploader:id,name'),
+                    ->where('document_type', $type)->with('uploader:id,name,system_role'),
                 'bpFile:id,site_id,file_path',
                 'noaFile:id,site_id,file_path',
-                'updater:id,name',
-                'creator:id,name',
             ])
             ->latest('updated_at')
             ->get()
+            ->when($requestsOnly, fn ($rows) => $rows->filter(
+                fn (DealerApplication $application) => $application->site->company?->is_active && $application->canRequestCompanyDocuments()
+            ))
             ->map(function (DealerApplication $application) use ($timezone, $type): array {
                 $site = $application->site;
                 $company = $site->company;
@@ -75,7 +65,7 @@ class SupportingDocumentsController extends Controller
                     default => 'not_started',
                 };
                 $updatedAt = $available ? $statement->updated_at : $application->updated_at;
-                $updatedBy = $available ? $statement->uploader : ($application->updater ?? $application->creator);
+                $updatedBy = $available ? $statement->uploader : null;
 
                 return [
                     'reference' => $application->reference_code,
@@ -86,11 +76,17 @@ class SupportingDocumentsController extends Controller
                     'status' => $status,
                     'file_name' => $available ? $statement->downloadName() : null,
                     'updated_at' => $updatedAt?->timezone($timezone)->format('F j, Y · g:i A') ?? 'Just now',
-                    'updated_by' => $updatedBy?->name,
+                    'updated_by' => $updatedBy?->isBir() ? $updatedBy->name : null,
+                    'timestamp' => $updatedAt?->timestamp,
                     'edit_url' => route('bir.supporting-documents.show', $application),
                 ];
             });
+    }
 
+    public function index(Request $request): View
+    {
+        $type = CorporateDocument::TYPE_FINANCIAL_STATEMENT;
+        $allEntries = $this->documentEntries();
         $statusOptions = ['not_started' => 'Not Started', 'pending' => 'Pending', 'completed' => 'Completed'];
         $companyOptions = $allEntries->pluck('company_name')
             ->filter()

@@ -13,7 +13,7 @@
                     :id="$filePrefix" indexed indexed-by="item.id" replaceable document-style document-title-expression="item.name" view-action class="dd-dealer-document-upload"
                     title="Attachment" upload-label="Upload File" model="item.file_name"
                     accept=".pdf,.png,.jpg,.jpeg" formats="PDF, PNG or JPEG up to 10 MB"
-                    locked-when="sectionLocked" download-when-locked
+                    locked-when="sectionLocked" download-icon-only download-when-locked
                     :file-error="'documentFileErrors['.\Illuminate\Support\Js::from($filePrefix).' + item.id]'"
                     :on-preview="'openUploadedFileModal('.\Illuminate\Support\Js::from($filePrefix).' + item.id, item.file_name, item.name)'"
                     on-change="onAdditionalDocumentFileSelected(item, $event)"

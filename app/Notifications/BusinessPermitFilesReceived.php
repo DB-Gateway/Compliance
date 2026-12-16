@@ -24,6 +24,7 @@ class BusinessPermitFilesReceived extends Notification
         $files = Arr::join($labels, ', ', ' and ');
 
         return [
+            'document_types' => $this->permitTypes,
             'site_id' => $this->site->id,
             'dealer_name' => $this->site->operating_name,
             'title' => $count === 1 ? "{$files} received" : "{$count} requested Business Permit documents received",

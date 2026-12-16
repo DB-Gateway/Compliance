@@ -1,3 +1,4 @@
+<x-ui.document-reads section="permit" :record="$permitSiteId ?? $accreditation->site_id ?? null" />
 <div class="dd-parts-stack dd-company-document-list lto-document-panel">
     @foreach ($businessPermitDocuments as $doc)
         @php

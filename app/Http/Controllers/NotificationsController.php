@@ -63,7 +63,15 @@ class NotificationsController extends Controller
             ->firstOrFail();
 
         if ($notification->read_at === null) {
-            $notification->markAsRead();
+            // A reopened request can reuse the same inbox ID while an older page is still open.
+            if ($request->has('document_version')) {
+                $data = $notification->getRawOriginal('data');
+                abort_unless(hash_equals(hash('sha256', $data), (string) $request->string('document_version')), 409);
+                $this->visibleNotifications($request->user())->whereKey($notificationId)
+                    ->whereNull('read_at')->where('data', $data)->update(['read_at' => now()]);
+            } else {
+                $notification->markAsRead();
+            }
         }
 
         if ($request->expectsJson()) {

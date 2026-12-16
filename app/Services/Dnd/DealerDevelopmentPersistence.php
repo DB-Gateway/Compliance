@@ -207,6 +207,7 @@ final class DealerDevelopmentPersistence
             $applicantChanged = $site !== null && (string) $site->company_id !== (string) $company?->id;
             $existing?->refresh();
             $status = $existing?->status === 'completed' && $data['requirements_complete'] ? 'completed' : 'incomplete';
+            $existingLease = $site?->lease;
             $leaseData = $data['lease'];
             $projectPlanData = $data['project_plan'];
             $documentsData = $data['documents'];
@@ -228,13 +229,14 @@ final class DealerDevelopmentPersistence
                     ? $site->has_workshop
                     : in_array($classification, ['4S', '3S', '2S', 'Service only'], true),
                 'project_type' => $projectPlanData['project_type'] !== '' ? $projectPlanData['project_type'] : null,
-                'lease_reference_address' => $leaseData['site_address'] !== ''
-                    ? $leaseData['site_address']
-                    : ($data['proposed_location'] !== '' ? $data['proposed_location'] : null),
                 'city' => $leaseData['city'] !== '' ? $leaseData['city'] : null,
                 'region' => $leaseData['region'] !== '' ? $leaseData['region'] : null,
                 'status' => $status === 'completed' ? 'active' : 'draft',
             ];
+
+            if ($leaseData['site_address'] !== '' || filled($existingLease?->site_address)) {
+                $sitePayload['lease_reference_address'] = $this->nullIfEmpty($leaseData['site_address']);
+            }
 
             if (array_key_exists('facility_hub', $data)) {
                 $sitePayload['facility_hub'] = $this->nullIfEmpty($data['facility_hub']);
@@ -308,7 +310,6 @@ final class DealerDevelopmentPersistence
 
             $appPayload = [
                 'site_id' => $site->id,
-                'proposed_location' => $data['proposed_location'] !== '' ? $data['proposed_location'] : null,
                 'remarks' => $data['remarks'] !== '' ? $data['remarks'] : null,
                 'status' => $status,
                 'current_stage' => $data['current_stage'],
@@ -372,7 +373,7 @@ final class DealerDevelopmentPersistence
 
             if ($existing === null) {
                 $application = DealerApplication::create($appPayload + [
-                    'reference_code' => DealerApplication::nextReferenceCode(),
+                    'reference_code' => $site->reference_code,
                     'created_by' => $user?->id,
                 ]);
             } else {
@@ -380,7 +381,6 @@ final class DealerDevelopmentPersistence
                 $application = $existing;
             }
 
-            $existingLease = $site->lease;
             $lease = $this->saveLease($site, $existingLease, $leaseData, $storedFiles, $user, $data['lease_decision_submitted']);
 
             $decisionFields = ['end_date', 'renewal_intent', 'renewal_duration_months'];
@@ -724,7 +724,6 @@ final class DealerDevelopmentPersistence
             'dealer_name' => $site->operating_name,
             'company_id' => (string) $site->company_id,
             'company_name' => $company?->legal_name ?? '',
-            'proposed_location' => (string) ($application->proposed_location ?? ''),
             'facility_classification' => $this->unmapFacilityClassification($site->facility_classification),
             'facility_type' => $this->unmapFacilityType($site->facility_type),
             'facility_hub' => (string) $site->facility_hub,

@@ -121,6 +121,7 @@ class SalesSupportWorkspaceTest extends TestCase
         \Illuminate\Support\Facades\Storage::fake('local');
         $owner = User::factory()->create(['system_role' => 'sales_support']);
         $dealer = $this->dealerWithBusinessPlan();
+        $dealer->site->lease()->create(['site_address' => 'Cebu City']);
         $confirmationUrl = route('sales-support.applications.save', ['item' => 'confirmation', 'dealer' => $dealer->reference_code]);
         $this->actingAs($owner)->postJson($confirmationUrl, [])->assertUnprocessable();
         $this->postJson($confirmationUrl, [
@@ -333,6 +334,9 @@ class SalesSupportWorkspaceTest extends TestCase
 
         $expectedUrl = route('sales-support.applications.create', ['dealer' => $dealer->reference_code]).'#section-business-permit';
         $this->assertSame($expectedUrl, $notifications->first()->data['action_url']);
+        $this->actingAs($activeSalesSupport)->get($expectedUrl)->assertOk()
+            ->assertSee('data-document-read="'.route('notifications.item-read', $notifications->first()->id).'"', false)
+            ->assertSee('business_permit_ctc')->assertSee('business_permit_receipt');
 
         $this->assertCount(0, $inactiveSalesSupport->fresh()->notifications);
         $this->assertCount(0, $dndUser->fresh()->notifications);
@@ -342,6 +346,8 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertSee('Business Permit CTC received')
             ->assertSee('Business Permit Receipt received')
             ->assertSeeInOrder(['Sent Requests', $dealer->site->operating_name]);
+        $this->get(route('sales-support.business-permits.file', [$dealer->site, 'ctc', 'preview' => 1]))->assertOk();
+        $this->assertSame('Business Permit Receipt received', $activeSalesSupport->unreadNotifications()->sole()->data['title']);
     }
 
     public function test_lto_accreditation_section_is_locked_until_checklist_is_complete_and_syncs_record(): void
@@ -557,10 +563,52 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertJsonPath('fields', []);
     }
 
+    public function test_dnd_lease_site_address_is_used_for_both_lto_workflows(): void
+    {
+        Storage::fake('local');
+        $dealer = $this->dealerWithBusinessPlan();
+        $dealer->update(['proposed_location' => 'Former Dealer Location']);
+        $dealer->site->update(['lease_reference_address' => 'Former Dealer Location']);
+        $accreditation = LtoAccreditation::create([
+            'site_id' => $dealer->site_id,
+            'accreditation_number' => 'ACC-2026-0001',
+            'expires_on' => today()->addDays(30),
+        ]);
+        $applicationUrl = route('sales-support.applications.create', ['dealer' => $dealer->reference_code]);
+        $renewalUrl = route('sales-support.renewals.show', $accreditation);
+        $sales = User::factory()->create(['system_role' => 'sales_support']);
+
+        $this->actingAs($sales);
+        foreach ([$applicationUrl, $renewalUrl] as $url) {
+            $this->get($url)->assertOk()
+                ->assertViewHas('dealership', fn (array $details) => blank($details['address']))
+                ->assertDontSee('Former Dealer Location');
+        }
+
+        $this->actingAs(User::factory()->dnd()->create())
+            ->postJson(route('dnd.dealer-development.update', $dealer), [
+                'submit_action' => 'progress',
+                'section' => 'lease-details',
+                'lease' => ['site_address' => '45 Lease Avenue, Cebu City'],
+            ])->assertOk();
+        $this->assertSame('Former Dealer Location', $dealer->fresh()->proposed_location);
+        $this->assertSame('45 Lease Avenue, Cebu City', $dealer->site->fresh()->lease_reference_address);
+        $dealer->site->update(['lease_reference_address' => 'Stale Site Reference']);
+
+        $this->actingAs($sales);
+        foreach ([$applicationUrl, $renewalUrl] as $url) {
+            $this->get($url)->assertOk()
+                ->assertViewHas('dealership', fn (array $details) => $details['address'] === '45 Lease Avenue, Cebu City')
+                ->assertSee('45 Lease Avenue, Cebu City')
+                ->assertDontSee('Stale Site Reference');
+        }
+    }
+
     public function test_printable_form_validates_and_leaves_the_signed_requirement_pending_until_upload(): void
     {
         Storage::fake('local');
         $dealer = $this->dealerWithBusinessPlan();
+        $dealer->site->lease()->create(['site_address' => '45 Lease Avenue, Cebu City']);
         $this->actingAs(User::factory()->create(['system_role' => 'sales_support']));
         $reference = ['dealer' => $dealer->reference_code];
         $create = route('sales-support.applications.create', $reference);
@@ -604,7 +652,7 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertJsonPath('files.0.name', 'signed-form.pdf')
             ->assertJsonPath('fields.date', '2026-12-05')
             ->assertJsonPath('fields.business-name', 'GATEWAY LTO DEALER CORP.')
-            ->assertJsonPath('fields.business-address', 'CEBU CITY')
+            ->assertJsonPath('fields.business-address', '45 LEASE AVENUE, CEBU CITY')
             ->assertJsonPath('fields.contact-number', '09170000000')
             ->assertJsonPath('fields.residential-address', '18 RESIDENTIAL LANE, CEBU CITY')
             ->assertJsonPath('fields.representative', 'RENÉ PEÑA')
@@ -741,7 +789,6 @@ class SalesSupportWorkspaceTest extends TestCase
             'company_id' => (string) $company->id,
             'company_name' => $company->legal_name,
             'dealer_name' => 'Gateway LTO Integration Dealer',
-            'proposed_location' => 'Cebu LTO Integration Address',
             'facility_classification' => '3S (Sales, Service, Spare Parts)',
             'facility_type' => 'Main Dealership',
             'facility_hub' => 'Standalone',
@@ -749,6 +796,11 @@ class SalesSupportWorkspaceTest extends TestCase
             'submit_action' => 'draft',
         ])->assertOk();
         $dealer = DealerApplication::sole();
+        $this->postJson(route('dnd.dealer-development.update', $dealer), [
+            'submit_action' => 'progress',
+            'section' => 'lease-details',
+            'lease' => ['site_address' => 'Cebu LTO Integration Address'],
+        ])->assertOk();
         $list = route('sales-support.applications.index');
         $create = route('sales-support.applications.create', ['dealer' => $dealer->reference_code]);
         $save = route('sales-support.applications.save', ['item' => 'invoice', 'dealer' => $dealer->reference_code]);
@@ -886,7 +938,7 @@ class SalesSupportWorkspaceTest extends TestCase
         $award->fill(['context' => 'noa_award_file_input', 'original_file_name' => 'award.pdf'])->save();
 
         return DealerApplication::create([
-            'reference_code' => DealerApplication::nextReferenceCode(),
+            'reference_code' => $site->reference_code,
             'site_id' => $site->id,
             'bp_status' => 'approved',
             'bp_file_id' => $file->id,

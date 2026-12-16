@@ -35,7 +35,6 @@ class StoreDocumentRenewalRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $this->merge([
-            'pco_covered_site_confirmed' => $this->boolean('pco_covered_site_confirmed'),
             'expiry_override_confirmed' => $this->boolean('expiry_override_confirmed'),
         ]);
     }
@@ -63,7 +62,6 @@ class StoreDocumentRenewalRequest extends FormRequest
             'printed_address' => ['nullable', 'string', 'max:1000'],
             'dti_star_rating' => $isDti ? ['nullable', 'integer', 'between:1,5'] : ['nullable'],
             'pco_name' => $isPco ? ['required', 'string', 'max:180'] : ['nullable', 'string', 'max:180'],
-            'pco_covered_site_confirmed' => $isPco ? ['accepted'] : ['boolean'],
             'permit_file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ];
@@ -110,7 +108,6 @@ class StoreDocumentRenewalRequest extends FormRequest
             'permit_file.mimes' => 'Only PDF, JPG, or PNG files are accepted.',
             'permit_file.max' => 'The uploaded file must be 10 MB or smaller.',
             'pco_name.required' => 'Please enter the Pollution Control Officer name.',
-            'pco_covered_site_confirmed.accepted' => 'Please confirm that the PCO certificate covers this branch.',
         ];
     }
 }

@@ -14,7 +14,11 @@
     <button type="button" id="{{ $id }}-trigger" popovertarget="{{ $id }}"
         data-permit-request-trigger class="{{ $triggerClass }}">
 @endif
-    <span>{{ $label }} - <span class="font-semibold tabular-nums">{{ $count }} {{ Str::plural('file', $count) }}</span></span>
+    @if ($completed)
+        <span>{{ $label }}</span>
+    @else
+        <span>{{ $label }} - <span class="font-semibold tabular-nums">{{ $count }} {{ Str::plural('file', $count) }}</span></span>
+    @endif
 @if ($href)
     </a>
 @else

@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Services\PermitsLicenses\PermitReferenceSequence;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -75,13 +74,6 @@ class DealerApplication extends Model
             'additional_documents' => 'array',
             'da_date' => 'date',
         ];
-    }
-
-    public static function nextReferenceCode(): string
-    {
-        $year = now(config('compliance.sla.timezone', 'Asia/Manila'))->year;
-
-        return PermitReferenceSequence::reserve("DD-{$year}-", 3, static::query()->toBase(), 'reference_code');
     }
 
     public static function completionPercent(int $completedSections, int $totalSections, bool $confirmed = false): int

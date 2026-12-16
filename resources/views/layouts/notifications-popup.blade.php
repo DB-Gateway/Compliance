@@ -213,6 +213,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    document.addEventListener('notifications:refresh', refresh);
     refresh();
     window.setInterval(() => {
         if (document.visibilityState === 'visible' && !refreshRequest) refresh();

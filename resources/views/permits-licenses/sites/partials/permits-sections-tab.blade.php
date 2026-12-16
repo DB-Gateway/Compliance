@@ -63,6 +63,7 @@
         </div>
     </template>
 
+    <x-ui.document-reads section="handoff" :record="$site->id" />
     <div class="pl-permits-workspace pl-site-permits-workspace">
         {{-- Left / Main Column: Compact Existing GW-CMS Dossier Panels --}}
         <div class="pl-permits-main">
@@ -355,20 +356,6 @@
                                             />
                                         </div>
 
-                                        @if (! empty($item['is_pco']))
-                                            <label class="ui-confirmation-row">
-                                                <input
-                                                    type="checkbox"
-                                                    name="pco_covered_site_confirmed"
-                                                    value="1"
-                                                    @checked($useOldInput ? old('pco_covered_site_confirmed') : ($permit?->pco_covered_site_confirmed ?? false))
-                                                    class="rounded border-slate-400"
-                                                    x-bind:disabled="!editing"
-                                                    required
-                                                >
-                                                <span>I confirm this DENR PCO Certificate of Accreditation explicitly covers <strong>{{ $site->operating_name }}</strong>.</span>
-                                            </label>
-                                        @endif
                                         @include('permits-licenses.sites.partials.permit-document-history', $historyData)
 
                                         @unless ($groupedSave)

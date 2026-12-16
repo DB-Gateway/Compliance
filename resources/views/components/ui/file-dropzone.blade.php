@@ -27,6 +27,7 @@
     'onPreview' => null,
     'viewAction' => false,
     'downloadUrl' => null,
+    'downloadIconOnly' => false,
     'downloadWhenLocked' => false,
     'fileError' => null,
     'readonly' => false,
@@ -141,11 +142,11 @@
             </button>
         @endif
         @if ($downloadUrl)
-            <a class="dd-inline-action-link"
-                @if ($rows) :aria-label="'Download ' + row.name" @else aria-label="Download {{ $attachedTitle }}" @endif
+            <a class="dd-inline-action-link" title="Download"
+                @if ($rows) :aria-label="'Download ' + row.name" @elseif ($documentTitleExpression) :aria-label="'Download ' + ({{ $documentTitleExpression }})" @else aria-label="Download {{ $attachedTitle }}" @endif
                 x-show="{{ $downloadUrl }}" :href="({{ $downloadUrl }}) || null" :download="{{ $rowName }}" x-cloak>
                 <x-icons.download width="16" height="16" aria-hidden="true" />
-                Download
+                @unless ($downloadIconOnly) Download @endunless
             </a>
         @endif
         @unless ($readonly)
