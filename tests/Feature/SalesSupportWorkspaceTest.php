@@ -223,7 +223,11 @@ class SalesSupportWorkspaceTest extends TestCase
         $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new \DOMXPath($document);
 
-        foreach (['secretary-certificate' => 3, 'invoice' => 1, 'inspection-certificate' => 1, 'photos' => 4] as $section => $fileCount) {
+        foreach ($xpath->query("//*[@x-data and contains(@x-data, 'ltoItem(')]") as $item) {
+            $this->assertStringNotContainsString('@js(', $item->getAttribute('x-data'));
+        }
+
+        foreach (['documents-ids' => 5, 'photos' => 4] as $section => $fileCount) {
             $panel = "//*[@id='section-{$section}']";
             $this->assertSame($fileCount, $xpath->query("{$panel}//input[@type='file']")->length);
             $this->assertSame($fileCount, $xpath->query("{$panel}//*[contains(@class, 'dd-dealer-document-upload')]")->length);
@@ -231,6 +235,10 @@ class SalesSupportWorkspaceTest extends TestCase
             $this->assertSame(1, $xpath->query("{$panel}//button[normalize-space(.)='Save & Upload']")->length);
             $this->assertSame(1, $xpath->query("{$panel}//button[normalize-space(.)='Edit']")->length);
         }
+        $this->assertSame(1, $xpath->query("//*[@data-lifecycle-step='documents-ids']")->length);
+        $this->assertSame(5, $xpath->query("//*[@id='section-documents-ids']//*[contains(@class, 'dd-document-empty')]")->length);
+        $this->assertSame(5, $xpath->query("//*[@id='section-documents-ids']//button[starts-with(@aria-label, 'Replace ')]")->length);
+        $this->assertSame(5, $xpath->query("//*[@id='section-documents-ids']//button[starts-with(@aria-label, 'Remove file for ')]")->length);
 
         $permitPanel = "//*[@id='section-business-permit']";
         $this->assertSame(0, $xpath->query("{$permitPanel}//input[@type='file']")->length);
@@ -238,6 +246,18 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->assertSame(0, $xpath->query("{$permitPanel}//button[normalize-space(.)='Edit']")->length);
         $this->assertSame(0, $xpath->query("{$permitPanel}//table")->length);
         $this->assertSame(2, $xpath->query("{$permitPanel}//*[@data-business-permit-doc]//*[contains(@class, 'dd-company-document-label')]")->length);
+    }
+
+    public function test_representative_presets_are_validated_and_private_to_the_account(): void
+    {
+        $user = User::factory()->create(['system_role' => 'sales_support']);
+        $other = User::factory()->create(['system_role' => 'sales_support']);
+        $url = route('sales-support.representative-presets.store');
+        $preset = ['representative' => 'Jane Doe', 'designation' => 'Manager', 'residential_address' => '123 Main Street'];
+        $this->actingAs($user)->postJson($url, [])->assertUnprocessable()->assertJsonValidationErrors(['representative', 'designation', 'residential_address']);
+        $this->postJson($url, $preset)->assertCreated()->assertJsonFragment($preset);
+        $this->getJson(route('sales-support.representative-presets.index'))->assertOk()->assertJsonCount(1)->assertJsonFragment($preset);
+        $this->actingAs($other)->getJson(route('sales-support.representative-presets.index'))->assertOk()->assertJsonCount(0);
     }
 
     public function test_business_permit_section_auto_reflects_permits_uploads_and_blocks_direct_upload(): void
@@ -280,7 +300,10 @@ class SalesSupportWorkspaceTest extends TestCase
 
         $this->get($createUrl)
             ->assertOk()
-            ->assertSeeInOrder(['Business Permit CTC', 'business-permit-ctc.pdf', 'Completed', 'Download', 'Business Permit Receipt', 'official-receipt.pdf', 'Completed', 'Download'])
+            ->assertSee('aria-label="View Business Permit CTC"', false)
+            ->assertSee('aria-label="Download Business Permit CTC"', false)
+            ->assertSee('aria-label="View Business Permit Receipt"', false)
+            ->assertSee('aria-label="Download Business Permit Receipt"', false)
             ->assertSee($ctcDownload, false)
             ->assertSee($receiptDownload, false);
 
@@ -614,7 +637,7 @@ class SalesSupportWorkspaceTest extends TestCase
         $create = route('sales-support.applications.create', $reference);
         $export = route('sales-support.applications.printable-form', $reference);
         $this->get($create)->assertOk()->assertSeeInOrder([
-            'Affiant Residential Address', 'Export Printable PDF', 'Upload Signed &amp; Notarized Form',
+            'Residential Address', 'Export Printable PDF', 'Upload Signed &amp; Notarized Form',
         ], false)->assertSee('id="signed-form-business-name"', false)
             ->assertDontSee('signed-form-business-name-hint', false)
             ->assertSee('id="signed-form-business-address"', false)
@@ -707,13 +730,9 @@ class SalesSupportWorkspaceTest extends TestCase
                 'Completed',
                 'Application Form',
                 'Not Started',
-                'Secretary’s Certificate &amp; IDs',
+                'Documents &amp; IDs',
                 'Not Started',
                 'Business Permit',
-                'Not Started',
-                'Invoice',
-                'Not Started',
-                'Inspection Certificate',
                 'Not Started',
                 'Photos',
                 'Not Started',
@@ -735,7 +754,7 @@ class SalesSupportWorkspaceTest extends TestCase
                 'In Progress',
             ]);
 
-        foreach (['search' => 'missing dealer', 'stage' => 'invoice', 'status' => 'ready'] as $filter => $value) {
+        foreach (['search' => 'missing dealer', 'stage' => 'photos', 'status' => 'ready'] as $filter => $value) {
             $this->get(route('sales-support.applications.index', [$filter => $value]))
                 ->assertOk()->assertSee('No applications match your filters.')
                 ->assertViewHas('applications', fn ($rows) => $rows->isEmpty());

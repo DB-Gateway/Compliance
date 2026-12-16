@@ -182,7 +182,7 @@ export function registerSalesSupportLtoApplication(Alpine) {
             }
             delete this.editedPanels[id];
             if (announce) {
-                const readyMessage = isRenewal ? 'All four renewal checklist sections are ready.' : 'All seven sections are ready.';
+                const readyMessage = isRenewal ? 'All four renewal checklist sections are ready.' : 'All five sections are ready.';
                 const message = id === 'lto-accreditation' && this.accreditationIssued
                     ? 'LTO Accreditation is now completed.'
                     : (this.checklistComplete ? readyMessage : 'Changes saved.');
@@ -192,11 +192,47 @@ export function registerSalesSupportLtoApplication(Alpine) {
         },
     }));
 
-    Alpine.data('ltoItem', (key, initial, defaults) => ({
+    Alpine.data('ltoItem', (key, initial, defaults, presetUrl = '/sales-support/lto-representative-presets') => ({
         editing: FORM_ITEM_KEYS.includes(key) ? !(initial?.files?.length) : !initial,
         busy: false, error: '', selectedFiles: [], removedIndices: [], notarizedConfirmed: false,
         hasMismatch: false, mismatchReasons: [], manualOverride: false,
         values: itemValues(key, defaults, initial?.fields),
+        representativePresets: [{ id: 'default', representative: 'Corazon G. Ortega', designation: 'VP Sales Support', residential_address: '2280 Chino Roces Avenue Extension Magallanes Makati City' }],
+        presetError: '', presetSaving: false,
+
+        async init() {
+            if (key !== 'signed-form') return;
+            try {
+                const response = await fetch(presetUrl, { headers: { Accept: 'application/json' } });
+                if (response.ok) this.representativePresets.push(...await response.json());
+            } catch { this.presetError = 'Could not load saved presets.'; }
+        },
+
+        selectRepresentative(name) {
+            const preset = this.representativePresets.find(item => item.representative === name);
+            if (!preset) return;
+            this.values.representative = preset.representative;
+            this.values.designation = preset.designation.toUpperCase();
+            this.values['residential-address'] = preset.residential_address.toUpperCase();
+        },
+
+        async saveRepresentativePreset(form) {
+            if (!form.reportValidity() || this.presetSaving) return;
+            this.presetSaving = true;
+            this.presetError = '';
+            try {
+                const response = await fetch(presetUrl, {
+                    method: 'POST', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content }, body: new FormData(form),
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(Object.values(data.errors ?? {}).flat().join(' ') || 'Could not save the preset.');
+                this.representativePresets.push(data);
+                this.selectRepresentative(data.representative);
+                form.reset();
+                document.getElementById('ltoRepresentativePresetDialog').close();
+            } catch (error) { this.presetError = error.message || 'Could not save the preset.'; }
+            finally { this.presetSaving = false; }
+        },
 
         get hasSignedFile() {
             return Boolean(this.saved[key]?.files?.length);
@@ -242,6 +278,14 @@ export function registerSalesSupportLtoApplication(Alpine) {
 
         get attachmentName() {
             return this.attachmentRows.map(row => row.name).join(', ');
+        },
+
+        uploadTime(row) {
+            if (row?.file) return 'Ready to upload';
+            if (!row?.uploaded_at) return 'Upload date unavailable';
+            const date = new Date(row.uploaded_at);
+            if (Number.isNaN(date.getTime())) return 'Upload date unavailable';
+            return 'Uploaded on ' + new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(date);
         },
 
         selectAttachment(input) {
@@ -451,7 +495,7 @@ export function registerSalesSupportLtoApplication(Alpine) {
                     this.dirty[key] = false;
                 }
                 if (announce) {
-                    const readyMessage = key === 'renewal-signed-form' ? 'All four renewal checklist sections are ready.' : 'All seven sections are ready.';
+                    const readyMessage = key === 'renewal-signed-form' ? 'All four renewal checklist sections are ready.' : 'All five sections are ready.';
                     this.showToast('success', this.checklistComplete
                         ? readyMessage
                         : (data.message || (signedUpload ? 'Signed and notarized form uploaded.' : 'Changes saved.')));

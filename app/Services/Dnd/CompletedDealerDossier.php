@@ -318,6 +318,7 @@ final class CompletedDealerDossier
             ) + [
                 'type' => $type,
                 'owner' => isset(CorporateDocument::BIR_TYPES[$type]) ? 'BIR' : 'Permits & Licenses',
+                'id' => $corp['id'] ?? null,
             ];
         }
 

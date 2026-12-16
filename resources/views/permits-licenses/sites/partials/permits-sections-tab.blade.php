@@ -48,7 +48,7 @@
     @change="updatePermitValidation($event.target.form)"
     data-permit-steps="{{ json_encode($workspaceConfig['steps']) }}"
     x-data="sitePermitsWorkspace(@js($workspaceConfig))"
-    @click.window="if (!$event.target.closest('.pl-permits-main .ui-panel, [data-lifecycle-step]')) activeLifecycleStep = null"
+    @click.window="if (!$event.target.closest('.pl-permits-main .ui-panel, [data-lifecycle-step], .pl-workspace-divider')) activeLifecycleStep = null"
 >
     <template x-ref="validationToast">
         <div class="pl-part-toast" data-permit-validation role="alert">
@@ -64,9 +64,9 @@
     </template>
 
     <x-ui.document-reads section="handoff" :record="$site->id" />
-    <div class="pl-permits-workspace pl-site-permits-workspace">
+    <div class="pl-permits-workspace pl-site-permits-workspace pl-resizable-workspace" data-panel-width-key="permits:{{ auth()->id() }}">
         {{-- Left / Main Column: Compact Existing GW-CMS Dossier Panels --}}
-        <div class="pl-permits-main">
+        <div class="pl-permits-main" id="site-permits-form-panel">
             <x-ui.panel variant="dossier"
                 id="section-business-permit"
                 class="dd-section-panel"
@@ -260,7 +260,7 @@
                                             @if (! empty($item['is_bir']))
                                                 <div class="ui-field">
                                                     <label for="{{ $numberId }}_ocn" class="ui-field-label">
-                                                        <span>BIR Official Certificate Number (OCN)</span>
+                                                        <span>Official Certificate Number (OCN)</span>
                                                         <span class="ui-field-required" aria-hidden="true">*</span>
                                                     </label>
                                                     <x-ui.input
@@ -425,6 +425,7 @@
         </div>
 
         {{-- Right Sticky Processing Lifecycle Rail (Synced with Live Backend & Documents) --}}
+        <x-ui.workspace-divider controls="site-permits-form-panel" label="Resize Site Permits form and lifecycle panels" />
         @include('permits-licenses.sites.partials.permits-lifecycle-rail')
     </div>
 

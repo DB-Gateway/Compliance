@@ -81,7 +81,7 @@
                     </td>
 
                     <td data-label="Renewal Timing">
-                        <span class="text-sm tabular-nums">{{ $row['renewal_timing'] }}</span>
+                        <span class="text-sm font-medium tabular-nums">{{ $row['renewal_timing'] }}</span>
                     </td>
 
                     <td data-label="Expiry Date">

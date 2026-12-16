@@ -172,7 +172,7 @@ class DashboardController extends Controller
         $evaluations = [];
         $documentRequestCounts = array_fill_keys(array_keys(PermitDocumentRequests::TYPES), 0);
         $completedDocumentRequestCounts = ['received' => 0, 'sent' => 0];
-        $permitStatusCounts = ['not_started' => 0, 'completed' => 0];
+        $permitStatusCounts = ['not_started' => 0, 'pending' => 0, 'completed' => 0];
         $businessPermitStatusCounts = ['pending' => 0, 'completed' => 0];
         $readyCount = 0;
         $blockedCount = 0;
@@ -210,6 +210,9 @@ class DashboardController extends Controller
 
             $dueBySite[$site->id] = $site->expiringPermits($today);
             foreach ($dueBySite[$site->id] as $permit) {
+                if ($permit instanceof SitePermit && ! in_array($permit->permit_type, SitePermit::EXPIRING_TYPES_REQUIRING_DATE, true)) {
+                    continue;
+                }
                 $expiringCount++;
                 $expiredCount += (int) $permit->isExpired($today);
             }

@@ -112,8 +112,8 @@
                 </ul>
             </x-ui.panel>
         @else
-        <div class="pl-permits-workspace pl-lto-workspace">
-            <div class="pl-permits-main">
+        <div class="pl-permits-workspace pl-lto-workspace pl-resizable-workspace" data-panel-width-key="sales-support:{{ auth()->id() }}">
+            <div class="pl-permits-main" id="lto-form-panel">
                 @foreach ($sections as $id => $section)
                     @php($incompleteExpr = $id === 'business-permit' ? "status('{$id}') !== 'Completed'" : "status('{$id}') === 'In progress' || status('{$id}') === 'Pending'")
                     @php($usesDndDocumentStyle = $id === 'secretary-certificate')
@@ -177,6 +177,7 @@
                 @endforeach
                 @include('sales-support.applications.partials.accreditation-panel', ['isRenewal' => true])
             </div>
+            <x-ui.workspace-divider controls="lto-form-panel" label="Resize LTO renewal form and lifecycle panels" />
             @include('sales-support.applications.partials.lifecycle-rail', [
                 'railTitle' => 'LTO renewal lifecycle',
                 'progressLabel' => 'LTO renewal progress',

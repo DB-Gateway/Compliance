@@ -8,6 +8,7 @@
     </div>
 
     <div class="dd-dropzone dd-company-document" :class="{ 'has-file': doc.available }"
+        :data-dnd-file="doc.available ? doc.id : null"
         @isset($companyDocument) data-corporate-doc="{{ $companyDocument['type'] }}" @else :data-corporate-doc="doc.type" @endisset
         @unless (isset($companyDocument)) x-show="areRemainingDocumentsUnlocked" x-cloak @endunless>
         <div class="dd-company-document-file">

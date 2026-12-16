@@ -129,6 +129,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             escalation_start_date: '',
             renewal_intent: '',
             renewal_duration_months: '',
+            renewal_end_date: '',
             ...(config.initial?.lease || {}),
         },
         leaseErrors: {
@@ -143,10 +144,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
             escalation_start_date: '',
             renewal_intent: '',
             renewal_duration_months: '',
+            renewal_end_date: '',
         },
         leaseValidationSummary: '',
         leaseEscalationTableOpen: true,
-        decisionDraft: { intent: '', duration: '', error: '' },
+        decisionDraft: { intent: '', duration: '', endDate: '', error: '' },
         lastEscalationToastSignature: '',
         escalationToastTimer: null,
 
@@ -960,9 +962,10 @@ export function registerDealerDevelopmentEntry(Alpine) {
         get leaseDecisionSummary() {
             const expiry = this.leaseRenewalNoticeMeta?.endDisplayDate;
             const months = this.lease.renewal_duration_months;
+            const endDate = this.formatDealerDate(this.lease.renewal_end_date);
             switch (this.lease.renewal_intent) {
-                case 'renew': return `Renew for ${months} months.`;
-                case 'extend': return `Extend by ${months} months.`;
+                case 'renew': return endDate ? `Renew until ${endDate}.` : `Renew for ${months} months.`;
+                case 'extend': return endDate ? `Extend until ${endDate}.` : `Extend by ${months} months.`;
                 case 'end': return `End at expiry on ${expiry}.`;
                 default: return `Expiry: ${expiry}. Choose whether to renew, extend or end the lease.`;
             }
@@ -972,26 +975,48 @@ export function registerDealerDevelopmentEntry(Alpine) {
             this.decisionDraft = {
                 intent: this.lease.renewal_intent || '',
                 duration: this.lease.renewal_duration_months || '',
+                endDate: this.lease.renewal_end_date || '',
                 error: '',
             };
+            if (!this.decisionDraft.endDate && this.decisionDraft.duration) this.syncLeaseDecisionEndDate();
             this.$refs.leaseDecisionDialog.showModal();
         },
 
+        syncLeaseDecisionEndDate() {
+            const expiry = this.parseIsoDate(this.pendingLeaseRenewal ? this.currentSignedTerm?.end_date : this.lease.end_date);
+            const months = Number(this.decisionDraft.duration);
+            const end = expiry && Number.isInteger(months) && months > 0 && months <= 95700
+                ? addMonthsUtc(expiry, months) : null;
+            this.decisionDraft.endDate = end && end.year <= 9999
+                ? new Date(end.utc).toISOString().slice(0, 10) : '';
+            this.decisionDraft.error = '';
+        },
+
+        syncLeaseDecisionMonths() {
+            const expiry = this.parseIsoDate(this.pendingLeaseRenewal ? this.currentSignedTerm?.end_date : this.lease.end_date);
+            const end = this.parseIsoDate(this.decisionDraft.endDate);
+            const months = expiry && end ? (end.year - expiry.year) * 12 + end.month - expiry.month : 0;
+            this.decisionDraft.duration = months > 0 && addMonthsUtc(expiry, months).utc === end.utc ? String(months) : '';
+            this.decisionDraft.error = '';
+        },
+
         async saveLeaseDecision() {
-            const { intent, duration } = this.decisionDraft;
+            const { intent, duration, endDate } = this.decisionDraft;
             if (!intent || this.isSubmitting) return;
-            if (intent !== 'end' && (!Number.isInteger(Number(duration)) || Number(duration) < 1 || Number(duration) > 2147483647)) {
-                this.decisionDraft.error = 'Enter a positive whole number of months.';
-                document.getElementById('lease_renewal_duration').focus();
+            const expiry = this.parseIsoDate(this.pendingLeaseRenewal ? this.currentSignedTerm?.end_date : this.lease.end_date);
+            const proposedEnd = this.parseIsoDate(endDate);
+            if (intent !== 'end' && (!expiry || !proposedEnd || proposedEnd.utc <= expiry.utc)) {
+                this.decisionDraft.error = 'Choose an end date after the current lease expiry.';
+                document.getElementById('lease_renewal_end_date').focus();
                 return;
             }
             this.decisionDraft.error = '';
-            const decision = { renewal_intent: intent, renewal_duration_months: intent === 'end' ? '' : duration };
+            const decision = { renewal_intent: intent, renewal_duration_months: intent === 'extend' ? duration : '', renewal_end_date: intent === 'end' ? '' : endDate };
             if (await this.submitSection('progress', 'lease-details', decision)) {
                 this.$refs.leaseDecisionDialog.close();
                 this.showToast('Lease decision saved', this.leaseDecisionSummary, 'success');
             } else {
-                this.decisionDraft.error = this.leaseErrors.renewal_intent || this.leaseErrors.renewal_duration_months
+                this.decisionDraft.error = this.leaseErrors.renewal_intent || this.leaseErrors.renewal_duration_months || this.leaseErrors.renewal_end_date
                     || 'Could not save. Check the form for errors and try again.';
             }
         },
@@ -1906,11 +1931,12 @@ export function registerDealerDevelopmentEntry(Alpine) {
             });
         },
 
-        async loadSelectedCompanyDocuments() {
+        async loadSelectedCompanyDocuments(refresh = false) {
+            if (refresh && this.companyDocumentsLoading) return;
             this.companyDocumentsError = '';
             this.companyDocumentsLoading = false;
             const id = this.companyId;
-            if (!id || !config.companyDocumentsEndpoint || Object.hasOwn(this.companyDocumentsByCompany, id)) return;
+            if (!id || !config.companyDocumentsEndpoint || (!refresh && Object.hasOwn(this.companyDocumentsByCompany, id))) return;
 
             this.companyDocumentsLoading = true;
             const endpoint = config.companyDocumentsEndpoint.replace('__company__', encodeURIComponent(id));
@@ -1920,7 +1946,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 if (this.companyId !== id) return;
                 if (!response.ok) throw new Error('Unable to load company documents');
                 const result = await response.json();
-                if (this.companyId === id && !Object.hasOwn(this.companyDocumentsByCompany, id)) {
+                if (this.companyId === id && (refresh || !Object.hasOwn(this.companyDocumentsByCompany, id))) {
                     this.companyDocumentsByCompany[id] = result.documents;
                 }
             } catch {
@@ -2260,6 +2286,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (fieldName === 'end_date' && !this.currentSignedTerm?.lease_contract_file_id) {
                 this.lease.renewal_intent = '';
                 this.lease.renewal_duration_months = '';
+                this.lease.renewal_end_date = '';
             }
             if (['start_date', 'end_date', 'monthly_rent', 'annual_escalation', 'escalation_start_date'].includes(fieldName)) {
                 this.scheduleEscalationForecastToast(fieldName);
@@ -2658,8 +2685,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
             if (!this.hasCompleteBidAward) {
                 const missing = this.projectPlan.contractors.findIndex(row => !this.canAwardContractor(row));
                 if (missing !== -1) return `Bidder ${missing + 1}: ${this.biddingPrerequisite('award', missing)}`;
-                if (!this.hasBidComparison) return 'Upload the Bid Comparison Report first.';
                 if (!this.awardedContractor) return 'Select an awarded contractor first.';
+                if (!this.hasBidComparison) return 'Upload the Bid Comparison Report first.';
                 return 'Enter a valid Total Project Cost first.';
             }
             if (field !== 'project_type' && !this.projectPlan.project_type) return 'Select a Project Type first.';
@@ -2717,7 +2744,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         get canUploadBidComparison() {
-            return this.projectPlan.contractors.filter(row => this.canAwardContractor(row)).length >= 2;
+            const awarded = this.projectPlan.contractors.filter(row => row.awarded === 'yes');
+            return awarded.length === 1 && this.canAwardContractor(awarded[0]);
         },
 
         get hasBidComparison() {
@@ -3343,7 +3371,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
             const isAutosave = action === 'autosave';
             const scope = !this.dealerApplicationId || this.isCompletedEntry ? 'all' : section;
-            const includesSection = id => scope === 'all' || scope === id;
+            const readOnlyDecision = this.readOnlyDnd && Boolean(decision);
+            const includesSection = id => readOnlyDecision ? id === 'lease-details' : scope === 'all' || scope === id;
             if (includesSection('project-plan-billing')) this.discardLockedCompletionCertificate();
             if (section === 'project-plan-billing' && !this.validateBidding(isAutosave)) return false;
             if (includesSection('project-plan-billing') && (!this.validateProjectPermits(isAutosave) || !this.validateSoas(isAutosave))) return false;
@@ -3371,10 +3400,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
             ));
 
             try {
-                const lease = { ...this.lease, ...decision };
+                const lease = readOnlyDecision ? { ...decision } : { ...this.lease, ...decision };
                 if (!decision) {
                     delete lease.renewal_intent;
                     delete lease.renewal_duration_months;
+                    delete lease.renewal_end_date;
                 }
                 const formData = new FormData();
                 formData.append('payload', JSON.stringify({
@@ -3403,7 +3433,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 }));
 
                 for (const [inputId, entry] of Object.entries(this.uploadedFileRegistry)) {
-                    if (entry?.file instanceof File && fileBelongsToSection(inputId, scope)) {
+                    if (!readOnlyDecision && entry?.file instanceof File && fileBelongsToSection(inputId, scope)) {
                         formData.append(`files[${inputId}]`, entry.file);
                     }
                 }
@@ -3463,6 +3493,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     const leaseFieldMap = {
                         'lease.renewal_intent': ['renewal_intent', 'lease_renewal_intent'],
                         'lease.renewal_duration_months': ['renewal_duration_months', 'lease_renewal_duration'],
+                        'lease.renewal_end_date': ['renewal_end_date', 'lease_renewal_end_date'],
                         'lease.site_address': ['site_address', 'lease_site_address'],
                         'lease.lot_area': ['lot_area', 'lease_lot_area'],
                         'lease.city': ['city', 'lease_city'],

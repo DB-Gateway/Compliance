@@ -4,6 +4,7 @@
             <span>{{ $label }}</span>
             <span class="ui-field-required" aria-hidden="true">*</span>
         </label>
+        @unless ($completedView ?? false)
         <div class="flex shrink-0 items-center gap-1">
             <button type="button" class="dd-inline-action-link"
                 aria-label="Add {{ strtolower($label) }}" aria-haspopup="dialog" aria-controls="addFacilityOptionDialog"
@@ -20,6 +21,7 @@
                 </button>
             @endif
         </div>
+        @endunless
     </div>
 
     <x-ui.select

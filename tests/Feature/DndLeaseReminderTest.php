@@ -41,7 +41,33 @@ class DndLeaseReminderTest extends TestCase
             $this->assertSame($count, $owner->notifications()->count());
         }
         $this->assertSame(0, $other->notifications()->count());
+        $this->getJson(route('notifications.count', ['dnd_record' => $dealer->id]))
+            ->assertJsonCount(4, 'dnd_reads')
+            ->assertJsonPath('dnd_reads.0.expiry', '2028-05-31');
+        $this->actingAs($other)->getJson(route('notifications.count', ['dnd_record' => $dealer->id]))
+            ->assertJsonCount(0, 'dnd_reads');
+        $this->actingAs($owner);
+        $this->get(route('dnd.dealer-development.completed', $dealer))->assertOk()
+            ->assertSee('data-dnd-expiry="2028-05-31"', false)
+            ->assertSee('data-dnd-record="'.$dealer->id.'"', false);
         $this->get($owner->notifications()->first()->data['action_url'])->assertOk()->assertSee('New lease duration');
+    }
+
+    public function test_dnd_can_reach_older_unread_items_without_marking_them_read(): void
+    {
+        $owner = User::factory()->dnd()->create();
+        foreach (range(1, 51) as $number) {
+            $owner->notifications()->create([
+                'id' => (string) \Illuminate\Support\Str::uuid(),
+                'type' => 'dnd_lease_expiry',
+                'data' => ['title' => "Lease milestone {$number}", 'dealer_name' => 'Dealer'],
+                'created_at' => now()->subMinutes($number),
+            ]);
+        }
+        $this->actingAs($owner)->get(route('notifications.index'))->assertOk()
+            ->assertDontSee('Lease milestone 51')->assertSee('page=2');
+        $this->get(route('notifications.index', ['page' => 2]))->assertOk()
+            ->assertSee('Lease milestone 51')->assertViewHas('unreadCount', 51);
     }
 
     public function test_notification_reads_do_not_run_lease_dispatch(): void
@@ -103,5 +129,53 @@ class DndLeaseReminderTest extends TestCase
         $this->assertSame(1, $owner->notifications()->count());
         $save(['end_date' => '2032-05-31'])->assertOk();
         $this->assertDatabaseHas('site_leases', ['site_id' => $dealer->site_id, 'renewal_intent' => null]);
+    }
+
+    public function test_completed_dealer_can_save_a_lease_decision_without_changing_other_data(): void
+    {
+        $this->travelTo(Carbon::parse('2027-06-01 08:00', 'Asia/Manila'));
+        $owner = User::factory()->dnd()->create();
+        $dealer = $this->dealer($owner);
+        $dealer->update(['status' => 'completed', 'remarks' => 'Retain this note']);
+        $response = $this->get(route('dnd.dealer-development.completed', $dealer))->assertOk();
+        $revision = $response->viewData('sectionRevisions')['all'];
+
+        $this->postJson(route('dnd.dealer-development.update', $dealer), [
+            'section' => 'lease-details',
+            'submit_action' => 'progress',
+            'section_scope' => 'all',
+            'section_revision' => $revision,
+            'lease' => ['renewal_intent' => 'extend', 'renewal_duration_months' => '18'],
+        ])->assertOk()->assertJsonPath('status', 'completed');
+
+        $this->assertSame('Retain this note', $dealer->fresh()->remarks);
+        $this->assertSame('2028-05-31', $dealer->site->lease()->firstOrFail()->end_date->toDateString());
+        $this->assertDatabaseHas('site_leases', [
+            'site_id' => $dealer->site_id,
+            'renewal_intent' => 'extend',
+            'renewal_duration_months' => 18,
+        ]);
+        $this->assertSame('completed', $dealer->fresh()->status);
+    }
+
+    public function test_lease_decision_saves_exact_end_dates_and_checks_matching_months(): void
+    {
+        $this->travelTo(Carbon::parse('2027-06-01 08:00', 'Asia/Manila'));
+        $dealer = $this->dealer(User::factory()->dnd()->create());
+        $url = route('dnd.dealer-development.update', $dealer);
+        $save = fn (array $lease) => $this->postJson($url, ['section' => 'lease-details', 'submit_action' => 'progress', 'lease' => $lease]);
+
+        $save(['renewal_intent' => 'renew', 'renewal_end_date' => '2030-06-15'])->assertOk();
+        $this->assertSame('2030-06-15', $dealer->site->lease()->firstOrFail()->renewal_end_date->toDateString());
+        $this->assertNull($dealer->site->lease()->firstOrFail()->renewal_duration_months);
+        $save(['renewal_intent' => 'extend', 'renewal_end_date' => '2028-07-15'])->assertOk();
+        $this->assertSame('2028-07-15', $dealer->site->lease()->firstOrFail()->renewal_end_date->toDateString());
+        $this->assertNull($dealer->site->lease()->firstOrFail()->renewal_duration_months);
+        $save(['renewal_intent' => 'extend', 'renewal_duration_months' => 1, 'renewal_end_date' => '2028-07-15'])
+            ->assertUnprocessable()->assertJsonValidationErrors('lease.renewal_duration_months');
+        $save(['renewal_intent' => 'extend', 'renewal_end_date' => '2028-05-31'])
+            ->assertUnprocessable()->assertJsonValidationErrors('lease.renewal_end_date');
+        $save(['renewal_intent' => 'end'])->assertOk();
+        $this->assertDatabaseHas('site_leases', ['site_id' => $dealer->site_id, 'renewal_end_date' => null]);
     }
 }

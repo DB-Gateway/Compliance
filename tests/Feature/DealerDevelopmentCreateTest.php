@@ -569,12 +569,30 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->postJson($url, array_replace_recursive($payload, ['project_plan' => ['bid_comparison_file' => 'invented.pdf']]))
             ->assertJsonValidationErrors('project_plan.bid_comparison_file');
 
+        $unawardedPlan = $payload['project_plan'];
+        $unawardedPlan['contractors'][0]['awarded'] = 'no';
         $this->post($url, [
-            'payload' => json_encode(['submit_action' => 'draft', 'project_plan' => $payload['project_plan']]),
-            'files' => $this->bidderUploads(1) + [
+            'payload' => json_encode(['submit_action' => 'draft', 'project_plan' => $unawardedPlan]),
+            'files' => $this->bidderUploads(2) + [
                 'pp_bid_comparison_input' => UploadedFile::fake()->createWithContent('comparison.pdf', "%PDF-1.4\ncomparison\n%%EOF"),
             ],
         ], ['Accept' => 'application/json'])->assertJsonValidationErrors('files.pp_bid_comparison_input');
+
+        $singleAwardPlan = $payload['project_plan'];
+        $singleAwardPlan['contractors'] = [$singleAwardPlan['contractors'][0]];
+        $this->post($url, [
+            'payload' => json_encode(['submit_action' => 'draft', 'project_plan' => $singleAwardPlan]),
+            'files' => [
+                'pp_bid_comparison_input' => UploadedFile::fake()->createWithContent('comparison.pdf', "%PDF-1.4\ncomparison\n%%EOF"),
+            ],
+        ], ['Accept' => 'application/json'])->assertJsonValidationErrors('files.pp_bid_comparison_input');
+
+        $this->post($url, [
+            'payload' => json_encode(['submit_action' => 'draft', 'project_plan' => $singleAwardPlan]),
+            'files' => $this->bidderUploads(1) + [
+                'pp_bid_comparison_input' => UploadedFile::fake()->createWithContent('comparison.pdf', "%PDF-1.4\ncomparison\n%%EOF"),
+            ],
+        ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('files.pp_bid_comparison_input.name', 'comparison.pdf');
 
         $bidderFiles = $this->bidderUploads(2);
         foreach (['comparison.pdf', 'updated-comparison.pdf'] as $file) {

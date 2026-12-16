@@ -3,7 +3,6 @@
 namespace App\View\Components\Ui;
 
 use App\Notifications\BusinessPermitFilesReceived;
-use App\Notifications\DndSupportingDocumentNotification;
 use App\Notifications\LtoInventoryNotification;
 use App\Notifications\SalesSupportBusinessPermitNotification;
 use App\Services\Dnd\DndFileRequestInbox;
@@ -27,7 +26,6 @@ class DocumentReads extends Component
 
         [$type, $key, $target] = match ($this->section) {
             'supporting' => [DndFileRequestInbox::TYPE, 'dealer_application_id', '#supporting-other-docs-upload'],
-            'corporate' => [DndSupportingDocumentNotification::class, 'dealer_application_id', '#part-d-other-documents'],
             'handoff' => [BusinessPermitFilesReceived::class, 'site_id', '#section-business-permit'],
             'permit' => [SalesSupportBusinessPermitNotification::class, 'site_id', '#section-business-permit'],
             'inventory' => [LtoInventoryNotification::class, 'site_id', '#inventory-task'],
@@ -54,9 +52,7 @@ class DocumentReads extends Component
                 if (! preg_match('/^[a-z0-9_-]+$/iD', $document)) {
                     continue;
                 }
-                if ($this->section === 'corporate') {
-                    $selectors[] = $target.' [data-corporate-doc="'.$document.'"].has-file';
-                } elseif ($this->section === 'handoff') {
+                if ($this->section === 'handoff') {
                     $selectors[] = '#rail-doc-'.$document.' button[aria-label]';
                 } elseif ($this->section === 'permit') {
                     $selectors[] = $target.' [data-business-permit-doc="business_permit_'.$document.'"] .has-file';

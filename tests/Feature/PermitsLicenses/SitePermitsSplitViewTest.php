@@ -136,6 +136,10 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertDontSee('data-label="Completion"', false)
             ->assertDontSee('Financial Statement');
 
+        $overview = str($permitsPage->getContent())->after('<header class="dr-overview pl-dealer-overview">')->before('</header>');
+        $this->assertStringContainsString($company->legal_name, (string) $overview);
+        $this->assertStringContainsString($site->lease->site_address, (string) $overview);
+
         $page = new \DOMDocument;
         $page->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
         $xpath = new \DOMXPath($page);
@@ -671,6 +675,8 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertSeeInOrder(['id="section-bfp"', 'pl-permit-entry-row', 'BFP / FSIC Number', 'Validity Date', 'Certificate File', 'Upload File', 'View file'], false)
             ->assertSee('Upload BFP / FSIC')
             ->assertSee('Upload DTI Permit')
+            ->assertSee('Official Certificate Number (OCN)')
+            ->assertDontSee('BIR Official Certificate Number (OCN)')
             ->assertDontSee('data-checklist-target=', false)
             ->assertDontSee('data-step-trigger=', false)
             ->assertDontSee('class="ui-disclosure"', false)

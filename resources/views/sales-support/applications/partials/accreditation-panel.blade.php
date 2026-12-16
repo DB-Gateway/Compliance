@@ -133,12 +133,13 @@
                             name="attachments[]"
                             model="attachmentName"
                             title="Upload LTO Accreditation Certificate"
-                            upload-label="Upload File"
+                            upload-label="LTO Accreditation Certificate"
                             formats="PDF, JPG or PNG · max 10 MB"
                             accept=".pdf,.jpg,.jpeg,.png"
                             class="dd-dealer-document-upload"
                             x-show="!accreditationLocked || accreditationIssued" x-cloak
                             :replaceable="true"
+                            document-style view-action download-icon-only document-uploaded-expression="uploadTime(attachmentRows[0])"
                             :remove-when="$isRenewal ? 'selectedFiles.length' : null"
                             locked-when="accreditationLocked || panelLocked('lto-accreditation')"
                             download-url="(accreditationLocked || panelLocked('lto-accreditation')) && attachmentRows[0]?.url"
@@ -147,7 +148,7 @@
                             on-preview="previewAttachment('LTO Accreditation Certificate')"
                             :on-remove="$isRenewal ? 'clearAttachment()' : 'removeAttachment()'"
                         >
-                            <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
+                            <x-slot:icon><span x-show="!attachmentName"><x-icons.file-text width="20" height="20" /></span><span x-show="attachmentName" x-cloak><x-icons.file-check width="20" height="20" /></span></x-slot:icon>
                         </x-ui.file-dropzone>
                         <p class="ui-field-hint" x-show="saved.lto_accreditation?.missing_files" x-cloak>
                             The previously uploaded certificate is unavailable.

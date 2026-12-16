@@ -393,6 +393,14 @@
                             ></span>
                             <span id="dr-permit-file-hint" class="dr-upload-sub">PDF, JPG, or PNG (up to 10 MB)</span>
                         </label>
+                        <div class="dr-upload-actions" x-show="fileName" x-cloak>
+                            <button type="button" class="dd-inline-action-link" aria-label="Replace selected file" title="Replace file" @click="document.getElementById('dr-permit-file').click()">
+                                <x-icons.refresh-cw width="18" height="18" />
+                            </button>
+                            <button type="button" class="dd-dropzone-remove" aria-label="Remove selected file" title="Remove file" @click="document.getElementById('dr-permit-file').value = ''; fileName = ''; document.getElementById('dr-permit-file').focus()">
+                                <x-icons.trash-2 width="18" height="18" />
+                            </button>
+                        </div>
 
                         @if ($permitFileError)
                             <p id="dr-permit-file-error" class="ui-field-error" role="alert">{{ $permitFileError }}</p>

@@ -61,7 +61,8 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->assertSee('aria-label="All Activity"', false)
             ->assertDontSee('Lacking Documents')
             ->assertSee('Received Requests')->assertSee('From DND')
-            ->assertSee('View DND Documents')
+            ->assertSee('View All Activity')
+            ->assertSeeInOrder(['>Activity</th>', '>Type</th>', '>Activity Progress</th>'], false)
             ->assertSee('<span>DND Documents</span>', false)
             ->assertDontSee('<span>Notifications</span>', false)
             ->assertSee('id="gw-notification-trigger"', false)
@@ -295,6 +296,8 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         $this->actingAs($bir)->get(route('dashboard', ['activity' => 'pending']))->assertOk()
             ->assertViewHas('total', 1)
             ->assertViewHas('pending', 1)
+            ->assertSee('Pending (1)')
+            ->assertSee('Completed (0)')
             ->assertViewHas('entries', fn ($rows) => $rows->sole()['updated_by'] === null)
             ->assertViewHas('entries', fn ($rows) => $rows->sole()['status'] === 'pending')
             ->assertSee('Gateway BGC Flagship');
@@ -370,6 +373,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         $this->get(route('dashboard'))->assertOk()
             ->assertViewHas('total', 1)
             ->assertViewHas('entries', fn ($rows) => $rows->sole()['status'] === 'completed')
+            ->assertSee('Completed (1)')
             ->assertSee('Gateway BGC Flagship');
 
         $this->get(route('bir.supporting-documents.index', ['status' => 'completed']))

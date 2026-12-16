@@ -3,6 +3,7 @@
         <h1 class="ui-page-header-title">{{ $company->documentFolderName() }}</h1>
     </x-slot:topbar-header>
 
+    <x-ui.dnd-reads record="files" />
     <div class="pl-proto-page">
         <div class="pl-proto-nav-row">
             <x-ui.button variant="secondary" :href="route('permits-licenses.company-documents.index', ['company' => $company->id])">Back to company folder</x-ui.button>
@@ -31,7 +32,7 @@
                         <p class="pl-doc-body">No current document on file.</p>
                     @endif
                     @foreach ($versions as $version)
-                        <div class="pl-proto-card-footer">
+                        <div class="pl-proto-card-footer" @if ($version->hasStoredFile()) data-dnd-file="{{ $version->id }}" @endif>
                             <span class="pl-doc-caption">v{{ $version->version_number }} · {{ $version->document_label }}</span>
                             @if (Storage::disk('local')->exists($version->file_path))
                                 <button type="button" class="dd-inline-action-link" x-data

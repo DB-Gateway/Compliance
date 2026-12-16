@@ -7,7 +7,7 @@
             <span class="ui-field-required" aria-hidden="true">*</span>
         @endif
     </label>
-    <x-ui.file-dropzone replaceable inline-icon-actions compact :full="false"
+    <x-ui.file-dropzone replaceable inline-icon-actions small-icon-actions compact :full="false"
         class="dd-project-upload"
         :$id :$name :$title :$model :required="$inputRequired"
         upload-label="Upload File" preview-label="View file"

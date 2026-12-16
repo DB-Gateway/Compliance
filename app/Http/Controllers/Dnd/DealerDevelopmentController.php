@@ -13,7 +13,6 @@ use App\Models\SiteFile;
 use App\Models\SitePermit;
 use App\Models\SiteProjectPlan;
 use App\Services\AuditLogger;
-use App\Services\Dnd\CompletedDealerDossier;
 use App\Services\Dnd\DealerDevelopmentDeletion;
 use App\Services\Dnd\DealerDevelopmentPersistence;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
@@ -238,6 +237,7 @@ class DealerDevelopmentController extends Controller
             'escalation_start_date' => '',
             'renewal_intent' => '',
             'renewal_duration_months' => '',
+            'renewal_end_date' => '',
         ];
     }
 
@@ -1290,14 +1290,11 @@ class DealerDevelopmentController extends Controller
             : redirect($redirectUrl);
     }
 
-    public function completed(DealerApplication $dealerApplication, CompletedDealerDossier $dossier): View
+    public function completed(Request $request, DealerApplication $dealerApplication): View
     {
         abort_unless($dealerApplication->status === 'completed', 404);
 
-        return view('dnd.dealer-development.completed', [
-            'dealerApplication' => $dealerApplication,
-            'dossier' => $dossier->build($dealerApplication),
-        ]);
+        return $this->renderEntryForm($request, $dealerApplication, completedView: true);
     }
 
     public function create(Request $request): View
@@ -1317,7 +1314,7 @@ class DealerDevelopmentController extends Controller
         return $this->renderEntryForm($request, $dealerApplication);
     }
 
-    private function renderEntryForm(Request $request, ?DealerApplication $dealerApplication): View
+    private function renderEntryForm(Request $request, ?DealerApplication $dealerApplication, bool $completedView = false): View
     {
         $steps = self::availableSteps();
         $companies = $this->persistence->activeCompanies();
@@ -1411,6 +1408,7 @@ class DealerDevelopmentController extends Controller
         }
 
         return view('dnd.dealer-development.create', [
+            'completedView' => $completedView,
             'statusDates' => self::STATUS_DATES,
             'todayDate' => now($timezone)->toDateString(),
             'pageTitle' => $dealerApplication
@@ -1615,6 +1613,13 @@ class DealerDevelopmentController extends Controller
         }
 
         $input = $request->all();
+        $decisionOnly = $dealerApplication?->status === 'completed'
+            && $section === 'lease-details'
+            && $action === 'progress'
+            && is_array($input['lease'] ?? null)
+            && array_key_exists('renewal_intent', $input['lease'])
+            && Arr::except($input['lease'], ['renewal_intent', 'renewal_duration_months', 'renewal_end_date']) === []
+            && Arr::except($input, ['payload', 'submit_action', 'section', 'section_scope', 'section_revision', 'lease']) === [];
         if ($dealerApplication && array_key_exists('section_revision', $input)) {
             $scope = $dealerApplication->status === 'completed' || ($input['section_scope'] ?? null) === 'all' ? 'all' : $section;
             $revision = $input['section_revision'];
@@ -1678,6 +1683,7 @@ class DealerDevelopmentController extends Controller
             'lease' => ['nullable', 'array'],
             'lease.renewal_intent' => ['nullable', Rule::in(['renew', 'extend', 'end'])],
             'lease.renewal_duration_months' => ['nullable', 'integer'],
+            'lease.renewal_end_date' => ['nullable', 'date_format:Y-m-d'],
             'project_plan' => ['nullable', 'array'],
             'status_changed_at' => ['sometimes', 'array:'.implode(',', array_keys(self::STATUS_DATES))],
             'status_changed_at.*' => ['required', 'date_format:Y-m-d\TH:i:s.v\Z'],
@@ -1898,11 +1904,15 @@ class DealerDevelopmentController extends Controller
             $leaseState[$key] = trim((string) ($rawValue ?? ''));
         }
 
+        if (array_key_exists('renewal_intent', $incomingLease) && ! array_key_exists('renewal_end_date', $incomingLease)) {
+            $leaseState['renewal_end_date'] = '';
+        }
         if ($previousLease['end_date'] !== $leaseState['end_date'] && ! array_key_exists('renewal_intent', $incomingLease)) {
             $leaseState['renewal_intent'] = '';
         }
         if (! in_array($leaseState['renewal_intent'], ['renew', 'extend'], true)) {
             $leaseState['renewal_duration_months'] = '';
+            $leaseState['renewal_end_date'] = '';
         }
 
         $incomingProjectPlan = $hasDealerIdentity ? ($validated['project_plan'] ?? []) : [];
@@ -1936,7 +1946,8 @@ class DealerDevelopmentController extends Controller
             'lease.city' => [$requireLeaseDetails ? 'required' : 'nullable', 'string', 'max:120'],
             'lease.region' => [$requireLeaseDetails ? 'required' : 'nullable', 'string', $regionRule],
             'lease.renewal_intent' => ['nullable', Rule::in(['renew', 'extend', 'end'])],
-            'lease.renewal_duration_months' => [Rule::requiredIf(array_key_exists('renewal_intent', $incomingLease) && in_array($leaseState['renewal_intent'], ['renew', 'extend'], true)), 'nullable', 'integer', 'between:1,2147483647'],
+            'lease.renewal_duration_months' => [Rule::requiredIf(array_key_exists('renewal_intent', $incomingLease) && in_array($leaseState['renewal_intent'], ['renew', 'extend'], true) && blank($leaseState['renewal_end_date'])), 'nullable', 'integer', 'between:1,2147483647'],
+            'lease.renewal_end_date' => ['nullable', 'date_format:Y-m-d'],
             'lease.start_date' => [$requireLeaseDetails ? 'required' : 'nullable', 'date_format:Y-m-d'],
             'lease.end_date' => array_values(array_filter([
                 $requireLeaseDetails ? 'required' : 'nullable',
@@ -1996,6 +2007,18 @@ class DealerDevelopmentController extends Controller
                 if ($expiry === '' || $today->lt(CarbonImmutable::parse($expiry, $today->timezone)->subMonthsNoOverflow(12))) {
                     $validator->errors()->add('lease.renewal_intent', 'Record a decision from 12 months before the lease end date.');
                 }
+                if ($expiry !== '' && filled($leaseState['renewal_end_date'] ?? null)
+                    && $leaseState['renewal_end_date'] <= $expiry) {
+                    $validator->errors()->add('lease.renewal_end_date', 'Choose an end date after the current lease expiry.');
+                }
+                if ($expiry !== '' && ! $validator->errors()->has('lease.renewal_end_date')
+                    && ! $validator->errors()->has('lease.renewal_duration_months')
+                    && filled($leaseState['renewal_end_date'] ?? null)
+                    && filled($leaseState['renewal_duration_months'] ?? null)
+                    && ((int) $leaseState['renewal_duration_months'] > 120000
+                        || CarbonImmutable::parse($expiry)->addMonthsNoOverflow((int) $leaseState['renewal_duration_months'])->toDateString() !== $leaseState['renewal_end_date'])) {
+                    $validator->errors()->add('lease.renewal_duration_months', 'The duration and end date must match.');
+                }
             });
         }
 
@@ -2007,11 +2030,12 @@ class DealerDevelopmentController extends Controller
         $sectionValidator->after(function ($v) use ($documentsState, $previousDocuments, $certificateUpload, $previousCertificateName, $requireProjectPlan, $validateBidding, $projectPlanState, $incomingProjectPlan, $uploadedFiles, $architecturalFileAdded): void {
             $soas = $projectPlanState['soas'];
             $contractors = $projectPlanState['contractors'];
+            $awardedContractors = array_filter($contractors, fn (array $row) => $row['awarded'] === 'yes');
             if (isset($uploadedFiles['pp_bid_comparison_input'])) {
-                $completeBidders = array_filter($contractors, fn (array $row): bool => filled($row['name'])
-                    && filled($row['inspection_report_file']) && filled($row['proposal_file']));
-                if (count($completeBidders) < 2) {
-                    $v->errors()->add('files.pp_bid_comparison_input', 'Complete the name, site report, and bid proposal for two contractors to upload a comparison.');
+                $winner = reset($awardedContractors);
+                if (count($awardedContractors) !== 1 || blank($winner['name'])
+                    || blank($winner['inspection_report_file']) || blank($winner['proposal_file'])) {
+                    $v->errors()->add('files.pp_bid_comparison_input', 'Select one awarded contractor with a name, Site Occular Report, and Bid Proposal before uploading the comparison.');
                 }
             }
 
@@ -2078,8 +2102,6 @@ class DealerDevelopmentController extends Controller
             }
 
             $namedContractors = array_values(array_filter($contractors, fn (array $row) => $row['name'] !== ''));
-            $awardedContractors = array_filter($contractors, fn (array $row) => $row['awarded'] === 'yes');
-
             if (count($awardedContractors) === 1) {
                 $winnerIndex = array_key_first($awardedContractors);
                 $winner = $awardedContractors[$winnerIndex];
@@ -2210,7 +2232,7 @@ class DealerDevelopmentController extends Controller
                 'facility_type' => $facilityType,
                 ...Arr::only($validated, ['facility_hub']),
                 'remarks' => $remarks,
-                'requirements_complete' => $requirementsComplete,
+                'requirements_complete' => $requirementsComplete || $decisionOnly,
                 'current_stage' => $currentStage,
                 'documents' => $documentsState,
                 'dispatch_evidence' => $dispatchEvidence,
@@ -2297,6 +2319,7 @@ class DealerDevelopmentController extends Controller
                 'lease_renewal_decision' => [
                     'renewal_intent' => (string) $savedLease?->renewal_intent,
                     'renewal_duration_months' => (string) $savedLease?->renewal_duration_months,
+                    'renewal_end_date' => $savedLease?->renewal_end_date?->toDateString() ?? '',
                 ],
                 'lease_after_renewal_cancellation' => $cancelledRenewal ? $this->persistence->toFormState($savedApplication)['lease'] : null,
                 'action' => $action,

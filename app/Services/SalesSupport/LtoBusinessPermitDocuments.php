@@ -63,6 +63,7 @@ class LtoBusinessPermitDocuments
                 'pending_label' => $available ? 'Permit pending or unavailable' : null,
                 'file_name' => $available ? ($permit->getAttribute($type.'_original_file_name') ?: basename($path)) : null,
                 'file_path' => $available ? $path : null,
+                'uploaded_at' => $available ? \Illuminate\Support\Carbon::createFromTimestamp(Storage::disk('local')->lastModified($path))->timezone('Asia/Manila')->format('F j, Y \a\t g:i A') : null,
                 'updated_at' => $permit?->updated_at?->toDateString(),
             ];
         }

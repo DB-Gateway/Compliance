@@ -120,6 +120,13 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $feed = route('notifications.count');
         $this->actingAs($owner)->get(route('dnd.dealer-development.edit', $entry))->assertOk()
             ->assertSee('data-document-read="'.route('notifications.item-read', $owner->unreadNotifications()->sole()->id).'"', false);
+        $this->getJson(route('notifications.count', ['dnd_record' => $entry->id]))
+            ->assertJsonPath('dnd_reads.0.ids', $owner->unreadNotifications()->sole()->data['document_ids'])
+            ->assertJsonCount(2, 'dnd_reads.0.ids');
+        $this->getJson(route('notifications.count', ['dnd_record' => 'files']))
+            ->assertJsonCount(2, 'dnd_reads.0.ids');
+        $this->getJson(route('notifications.count', ['dnd_record' => $entry->id + 1]))
+            ->assertJsonCount(0, 'dnd_reads');
         $this->actingAs($owner)->getJson($feed)->assertOk()
             ->assertJsonPath('unread', 1)->assertJsonCount(1, 'notifications')
             ->assertJsonPath('notifications.0.title', '2 requested documents received')
@@ -198,7 +205,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $siteDocument = $company->currentCorporateDocuments()->where('site_id', $missingOverride->site_id)->sole();
         Storage::disk('local')->delete($siteDocument->file_path);
 
-        $this->post(route('permits-licenses.company-documents.store', $company), [
+        $this->actingAs(User::factory()->admin()->create())->post(route('permits-licenses.company-documents.store', $company), [
             'document_type' => CorporateDocument::TYPE_GIS,
             'document_file' => $this->pdf('company-gis.pdf'),
         ])->assertSessionHasNoErrors()->assertRedirect();
@@ -252,14 +259,14 @@ class DndSupportingDocumentNotificationsTest extends TestCase
             'files' => [CorporateDocument::TYPE_FINANCIAL_STATEMENT => $this->pdf('original.pdf')],
         ])->assertSessionHasNoErrors();
         $this->actingAs(User::factory()->permitsLicenses()->create());
-        foreach ([route('permits-licenses.company-documents.store', $company), route('permits-licenses.corporate-documents.store')] as $url) {
-            $this->post($url, [
-                'company_id' => $company->id, 'document_type' => CorporateDocument::TYPE_FINANCIAL_STATEMENT,
-                'document_file' => $this->pdf('replacement.pdf'),
-            ])->assertSessionHasErrors('document_type', null, 'uploadCorporateDocument');
-        }
+        $this->post(route('permits-licenses.company-documents.store', $company), [])->assertForbidden();
+        $this->post(route('permits-licenses.corporate-documents.store'), [
+            'company_id' => $company->id, 'document_type' => CorporateDocument::TYPE_FINANCIAL_STATEMENT,
+            'document_file' => $this->pdf('replacement.pdf'),
+        ])->assertSessionHasErrors('document_type', null, 'uploadCorporateDocument');
         $this->assertSame(1, $company->corporateDocuments()->sole()->version_number);
-        $this->get(route('permits-licenses.company-documents.show', $company))->assertOk()
+        $this->get(route('permits-licenses.company-documents.show', $company))->assertForbidden();
+        $this->actingAs($owner)->get(route('permits-licenses.company-documents.show', $company))->assertOk()
             ->assertDontSee('<option value="financial_statement"', false)->assertSee($company->currentCorporateDocuments()->sole()->downloadName());
         $fallbackEntry = $this->createEntry($owner, $company, 'Dealer using the company statement');
         $this->actingAs(User::factory()->admin()->create())->post(route('permits-licenses.company-documents.store', $company), [
@@ -674,11 +681,12 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $this->get(route('permits-licenses.sites.show', $second->site_id))
             ->assertViewHas('lackingSupportingDocKeys', array_keys(CorporateDocument::SHARED_TYPES));
 
-        $this->post(route('permits-licenses.company-documents.store', $company), [
+        $this->actingAs(User::factory()->admin()->create())->post(route('permits-licenses.company-documents.store', $company), [
             'document_type' => CorporateDocument::TYPE_GIS,
             'document_file' => $this->pdf('company-gis.pdf'),
         ])->assertSessionHasNoErrors()->assertRedirect();
 
+        $this->actingAs($permits);
         $missing = [CorporateDocument::TYPE_VAT_2303, CorporateDocument::TYPE_SEC_REGISTRATION];
         foreach ([$first, $second] as $entry) {
             $this->get(route('permits-licenses.sites.show', $entry->site_id))->assertViewHas('lackingSupportingDocKeys', $missing);

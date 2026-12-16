@@ -1,11 +1,6 @@
 @php
     $updateSiteErrors = $errors->getBag('updateSite');
-    $dealerLocation = trim((string) $site->lease_reference_address);
-    foreach (array_filter([$site->city, $site->region]) as $part) {
-        if (! str_contains(mb_strtolower($dealerLocation), mb_strtolower($part))) {
-            $dealerLocation = ltrim($dealerLocation.', '.$part, ', ');
-        }
-    }
+    $dealerLocation = trim((string) ($site->isDndProposal() ? $site->lease?->site_address : $site->lease_reference_address));
     $dealerRef = $site->dealerApplication?->reference_code ?: $site->reference_code;
     $supportingUploadedCount = collect($supportingCorporateDocs)->where('available', true)->count();
     $supportingTotalCount = count($supportingCorporateDocs);
@@ -55,12 +50,17 @@
                 </nav>
                 </div>
                 <div class="flex items-center justify-between gap-2">
-                    @if ($dealerLocation !== '')
-                        <p class="flex min-w-0 items-start gap-1.5">
-                            <x-icons.map-pin width="14" height="14" class="mt-0.5 shrink-0" aria-hidden="true" />
-                            <span>{{ $dealerLocation }}</span>
-                        </p>
-                    @endif
+                    <div class="dd-completed-overview-meta">
+                        @if (filled($site->company?->legal_name))
+                            <span class="dr-company-name">{{ $site->company->legal_name }}</span>
+                        @endif
+                        @if ($dealerLocation !== '')
+                            <span class="dd-completed-overview-location">
+                                <x-icons.map-pin width="14" height="14" aria-hidden="true" />
+                                <span>{{ $dealerLocation }}</span>
+                            </span>
+                        @endif
+                    </div>
                     @if ($canManageBaseline)
                         <x-ui.button type="button" variant="secondary" size="sm" class="ml-auto shrink-0" data-dialog-open="editSiteDialog" aria-controls="editSiteDialog">
                             <x-slot:icon><x-icons.pencil width="14" height="14" /></x-slot:icon>

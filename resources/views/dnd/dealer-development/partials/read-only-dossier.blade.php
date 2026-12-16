@@ -233,7 +233,7 @@
                                 </div>
 
                                 <div class="ui-field">
-                                    <span class="ui-field-label">Lease End Date</span>
+                                    <span class="ui-field-label" data-dnd-expiry="{{ $lease['end_date'] }}">Lease End Date</span>
                                     <x-ui.readonly class="dd-completed-tabular">{{ $lease['end_date_label'] }}</x-ui.readonly>
                                 </div>
 

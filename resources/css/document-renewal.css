@@ -382,6 +382,7 @@
 
 .dr-info-item dd.is-danger {
     color: var(--ui-crimson-500);
+    font-size: 0.8125rem;
     font-weight: 700;
     background: var(--ui-status-danger-bg, #fee2e2);
     border-radius: 4px;
@@ -391,6 +392,7 @@
 
 .dr-info-item dd.is-warning {
     color: var(--ui-status-current);
+    font-size: 0.8125rem;
     font-weight: 700;
     background: var(--ui-status-current-bg, #fff0d9);
     border-radius: 4px;
@@ -664,6 +666,30 @@
     font-size: 0.75rem;
     color: var(--ui-ink-muted);
 }
+
+.dr-upload-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+}
+
+.dr-upload-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    min-height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+}
+
+.dr-upload-actions .dd-inline-action-link { color: var(--ui-cobalt-600); }
+.dr-upload-actions .dd-dropzone-remove { color: var(--ui-crimson-500); }
+.dr-upload-actions button:hover { background: var(--ui-surface-subtle); }
 
 /* Primary Renew Action Pinned Cleanly at Bottom of Renew Panel */
 .dr-action-area {

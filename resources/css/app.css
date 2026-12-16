@@ -21,3 +21,17 @@
 [x-cloak] {
     display: none !important;
 }
+
+/* Match the Dealer Development document rows throughout the LTO workspace. */
+.pl-lto-workspace .dd-replaceable-upload label.dd-document-empty {
+    grid-template-areas: "icon title action" "icon hint action";
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    gap: 2px 10px;
+}
+.pl-permit-page .pl-lto-workspace :is(#section-documents-ids, #section-secretary-certificate, #section-photos, #section-lto-accreditation, #section-application-form, #section-renewal-form) .dd-replaceable-upload :is(.dd-document-empty, .dd-document-style) .dd-dropzone-title {
+    color: var(--ui-ink-strong);
+    font-weight: 600;
+}
+.pl-permit-page .pl-lto-workspace :is(#section-documents-ids, #section-secretary-certificate, #section-photos, #section-lto-accreditation, #section-application-form, #section-renewal-form) .dd-replaceable-upload .dd-document-style .dd-dropzone-remove {
+    color: var(--ui-crimson-500);
+}

@@ -86,6 +86,7 @@ final class LeaseReminders
             'type' => 'dnd_lease_expiry',
             'data' => [
                 'dealer_application_id' => $site->dealerApplication->id,
+                'lease_end_date' => $date,
                 'dealer_name' => $site->operating_name,
                 'title' => "Lease reminder ({$months} months)",
                 'message' => "{$site->operating_name} lease ends on {$date}. {$action}",

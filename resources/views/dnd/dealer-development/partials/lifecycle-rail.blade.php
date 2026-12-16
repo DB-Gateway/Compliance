@@ -70,7 +70,7 @@
         @endforeach
     </ul>
     <div class="dd-rail-actions mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--ui-divider)] pt-4"
-        x-show="isCompletedEntry" x-cloak>
+        x-show="isCompletedEntry && !readOnlyDnd" x-cloak>
         <x-ui.button type="button" size="sm" variant="secondary"
             x-bind:disabled="isSubmitting"
             @click="if (completedUrl) window.location.href = completedUrl">Cancel</x-ui.button>

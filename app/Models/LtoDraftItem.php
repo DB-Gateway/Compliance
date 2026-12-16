@@ -107,12 +107,10 @@ class LtoDraftItem extends Model
             'application-form' => ['title' => 'Application Form', 'icon' => 'file-text', 'items' => [
                 ['key' => 'signed-form', 'label' => 'Signed Application Form', 'hint' => 'PDF, JPG or PNG'],
             ]],
-            'secretary-certificate' => ['title' => 'Secretary’s Certificate & IDs', 'icon' => 'users',
-                'items' => $documents->only(['secretary_certificate', 'corporate_secretary_ids', 'authorized_signatory_ids'])],
+            'documents-ids' => ['title' => 'Documents & IDs', 'icon' => 'file-text',
+                'items' => $documents->only(['secretary_certificate', 'corporate_secretary_ids', 'authorized_signatory_ids', 'invoice', 'inspection_certificate'])],
             'business-permit' => ['title' => 'Business Permit', 'icon' => 'scroll-text',
                 'items' => $documents->only(['business_permit_ctc', 'business_permit_receipt'])],
-            'invoice' => ['title' => 'Invoice', 'icon' => 'file-text', 'items' => $documents->only('invoice')],
-            'inspection-certificate' => ['title' => 'Inspection Certificate', 'icon' => 'scroll-text', 'items' => $documents->only('inspection_certificate')],
             'photos' => ['title' => 'Photos', 'icon' => 'camera', 'items' => [
                 ['key' => 'showroom', 'label' => 'Showroom with display units', 'hint' => 'Showroom angles · JPG or PNG'],
                 ...$requiredPhotos,
@@ -132,7 +130,10 @@ class LtoDraftItem extends Model
                     ['key' => 'renewal-signed-form', 'label' => 'Signed Renewal Form', 'hint' => 'PDF, JPG or PNG'],
                 ],
             ],
-            'secretary-certificate' => $sections['secretary-certificate'],
+            'secretary-certificate' => [
+                'title' => 'Secretary’s Certificate & IDs', 'icon' => 'users',
+                'items' => $sections['documents-ids']['items']->only(['secretary_certificate', 'corporate_secretary_ids', 'authorized_signatory_ids']),
+            ],
             'business-permit' => $sections['business-permit'],
             'unsold-units' => [
                 'title' => 'Unsold Units (Inventory)',
@@ -160,7 +161,7 @@ class LtoDraftItem extends Model
             'email' => ['Email Address', 'required|email|max:255', 'email'],
             'representative' => ['Authorized Representative', 'required|string|max:255', 'text'],
             'designation' => ['Designation', 'required|string|max:255', 'text'],
-            'residential-address' => ['Affiant Residential Address', 'nullable|string|max:300', 'text'],
+            'residential-address' => ['Residential Address', 'nullable|string|max:300', 'text'],
         ],
         'renewal-signed-form' => [
             'prior-accreditation-number' => ['Prior Accreditation Number', 'nullable|string|max:120', 'text'],
@@ -172,7 +173,7 @@ class LtoDraftItem extends Model
             'email' => ['Email Address', 'required|email|max:255', 'email'],
             'representative' => ['Authorized Representative', 'required|string|max:255', 'text'],
             'designation' => ['Designation', 'required|string|max:255', 'text'],
-            'residential-address' => ['Affiant Residential Address', 'nullable|string|max:300', 'text'],
+            'residential-address' => ['Residential Address', 'nullable|string|max:300', 'text'],
         ],
         self::ACCREDITATION_KEY => [
             'accreditation-number' => ['LTO Accreditation Number', 'required|string|max:120', 'text'],
@@ -243,6 +244,7 @@ class LtoDraftItem extends Model
             $files[] = [
                 'index' => $index,
                 'name' => $file['name'],
+                'uploaded_at' => $file['uploaded_at'] ?? ($includeUnavailable ? null : \Illuminate\Support\Carbon::createFromTimestamp(Storage::disk('local')->lastModified($file['path']))->toIso8601String()),
                 'url' => $urlResolver
                     ? $urlResolver($index)
                     : route('sales-support.applications.file', [

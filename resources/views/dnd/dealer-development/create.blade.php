@@ -4,6 +4,7 @@
     $initialActiveId = $dealerApplicationId !== null && in_array($requestedSection, ['documents', 'corporate-documents'], true)
         ? 'documents' : 'dealer-information';
     $readOnlyDnd = false;
+    $completedView = $completedView ?? false;
     $sectionPanelVariant = 'dossier';
     $isSystemAdministrator = auth()->user()->isSystemAdministrator();
     $canRemoveFacilityOptions = $isSystemAdministrator;
@@ -15,6 +16,7 @@
     }
     $alpineConfig = [
         'isNewEntry' => $isNewEntry,
+        'readOnlyDnd' => $completedView,
         'isCompletedEntry' => ($formState['status'] ?? 'incomplete') === 'completed' && $dealerApplicationId !== null,
         'completedUrl' => $dealerApplicationId ? route('dnd.dealer-development.completed', $dealerApplicationId) : null,
         'initialActiveId' => $initialActiveId,
@@ -71,7 +73,7 @@
     </x-slot:topbar-header>
 
     <div
-        class="dd-entry-page dd-dealer-form pl-permit-page grid w-full max-w-none gap-4"
+        class="dd-entry-page dd-dealer-form pl-permit-page grid w-full max-w-none gap-4 {{ $completedView ? 'dd-completed-form-view' : '' }}"
         x-data="dealerDevelopmentEntry(@js($alpineConfig))"
         @click.window="guardExitLink($event)"
         @submit.window="guardExitForm($event)"
@@ -87,17 +89,38 @@
                         @if (!$dealerReference) x-cloak @endif>{{ $dealerReference }}</span>
                 </div>
                 <div class="ml-auto flex items-center gap-2">
+                    @if ($completedView)
+                        <x-ui.button :href="route('dnd.dealer-development.edit', $dealerApplicationId)" variant="secondary" size="md" class="dd-completed-edit-button">
+                            <x-slot:icon><x-icons.pencil width="15" height="15" /></x-slot:icon>
+                            Edit
+                        </x-ui.button>
+                    @else
                     <span class="text-xs text-[var(--ui-ink-muted)]" role="status" x-cloak
                         x-text="autosaveRequest ? 'Saving changes…' : (savedAt && !isDirty ? 'Saved' : '')"></span>
+                    @endif
                     <x-ui.button type="button" size="sm" x-cloak
                         x-show="canCompleteSavedEntry" x-bind:disabled="isSubmitting"
                         aria-haspopup="dialog" @click="openCompletionDialog()">Complete Dealer</x-ui.button>
                 </div>
             </div>
+            @if ($completedView)
+                <div class="dd-completed-overview-meta">
+                    @if (filled($formState['company_name']))
+                        <span class="dr-company-name">{{ $formState['company_name'] }}</span>
+                    @endif
+                    @if (filled($formState['lease']['site_address'] ?? null))
+                        <span class="dd-completed-overview-location">
+                            <x-icons.map-pin width="14" height="14" aria-hidden="true" />
+                            <span>{{ $formState['lease']['site_address'] }}</span>
+                        </span>
+                    @endif
+                </div>
+            @else
             <p class="flex min-w-0 items-start gap-1.5">
                 <x-icons.briefcase width="14" height="14" class="mt-0.5 shrink-0" aria-hidden="true" />
                 <span>Track this dealer from proposal to turnover.</span>
             </p>
+            @endif
             <x-ui.validation-banner id="dealer-identity-alert" hidden x-ref="dealerIdentityAlert" x-bind:hidden="!dealerIdentityAlertMessage" tabindex="-1">
                 <span x-text="dealerIdentityAlertMessage"></span>
             </x-ui.validation-banner>
@@ -113,8 +136,8 @@
             </x-ui.alert>
         @endif
 
-        <div class="pl-permits-workspace">
-        <div class="pl-permits-main">
+        <div class="pl-permits-workspace pl-resizable-workspace" data-panel-width-key="dnd:{{ auth()->id() }}">
+        <div class="pl-permits-main" id="dealer-development-form-panel">
             <form
                 method="POST"
                 action="{{ $storeUrl ?? route('dnd.dealer-development.store') }}"
@@ -170,6 +193,7 @@
                                     <span class="sr-only">(Required)</span>
                                 </label>
 
+                                @unless ($completedView)
                                 <button
                                     type="button"
                                     class="dd-inline-action-link"
@@ -178,6 +202,7 @@
                                     <x-icons.plus width="13" height="13" />
                                     <span>Register New Company</span>
                                 </button>
+                                @endunless
                             </div>
 
                             <div
@@ -210,6 +235,7 @@
                                         required
                                     >
 
+                                    @unless ($completedView)
                                     <div class="ui-combobox-actions">
                                         <button
                                             type="button"
@@ -234,6 +260,7 @@
                                             </span>
                                         </button>
                                     </div>
+                                    @endunless
                                 </div>
 
                                 <div
@@ -355,6 +382,7 @@
                             'model' => 'facilityHub', 'options' => array_combine($facilityHubOptions, $facilityHubOptions),
                         ])
 
+                        @if (! $completedView || filled($formState['remarks']))
                         <div class="ui-field">
                             <label for="remarks" class="ui-field-label">Remarks (optional)</label>
                             <x-ui.textarea
@@ -378,6 +406,7 @@
                                 @if (! $errors->has('remarks')) x-cloak @endif
                             >{{ $errors->first('remarks') }}</p>
                         </div>
+                        @endif
 
                     </fieldset>
                     @include('dnd.dealer-development.partials.section-actions', ['section' => 'dealer-information'])
@@ -392,6 +421,7 @@
             @include('dnd.dealer-development.partials.project-plan-section')
         </div>
 
+            <x-ui.workspace-divider controls="dealer-development-form-panel" label="Resize Dealer Development form and lifecycle panels" />
             @include('dnd.dealer-development.partials.lifecycle-rail')
         </div>
 

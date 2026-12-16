@@ -60,5 +60,8 @@
                 </ul>
             @endif
         </x-ui.panel>
+        @if ($pages?->hasPages())
+            {{ $pages->links() }}
+        @endif
     </div>
 </x-app-layout>

@@ -56,6 +56,65 @@
         min-width: 0;
     }
 
+    :has(> .pl-resizable-workspace) {
+        container: permit-panels / inline-size;
+    }
+
+    .pl-permits-workspace.pl-resizable-workspace {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .pl-workspace-divider {
+        display: none;
+    }
+
+    @container permit-panels (min-width: 716px) {
+        .pl-permits-workspace.pl-resizable-workspace {
+            --pl-form-min: 420px;
+            --pl-rail-min: 280px;
+            --pl-divider-width: 16px;
+            --pl-form-default: calc(100% - var(--pl-divider-width) - var(--pl-rail-width, 356px));
+            grid-template-columns:
+                clamp(var(--pl-form-min), var(--pl-form-width, var(--pl-form-default)), calc(100% - var(--pl-divider-width) - var(--pl-rail-min)))
+                var(--pl-divider-width)
+                minmax(var(--pl-rail-min), 1fr);
+            column-gap: 0;
+        }
+
+        .pl-workspace-divider {
+            display: grid;
+            align-self: stretch;
+            justify-items: center;
+            cursor: col-resize;
+            touch-action: none;
+        }
+
+        .pl-workspace-divider::before {
+            content: '';
+            width: 2px;
+            border-radius: var(--ui-radius-sm);
+            background: transparent;
+        }
+
+        .pl-workspace-divider:hover::before,
+        .pl-resizable-workspace.is-resizing .pl-workspace-divider::before {
+            background: color-mix(in srgb, var(--ui-cobalt-600) 32%, var(--ui-canvas));
+        }
+
+        .pl-workspace-divider:focus-visible {
+            outline: none;
+        }
+
+        .pl-workspace-divider:focus-visible::before {
+            background: color-mix(in srgb, var(--ui-cobalt-600) 68%, var(--ui-canvas));
+        }
+
+        .pl-resizable-workspace.is-resizing {
+            cursor: col-resize;
+            user-select: none;
+        }
+    }
+
     /* Compact dossier panels with clear elevation & depth */
     .pl-permits-main .ui-panel {
         border-color: var(--pl-card-border);
@@ -158,8 +217,8 @@
 
     .pl-permit-subpart-title {
         margin: 0;
-        font-size: 0.875rem;
-        font-weight: 700;
+        font-size: 1rem;
+        font-weight: 600;
         color: var(--ui-ink-strong);
         line-height: 1.35;
     }
@@ -209,7 +268,7 @@
         }
     }
 
-    :is(.pl-permit-form, .dd-dealer-form .pl-permits-main) .ui-field-label {
+    :is(.pl-permit-form, .dd-dealer-form) .ui-field-label {
         font-size: 0.75rem;
         margin-bottom: 3px;
     }
@@ -247,14 +306,14 @@
         box-shadow: 0 0 0 3px var(--ui-focus-ring);
     }
 
-    .pl-permit-form :is(.ui-input, .ui-textarea)[readonly] {
+    :is(.pl-permit-form, .dd-dealer-form) :is(.ui-input, .ui-textarea)[readonly] {
         background-color: var(--ui-surface-subtle);
         color: var(--ui-ink-strong);
         border-color: var(--ui-divider);
         cursor: default;
     }
 
-    .pl-permit-form.is-readonly :is(.ui-input, .ui-select, .ui-textarea):disabled {
+    :is(.pl-permit-form.is-readonly, .dd-dealer-form) :is(.ui-input, .ui-select, .ui-textarea):disabled {
         background-color: var(--ui-surface-subtle);
         color: var(--ui-ink);
         opacity: 1;
@@ -481,22 +540,129 @@
         row-gap: 8px;
     }
 
+    .pl-lto-workspace .dd-document-empty {
+        grid-template-areas: "icon title action" "icon hint action";
+        grid-template-columns: 34px minmax(0, 1fr) auto;
+        gap: 2px 10px;
+    }
+    .pl-lto-workspace .lto-document-panel .dd-document-empty .dd-dropzone-title { font-weight: 600; color: var(--ui-ink-strong); }
+    .pl-lto-workspace .dd-document-upload-action {
+        grid-area: action;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-height: 38px;
+        padding: 0 12px;
+        border: 1px dashed var(--ui-crimson-border);
+        border-radius: var(--ui-radius-md);
+        color: var(--ui-ink-strong);
+        font-size: var(--ui-type-control);
+        white-space: nowrap;
+    }
+    .pl-lto-workspace .dd-document-upload-action svg { color: var(--ui-crimson-500); }
+    .pl-lto-workspace .dd-document-style :is(.dd-inline-action-link, .dd-dropzone-remove) {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        min-height: 36px;
+        padding: 0;
+        border-radius: 8px;
+        color: var(--ui-cobalt-600);
+    }
+    .pl-lto-workspace .lto-document-panel .dd-document-style .dd-dropzone-title { font-weight: 600; color: var(--ui-ink-strong); }
+    .pl-lto-workspace .dd-document-style .dd-document-view-action { color: var(--ui-status-done); }
+    .pl-lto-workspace .lto-document-panel .dd-document-style .dd-dropzone-remove { color: var(--ui-crimson-500); }
+    .pl-lto-workspace .lto-signed-file .dd-dropzone-remove { color: var(--ui-crimson-500); }
+    .pl-lto-workspace .dd-document-style .dd-dropzone-icon { color: var(--ui-status-done); background: var(--ui-status-done-bg); }
+    .pl-lto-workspace .dd-document-style :is(.dd-inline-action-link, .dd-dropzone-remove) svg { width: 20px; height: 20px; }
+    .pl-lto-workspace .dd-document-entry .dd-attached-file:hover:not(:focus-within) {
+        background: var(--ui-status-done-bg);
+        border-color: var(--ui-status-done-accent);
+    }
+
     /* One-row permit entry and compact attachment controls */
     .pl-site-permits-workspace .pl-permit-entry-row {
         display: grid;
         grid-auto-flow: column;
         grid-auto-columns: minmax(0, 1fr);
         align-items: start;
+        gap: 16px;
+    }
+
+    .pl-site-permits-workspace .pl-permit-subpart {
+        container: permit-entry / inline-size;
         gap: 12px;
+    }
+
+    .pl-site-permits-workspace .pl-permit-subpart + .pl-permit-subpart {
+        margin-top: 18px;
+        padding-top: 18px;
+    }
+
+    @container permit-entry (max-width: 650px) {
+        .pl-site-permits-workspace .pl-permit-entry-row .ui-field-label {
+            min-height: 2.8em;
+            align-items: flex-end;
+        }
+    }
+
+    .pl-site-permits-workspace .pl-permit-form :is(.ui-input, .ui-select, .ui-textarea, .dd-date-input-display) {
+        font-weight: 500;
+    }
+
+    .pl-site-permits-workspace .pl-permit-file-field .dd-project-upload :is(.dd-dropzone, .dd-attached-file) {
+        width: 100%;
+        background: var(--ui-surface);
+    }
+
+    .pl-site-permits-workspace .pl-permit-file-field .dd-project-upload .dd-dropzone-sub {
+        @apply sr-only;
+    }
+
+    .pl-site-permits-workspace .pl-permit-file-field .dd-project-upload .dd-dropzone-file-trigger {
+        min-height: 28px;
+        color: var(--ui-status-done);
+    }
+
+    .pl-site-permits-workspace .pl-permit-file-field .dd-dropzone-view-label {
+        color: var(--ui-ink-strong);
+        font-size: var(--ui-type-caption);
+        font-weight: 400;
+        white-space: nowrap;
+    }
+
+    .pl-site-permits-workspace .pl-permit-form.is-readonly .pl-permit-file-field .dd-project-upload :is(.dd-dropzone, .dd-attached-file) {
+        background: var(--ui-surface-subtle);
     }
 
     .pl-permit-entry-row:has(> :nth-child(4)) {
         grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(9rem, 1fr);
     }
 
-    .pl-site-permits-workspace .pl-permit-entry-row .ui-field-label {
+    :is(.pl-site-permits-workspace .pl-permit-entry-row, .dd-dealer-form) .ui-field-label {
         font-size: var(--ui-type-caption);
-        margin-bottom: 0;
+        font-weight: 600;
+        line-height: 1.4;
+        color: var(--ui-ink-strong);
+        margin-bottom: 4px;
+    }
+
+    .pl-site-permits-workspace .pl-permit-form:not(.is-readonly) :is(.ui-input, .ui-select, .ui-textarea):not(:disabled) {
+        border-color: var(--ui-ink-subtle);
+    }
+
+    .pl-site-permits-workspace .pl-permit-form:not(.is-readonly) :is(.ui-input, .ui-select, .ui-textarea):not(:disabled):hover {
+        border-color: var(--ui-ink-muted);
+    }
+
+    .pl-site-permits-workspace .pl-permit-form:not(.is-readonly) :is(.ui-input, .ui-select, .ui-textarea)[aria-invalid="true"]:not(:disabled) {
+        border-color: var(--ui-crimson-500);
+    }
+
+    .pl-site-permits-workspace .pl-permit-form:not(.is-readonly) :is(.ui-input, .ui-select, .ui-textarea):not(:disabled):focus {
+        border-color: var(--ui-focus-outline);
     }
 
     .pl-site-permits-workspace .pl-permit-entry-row :is(.ui-input, .ui-select, .pl-ctc-choices) {
@@ -567,6 +733,10 @@
         margin-block-start: calc(-1 * var(--pl-permit-form-gap));
     }
 
+    .pl-site-permits-workspace .pl-permit-form > .pl-permit-history {
+        margin-block-start: 0;
+    }
+
     .pl-permit-history-summary {
         display: flex;
         align-items: center;
@@ -635,6 +805,10 @@
 
     .pl-permit-history-table tbody tr:last-child td {
         border-bottom: 0;
+    }
+
+    .pl-permit-history-table tbody tr:hover {
+        background: #f8faff;
     }
 
     .pl-permit-history-file {
@@ -816,7 +990,15 @@
     }
 
     @media (max-width: 1179px) {
-        .pl-lifecycle-rail {
+        .pl-permits-workspace:not(.pl-resizable-workspace) .pl-lifecycle-rail {
+            position: static;
+            max-height: none;
+            order: -1;
+        }
+    }
+
+    @container permit-panels (max-width: 715px) {
+        .pl-resizable-workspace .pl-lifecycle-rail {
             position: static;
             max-height: none;
             order: -1;
@@ -1004,12 +1186,12 @@
         transition: border-color 0.15s ease, background-color 0.15s ease;
     }
 
-    .pl-permits-main .ui-panel.is-selected,
+    .pl-permits-main :is(.ui-panel, .dd-soa-card, .dd-selected-subpanel).is-selected,
     .pl-lifecycle-card.is-selected {
         border-color: #e9caca;
     }
 
-    .pl-permits-main .ui-panel.is-selected {
+    .pl-permits-main :is(.ui-panel, .dd-soa-card, .dd-selected-subpanel).is-selected {
         translate: 0 -2px;
         box-shadow: 0 6px 18px rgb(52 30 30 / 10%), 0 2px 4px rgb(52 30 30 / 5%);
     }

@@ -6,7 +6,8 @@
     @php
         $url = fn ($status) => route('dashboard', $status === 'all' ? [] : ['activity' => $status]).'#recent-activity';
         $statusOptions = ['pending' => 'Pending', 'completed' => 'Completed'];
-        $statusBadgeVariant = ['pending' => 'in-progress', 'completed' => 'resolved'];
+        $activityTabs = ['all' => 'All', ...$statusOptions];
+        $activityCounts = ['all' => $total, 'pending' => $pending, 'completed' => $completed];
     @endphp
 
     <div class="branch-dashboard workflow-dashboard">
@@ -20,16 +21,55 @@
                 :href="$url('all')" :active="$activity === 'all'" />
         </x-ui.dashboard-cards>
 
-        <x-ui.table id="recent-activity" caption="Recent Activity" class="workflow-activity dd-entries-table">
+        <x-ui.table id="recent-activity" caption="Recent Activity" class="workflow-activity">
             <x-slot:toolbar>
-                <div class="flex w-full items-center justify-between">
-                    <h2 class="font-semibold">Recent Activity @if ($activity !== 'all') · {{ $statusOptions[$activity] }}@endif</h2>
-                    <a class="branch-view-all" href="{{ route('bir.supporting-documents.index') }}">View DND Documents</a>
+                <div class="branch-activity-heading">
+                    <div class="branch-activity-controls">
+                        <h2>Recent Activity</h2>
+                        <nav class="branch-filters" aria-label="Activity status">
+                            @foreach ($activityTabs as $key => $label)
+                                <a @class(['req-tab-btn', 'is-active' => $activity === $key])
+                                    href="{{ $url($key) }}"
+                                    @if ($activity === $key) aria-current="page" @endif>{{ $label }} ({{ $activityCounts[$key] }})</a>
+                            @endforeach
+                        </nav>
+                    </div>
+                    <a class="branch-view-all" href="{{ $url('all') }}">View All Activity</a>
                 </div>
             </x-slot:toolbar>
-            @include('bir.supporting-documents.rows', ['documentLabel' => 'Financial Statement'])
+            <x-slot:head>
+                <tr>
+                    <th scope="col">Activity</th>
+                    <th scope="col">Type</th>
+                    <th scope="col" class="branch-progress-column">Activity Progress</th>
+                </tr>
+            </x-slot:head>
+            @foreach ($entries as $entry)
+                <tr class="cursor-pointer" data-row-href="{{ $entry['edit_url'] }}">
+                    <td data-label="Activity">
+                        <a class="ui-table-ref" href="{{ $entry['edit_url'] }}">{{ $entry['reference'] }}</a>
+                        <p class="branch-subject">{{ $entry['dealer_name'] }}</p>
+                        <p class="branch-meta">
+                            {{ $entry['updated_at'] }}
+                            @if ($entry['updated_by']) · {{ $entry['updated_by'] }} @endif
+                        </p>
+                    </td>
+                    <td data-label="Type" class="branch-type">
+                        <x-ui.badge variant="info">Received Request</x-ui.badge>
+                    </td>
+                    <td data-label="Activity Progress" class="branch-progress-column">
+                        <x-ui.branch-progress :progress="['Financial Statement' => $statusOptions[$entry['status']]]"
+                            label="Activity progress" :pending-is-current="true" />
+                    </td>
+                </tr>
+            @endforeach
             @if ($entries->isEmpty())
-                <x-slot:empty>No matching Financial Statement requests.</x-slot:empty>
+                <x-slot:empty>
+                    No matching Financial Statement requests.
+                    @if ($activity !== 'all')
+                        <a class="ui-table-ref" href="{{ $url('all') }}">Show all activity</a>
+                    @endif
+                </x-slot:empty>
             @endif
         </x-ui.table>
     </div>

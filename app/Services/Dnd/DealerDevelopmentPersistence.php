@@ -383,8 +383,8 @@ final class DealerDevelopmentPersistence
 
             $lease = $this->saveLease($site, $existingLease, $leaseData, $storedFiles, $user, $data['lease_decision_submitted']);
 
-            $decisionFields = ['end_date', 'renewal_intent', 'renewal_duration_months'];
-            if (($lease->wasRecentlyCreated && $lease->renewal_intent) || $lease->wasChanged(['renewal_intent', 'renewal_duration_months'])) {
+            $decisionFields = ['end_date', 'renewal_intent', 'renewal_duration_months', 'renewal_end_date'];
+            if (($lease->wasRecentlyCreated && $lease->renewal_intent) || $lease->wasChanged(['renewal_intent', 'renewal_duration_months', 'renewal_end_date'])) {
                 app(AuditLogger::class)->record(
                     action: 'lease_renewal_decision',
                     module: AuditLog::MODULE_DEALER_DEVELOPMENT,
@@ -557,7 +557,7 @@ final class DealerDevelopmentPersistence
             if ($replacesTerm && filled($candidate['start_date']) && filled($candidate['monthly_rent']) && $hasReplacement
                 && $candidate['lease_contract_file_id'] === $newContract && $newContract !== $signedFileId) {
                 $existing->priorTerms()->create(['terms' => $current + $existing->only([
-                    'tax_declaration_file_id', 'rpt_file_id', 'site_plan_file_id', 'renewal_intent', 'renewal_duration_months',
+                    'tax_declaration_file_id', 'rpt_file_id', 'site_plan_file_id', 'renewal_intent', 'renewal_duration_months', 'renewal_end_date',
                 ])]);
                 $promoted = true;
             } else {
@@ -567,9 +567,11 @@ final class DealerDevelopmentPersistence
         }
 
         $decisionDuration = $decisionSubmitted ? $this->nullIfEmpty($state['renewal_duration_months']) : $existing?->renewal_duration_months;
+        $decisionEndDate = $decisionSubmitted ? $this->nullIfEmpty($state['renewal_end_date']) : $existing?->renewal_end_date?->toDateString();
         if ($promoted || ($candidate['end_date'] !== $recordedEnd && ! $decisionSubmitted)) {
             $decision = null;
             $decisionDuration = null;
+            $decisionEndDate = null;
         }
 
         return SiteLease::updateOrCreate(['site_id' => $site->id], $candidate + [
@@ -582,6 +584,7 @@ final class DealerDevelopmentPersistence
             'region' => $this->nullIfEmpty($state['region']),
             'renewal_intent' => $decision,
             'renewal_duration_months' => $decisionDuration,
+            'renewal_end_date' => $decisionEndDate,
             'renewal_draft' => $pending,
         ]);
     }
@@ -655,6 +658,7 @@ final class DealerDevelopmentPersistence
             'escalation_start_date' => $lease->escalation_start_date?->toDateString() ?? '',
             'renewal_intent' => (string) ($lease->renewal_intent ?? ''),
             'renewal_duration_months' => (string) ($lease->renewal_duration_months ?? ''),
+            'renewal_end_date' => $lease->renewal_end_date?->toDateString() ?? '',
         ] : []);
 
         if ($includeRenewalDraft && $lease?->renewal_draft !== null) {

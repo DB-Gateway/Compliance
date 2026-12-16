@@ -324,8 +324,8 @@ body {
     justify-content: flex-end;
     gap: 14px;
     padding: 0 20px;
-    border-bottom: 1px solid #e5ebf1;
-    background: #fff;
+    border-bottom: 1px solid #23364f;
+    background: #07152a;
 }
 
 .gateway-topbar-leading {
@@ -342,6 +342,10 @@ body {
     overflow-wrap: anywhere;
 }
 
+.gateway-topbar .ui-page-header-title {
+    color: #fff;
+}
+
 .gateway-topbar-title {
     margin: 0;
     flex: 0 1 auto;
@@ -349,7 +353,7 @@ body {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: #102a43;
+    color: #fff;
     font-size: 19px;
     font-weight: 800;
 }
@@ -391,14 +395,14 @@ body {
 
 .gateway-user-name {
     margin: 0;
-    color: #102a43;
+    color: #fff;
     font-size: 13px;
     font-weight: 700;
 }
 
 .gateway-user-role {
     margin: 3px 0 0;
-    color: #60758a;
+    color: #c2d1e2;
     font-size: 11px;
 }
 

@@ -70,7 +70,7 @@ class DealerComplianceDirectoryController extends Controller
         $onboardingCompanies = Company::query()->orderBy('legal_name')->get(['id', 'legal_name']);
         $companies = $onboardingCompanies->pluck('legal_name', 'id');
         $stages = PermitLifecycle::STAGES;
-        $statuses = ['not_started' => 'Not Started', 'pending' => 'Pending', 'completed' => 'Completed'];
+        $statuses = ['not_started' => 'Not Started', 'pending' => 'Pending', 'completed' => 'Completed', 'incomplete' => 'Incomplete'];
         $selectedStage = isset($stages[$filters['stage']]) ? $filters['stage'] : null;
         $selectedStatus = isset($statuses[$filters['status']]) ? $filters['status'] : null;
         $rows = collect();
@@ -156,11 +156,12 @@ class DealerComplianceDirectoryController extends Controller
     private function matchesLifecycleFilters(Site $site, array $evaluation, ?string $stage, ?string $status): bool
     {
         if ($stage === null) {
-            return $status === PermitLifecycle::overallStatus($site, $evaluation);
+            $overall = PermitLifecycle::overallStatus($site, $evaluation);
+            return $status === 'incomplete' ? $overall !== 'completed' : $status === $overall;
         }
 
         $stageStatus = PermitLifecycle::filterStatuses($site, $evaluation)->get($stage);
 
-        return $stageStatus !== null && ($status === null || $stageStatus === $status);
+        return $stageStatus !== null && ($status === null || ($status === 'incomplete' ? ! in_array($stageStatus, ['completed', 'optional'], true) : $stageStatus === $status));
     }
 }

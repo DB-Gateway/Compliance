@@ -1,11 +1,12 @@
 @php
     $key = $item['key'];
+    $representativePresetsUrl = route('sales-support.representative-presets.index');
     $isRenewal = $isRenewal ?? false;
     $isSignedForm = in_array($key, ['signed-form', 'renewal-signed-form'], true);
     $closedRenewal = $isRenewal && $completedRenewal;
     $printable = $key === 'signed-form';
     $allowsUpload = \App\Models\LtoDraftItem::allowsUpload($key);
-    $hasItemHeading = count($section['items']) > 1;
+    $hasItemHeading = count($section['items']) > 1 && ! in_array($id, ['documents-ids', 'secretary-certificate', 'photos'], true);
     $editing = $isSignedForm ? 'editing' : "panelEditing('{$id}')";
     $locked = $isSignedForm ? '!editing || busy' : "panelLocked('{$id}')";
     $inputs = $fields[$key] ?? [];
@@ -26,7 +27,7 @@
 @endphp
 <section @class(['pl-permit-subpart' => ! $usesDndDocumentStyle, 'dd-part dd-part-flat dd-document-entry' => $usesDndDocumentStyle])
     @if ($usesDndDocumentStyle && $hasItemHeading) aria-labelledby="lto-{{ $key }}-heading" @else aria-label="{{ $item['label'] }}" @endif
-    x-data="ltoItem(@js($key), @js($saved->get($key)), @js($defaults))">
+    x-data="ltoItem(@js($key), @js($saved->get($key)), @js($defaults), @js($representativePresetsUrl))">
     @if ($usesDndDocumentStyle && $hasItemHeading)
         <div class="dd-part-head">
             <h3 class="dd-part-title" id="lto-{{ $key }}-heading">{{ $item['label'] }}</h3>
@@ -62,6 +63,19 @@
                             default => null,
                         };
                     @endphp
+                    @if ($key === 'signed-form' && $name === 'representative')
+                        <div class="ui-field">
+                            <div class="dd-field-label-row">
+                                <label class="ui-field-label" for="{{ $fieldId }}">Authorized Representative <span class="ui-field-required" aria-hidden="true">*</span></label>
+                                <button type="button" class="dd-inline-action-link" data-dialog-open="ltoRepresentativePresetDialog" aria-controls="ltoRepresentativePresetDialog" aria-haspopup="dialog" :disabled="{{ $locked }}">+ Add</button>
+                            </div>
+                            <select id="{{ $fieldId }}" class="ui-select" name="fields[representative]" required :disabled="{{ $locked }}" x-model="values.representative" @change="selectRepresentative($event.target.value)">
+                                <option value="">Select representative</option>
+                                <option x-show="values.representative && !representativePresets.some(p => p.representative === values.representative)" :value="values.representative" x-text="values.representative"></option>
+                                <template x-for="preset in representativePresets" :key="preset.id"><option :value="preset.representative" x-text="preset.representative"></option></template>
+                            </select>
+                        </div>
+                    @else
                     <x-ui.field :label="$label" :for="$fieldId" :required="str_starts_with($rule, 'required')"
                         :hint="$fieldHint"
                         :class="in_array($name, ['business-address', 'residential-address'], true) ? 'md:col-span-2' : ''">
@@ -72,23 +86,33 @@
                             :maxlength="$name === 'residential-address' ? 300 : null"
                             x-model="values['{{ $name }}']" x-bind:disabled="{{ $locked }}" />
                     </x-ui.field>
+                    @endif
                 @endforeach
             </div>
         @endif
         @if ($allowsUpload && ! $isSignedForm)
             <x-ui.file-dropzone id="lto-{{ $key }}" name="attachments[]" model="attachmentName"
                 :title="'Upload '.$item['label']" :formats="$item['hint']"
-                :upload-label="$usesDndDocumentStyle ? 'Upload File' : null"
+                :upload-label="$item['label']"
                 :multiple="$key === 'showroom'" :accept="$id === 'photos' ? '.jpg,.jpeg,.png' : '.pdf,.jpg,.jpeg,.png'"
                 :class="$usesDndDocumentStyle ? 'dd-dealer-document-upload' : 'permit-document-upload'"
                 :replaceable="true" :locked-when="$locked"
+                document-style view-action download-icon-only
+                :document-uploaded-expression="$key === 'showroom' ? 'uploadTime(row)' : 'uploadTime(attachmentRows[0])'"
                 :download-url="$usesDndDocumentStyle ? $locked.' && '.($key === 'showroom' ? 'row.url' : 'attachmentRows[0]?.url') : null"
                 :rows="$key === 'showroom' ? 'attachmentRows' : null" file-error="error"
                 on-change="selectAttachment($event.target)"
                 :on-preview="'previewAttachment('.Illuminate\Support\Js::from($item['label']).($key === 'showroom' ? ', row)' : ')')"
                 :on-remove="$key === 'showroom' ? 'removeAttachment(row)' : 'removeAttachment()'">
                 @if ($usesDndDocumentStyle)
-                    <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
+                    <x-slot:icon>
+                        @if (in_array($key, ['corporate_secretary_ids', 'authorized_signatory_ids', 'showroom', 'lto_tarpaulin', 'glass_door', 'facade'], true))
+                            <x-icons.camera width="20" height="20" />
+                        @else
+                            <span x-show="!attachmentName"><x-icons.file-text width="20" height="20" /></span>
+                            <span x-show="attachmentName" x-cloak><x-icons.file-check width="20" height="20" /></span>
+                        @endif
+                    </x-slot:icon>
                 @endif
             </x-ui.file-dropzone>
         @elseif (! $isSignedForm)
@@ -102,27 +126,28 @@
         @if ($isSignedForm)
             <template x-for="file in saved['{{ $key }}']?.files ?? []" :key="file.url">
                 <div class="ui-field ui-field-full dd-replaceable-upload">
-                    <div class="dd-dropzone-file-row is-compact dd-attached-file">
+                    <div class="dd-dropzone-file-row is-compact dd-attached-file dd-document-style lto-signed-file">
                         <button type="button" class="dd-dropzone-file-trigger"
                             :aria-label="'Preview ' + file.name"
                             @click="previewAttachment(@js($item['label']), file)">
                             <span class="dd-dropzone-icon" aria-hidden="true">
-                                <x-icons.paperclip width="20" height="20" />
+                                <x-icons.file-check width="20" height="20" />
                             </span>
                             <span class="dd-dropzone-title">{{ $item['label'] }}</span>
-                            <span class="dd-dropzone-sub dd-dropzone-filename" x-text="file.name" :title="file.name"></span>
+                            <span class="dd-dropzone-sub" x-text="uploadTime(file)"></span>
                         </button>
+                        <button type="button" class="dd-inline-action-link dd-document-view-action" aria-label="View {{ $item['label'] }}" title="View" @click="previewAttachment(@js($item['label']), file)"><x-icons.eye width="20" height="20" /></button>
+                        <a class="dd-inline-action-link" :href="file.url" :download="file.name" aria-label="Download {{ $item['label'] }}" title="Download"><x-icons.download width="20" height="20" /></a>
                         <button type="button" class="dd-inline-action-link" aria-label="Replace {{ $item['label'] }}"
                             x-show="editing && !busy" x-cloak
                             data-dialog-open="ltoSignedFormDialog" aria-controls="ltoSignedFormDialog" aria-haspopup="dialog">
-                            <x-icons.upload width="16" height="16" />
-                            Replace
+                            <x-icons.refresh-cw width="20" height="20" />
                         </button>
                         @if ($printable)
                             <button type="button" class="dd-dropzone-remove" aria-label="Remove file for {{ $item['label'] }}"
                                 x-show="editing && !busy" x-cloak
                                 @click="removeSignedFormFile($el.closest('form'))">
-                                <x-icons.x width="16" height="16" />
+                                <x-icons.trash-2 width="20" height="20" />
                             </button>
                         @endif
                     </div>
@@ -157,6 +182,17 @@
             @endunless
         @endif
     </form>
+    @if ($key === 'signed-form')
+        <x-ui.dialog id="ltoRepresentativePresetDialog" title="Add representative preset" size="md">
+            <form id="lto-representative-preset-form" class="grid gap-4" @submit.prevent="saveRepresentativePreset($el)">
+                <x-ui.field label="Authorized Representative" for="lto-preset-representative" required><x-ui.input id="lto-preset-representative" name="representative" required maxlength="255" /></x-ui.field>
+                <x-ui.field label="Designation" for="lto-preset-designation" required><x-ui.input id="lto-preset-designation" name="designation" required maxlength="255" /></x-ui.field>
+                <x-ui.field label="Residential Address" for="lto-preset-address" required><x-ui.input id="lto-preset-address" name="residential_address" required maxlength="300" /></x-ui.field>
+                <p class="ui-field-error" x-show="presetError" x-text="presetError" role="alert" x-cloak></p>
+            </form>
+            <x-slot:footer><x-ui.button type="button" variant="secondary" data-dialog-close>Cancel</x-ui.button><x-ui.button type="submit" form="lto-representative-preset-form" x-bind:disabled="presetSaving">Save preset</x-ui.button></x-slot:footer>
+        </x-ui.dialog>
+    @endif
     @if ($isSignedForm && ! $closedRenewal)
         <x-ui.dialog id="ltoSignedFormDialog" title="Upload Signed & Notarized Form" size="lg" :dismissible="false"
             :description="$isRenewal ? 'Upload the signed and notarized copy of the LTO renewal form.' : 'Upload the signed and notarized copy of the LTO application form.'"
@@ -171,10 +207,13 @@
                     <x-ui.file-dropzone id="lto-{{ $key }}" name="attachments[]" model="picked"
                         title="Upload Signed & Notarized Form" :formats="$item['hint']"
                         accept=".pdf,.jpg,.jpeg,.png" class="[&_.dd-dropzone]:min-h-40 [&_.dd-dropzone]:py-8"
-                        :replaceable="true" :required="true" file-error="error"
+                        :replaceable="true" :required="true" file-error="error" document-style view-action
+                        document-uploaded-expression="uploadTime(attachmentRows[0])"
                         :on-preview="'previewAttachment('.Illuminate\Support\Js::from($item['label']).')'"
                         on-change="selectAttachment($event.target)"
-                        on-remove="clearAttachment()" />
+                        on-remove="clearAttachment()">
+                        <x-slot:icon><span x-show="!picked"><x-icons.file-text width="20" height="20" /></span><span x-show="picked" x-cloak><x-icons.file-check width="20" height="20" /></span></x-slot:icon>
+                    </x-ui.file-dropzone>
                 </fieldset>
                 <label for="lto-signed-and-notarized"
                     class="flex cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 transition-colors"

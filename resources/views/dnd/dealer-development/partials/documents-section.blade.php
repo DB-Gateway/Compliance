@@ -23,13 +23,13 @@
     <x-slot:actions>
         <div @class(['pl-permit-panel-badges' => ! $readOnlyDnd])>
             @unless ($readOnlyDnd)
-                <x-ui.button type="button" variant="secondary" size="sm" class="dd-add-document-button" x-ref="addAdditionalDocumentButton" aria-haspopup="dialog" aria-controls="addDealerDocumentDialog"
+                <x-ui.button type="button" variant="secondary" size="sm" class="dd-add-document-button" x-ref="addAdditionalDocumentButton" aria-haspopup="dialog" aria-controls="addDealerDocumentDialog" x-show="!readOnlyDnd"
                     x-bind:disabled="isSubmitting && !autosaveRequest" @click="openAdditionalDocumentDialog()">
                     <x-slot:icon><x-icons.plus width="14" height="14" /></x-slot:icon>
                     Add Document
                 </x-ui.button>
                 @if ($isSystemAdministrator ?? false)
-                    <x-ui.button type="button" variant="secondary" size="sm" aria-haspopup="dialog" aria-controls="removeDealerDocumentDialog"
+                    <x-ui.button type="button" variant="secondary" size="sm" aria-haspopup="dialog" aria-controls="removeDealerDocumentDialog" x-show="!readOnlyDnd"
                         disabled x-bind:disabled="(isSubmitting && !autosaveRequest) || !additionalDocumentRemovalUrl || !documents.additional_documents.length"
                         @click="openAdditionalDocumentRemovalDialog()">
                         <x-slot:icon><x-icons.trash-2 width="14" height="14" /></x-slot:icon>

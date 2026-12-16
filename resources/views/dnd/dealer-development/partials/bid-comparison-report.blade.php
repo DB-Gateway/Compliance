@@ -7,13 +7,17 @@
 
         @if (! $readOnlyDnd || filled($savedComparisonReport))
             @unless ($readOnlyDnd)
-                <div id="bid-comparison-upload-alert" class="mb-2" x-show="!sectionLocked && !canUploadBidComparison" x-cloak>
-                    <x-ui.alert variant="info">Complete the name, site report, and bid proposal for two contractors to upload a comparison.</x-ui.alert>
-                </div>
+                @include('dnd.dealer-development.partials.locked-document-field', [
+                    'visibleWhen' => '!canUploadBidComparison && !projectPlan.bid_comparison_file',
+                    'lockTitle' => 'Bid Comparison Report',
+                    'label' => 'Upload Locked',
+                    'lockDescription' => 'Select an awarded contractor to unlock this upload.',
+                ])
             @endunless
             <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked || !canUploadBidComparison'"
                 replaceable :document-style="! $readOnlyDnd" :view-action="! $readOnlyDnd" class="dd-dealer-document-upload"
                 id="pp_bid_comparison_input"
+                x-show="{{ $readOnlyDnd ? 'true' : 'canUploadBidComparison || Boolean(projectPlan.bid_comparison_file)' }}" x-cloak
                 title="Bid Comparison Report"
                 model="projectPlan.bid_comparison_file"
                 accept=".pdf,.xls,.xlsx,.doc,.docx" formats="PDF, Excel or Word"

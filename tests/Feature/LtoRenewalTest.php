@@ -342,7 +342,10 @@ class LtoRenewalTest extends TestCase
 
         $this->get($showUrl)
             ->assertOk()
-            ->assertSeeInOrder(['Business Permit CTC', 'renewal-ctc.pdf', 'Completed', 'Download', 'Business Permit Receipt', 'renewal-receipt.pdf', 'Completed', 'Download']);
+            ->assertSee('aria-label="View Business Permit CTC"', false)
+            ->assertSee('aria-label="Download Business Permit CTC"', false)
+            ->assertSee('aria-label="View Business Permit Receipt"', false)
+            ->assertSee('aria-label="Download Business Permit Receipt"', false);
 
         // Renewal main page syncs progress from the checklist and Permits & Licenses.
         $this->get(route('sales-support.renewals.index', ['status' => 'expiring']))

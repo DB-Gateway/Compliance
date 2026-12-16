@@ -15,15 +15,31 @@ test('lease escalation needs an ordered term and the end picker starts the next 
     assert.equal(entry.canChooseLeaseEscalationDate, true);
 });
 
-test('bid comparison upload requires two bidders with both documents', () => {
+test('lease extension months and dates synchronize using calendar month anniversaries', () => {
     const entry = newEntry();
-    entry.addContractor();
-    const [first, second] = entry.projectPlan.contractors;
-    Object.assign(first, { name: 'First', inspection_report_file: 'site.pdf', proposal_file: 'bid.pdf' });
-    Object.assign(second, { name: 'Second', inspection_report_file: 'site.pdf' });
+    entry.lease.end_date = '2028-01-31';
+    entry.decisionDraft.duration = '1';
+    entry.syncLeaseDecisionEndDate();
+    assert.equal(entry.decisionDraft.endDate, '2028-02-29');
+    entry.decisionDraft.endDate = '2028-03-31';
+    entry.syncLeaseDecisionMonths();
+    assert.equal(entry.decisionDraft.duration, '2');
+    entry.decisionDraft.endDate = '2028-03-15';
+    entry.syncLeaseDecisionMonths();
+    assert.equal(entry.decisionDraft.duration, '');
+    assert.equal(entry.decisionDraft.endDate, '2028-03-15');
+});
+
+test('bid comparison upload requires exactly one eligible awarded contractor', () => {
+    const entry = newEntry();
+    const [first] = entry.projectPlan.contractors;
     assert.equal(entry.canUploadBidComparison, false);
-    second.proposal_file = 'bid.pdf';
+    Object.assign(first, { name: 'First', inspection_report_file: 'site.pdf', proposal_file: 'bid.pdf' });
+    assert.equal(entry.canUploadBidComparison, false);
+    first.awarded = 'yes';
     assert.equal(entry.canUploadBidComparison, true);
+    first.proposal_file = '';
+    assert.equal(entry.canUploadBidComparison, false);
 });
 
 test('retention follows award cost and percentage, rounding half cents up', () => {
@@ -87,6 +103,15 @@ function newEntry(initial = {}, options = {}) {
         },
     });
 }
+
+test('completed dealer view locks every section while the edit page remains editable', () => {
+    const view = newEntry(identifiedDealer, { readOnlyDnd: true, isCompletedEntry: true });
+    const edit = newEntry(identifiedDealer, { isCompletedEntry: true });
+    for (const section of ['dealer-information', 'documents', 'lease-details', 'project-plan-billing']) {
+        assert.equal(view.isSectionLocked(section), true);
+        assert.equal(edit.isSectionLocked(section), false);
+    }
+});
 
 test('dealer date fields show the full month name without changing the ISO date', () => {
     const entry = newEntry();
@@ -785,6 +810,30 @@ test('lease autosave submits only lease changes and advances only the lease revi
     assert.deepEqual(entry.sectionRevisions, { 'dealer-information': 'old-identity', 'lease-details': 'new-lease' });
     assert.equal(entry.uploadedFileRegistry.bp_final_file_input.file.name, 'plan.pdf');
     assert.deepEqual(entry.projectPlan.contractors, []);
+});
+
+test('a completed dealer lease decision submits only the decision and the record revision', async (context) => {
+    const entry = newEntry(identifiedDealer, { readOnlyDnd: true, isCompletedEntry: true });
+    entry.dealerApplicationId = 123;
+    entry.sectionRevisions = { all: 'record-revision' };
+    entry.lease.site_address = 'Existing site';
+    entry.uploadedFileRegistry.lease_contract_file_input = { file: new File(['lease'], 'lease.pdf') };
+    context.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+        const payload = JSON.parse(body.get('payload'));
+        assert.equal(payload.section_revision, 'record-revision');
+        assert.deepEqual(payload.lease, { renewal_intent: 'extend', renewal_duration_months: '18' });
+        assert.equal(payload.documents, undefined);
+        assert.equal(payload.project_plan, undefined);
+        assert.equal(payload.company_id, undefined);
+        assert.equal(body.get('files[lease_contract_file_input]'), null);
+        return Response.json({ ok: true, status: 'completed', lease_renewal_decision: payload.lease });
+    });
+
+    assert.equal(await entry.submitSection('progress', 'lease-details', {
+        renewal_intent: 'extend', renewal_duration_months: '18',
+    }), true);
+    assert.equal(entry.lease.renewal_intent, 'extend');
+    assert.equal(entry.isSectionLocked('lease-details'), true);
 });
 
 test('a draft conflict leaves local edits and the original section revision available for review', async (context) => {

@@ -3,6 +3,7 @@ export function initDocumentReads() {
     if (!markers.length) return;
 
     for (const marker of markers) {
+        if (marker.hasAttribute?.('data-dnd-read')) continue;
         const { documentRead, readTarget, readVersion } = marker.dataset;
         let sending = false;
         const visible = new Set();

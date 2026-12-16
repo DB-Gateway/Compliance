@@ -24,6 +24,30 @@ class DocumentRenewalWorkspaceTest extends TestCase
         Storage::fake('local');
     }
 
+    public function test_dashboard_renewal_counts_match_status_filtered_renewal_list(): void
+    {
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        $site = Site::create(['reference_code' => 'STATUS-001', 'operating_name' => 'Status Dealer', 'region' => 'NCR']);
+        foreach ([SitePermit::TYPE_BFP_FSIC => 10, SitePermit::TYPE_SANITARY_PERMIT => -1, SitePermit::TYPE_LEASE_CONTRACT => -1] as $type => $days) {
+            $site->permits()->create([
+                'permit_type' => $type,
+                'permit_number' => $type,
+                'expiry_date' => today('Asia/Manila')->addDays($days),
+                'file_path' => 'test/document.pdf',
+                'original_file_name' => 'document.pdf',
+                'file_sha256' => hash('sha256', 'synthetic'),
+            ]);
+        }
+
+        $this->get(route('permits-licenses.dashboard'))->assertOk()
+            ->assertSee('Expiring Soon')->assertSee('Expired')
+            ->assertViewHas('metrics', fn ($metrics) => $metrics['expiring_total'] === 2 && $metrics['expired_total'] === 1);
+        foreach (['expiring', 'expired'] as $status) {
+            $this->get(route('permits-licenses.renewals.index', ['window' => $status]))->assertOk()
+                ->assertViewHas('rows', fn ($rows) => $rows->count() === 1);
+        }
+    }
+
     public function test_operational_lists_paginate_without_losing_filters_totals_or_order(): void
     {
         $this->actingAs(User::factory()->permitsLicenses()->create());

@@ -6,7 +6,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
 
     <title>{{ config('app.name', 'Compliance Management System') }}</title>
-    <link rel="icon" type="image/png" href="{{ asset('images/gateway-favicon.png') }}">
+    <link rel="icon" type="image/png" href="{{ asset('images/gateway-favicon-dark.png') }}">
+    <link rel="icon" type="image/png" href="{{ asset('images/gateway-favicon-dark.png') }}" media="(prefers-color-scheme: light)">
+    <link rel="icon" type="image/png" href="{{ asset('images/gateway-favicon-light.png') }}" media="(prefers-color-scheme: dark)">
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 

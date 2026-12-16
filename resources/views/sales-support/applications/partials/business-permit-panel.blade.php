@@ -10,7 +10,7 @@
         @endphp
         <section class="dd-part dd-part-flat dd-document-entry" data-business-permit-doc="{{ $doc['key'] }}"
             aria-labelledby="{{ $doc['key'] }}-heading">
-            <div class="dd-part-head">
+            <div class="dd-part-head sr-only">
                 <h3 class="dd-part-title" id="{{ $doc['key'] }}-heading">{{ $doc['title'] }}</h3>
             </div>
             <div @class(['dd-dropzone dd-company-document', 'has-file' => $doc['available']])>
@@ -27,19 +27,23 @@
                         <button type="button" class="dd-company-document-preview" aria-label="Preview {{ $doc['title'] }}"
                             @click='$dispatch("company-document-preview", @json($preview))'>
                             <span class="dd-dropzone-title">{{ $doc['title'] }}</span>
-                            <span class="dd-dropzone-filename" title="{{ $doc['file_name'] }}">{{ $doc['file_name'] }}</span>
+                            <span class="dd-dropzone-sub">Uploaded on {{ $doc['uploaded_at'] }}</span>
                         </button>
                     @else
-                        <span class="dd-company-document-label">Waiting for Permits &amp; Licenses Team to upload</span>
+                        <span class="grid gap-0.5"><strong class="dd-dropzone-title">{{ $doc['title'] }}</strong><span class="dd-company-document-label">Waiting for Permits &amp; Licenses Team to upload</span></span>
                     @endif
                 </div>
                 <div class="dd-company-document-status">
-                    <x-ui.badge :variant="$doc['completes_requirement'] ? 'resolved' : 'pending'" size="sm">{{ $status }}</x-ui.badge>
                     @if ($doc['available'])
+                        <button type="button" class="dd-view-pdf-btn dd-document-view-action" aria-label="View {{ $doc['title'] }}" title="View" @click='$dispatch("company-document-preview", @json($preview))'>
+                            <x-icons.eye width="19" height="19" aria-hidden="true" />
+                        </button>
                         <a class="dd-view-pdf-btn" href="{{ $doc['download_url'] }}" aria-label="Download {{ $doc['title'] }}">
-                            <x-icons.download width="13" height="13" aria-hidden="true" />
-                            <span>Download</span>
+                            <x-icons.download width="19" height="19" aria-hidden="true" />
                         </a>
+                        @unless ($doc['completes_requirement']) <x-ui.badge variant="pending" size="sm">{{ $status }}</x-ui.badge> @endunless
+                    @else
+                        <x-ui.badge variant="pending" size="sm">{{ $status }}</x-ui.badge>
                     @endif
                 </div>
             </div>

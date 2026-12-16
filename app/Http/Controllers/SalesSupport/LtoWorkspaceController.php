@@ -552,7 +552,7 @@ class LtoWorkspaceController extends Controller
             foreach ($request->file('attachments', []) as $file) {
                 $path = $file->store('sales-support/lto/'.$request->user()->id, 'local');
                 abort_unless($path, 503, 'Upload storage is unavailable.');
-                $uploaded[] = ['path' => $path, 'name' => $file->getClientOriginalName()];
+                $uploaded[] = ['path' => $path, 'name' => $file->getClientOriginalName(), 'uploaded_at' => now()->toIso8601String()];
             }
             $row = DB::transaction(function () use ($request, $reference, $draft, $item, $allowsUpload, $signedForm, $isAccreditation, $manualOverride, $data, $uploaded, &$replaced) {
                 $request->user()->newQuery()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
@@ -1048,7 +1048,7 @@ class LtoWorkspaceController extends Controller
             foreach ($request->file('attachments', []) as $file) {
                 $path = $file->store('sales-support/lto/'.$request->user()->id, 'local');
                 abort_unless($path, 503, 'Upload storage is unavailable.');
-                $uploaded[] = ['path' => $path, 'name' => $file->getClientOriginalName()];
+                $uploaded[] = ['path' => $path, 'name' => $file->getClientOriginalName(), 'uploaded_at' => now()->toIso8601String()];
             }
             $row = DB::transaction(function () use ($request, $accreditation, $reference, $cycle, $draft, $item, $isAccreditation, $signedForm, $manualOverride, $data, $disk, $uploaded, &$replaced, &$archived) {
                 $request->user()->newQuery()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();

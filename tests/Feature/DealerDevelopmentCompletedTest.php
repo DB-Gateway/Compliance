@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
+use App\Models\Site;
 use App\Models\SitePermit;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -15,6 +16,45 @@ use Tests\TestCase;
 class DealerDevelopmentCompletedTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_completed_dealer_uses_read_only_development_layout_with_edit_link(): void
+    {
+        $company = Company::create(['legal_name' => 'Completed Dealer Company', 'legal_address' => 'Manila']);
+        $site = Site::create([
+            'company_id' => $company->id,
+            'reference_code' => Site::nextReferenceCode(),
+            'operating_name' => 'Completed Dealer',
+            'origin_type' => Site::ORIGIN_DND_PROPOSAL,
+            'lease_reference_address' => 'Outdated permit address',
+        ]);
+        $site->lease()->create(['site_address' => '45 Complete Site Road, Manila']);
+        $application = DealerApplication::create([
+            'reference_code' => $site->reference_code,
+            'site_id' => $site->id,
+            'status' => 'completed',
+        ]);
+
+        $this->actingAs(User::factory()->dnd()->create())
+            ->get(route('dnd.dealer-development.completed', $application))
+            ->assertOk()
+            ->assertViewIs('dnd.dealer-development.create')
+            ->assertViewHas('completedView', true)
+            ->assertSee('id="section-dealer-information"', false)
+            ->assertSee('id="section-documents"', false)
+            ->assertSee('id="section-lease-details"', false)
+            ->assertSee('id="section-project-plan-billing"', false)
+            ->assertSee(route('dnd.dealer-development.edit', $application))
+            ->assertSee('Completed Dealer Company')
+            ->assertSee('45 Complete Site Road, Manila')
+            ->assertDontSee('Outdated permit address')
+            ->assertDontSee('Export PDF')
+            ->assertDontSee('Track this dealer from proposal to turnover.')
+            ->assertDontSee('aria-label="Clear selected company"', false)
+            ->assertDontSee('aria-label="Toggle company options"', false)
+            ->assertDontSee('id="remarks"', false)
+            ->assertDontSee('Add Contractor')
+            ->assertDontSee('Add SOA');
+    }
 
     public function test_completed_page_renders_synced_read_only_dossier_without_duplicating_shell(): void
     {

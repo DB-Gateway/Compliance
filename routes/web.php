@@ -289,6 +289,8 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('applications.index');
             Route::get('/lto-application/create', [LtoWorkspaceController::class, 'createApplication'])
                 ->name('applications.create');
+            Route::get('/lto-representative-presets', [\App\Http\Controllers\SalesSupport\LtoRepresentativePresetController::class, 'index'])->name('representative-presets.index');
+            Route::post('/lto-representative-presets', [\App\Http\Controllers\SalesSupport\LtoRepresentativePresetController::class, 'store'])->name('representative-presets.store');
             Route::post('/lto-application/printable-form', [LtoWorkspaceController::class, 'printableForm'])
                 ->name('applications.printable-form');
             Route::post('/lto-application/items/{item}', [LtoWorkspaceController::class, 'save'])

@@ -16,6 +16,7 @@
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
+    <x-ui.dnd-reads record="files" />
     <x-slot:topbar-header>
         <h1 class="ui-page-header-title">Documents</h1>
     </x-slot:topbar-header>
@@ -24,6 +25,7 @@
         class="pl-proto-page"
         @pageshow.window="if ($event.persisted) restoreView()"
         x-data="plCompanyDocsIndex(@js($protoConfig))"
+        data-dnd-directory
     >
         <section class="pl-fm-panel" aria-label="Document file manager">
             {{-- Breadcrumb & Controls Header --}}
@@ -298,7 +300,8 @@
                                     </thead>
                                     <tbody>
                                         <template x-for="file in visibleFiles" :key="file.id">
-                                            <tr :class="{ 'cursor-pointer': file.available }" @click="previewFile(file)">
+                                            <tr :data-dnd-file="file.available && /^corporate-\d+$/.test(file.id) ? file.id.slice(10) : null"
+                                                :class="{ 'cursor-pointer': file.available }" @click="previewFile(file)">
                                                 <td data-label="Document">
                                                     <div class="pl-fm-file-cell">
                                                         <span class="pl-fm-file-icon" aria-hidden="true">
@@ -363,7 +366,8 @@
                                 aria-label="Documents grid"
                             >
                                 <template x-for="file in visibleFiles" :key="`grid-${file.id}`">
-                                    <article class="pl-fm-file-card" role="listitem" :class="{ 'cursor-pointer': file.available }" @click="previewFile(file)">
+                                    <article class="pl-fm-file-card" role="listitem" :data-dnd-file="file.available && /^corporate-\d+$/.test(file.id) ? file.id.slice(10) : null"
+                                        :class="{ 'cursor-pointer': file.available }" @click="previewFile(file)">
                                         <div class="pl-fm-file-card-top">
                                             <span class="pl-fm-file-icon" aria-hidden="true">
                                                 <x-icons.file-text width="18" height="18" />

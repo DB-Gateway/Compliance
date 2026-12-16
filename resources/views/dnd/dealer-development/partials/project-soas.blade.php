@@ -1,7 +1,11 @@
-<section class="dd-escalation-card dd-soa-card" aria-labelledby="pp-soas-heading" @input="if ($event.target.type !== 'file') { isDirty = true; projectPlanErrors.soas = '' }">
+<section class="dd-escalation-card dd-soa-card" aria-labelledby="pp-soas-heading"
+    x-data="{ soaActive: false }" :class="{ 'is-selected': soaActive }"
+    @click="soaActive = true" @click.outside="soaActive = false"
+    @focusin="soaActive = true"
+    @input="if ($event.target.type !== 'file') { isDirty = true; projectPlanErrors.soas = '' }">
     <div class="dd-soa-header">
         <h3 id="pp-soas-heading" class="dd-soa-title">Statement of Accounts</h3>
-        @unless ($readOnlyDnd)
+        @unless ($readOnlyDnd || ($completedView ?? false))
             <div class="flex flex-wrap items-center gap-2">
                 <button type="button" class="dd-inline-action-link dd-remove-row-action" x-cloak x-show="!sectionLocked && projectPlan.soas.length > 1"
                     :aria-label="'Remove SOA ' + projectPlan.soas.length" title="Remove last SOA" @click="removeLastSoa()">
@@ -78,7 +82,7 @@
                                     <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked || !canEditSoa(row)'"
                                         :id="'pp_soa_'.$field.'_'" :title="'Upload '.$label" :model="'row.'.$field"
                                         indexed replaceable inline-icon-actions small-icon-actions class="dd-bid-upload"
-                                        upload-label="Upload File" preview-label="View file"
+                                        upload-label="Upload File" :preview-label="($completedView ?? false) ? 'View' : 'View file'"
                                         accept=".pdf,.png,.jpg,.jpeg" formats="PDF, PNG or JPEG"
                                         subtitle="Required for each SOA. PDF, PNG or JPEG."
                                         :compact="true" :full="false" :readonly="$readOnlyDnd"

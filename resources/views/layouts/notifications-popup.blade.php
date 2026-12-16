@@ -135,7 +135,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const request = new AbortController();
         refreshRequest = request;
         try {
-            const response = await fetch(@json(route('notifications.count')), {
+            const dealer = document.querySelector?.('[data-dnd-record]')?.dataset.dndRecord;
+            const response = await fetch(@json(route('notifications.count')) + (dealer ? '?dnd_record=' + encodeURIComponent(dealer) : ''), {
                 headers: { 'Accept': 'application/json' },
                 cache: 'no-store',
                 signal: request.signal
@@ -143,6 +144,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!response.ok) return;
             const data = await response.json();
             if (request.signal.aborted) return;
+            if (dealer) document.dispatchEvent(new CustomEvent('dnd:reads', { detail: data.dnd_reads }));
 
             const count = Math.max(0, Math.floor(Number(data.unread) || 0));
             badge.hidden = count === 0;

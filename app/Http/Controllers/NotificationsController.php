@@ -11,6 +11,7 @@ use App\Notifications\DndSupportingDocumentNotification;
 use App\Notifications\LtoInventoryNotification;
 use App\Notifications\SalesSupportBusinessPermitNotification;
 use App\Services\Dnd\DndFileRequestInbox;
+use App\Services\Dnd\DndNotificationReads;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -28,11 +29,14 @@ class NotificationsController extends Controller
     {
         $user = $request->user();
         $inbox = $this->visibleNotifications($user);
-        $notifications = $this->formattedNotifications((clone $inbox)->latest()->limit(50)->get());
+        $ordered = (clone $inbox)->latest()->orderByDesc('id');
+        $pages = $user->isDnd() ? $ordered->paginate(50) : null;
+        $notifications = $this->formattedNotifications($pages?->getCollection() ?? $ordered->limit(50)->get());
 
         return view('notifications.index', [
             'pageTitle' => 'Notifications',
             'notifications' => $notifications,
+            'pages' => $pages,
             'unreadCount' => $inbox->whereNull('read_at')->count(),
             'workflowNotificationsEnabled' => $user->hasRole(User::ROLE_DND, User::ROLE_PERMITS_LICENSES, User::ROLE_BIR)
                 ? (config('compliance.features.permits_licenses', true) && config('compliance.features.dnd_document_notifications', true))
@@ -51,6 +55,7 @@ class NotificationsController extends Controller
 
         return response()->json([
             'unread' => $unread,
+            'dnd_reads' => DndNotificationReads::forPage($user, (string) $request->string('dnd_record')),
             'notifications' => $recent,
             'unread_notifications' => $recent->where('is_unread', true)->values(),
         ]);

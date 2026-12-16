@@ -6,6 +6,16 @@ const components = {};
 registerSalesSupportLtoApplication({ data: (name, factory) => { components[name] = factory; } });
 const file = name => ({ name, url: '/files/' + name + '?version=1' });
 
+test('representative preset fills the application details and uploaded files show their date', () => {
+    const item = components.ltoItem('signed-form', null, { representative: '', designation: '', 'residential-address': '' });
+    item.selectRepresentative('Corazon G. Ortega');
+    assert.equal(item.values.representative, 'Corazon G. Ortega');
+    assert.equal(item.values.designation, 'VP SALES SUPPORT');
+    assert.equal(item.values['residential-address'], '2280 CHINO ROCES AVENUE EXTENSION MAGALLANES MAKATI CITY');
+    assert.match(item.uploadTime({ uploaded_at: '2026-12-16T02:00:00Z' }), /^Uploaded on December 16, 2026/);
+    assert.equal(item.uploadTime({ file: {} }), 'Ready to upload');
+});
+
 test('signed renewal scans without form data and includes manual edits on approval', async t => {
     const key = 'renewal-signed-form';
     const item = components.ltoItem(key, null, { email: '' });

@@ -100,6 +100,7 @@ class SitePermitWorkspaceController extends Controller
             'currentCorporateDocuments',
             'area:id,name,code',
             'dealerApplication',
+            'lease',
             'currentPermits.uploader:id,name',
             'currentPermits.addressReviewer:id,name',
             'permits.uploader:id,name',

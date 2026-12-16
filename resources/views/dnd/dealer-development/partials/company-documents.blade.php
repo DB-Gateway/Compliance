@@ -1,11 +1,13 @@
-<x-ui.document-reads section="corporate" :record="$dealerApplicationId ?? $dealerApplication->id ?? null" />
+<x-ui.dnd-reads :record="$dealerApplicationId ?? $dealerApplication->id ?? null" />
 <section id="section-corporate-documents" class="dd-part dd-part-flat dd-section-anchor"
     aria-label="Company Documents">
-    <div id="part-d-other-documents" class="dd-parts-stack dd-company-document-list">
+    <div id="part-d-other-documents" class="dd-parts-stack dd-company-document-list"
+        @unless(isset($companyDocuments)) @dnd:reload-files.window="loadSelectedCompanyDocuments(true)" @endunless>
         @isset($companyDocuments)
             @foreach ($companyDocuments as $row)
                 @include('dnd.dealer-development.partials.company-document-field', ['companyDocument' => [
                     'type' => $row['type'],
+                    'id' => $row['id'] ?? null,
                     'title' => $row['title'],
                     'owner' => $row['owner'],
                     'available' => $row['can_access'],

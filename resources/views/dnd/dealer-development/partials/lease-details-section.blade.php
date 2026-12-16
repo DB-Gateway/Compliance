@@ -231,7 +231,9 @@
 
             </div>
 
-            <div class="dd-part-box">
+            <div class="dd-part-box dd-selected-subpanel"
+                x-data="{ panelSelected: false }" :class="{ 'is-selected': panelSelected }"
+                @click="panelSelected = true" @click.outside="panelSelected = false" @focusin="panelSelected = true">
                 @if (! $readOnlyDnd)
                     <template x-if="leaseRenewalNoticeMeta && todayDate >= leaseRenewalNoticeMeta.dueDateIso">
                         <x-ui.alert variant="warning" class="dd-lease-decision-alert" :toast-duration="0" :toast-dismissible="false">
@@ -242,7 +244,7 @@
                                     <div x-text="leaseDecisionSummary"></div>
                                 </div>
                                 <x-ui.button type="button" size="sm" variant="secondary" aria-haspopup="dialog"
-                                    aria-controls="leaseDecisionDialog" x-bind:disabled="sectionLocked" x-on:click="openLeaseDecision()">Review decision</x-ui.button>
+                                    aria-controls="leaseDecisionDialog" x-bind:disabled="isSubmitting || (sectionLocked && !readOnlyDnd)" x-on:click="openLeaseDecision()">Review decision</x-ui.button>
                             </div>
                         </x-ui.alert>
                     </template>
@@ -275,7 +277,7 @@
                         ></p>
                     </div>
 
-                    <div class="ui-field">
+                    <div class="ui-field" :data-dnd-expiry="editingSection === 'lease-details' ? null : lease.end_date">
                         <label for="lease_end_date" class="ui-field-label">
                             <span>Lease End Date</span>
                             <span class="ui-field-required" aria-hidden="true">*</span>
@@ -365,10 +367,11 @@
                         ></p>
                     </div>
 
-                    <div class="ui-field">
+                    <div class="ui-field" x-data="{ escalationDateAttempted: false }">
                         <label for="lease_escalation_start_date" class="ui-field-label">
                             <span>Escalation Start Date</span>
                         </label>
+                        <div class="relative">
                         <x-ui.dnd-date-input
                             id="lease_escalation_start_date"
                             name="lease[escalation_start_date]"
@@ -382,9 +385,17 @@
                             aria-describedby="lease_escalation_start_date-alert lease_escalation_start_date-error"
                         />
                         @unless ($readOnlyDnd)
-                            <div id="lease_escalation_start_date-alert" x-show="!sectionLocked && !canChooseLeaseEscalationDate" x-cloak>
-                                <x-ui.alert variant="info">Enter valid lease start and end dates to choose an escalation date.</x-ui.alert>
-                            </div>
+                            <button type="button" class="absolute inset-0 w-full" x-cloak
+                                x-show="!sectionLocked && !canChooseLeaseEscalationDate"
+                                aria-label="Choose escalation start date" aria-describedby="lease_escalation_start_date-alert"
+                                @click="escalationDateAttempted = true"></button>
+                        @endunless
+                        </div>
+                        @unless ($readOnlyDnd)
+                            <x-ui.validation-banner id="lease_escalation_start_date-alert" hidden
+                                x-bind:hidden="!escalationDateAttempted || sectionLocked || canChooseLeaseEscalationDate">
+                                Enter valid lease start and end dates to choose an escalation date.
+                            </x-ui.validation-banner>
                         @endunless
                         <p
                             id="lease_escalation_start_date-error"
@@ -501,29 +512,50 @@
     </div>
 
     @if (! $readOnlyDnd)
-        <x-ui.dialog id="leaseDecisionDialog" title="Lease decision" size="sm" x-ref="leaseDecisionDialog"
+        <x-ui.dialog id="leaseDecisionDialog" title="Lease decision" size="md" variant="info" x-ref="leaseDecisionDialog"
             x-on:cancel="if (isSubmitting) $event.preventDefault()">
+            <x-slot:icon><x-icons.calendar width="19" height="19" /></x-slot:icon>
             <div class="dd-lease-decision-fields">
-                <p>Current lease ends <strong x-text="leaseRenewalNoticeMeta?.endDisplayDate"></strong>.</p>
-                <div class="ui-field">
-                    <label for="lease_renewal_intent" class="ui-field-label">Decision</label>
-                    <x-ui.select id="lease_renewal_intent" x-model="decisionDraft.intent" x-bind:disabled="isSubmitting"
-                        x-on:change="decisionDraft.duration = ''; decisionDraft.error = ''">
-                        <option value="">Select a decision</option>
-                        <option value="renew">Renew lease</option>
-                        <option value="extend">Extend current lease</option>
-                        <option value="end">End at expiry</option>
-                    </x-ui.select>
+                <div class="dd-lease-decision-expiry">
+                    <span>Current lease ends</span>
+                    <strong :class="{ 'is-near-expiry': leaseRenewalNoticeMeta && todayDate >= leaseRenewalNoticeMeta.dueDateIso }"
+                        x-text="leaseRenewalNoticeMeta?.endDisplayDate"></strong>
+                </div>
+                <fieldset id="lease_renewal_intent" class="dd-lease-decision-options" tabindex="-1">
+                    <legend class="ui-field-label">Choose a decision</legend>
+                    @foreach ([
+                        'renew' => ['Renew lease', 'Start a new lease term.'],
+                        'extend' => ['Extend current lease', 'Add time to the current lease.'],
+                        'end' => ['End at expiry', 'The lease ends on its current expiry date.'],
+                    ] as $value => [$label, $description])
+                        <label class="dd-lease-decision-option">
+                            <input type="radio" name="lease_decision" value="{{ $value }}" x-model="decisionDraft.intent"
+                                x-bind:disabled="isSubmitting" @change="decisionDraft.duration = ''; decisionDraft.endDate = ''; decisionDraft.error = ''">
+                            <span><strong>{{ $label }}</strong><small>{{ $description }}</small></span>
+                        </label>
+                    @endforeach
+                </fieldset>
+                <div class="ui-field" x-show="decisionDraft.intent === 'extend'" x-cloak>
+                    <label for="lease_renewal_duration" class="ui-field-label">Extension duration (months)</label>
+                    <x-ui.input id="lease_renewal_duration" type="number" min="1" max="2147483647" step="1"
+                        inputmode="numeric" placeholder="Enter months"
+                        x-on:keydown.enter.prevent="saveLeaseDecision()" x-model="decisionDraft.duration" x-bind:disabled="isSubmitting" x-on:input="syncLeaseDecisionEndDate()"
+                        x-bind:aria-invalid="decisionDraft.error ? 'true' : null" aria-describedby="lease-decision-error" />
                 </div>
                 <div class="ui-field" x-show="['renew', 'extend'].includes(decisionDraft.intent)" x-cloak>
-                    <label for="lease_renewal_duration" class="ui-field-label"
-                        x-text="decisionDraft.intent === 'extend' ? 'Extension duration (months)' : 'New lease duration (months)'"></label>
-                    <x-ui.input id="lease_renewal_duration" type="number" min="1" max="2147483647" step="1"
-                        x-on:keydown.enter.prevent="saveLeaseDecision()" x-model="decisionDraft.duration" x-bind:disabled="isSubmitting" x-on:input="decisionDraft.error = ''"
-                        aria-describedby="lease-decision-error" />
+                    <label for="lease_renewal_end_date" class="ui-field-label">New lease end date</label>
+                    <x-ui.dnd-date-input id="lease_renewal_end_date" model="decisionDraft.endDate"
+                        x-bind:disabled="isSubmitting" x-on:input="syncLeaseDecisionMonths()"
+                        x-bind:aria-invalid="decisionDraft.error ? 'true' : null" aria-describedby="lease-decision-error" />
+                    <p class="ui-field-hint" x-show="decisionDraft.intent === 'extend' && decisionDraft.endDate && !decisionDraft.duration" x-cloak>
+                        This date does not fall on a whole-month anniversary.
+                    </p>
                 </div>
-                <p x-show="decisionDraft.intent === 'end'" x-cloak>The lease will end on its current expiry date. Reminders will stop.</p>
-                <p id="lease-decision-error" role="alert" class="ui-field-error" x-show="decisionDraft.error" x-text="decisionDraft.error"></p>
+                <p class="dd-lease-decision-warning" x-show="decisionDraft.intent === 'end'" x-cloak>
+                    <strong>Warning:</strong> The lease will end on <strong x-text="leaseRenewalNoticeMeta?.endDisplayDate"></strong>.
+                    Lease reminders will stop when this decision is saved.
+                </p>
+                <p id="lease-decision-error" role="alert" class="ui-field-error" x-show="decisionDraft.error" x-text="decisionDraft.error" x-cloak></p>
             </div>
             <x-slot:footer>
                 <x-ui.button type="button" variant="secondary" data-dialog-close x-bind:disabled="isSubmitting">Cancel</x-ui.button>

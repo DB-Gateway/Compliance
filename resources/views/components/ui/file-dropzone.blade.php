@@ -10,6 +10,7 @@
     'smallIconActions' => false,
     'confirmRemoval' => false,
     'documentTitleExpression' => null,
+    'documentUploadedExpression' => null,
     'title',
     'uploadLabel' => null,
     'previewLabel' => null,
@@ -120,7 +121,7 @@
                     </span>
                     <span class="dd-dropzone-title"@if ($documentTitleExpression) x-text="{{ $documentTitleExpression }}"@endif>{{ $previewLabel ?? $attachedTitle }}</span>
                     @if ($documentStyle)
-                        <span class="dd-dropzone-sub" x-text="uploadedFileDate({{ $inputId }})"></span>
+                        <span class="dd-dropzone-sub" x-text="{{ $documentUploadedExpression ?? "uploadedFileDate({$inputId})" }}"></span>
                     @else
                         <span @class(['dd-dropzone-sub', 'dd-dropzone-filename', 'sr-only' => $previewLabel]) x-text="{{ $rowName }}" :title="{{ $rowName }}"></span>
                     @endif

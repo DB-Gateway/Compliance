@@ -135,10 +135,12 @@
                 }
             }"
             @focusout="attemptedField = ''">
-            <div class="dd-escalation-card">
+            <div class="dd-escalation-card dd-selected-subpanel"
+                x-data="{ panelSelected: false }" :class="{ 'is-selected': panelSelected }"
+                @click="panelSelected = true" @click.outside="panelSelected = false" @focusin="panelSelected = true">
                 <div class="dd-escalation-header">
                     <h3 id="pp-contractors-heading" class="dd-part-title">Bidding</h3>
-                    @unless ($readOnlyDnd)
+                    @unless ($readOnlyDnd || ($completedView ?? false))
                         <div class="flex flex-wrap items-center gap-2">
                             <button type="button" class="dd-inline-action-link dd-remove-row-action" x-cloak
                                 x-show="!sectionLocked && projectPlan.contractors.length > 1" x-bind:disabled="isSubmitting"
@@ -188,7 +190,7 @@
                                             class="dd-bid-upload"
                                             id="pp_contractor_inspection_"
                                             indexed
-                                            title="Site Occular Report" upload-label="Upload File" preview-label="View file"
+                                            title="Site Occular Report" upload-label="Upload File" :preview-label="($completedView ?? false) ? 'View' : 'View file'"
                                             model="contractor.inspection_report_file"
                                             accept=".pdf,.png,.jpg,.jpeg"
                                             formats="PDF, PNG or JPEG"
@@ -210,7 +212,7 @@
                                             class="dd-bid-upload"
                                             id="pp_contractor_proposal_"
                                             indexed
-                                            title="Bid Proposal" upload-label="Upload File" preview-label="View file"
+                                            title="Bid Proposal" upload-label="Upload File" :preview-label="($completedView ?? false) ? 'View' : 'View file'"
                                             model="contractor.proposal_file"
                                             accept=".pdf,.xlsx,.doc,.docx"
                                             formats="PDF, Excel or Word"
@@ -422,7 +424,9 @@
                     $savedFile = $formState['project_plan'][$fileField];
                     $permitStarted = "projectPermitStarted('{$permit}')";
                 @endphp
-                <div class="dd-part-box dd-permit-group" role="group" aria-labelledby="pp_{{ $permit }}_permit_heading">
+                <div class="dd-part-box dd-permit-group dd-project-permit" role="group"
+                    :class="{ 'is-readonly': sectionLocked || @js($readOnlyDnd) }"
+                    aria-labelledby="pp_{{ $permit }}_permit_heading">
                     <h4 class="dd-part-title" id="pp_{{ $permit }}_permit_heading">{{ $permitLabel }}</h4>
                     <div class="dd-permit-subrow">
                         <div class="ui-field">
@@ -492,8 +496,10 @@
                                     :on-remove="'clearProjectPlanFile('.\Illuminate\Support\Js::from($fileField).', '.\Illuminate\Support\Js::from($fileInputId).')'"
                                 />
                             @endif
+                            @unless ($completedView ?? false)
                             <p class="ui-field-hint truncate" x-cloak x-show="{{ $fileModel }}"
                                 x-text="{{ $fileModel }}" :title="{{ $fileModel }} || null">{{ $savedFile }}</p>
+                            @endunless
                         </div>
                     </div>
                 </div>
@@ -508,6 +514,19 @@
                             $planModel = 'projectPlan.disciplines.'.$disciplineKey.'.plan_file';
                             $savedPlan = data_get($formState, 'project_plan.disciplines.'.$disciplineKey.'.plan_file', '');
                         @endphp
+                        @if ($completedView ?? false)
+                            <div class="dd-document-entry dd-completed-plan">
+                                <x-ui.file-dropzone confirm-removal locked-when="sectionLocked"
+                                    replaceable document-style view-action download-icon-only download-when-locked
+                                    class="dd-dealer-document-upload"
+                                    :id="'pp_discipline_'.$disciplineKey.'_file'"
+                                    :title="$planLabel" :model="$planModel"
+                                    accept=".pdf,.dwg,.dxf,.png,.jpg,.jpeg" formats="PDF, DWG, DXF, PNG or JPEG"
+                                    :compact="true" :full="false">
+                                    <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
+                                </x-ui.file-dropzone>
+                            </div>
+                        @else
                         <div class="dd-discipline-card">
                             <div class="dd-construction-plan-details">
                                 <x-dynamic-component :component="'icons.'.$discipline['icon']" width="18" height="18" aria-hidden="true" />
@@ -531,6 +550,7 @@
                                 />
                             @endif
                         </div>
+                        @endif
                     @endforeach
                 </div>
                 <p class="ui-field-error" role="alert" x-show="projectPlanErrors.engineering_plans"

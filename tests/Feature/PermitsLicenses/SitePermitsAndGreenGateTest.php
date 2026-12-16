@@ -381,7 +381,9 @@ class SitePermitsAndGreenGateTest extends TestCase
         ]));
 
         $this->get(route('permits-licenses.dashboard'))->assertOk()
-            ->assertViewHas('permitStatusCounts', ['not_started' => 1, 'completed' => 0]);
+            ->assertViewHas('permitStatusCounts', ['not_started' => 1, 'pending' => 0, 'completed' => 0]);
+        $this->get($directory.'?status=incomplete')->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$existingSite->id]);
         $this->get($directory.'?status=not_started')->assertOk()
             ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$existingSite->id]);
 
@@ -400,7 +402,9 @@ class SitePermitsAndGreenGateTest extends TestCase
             ->assertSeeInOrder(['Requirements from DND', 'Business Permits', 'BFP Permit', 'BIR Permit', 'Other Permits']);
         $this->get($directory.'?status=completed')->assertOk()->assertDontSee($existingSite->reference_code);
         $this->get(route('permits-licenses.dashboard'))->assertOk()
-            ->assertViewHas('permitStatusCounts', ['not_started' => 0, 'completed' => 0]);
+            ->assertViewHas('permitStatusCounts', ['not_started' => 0, 'pending' => 1, 'completed' => 0]);
+        $this->get($directory.'?status=incomplete')->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$existingSite->id]);
         $this->get($directory.'?status=pending')->assertOk()
             ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$existingSite->id]
                 && $rows->first()['entry']['progress']['Requirements from DND'] === 'Pending');
@@ -413,7 +417,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->get($url(['stage' => 'sanitary', 'status' => 'not_started']))->assertOk()
             ->assertSee($existingSite->reference_code)
             ->assertViewHas('stageOptions', fn ($stages) => $stages['sanitary'] === 'Sanitary Permit' && $stages['denr'] === 'DENR')
-            ->assertViewHas('statusOptions', ['not_started' => 'Not Started', 'pending' => 'Pending', 'completed' => 'Completed']);
+            ->assertViewHas('statusOptions', ['not_started' => 'Not Started', 'pending' => 'Pending', 'completed' => 'Completed', 'incomplete' => 'Incomplete']);
         $this->get($url(['stage' => 'sanitary', 'status' => 'completed']))->assertOk()
             ->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
         $this->get($url(['stage' => 'dnd-requirements', 'status' => 'pending']))->assertOk()

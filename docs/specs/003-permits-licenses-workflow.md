@@ -113,6 +113,8 @@ The Business Permit dashboard card links to the Business Permit stage in the Per
 - `2026_11_27_000003_create_notifications_and_permit_reminders_tables.php`: `notifications`, `permit_reminder_dispatches`.
 
 ## UI & Design System
+
+The desktop Site Permits form and lifecycle rail can be resized by dragging the divider or using its left and right arrow keys. The browser saves the signed-in account's split across site records.
 - Each site permit panel has one Edit action for its saved documents. Each document saves independently and keeps edits in neighboring documents intact. A valid DENR item inside its reminder window displays a single Expiring Soon badge.
 - Reuses Gateway `<x-ui.*>` primitives (`page-header`, `dashboard-cards`, `dashboard-card`, `panel`, `filter-toolbar`, `filter-search`, `filter-select`, `table`, `badge`, `button`, `alert`, `dialog`, `field`, `input`, `select`, `textarea`, `file-input`) and `<x-icons.*>` components per [DESIGN.md](../../DESIGN.md).
 - Navigation: `PERMITS & LICENSES` sidebar group (`Site Permits`, `Corporate Documents`) plus live Permits & Licenses dashboard on `/dashboard`.
