@@ -101,6 +101,12 @@ class LtoRenewalTest extends TestCase
                 'ACC-DATE-60-END', 'Expiring Soon',
                 'ACC-DATE-61-END', 'Up to date',
             ]);
+        foreach (['reference', 'dealer', 'number', 'expiry', 'status', 'progress'] as $column) {
+            $this->get(route('sales-support.renewals.index', ['sort_by' => $column, 'sort' => 'desc']))
+                ->assertOk()->assertSee('aria-sort="descending"', false);
+        }
+        $this->get(route('sales-support.renewals.index', ['sort_by' => 'expiry', 'sort' => 'desc']))
+            ->assertOk()->assertViewHas('rows', fn ($rows) => $rows->first()['accreditation_number'] === 'ACC-DATE-61-END');
         $this->get(route('sales-support.renewals.index', ['status' => 'active']))->assertOk()
             ->assertSeeText('ACC-DATE-61-END')->assertDontSeeText('ACC-DATE-60-END');
         $this->get(route('sales-support.renewals.index', ['status' => 'expired']))->assertOk()
@@ -366,7 +372,9 @@ class LtoRenewalTest extends TestCase
         $this->get(route('sales-support.renewals.index'))->assertOk()
             ->assertViewHas('rows', fn ($rows) => $rows->firstWhere('id', $due->id)['progress']['Business Permit'] === 'Not Started');
         $this->get($showUrl)->assertOk()
-            ->assertSeeInOrder(['Business Permit CTC', 'Expired', 'Download', 'Business Permit Receipt', 'Expired', 'Download']);
+            ->assertSee('data-business-permit-validity data-validity-state="expired"', false)
+            ->assertSee('aria-label="Download Business Permit CTC"', false)
+            ->assertSee('aria-label="Download Business Permit Receipt"', false);
 
         // Renewal drafts must not appear on the New LTO Applications list or be reachable via ?dealer=RENEWAL:...
         $this->get(route('sales-support.applications.index'))

@@ -105,6 +105,10 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
 
             Route::post('/companies', [DealerDevelopmentController::class, 'storeCompany'])
                 ->name('companies.store');
+            Route::delete('/companies', [DealerDevelopmentController::class, 'removeCompanies'])
+                ->middleware('role:system_admin')->name('companies.remove');
+            Route::put('/companies/{company}', [DealerDevelopmentController::class, 'updateCompany'])
+                ->whereNumber('company')->middleware('role:system_admin')->name('companies.update');
             Route::get('/companies/{company}/documents/{dealerApplication?}', [DealerDevelopmentController::class, 'companyDocuments'])
                 ->middleware('feature:permits_licenses')
                 ->whereNumber(['company', 'dealerApplication'])->name('companies.documents');

@@ -84,6 +84,12 @@ class BusinessPermitLifecycleTest extends TestCase
         $permitComplete = $this->actingAs($permits)->get($permitsList)->assertSee('<span>From Sales Support</span>', false)->assertSee('<span>To DND</span>', false)->assertDontSee('0 files');
         $this->get($dashboard)->assertViewHas('completedDocumentRequestCounts', ['received' => 1, 'sent' => 1]);
         $this->get(route('permits-licenses.dealer-compliance.index', ['document_request' => 'received_completed']))->assertSee($site->operating_name);
+        foreach (['', SitePermit::TYPE_BFP_FSIC] as $type) {
+            $this->get(route('permits-licenses.renewals.index', ['document_request' => 'received_completed', 'permit_type' => $type]))
+                ->assertOk()->assertViewHas('rows', fn ($rows) => $rows->pluck('site_id')->unique()->values()->all() === [$site->id]);
+            $this->get(route('permits-licenses.renewals.index', ['document_request' => 'lto_received', 'permit_type' => $type]))
+                ->assertOk()->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
+        }
         $permitDom = new \DOMDocument;
         $permitDom->loadHTML($permitComplete->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $permitXpath = new \DOMXPath($permitDom);
@@ -98,6 +104,60 @@ class BusinessPermitLifecycleTest extends TestCase
         Storage::disk('local')->delete($sanitaryPath);
         $this->actingAs($sales)->get($salesList)->assertDontSee('Business Permit for LTO (Sent)');
         $this->actingAs($permits)->get($permitsList)->assertDontSee('From Sales Support -');
+    }
+
+    public function test_draft_handoff_files_notify_sales_support_when_issued(): void
+    {
+        $this->travelTo(\Carbon\CarbonImmutable::parse('2026-12-15 12:00', 'Asia/Manila'));
+        config(['compliance.features.sales_support' => true]);
+        $officer = User::factory()->permitsLicenses()->create();
+        $sales = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
+        $site = $this->createReadySite($officer);
+        $route = route('permits-licenses.sites.business-permits.record', $site);
+        $data = ['save_progress' => 1, 'ctc_status' => BusinessPermitApplication::CTC_OBTAINED, 'receipt_number' => 'OR-12'];
+        $pdf = fn ($name) => UploadedFile::fake()->createWithContent($name, "%PDF-1.4\nPermit\n%%EOF");
+
+        $this->actingAs($officer)->post($route, $data + [
+            'receipt_file' => $pdf('receipt.pdf'),
+            'ctc_file' => $pdf('ctc.pdf'),
+        ])->assertSessionHasNoErrors();
+
+        $draft = $site->businessPermitApplications()->sole();
+        $this->assertFalse($draft->isIssued());
+        $this->assertSame(0, $sales->notifications()->count());
+
+        $this->post($route, $data + [
+            'draft_id' => $draft->id,
+            'issued_permit_number' => 'BP-12',
+            'permit_file' => $pdf('permit.pdf'),
+        ])->assertSessionHasNoErrors();
+
+        $this->assertTrue($draft->fresh()->isLtoBusinessPermitReady());
+        $this->assertSame(['ctc', 'receipt'], $sales->notifications()->sole()->data['document_types']);
+
+        $issuedData = $data + ['issued_id' => $draft->id, 'issued_permit_number' => 'BP-12'];
+        $this->post($route, $issuedData)->assertSessionHasNoErrors();
+        $this->assertSame(1, $sales->notifications()->count());
+
+        $this->travel(1)->seconds();
+        $this->post($route, $issuedData + ['receipt_file' => $pdf('replacement.pdf')])->assertSessionHasNoErrors();
+        $this->assertSame(2, $sales->notifications()->count());
+        $this->assertSame(['receipt'], $sales->notifications()->latest()->firstOrFail()->data['document_types']);
+    }
+
+    public function test_permit_expiry_uses_manila_calendar_days_including_cutoff(): void
+    {
+        $asOf = \Carbon\CarbonImmutable::parse('2026-12-14 16:30', 'UTC');
+        foreach ([
+            new SitePermit(['expiry_date' => '2027-02-15']),
+            new BusinessPermitApplication(['status' => BusinessPermitApplication::STATUS_ISSUED, 'confirmed_expiry_date' => '2027-02-15']),
+        ] as $permit) {
+            $this->assertTrue($permit->isExpiringWithinMonths(2, $asOf));
+            $this->assertFalse($permit->isExpiringWithinMonths(2, $asOf->subDay()));
+            $expiresToday = \Carbon\CarbonImmutable::parse('2027-02-14 16:30', 'UTC');
+            $this->assertFalse($permit->isExpired($expiresToday));
+            $this->assertTrue($permit->isExpired($expiresToday->addDay()));
+        }
     }
 
     public function test_partial_package_keeps_files_when_reopened_and_completed(): void
@@ -562,7 +622,29 @@ class BusinessPermitLifecycleTest extends TestCase
         $permits = User::factory()->permitsLicenses()->create();
         $site = $this->createReadySite($permits);
         $site->permits()->whereIn('permit_type', SitePermit::DND_HANDOFF_TYPES)->delete();
-        $dealer = DealerApplication::create(['reference_code' => 'DD-TEST-001', 'site_id' => $site->id]);
+        $dnd = User::factory()->dnd()->create();
+        $fileIds = [];
+        foreach (['business-plan', 'award'] as $name) {
+            $path = "dnd-sites/{$site->id}/{$name}.pdf";
+            $bytes = "%PDF-1.4\n$name\n%%EOF";
+            Storage::disk('local')->put($path, $bytes);
+            $fileIds[$name] = $site->files()->create([
+                'context' => $name,
+                'original_file_name' => "$name.pdf",
+                'file_path' => $path,
+                'mime_type' => 'application/pdf',
+                'file_size' => strlen($bytes),
+                'uploaded_by' => $dnd->id,
+            ])->id;
+        }
+        $dealer = DealerApplication::create([
+            'reference_code' => 'DD-TEST-001',
+            'site_id' => $site->id,
+            'bp_status' => 'approved',
+            'bp_file_id' => $fileIds['business-plan'],
+            'noa_status' => 'signed_and_notarized',
+            'noa_file_id' => $fileIds['award'],
+        ]);
         $slots = [
             'lease_contract_file_input' => SitePermit::TYPE_LEASE_CONTRACT,
             'tax_declaration_file_input' => SitePermit::TYPE_TAX_DECLARATION,
@@ -574,7 +656,7 @@ class BusinessPermitLifecycleTest extends TestCase
         foreach ($slots as $slot => $type) {
             $uploads[$slot] = UploadedFile::fake()->createWithContent("$type.pdf", "%PDF-1.4\n$type\n%%EOF");
         }
-        $this->actingAs(User::factory()->dnd()->create())->post(route('dnd.dealer-development.update', $dealer), [
+        $this->actingAs($dnd)->post(route('dnd.dealer-development.update', $dealer), [
             'payload' => json_encode([
                 'submit_action' => 'draft', 'lease' => ['site_address' => $site->lease_reference_address],
                 'project_plan' => [
@@ -588,7 +670,7 @@ class BusinessPermitLifecycleTest extends TestCase
         ], ['Accept' => 'application/json'])->assertOk();
         $this->actingAs($permits)->post(route('permits-licenses.sites.business-permits.store', $site), [
             'application_type' => BusinessPermitApplication::TYPE_NEW, 'permit_year' => now()->year,
-        ])->assertSessionHasNoErrors();
+        ])->assertRedirect()->assertSessionHasNoErrors();
         $application = $site->businessPermitApplications()->sole();
         $submit = route('permits-licenses.sites.business-permits.submit', [$site, $application]);
         $site->lease()->update(['end_date' => now('Asia/Manila')->subDay()->toDateString()]);

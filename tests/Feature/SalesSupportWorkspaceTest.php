@@ -236,6 +236,8 @@ class SalesSupportWorkspaceTest extends TestCase
             $this->assertSame(1, $xpath->query("{$panel}//button[normalize-space(.)='Edit']")->length);
         }
         $this->assertSame(1, $xpath->query("//*[@data-lifecycle-step='documents-ids']")->length);
+        $this->assertSame(0, $xpath->query("//*[@data-lifecycle-step='documents-ids']//li")->length);
+        $this->assertSame(1, $xpath->query("//*[@data-lifecycle-step='business-permit']//*[@data-business-permit-validity and @data-validity-state='undated']")->length);
         $this->assertSame(5, $xpath->query("//*[@id='section-documents-ids']//*[contains(@class, 'dd-document-empty')]")->length);
         $this->assertSame(5, $xpath->query("//*[@id='section-documents-ids']//button[starts-with(@aria-label, 'Replace ')]")->length);
         $this->assertSame(5, $xpath->query("//*[@id='section-documents-ids']//button[starts-with(@aria-label, 'Remove file for ')]")->length);
@@ -246,6 +248,7 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->assertSame(0, $xpath->query("{$permitPanel}//button[normalize-space(.)='Edit']")->length);
         $this->assertSame(0, $xpath->query("{$permitPanel}//table")->length);
         $this->assertSame(2, $xpath->query("{$permitPanel}//*[@data-business-permit-doc]//*[contains(@class, 'dd-company-document-label')]")->length);
+        $this->assertSame(0, $xpath->query("{$permitPanel}//*[@data-business-permit-doc]//*[contains(@class, 'ui-badge')]")->length);
     }
 
     public function test_representative_presets_are_validated_and_private_to_the_account(): void
@@ -270,15 +273,15 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->actingAs($user)->get($createUrl)
             ->assertOk()
             ->assertSeeInOrder([
-                'Business Permit CTC', 'Waiting for Permits & Licenses Team to upload', 'Pending',
-                'Business Permit Receipt', 'Waiting for Permits & Licenses Team to upload', 'Pending',
+                'Business Permit CTC', 'Waiting for Permits & Licenses Team to upload',
+                'Business Permit Receipt', 'Waiting for Permits & Licenses Team to upload',
             ]);
 
         Storage::disk('local')->put('compliance-evidence/business-permits/ctc.pdf', "%PDF-1.4\nCTC\n%%EOF");
         Storage::disk('local')->put('compliance-evidence/business-permits/receipt.pdf', "%PDF-1.4\nReceipt\n%%EOF");
         Storage::disk('local')->put('compliance-evidence/business-permits/issued.pdf', "%PDF-1.4\nPermit\n%%EOF");
 
-        BusinessPermitApplication::create([
+        $permit = BusinessPermitApplication::create([
             'site_id' => $dealer->site_id,
             'application_reference' => 'BP-2026-0099',
             'permit_year' => 2026,
@@ -300,6 +303,8 @@ class SalesSupportWorkspaceTest extends TestCase
 
         $this->get($createUrl)
             ->assertOk()
+            ->assertSee('data-business-permit-validity data-validity-state="current"', false)
+            ->assertSee('datetime="'.today('Asia/Manila')->addYear()->toDateString().'"', false)
             ->assertSee('aria-label="View Business Permit CTC"', false)
             ->assertSee('aria-label="Download Business Permit CTC"', false)
             ->assertSee('aria-label="View Business Permit Receipt"', false)
@@ -310,6 +315,11 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->get($ctcDownload)->assertOk()->assertDownload('business-permit-ctc.pdf');
         $this->get($ctcDownload.'?preview=1')->assertOk()->assertHeader('Content-Disposition', 'inline; filename="business-permit-ctc.pdf"');
         $this->get($receiptDownload)->assertOk()->assertDownload('official-receipt.pdf');
+
+        $permit->update(['confirmed_expiry_date' => today('Asia/Manila')->subDay()]);
+        $this->get($createUrl)->assertOk()->assertSee('data-business-permit-validity data-validity-state="expired"', false);
+        Storage::disk('local')->delete($permit->permit_file_path);
+        $this->get($createUrl)->assertOk()->assertSee('data-business-permit-validity data-validity-state="undated"', false);
 
         $this->postJson(route('sales-support.applications.save', ['item' => 'business_permit_ctc', 'dealer' => $dealer->reference_code]), [
             'version' => 0,
@@ -462,7 +472,8 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->travel(1)->day();
         $this->get($createUrl)->assertOk()
             ->assertSee('data-lto-accreditation-locked="true"', false)
-            ->assertSeeInOrder(['Business Permit CTC', 'Expired', 'Business Permit Receipt', 'Expired']);
+            ->assertSee('data-business-permit-validity data-validity-state="expired"', false)
+            ->assertSee('Business Permit CTC')->assertSee('Business Permit Receipt');
         $this->postJson($accUrl, [
             'version' => 0,
             'fields' => ['accreditation-number' => 'UPDATED', 'validity-date' => '2027-12-31'],
@@ -964,6 +975,36 @@ class SalesSupportWorkspaceTest extends TestCase
             'noa_status' => 'signed_and_notarized',
             'noa_file_id' => $award->id,
         ]);
+    }
+
+    public function test_application_list_sorts_last_updated_across_pages_and_preserves_filters(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(User::factory()->create(['system_role' => 'sales_support']));
+        $references = [];
+        foreach (range(1, 26) as $index) {
+            $dealer = $this->dealerWithBusinessPlan();
+            $references[] = $dealer->reference_code;
+            \Illuminate\Support\Facades\DB::table('dealer_applications')->where('id', $dealer->id)
+                ->update(['updated_at' => now()->startOfDay()->addMinutes($index)]);
+        }
+
+        $base = ['search' => 'Gateway'];
+        $url = fn (array $query = []) => route('sales-support.applications.index', $base + $query);
+        $this->get($url())->assertOk()->assertSee('aria-sort="descending"', false)
+            ->assertViewHas('applications', fn ($rows) => $rows->keys()->first() === $references[25]);
+        $this->get($url(['sort' => 'asc']))->assertOk()->assertSee('aria-sort="ascending"', false)
+            ->assertSee('name="sort" value="asc"', false)
+            ->assertSee($url(['sort' => 'asc', 'page' => 2]))
+            ->assertViewHas('applications', fn ($rows) => $rows->keys()->first() === $references[0]);
+        $this->get($url(['sort' => 'asc', 'page' => 2]))->assertOk()
+            ->assertViewHas('applications', fn ($rows) => $rows->keys()->all() === [$references[25]]);
+        $this->get($url(['sort' => 'invalid']))->assertOk()->assertSee('aria-sort="descending"', false)
+            ->assertViewHas('applications', fn ($rows) => $rows->keys()->first() === $references[25]);
+        foreach (['reference', 'dealer', 'requests', 'updated', 'progress'] as $column) {
+            $this->get($url(['sort_by' => $column, 'sort' => 'asc']))->assertOk()->assertSee('aria-sort="ascending"', false)
+                ->assertViewHas('pagination', fn ($page) => str_contains($page->nextPageUrl(), 'sort_by='.$column));
+        }
     }
 
     public function test_application_renewal_and_activity_tables_keep_filters_across_pages(): void

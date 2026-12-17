@@ -1,13 +1,6 @@
 <x-ui.document-reads section="permit" :record="$permitSiteId ?? $accreditation->site_id ?? null" />
 <div class="dd-parts-stack dd-company-document-list lto-document-panel">
     @foreach ($businessPermitDocuments as $doc)
-        @php
-            $status = match (true) {
-                $doc['completes_requirement'] => 'Completed',
-                $doc['available'] && $doc['expired'] => 'Expired',
-                default => $doc['pending_label'] ?? 'Pending',
-            };
-        @endphp
         <section class="dd-part dd-part-flat dd-document-entry" data-business-permit-doc="{{ $doc['key'] }}"
             aria-labelledby="{{ $doc['key'] }}-heading">
             <div class="dd-part-head sr-only">
@@ -41,9 +34,6 @@
                         <a class="dd-view-pdf-btn" href="{{ $doc['download_url'] }}" aria-label="Download {{ $doc['title'] }}">
                             <x-icons.download width="19" height="19" aria-hidden="true" />
                         </a>
-                        @unless ($doc['completes_requirement']) <x-ui.badge variant="pending" size="sm">{{ $status }}</x-ui.badge> @endunless
-                    @else
-                        <x-ui.badge variant="pending" size="sm">{{ $status }}</x-ui.badge>
                     @endif
                 </div>
             </div>

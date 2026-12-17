@@ -95,15 +95,16 @@
         <aside id="debugAutoFillContainer" class="demo-account-picker" aria-label="Demo accounts">
             <ul class="debug-fill-list" role="list">
                 @foreach ($demoAccounts as $account)
+                    @php($displayName = preg_replace('/\s+officer$/i', '', $account['name']))
                     <li>
                         <button
                             type="button"
                             class="debug-fill-btn"
-                            aria-label="Use {{ $account['name'] }}, {{ $account['type'] }}"
+                            aria-label="Use {{ $displayName }}, {{ $account['type'] }}"
                             data-debug-username="{{ $account['username'] }}"
                             data-debug-password="{{ $account['password'] }}"
                         >
-                            <strong>{{ $account['name'] }}</strong>
+                            <strong>{{ $displayName }}</strong>
                             <span class="demo-account-type">{{ $account['type'] }}</span>
                         </button>
                     </li>

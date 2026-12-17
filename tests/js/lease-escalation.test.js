@@ -35,18 +35,18 @@ test('forecast matches mockup 5% yearly compounding from Year 2 escalation start
     assert.equal(forecast.rows.length, 10);
 
     assert.equal(forecast.rows[0].yearNumber, 1);
-    assert.equal(forecast.rows[0].monthlyRentLabel, 'PHP 450,000.00');
-    assert.equal(forecast.rows[0].spanTotalLabel, 'PHP 5,400,000.00');
+    assert.equal(forecast.rows[0].monthlyRentLabel, '₱450,000.00');
+    assert.equal(forecast.rows[0].spanTotalLabel, '₱5,400,000.00');
     assert.equal(forecast.rows[0].status, 'current');
 
     assert.equal(forecast.rows[1].yearNumber, 2);
-    assert.equal(forecast.rows[1].monthlyRentLabel, 'PHP 472,500.00');
-    assert.equal(forecast.rows[1].spanTotalLabel, 'PHP 5,670,000.00');
+    assert.equal(forecast.rows[1].monthlyRentLabel, '₱472,500.00');
+    assert.equal(forecast.rows[1].spanTotalLabel, '₱5,670,000.00');
     assert.equal(forecast.rows[1].status, 'scheduled');
 
     assert.equal(forecast.rows[2].yearNumber, 3);
-    assert.equal(forecast.rows[2].monthlyRentLabel, 'PHP 496,125.00');
-    assert.equal(forecast.rows[2].spanTotalLabel, 'PHP 5,953,500.00');
+    assert.equal(forecast.rows[2].monthlyRentLabel, '₱496,125.00');
+    assert.equal(forecast.rows[2].spanTotalLabel, '₱5,953,500.00');
     assert.equal(forecast.rows[2].status, 'scheduled');
 });
 
@@ -62,9 +62,9 @@ test('lease table labels show the inclusive date span and the years where rent r
     assert.deepEqual(forecast.rows.map(row => [row.yearLabel, row.monthsLabel, row.escalationRateLabel]), [
         ['2026', 'Jan 1 – Dec 31', '—'],
         ['2027', 'Jan 1 – Dec 31', '5%'],
-        ['2028', 'Jan 1 – Mar 15', '1.03%'],
+        ['2028', 'Jan 1 – Mar 15', '5%'],
     ]);
-    assert.equal(forecast.rows[2].spanTotal, 263492.76);
+    assert.equal(forecast.rows[2].spanTotal, 273846.77);
 });
 
 test('delayed escalation start date holds base rent until escalation begins', () => {
@@ -96,13 +96,13 @@ test('a delayed increase ends the base row and runs to the next lease anniversar
     assert.deepEqual(forecast.rows.map(row => [
         row.yearNumber, row.yearLabel, row.monthsLabel, row.monthlyRentLabel, row.escalationRateLabel, row.spanTotal,
     ]), [
-        [1, '2025–2026', 'Mar 1 – Aug 31', 'PHP 450,000.00', '—', 8100000],
-        [2, '2026–2027', 'Sep 1 – Feb 28', 'PHP 461,250.00', '2.5%', 2767500],
+        [1, '2025–2026', 'Mar 1 – Aug 31', '₱450,000.00', '—', 8100000],
+        [2, '2026–2027', 'Sep 1 – Feb 28', '₱472,500.00', '5%', 2835000],
     ]);
-    assert.equal(forecast.totalContractRent, 10867500);
+    assert.equal(forecast.totalContractRent, 10935000);
 });
 
-test('an increase inside a billing month takes effect on its date and is prorated through the lease anniversary', () => {
+test('an increase inside a billing month takes effect on its date and uses the full rate through the lease anniversary', () => {
     const forecast = computeLeaseEscalationForecast({
         start_date: '2026-01-01',
         end_date: '2027-07-20',
@@ -115,10 +115,10 @@ test('an increase inside a billing month takes effect on its date and is prorate
         row.periodStartIso, row.periodEndIso, row.monthlyRent, row.escalationRateLabel, row.spanTotal, row.status,
     ]), [
         ['2026-01-01', '2026-07-15', 310000, '—', 2010000, 'completed'],
-        ['2026-07-16', '2026-12-31', 324260, '4.6%', 1788660, 'current'],
-        ['2027-01-01', '2027-07-20', 342224, '5.54%', 2274133.68, 'scheduled'],
+        ['2026-07-16', '2026-12-31', 341000, '10%', 1881000, 'current'],
+        ['2027-01-01', '2027-07-20', 375100, '10%', 2492600, 'scheduled'],
     ]);
-    assert.equal(forecast.totalContractRent, 6072793.68);
+    assert.equal(forecast.totalContractRent, 6383600);
 });
 
 test('eleven months of escalation precede a partial final lease year', () => {
@@ -134,10 +134,10 @@ test('eleven months of escalation precede a partial final lease year', () => {
         row.periodStartIso, row.periodEndIso, row.monthlyRent, row.escalationRateLabel, row.spanTotal,
     ]), [
         ['2026-12-09', '2027-01-08', 4000, '—', 4000],
-        ['2027-01-09', '2027-12-08', 4183.2, '4.58%', 46015.2],
-        ['2027-12-09', '2028-10-17', 4362.66, '4.29%', 44893.18],
+        ['2027-01-09', '2027-12-08', 4200, '5%', 46200],
+        ['2027-12-09', '2028-10-17', 4410, '5%', 45380.32],
     ]);
-    assert.equal(forecast.totalContractRent, 94908.38);
+    assert.equal(forecast.totalContractRent, 95580.32);
 });
 
 test('annual rows show only the latest monthly rent and rate', () => {
@@ -148,10 +148,10 @@ test('annual rows show only the latest monthly rent and rate', () => {
         annual_escalation: '5',
         escalation_start_date: '2026-12-31',
     });
-    assert.equal(forecast.rows[1].escalationRateLabel, '4.6%');
-    assert.equal(forecast.rows[1].monthlyRentLabel, 'PHP 104.60');
-    assert.equal(forecast.rows[1].spanTotal, 1153.97);
-    assert.equal(forecast.rows[2].monthlyRentLabel, 'PHP 109.83');
+    assert.equal(forecast.rows[1].escalationRateLabel, '5%');
+    assert.equal(forecast.rows[1].monthlyRentLabel, '₱105.00');
+    assert.equal(forecast.rows[1].spanTotal, 1158.39);
+    assert.equal(forecast.rows[2].monthlyRentLabel, '₱110.25');
     assert.equal(forecast.rows[2].escalationRateLabel, '5%');
 });
 
@@ -165,11 +165,11 @@ test('proration uses lease billing months and includes an increase on the last l
     });
 
     assert.deepEqual(forecast.rows.map(row => [row.monthsLabel, row.monthlyRentLabel, row.spanTotalLabel]), [
-        ['Mar 15 – Mar 31', 'PHP 310,000.00', 'PHP 170,000.00'],
-        ['Apr 1', 'PHP 310,093.00', 'PHP 10,003.00'],
+        ['Mar 15 – Mar 31', '₱310,000.00', '₱170,000.00'],
+        ['Apr 1', '₱341,000.00', '₱11,000.00'],
     ]);
-    assert.equal(forecast.rows[1].escalationRateLabel, '0.03%');
-    assert.equal(forecast.totalContractRent, 180003);
+    assert.equal(forecast.rows[1].escalationRateLabel, '10%');
+    assert.equal(forecast.totalContractRent, 181000);
 });
 
 test('escalation set to lease start preserves the base year and uses leap-day anniversaries', () => {
@@ -186,7 +186,7 @@ test('escalation set to lease start preserves the base year and uses leap-day an
         ['2025-02-28', 105.05, '5%'],
         ['2026-02-28', 110.3, '5%'],
         ['2027-02-28', 115.82, '5%'],
-        ['2028-02-29', 115.83, '0.01%'],
+        ['2028-02-29', 121.61, '5%'],
     ]);
 });
 
@@ -209,4 +209,18 @@ test('first reminder is twelve calendar months before the inclusive end date', (
     assert.ok(notice);
     assert.equal(notice.dueDateIso, '2034-02-28');
     assert.equal(notice.dueMonthYear, 'February 2034');
+});
+
+test('a nine-month first increase uses the full 5% and compounds on the lease anniversary', () => {
+    const forecast = computeLeaseEscalationForecast({
+        start_date: '2026-12-01',
+        end_date: '2031-11-30',
+        monthly_rent: '10000',
+        annual_escalation: '5',
+        escalation_start_date: '2028-03-01',
+    });
+    assert.deepEqual(forecast.rows.map(row => row.escalationRateLabel), ['—', '5%', '5%', '5%', '5%']);
+    assert.equal(forecast.rows[1].monthlyRent, 10500);
+    assert.equal(forecast.rows[1].spanTotal, 94500);
+    assert.equal(forecast.totalContractRent, 661575.72);
 });

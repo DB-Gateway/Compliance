@@ -87,6 +87,8 @@ class AuditLog extends Model
         'branch_updated' => 'Branch Updated',
         'branch_deleted' => 'Branch Deleted',
         'company_created' => 'Company Registered',
+        'company_deactivated' => 'Company Deactivated',
+        'company_updated' => 'Company Updated',
         'dealer_application_created' => 'Dealer Application Created',
         'dealer_application_updated' => 'Dealer Application Updated',
         'dealer_application_completed' => 'Dealer Application Completed',

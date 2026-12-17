@@ -59,7 +59,7 @@
                 @if ($birSupportingActive) aria-current="page" @endif
             >
                 <span class="gateway-menu-icon"><x-icons.file-text /></span>
-                <span>DND Documents</span>
+                <span>BIR Documents</span>
             </a>
         @endif
 

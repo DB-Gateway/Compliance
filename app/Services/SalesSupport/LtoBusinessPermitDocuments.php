@@ -6,11 +6,21 @@ use App\Models\BusinessPermitApplication;
 use App\Models\LtoAccreditation;
 use App\Models\Site;
 use App\Services\PermitsLicenses\PermitComplianceStorage;
+use App\Support\ChecklistValidity;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class LtoBusinessPermitDocuments
 {
+    public function validityForSite(?Site $site): array
+    {
+        $permit = $this->permitForSite($site);
+        $date = $permit?->isIssued() && PermitComplianceStorage::hasFile($permit->permit_file_path)
+            ? $permit->confirmed_expiry_date?->toDateString() : null;
+
+        return ChecklistValidity::describe($date, today(config('compliance.sla.timezone', 'Asia/Manila')));
+    }
+
     public function permitForSite(?Site $site, bool $lock = false): ?BusinessPermitApplication
     {
         if (! $site) {

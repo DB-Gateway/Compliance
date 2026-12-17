@@ -94,9 +94,12 @@
                     </span>
                 @endif
                 <div class="pl-lifecycle-card" :class="{ 'is-selected': activeSection === '{{ $id }}' }">
-                    <a class="pl-lifecycle-card-trigger" href="#section-{{ $id }}" @click.prevent="focusSection('{{ $id }}')">
-                        <span class="pl-lifecycle-step-title">{{ $section['title'] }}</span>
-                    </a>
+                    <div class="pl-rail-validity-row">
+                        <a class="pl-lifecycle-card-trigger" href="#section-{{ $id }}" @click.prevent="focusSection('{{ $id }}')">
+                            <span class="pl-lifecycle-step-title">{{ $section['title'] }}</span>
+                        </a>
+                        @if ($id === 'business-permit') <span class="pl-rail-validity font-semibold">Validity</span> @endif
+                    </div>
                     @if ($isInventoryStep)
                         <span class="text-xs text-[var(--ui-ink-muted)]">{{ $inventoryComplete ? 'Completed' : 'Not Started' }}</span>
                         <ul class="pl-rail-dnd-documents dd-rail-corporate-docs">
@@ -118,6 +121,13 @@
                                 </span>
                             </li>
                         </ul>
+                    @elseif ($id === 'documents-ids')
+                        <span class="text-xs text-[var(--ui-ink-muted)]" x-text="status('{{ $id }}') === 'In progress' ? 'Pending' : status('{{ $id }}')">Not started</span>
+                    @elseif ($id === 'business-permit')
+                        <div class="pl-rail-validity-row pl-rail-document" data-business-permit-validity data-validity-state="{{ $businessPermitValidity['state'] ?? 'undated' }}">
+                            <span class="text-xs text-[var(--ui-ink-muted)]" x-text="status('{{ $id }}')">Not started</span>
+                            @include('permits-licenses.sites.partials.checklist-validity', ['validity' => $businessPermitValidity ?? ['date' => null, 'label' => '—', 'state' => 'undated']])
+                        </div>
                     @else
                         <ul class="grid gap-1">
                             @foreach ($section['items'] as $item)

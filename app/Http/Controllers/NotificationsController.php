@@ -30,13 +30,20 @@ class NotificationsController extends Controller
         $user = $request->user();
         $inbox = $this->visibleNotifications($user);
         $ordered = (clone $inbox)->latest()->orderByDesc('id');
-        $pages = $user->isDnd() ? $ordered->paginate(50) : null;
+        $canFilterUnread = $user->hasRole(User::ROLE_DND, User::ROLE_PERMITS_LICENSES);
+        $unreadOnly = $canFilterUnread && $request->boolean('unread');
+        if ($unreadOnly) {
+            $ordered->whereNull('read_at');
+        }
+        $pages = $canFilterUnread ? $ordered->paginate(50)->appends($unreadOnly ? ['unread' => 1] : []) : null;
         $notifications = $this->formattedNotifications($pages?->getCollection() ?? $ordered->limit(50)->get());
 
         return view('notifications.index', [
             'pageTitle' => 'Notifications',
             'notifications' => $notifications,
             'pages' => $pages,
+            'canFilterUnread' => $canFilterUnread,
+            'unreadOnly' => $unreadOnly,
             'unreadCount' => $inbox->whereNull('read_at')->count(),
             'workflowNotificationsEnabled' => $user->hasRole(User::ROLE_DND, User::ROLE_PERMITS_LICENSES, User::ROLE_BIR)
                 ? (config('compliance.features.permits_licenses', true) && config('compliance.features.dnd_document_notifications', true))

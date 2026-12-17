@@ -63,7 +63,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->assertSee('Received Requests')->assertSee('From DND')
             ->assertSee('View All Activity')
             ->assertSeeInOrder(['>Activity</th>', '>Type</th>', '>Activity Progress</th>'], false)
-            ->assertSee('<span>DND Documents</span>', false)
+            ->assertSee('<span>BIR Documents</span>', false)
             ->assertDontSee('<span>Notifications</span>', false)
             ->assertSee('id="gw-notification-trigger"', false)
             ->assertDontSee('Create New Dealer')
@@ -108,7 +108,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         $this->actingAs($bir)
             ->get(route('bir.supporting-documents.index'))
             ->assertOk()
-            ->assertSee('<h1 class="gateway-topbar-title">DND Documents</h1>', false)
+            ->assertSee('<h1 class="gateway-topbar-title">BIR Documents</h1>', false)
             ->assertSee('No dealers have been created in Dealer Development yet.');
 
         $companyA = Company::create(['legal_name' => 'Alpha Motors Corp.', 'legal_address' => 'Cebu City']);

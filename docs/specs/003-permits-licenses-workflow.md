@@ -107,6 +107,10 @@ The dashboard, site expiry filter, and reminders use the most recent issued Busi
 
 The Business Permit dashboard card links to the Business Permit stage in the Permits directory. Pending counts sites with a started permit package. Completed counts sites whose current permit package is issued. Each count links to the matching stage and status filter.
 
+Permit validity follows the Manila calendar. A permit is valid through its expiry date, and the Expiring Soon window includes its cutoff date.
+
+The Business Permit package notifies Sales Support when a receipt or Certified True Copy becomes usable with the latest valid issued permit. Files saved in a draft are included when the permit is issued. Replacing a usable attachment sends a notice for that attachment.
+
 ## Data Model & Migrations
 - `2026_11_27_000001_create_compliance_companies_and_sites_tables.php`: `companies`, `sites`.
 - `2026_11_27_000002_create_permits_and_licenses_tables.php`: `corporate_documents`, `site_prerequisite_decisions`, `site_permits`, `business_permit_applications`, `business_permit_submissions`.

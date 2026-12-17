@@ -15,6 +15,7 @@ use App\Services\PermitsLicenses\PermitComplianceStorage;
 use App\Services\PermitsLicenses\PermitDocumentRequests;
 use App\Services\PermitsLicenses\PermitsAuditLogger;
 use App\Services\PermitsLicenses\SitePermitVersionPolicy;
+use App\Support\TableSort;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -38,7 +39,8 @@ class DocumentRenewalController extends Controller
             'document_request' => PermitDocumentRequests::filterType($request->query('document_request')),
         ];
 
-        $pagination = $service->paginateQueue($request, $filters);
+        $sort = TableSort::resolve($request, ['dealer', 'document', 'status', 'timing', 'expiry']);
+        $pagination = $service->paginateQueue($request, $filters, $sort);
 
         $permitTypeOptions = [
             DocumentRenewalService::TYPE_BUSINESS_PERMIT => $service->documentLabel(DocumentRenewalService::TYPE_BUSINESS_PERMIT),
@@ -52,6 +54,7 @@ class DocumentRenewalController extends Controller
             'rows' => $pagination->getCollection(),
             'pagination' => $pagination,
             'filters' => $filters,
+            'sort' => $sort,
             'permitTypeOptions' => $permitTypeOptions,
             'dealerOptions' => Site::query()->availableToPermits()->with('dealerApplication.noaFile')->orderBy('operating_name')->get()
                 ->filter->isAvailableToPermits()->pluck('operating_name', 'id'),

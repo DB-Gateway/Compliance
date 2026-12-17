@@ -86,10 +86,7 @@ final class CompletedDealerDossier
                 'dispatched' => $documentsData['dispatched'],
                 'dispatch_label' => $documentsData['dispatch_label'],
                 'dispatch_history' => $dispatchHistory,
-                'dispatch_without_versions' => $documentsData['dispatched'] && ! collect($dispatchHistory)->contains(
-                    fn (array $dispatch) => (int) $dispatch['company_id'] === (int) $site->company_id
-                        && $dispatch['dispatched_date'] === $application->other_docs_dispatched_date?->toDateString()
-                ),
+                'dispatch_without_versions' => $this->persistence->dispatchWithoutVersions($application, $dispatchHistory),
                 'approved_count' => $approvedDocsCount,
                 'total_count' => count($documentsRows),
                 'badge_label' => "{$approvedDocsCount} / ".count($documentsRows).' Completed',

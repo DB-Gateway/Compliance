@@ -258,7 +258,7 @@
                                 <div class="dd-lease-summary-grid" aria-live="polite">
                                     <div class="dd-lease-stat is-term">
                                         <div class="dd-lease-stat-copy">
-                                            <span class="dd-lease-stat-label">Total Agreed Term</span>
+                                            <span class="dd-lease-stat-label">Total Lease Term</span>
                                             <strong class="dd-lease-stat-value dd-completed-tabular" x-text="leaseAgreedTermLabel">{{ $missingValue }}</strong>
                                         </div>
                                         <span class="dd-lease-stat-icon" aria-hidden="true">
@@ -271,7 +271,7 @@
                                         :class="leaseRemainingPeriodTone"
                                     >
                                         <div class="dd-lease-stat-copy">
-                                            <span class="dd-lease-stat-label">Remaining Period</span>
+                                            <span class="dd-lease-stat-label">Remaining Lease Period</span>
                                             <strong class="dd-lease-stat-value dd-completed-tabular" x-text="leaseRemainingPeriodLabel">{{ $missingValue }}</strong>
                                         </div>
                                         <span class="dd-lease-stat-icon" aria-hidden="true">

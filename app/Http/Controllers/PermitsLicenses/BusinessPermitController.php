@@ -328,6 +328,7 @@ class BusinessPermitController extends Controller
                     'started_at' => now(),
                     'started_by' => $request->user()->id,
                 ]);
+                $previousHandoff = $this->salesSupportHandoffPaths($application);
                 $directory = "business-permits/site-{$site->id}/app-{$application->id}";
                 $permit = [
                     'file_path' => $application->permit_file_path,
@@ -386,6 +387,7 @@ class BusinessPermitController extends Controller
                     $before = array_intersect_key($application->getOriginal(), $application->getDirty());
                     $application->save();
                     $audit->log($request, $application, 'business_permit_updated', 'Updated issued Business Permit.', $before, $application->getChanges());
+                    $this->notifySalesSupportOfHandoffChanges($site, $application, $previousHandoff);
                     return $application;
                 }
                 $attributes = array_merge($attributes, $this->issuanceAttributes($request, $site, $application, $permit, $comparator));
@@ -396,6 +398,8 @@ class BusinessPermitController extends Controller
                         ...$application->only(['application_reference', 'issued_permit_number', 'confirmed_expiry_date', 'address_check_status', 'permit_file_sha256', 'receipt_number', 'ctc_status']),
                         'checklist_snapshot' => $evaluator->buildSubmissionSnapshot($site, $check['evaluation']),
                     ]);
+
+                $this->notifySalesSupportOfHandoffChanges($site, $application, $previousHandoff);
 
                 return $application;
             });
@@ -408,15 +412,6 @@ class BusinessPermitController extends Controller
             }
             throw $error;
         }
-
-        $notifiedDocuments = [];
-        if ($request->hasFile('ctc_file') && $application->hasCtc()) {
-            $notifiedDocuments[] = 'ctc';
-        }
-        if ($request->hasFile('receipt_file') && $application->hasReceipt()) {
-            $notifiedDocuments[] = 'receipt';
-        }
-        $this->notifySalesSupport($site, $notifiedDocuments);
 
         return redirect($destination)->with('success', $application->isIssued() ? "Business Permit {$application->issued_permit_number} recorded." : 'Business Permit progress saved.');
     }
@@ -614,6 +609,35 @@ class BusinessPermitController extends Controller
         return $request->boolean('preview')
             ? $storage->inline((string) $path, (string) $name)
             : $storage->download((string) $path, (string) $name);
+    }
+
+    /** @return array<string, string> */
+    private function salesSupportHandoffPaths(BusinessPermitApplication $application): array
+    {
+        if (! $application->hasValidIssuedPermit()) {
+            return [];
+        }
+
+        $paths = [];
+        if ($application->hasCtc() && PermitComplianceStorage::hasFile($application->ctc_file_path)) {
+            $paths['ctc'] = $application->ctc_file_path;
+        }
+        if ($application->hasReceipt() && PermitComplianceStorage::hasFile($application->receipt_file_path)) {
+            $paths['receipt'] = $application->receipt_file_path;
+        }
+
+        return $paths;
+    }
+
+    /** @param array<string, string> $previousHandoff */
+    private function notifySalesSupportOfHandoffChanges(Site $site, BusinessPermitApplication $application, array $previousHandoff): void
+    {
+        if (! $site->latestIssuedBusinessPermit()?->is($application)) {
+            return;
+        }
+
+        $changed = array_diff_assoc($this->salesSupportHandoffPaths($application), $previousHandoff);
+        $this->notifySalesSupport($site, array_keys($changed));
     }
 
     /** @param list<'ctc'|'receipt'> $documentTypes */

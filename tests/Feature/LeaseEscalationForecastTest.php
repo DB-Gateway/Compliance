@@ -38,8 +38,8 @@ class LeaseEscalationForecastTest extends TestCase
                 'Annual Escalation (%)',
                 'Escalation Start Date',
                 'Calculated automatically',
-                'Total Agreed Term',
-                'Remaining Period',
+                'Total Lease Term',
+                'Remaining Lease Period',
                 'Rent Escalation Forecast',
                 'Hide Table',
                 '>Year</th>',
@@ -48,7 +48,8 @@ class LeaseEscalationForecastTest extends TestCase
                 '>Escalation rate</th>',
                 '>Total Lease</th>',
                 'id="leaseDecisionDialog"',
-                'New lease duration',
+                'Extension duration (months)',
+                'New lease end date',
                 'Save decision',
             ], false)
             ->assertSee('id="lease_escalation_start_date"', false)

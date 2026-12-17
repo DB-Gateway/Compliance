@@ -591,6 +591,10 @@ class SitePermitsAndGreenGateTest extends TestCase
         ]);
 
         $eval1 = $evaluator->evaluate($groundUp1S);
+        $this->assertSame(
+            array_intersect_key($eval1['items'], array_flip(SitePermit::DND_HANDOFF_TYPES)),
+            $evaluator->evaluateDndHandoff($groundUp1S, \Carbon\CarbonImmutable::today('Asia/Manila')),
+        );
         $this->assertSame('not_applicable', $eval1['items'][SitePermit::TYPE_BUILDING_INSPECTION]['status']);
         $this->assertTrue($eval1['items'][SitePermit::TYPE_BUILDING_INSPECTION]['is_auto_resolved']);
         $this->assertSame('not_applicable', $eval1['items'][SitePermit::TYPE_DTI_PERMIT]['status']);

@@ -1,14 +1,9 @@
 @php
-    use App\Models\CorporateDocument;
     use App\Support\DndDashboard;
     use Illuminate\Support\Str;
 
     $filterQuery = array_filter($filters, fn ($value) => $value !== '');
     $canDelete = auth()->user()->isSystemAdministrator();
-    $outgoingRecipients = [
-        'permits' => ['label' => 'To Permits & Licenses', 'types' => CorporateDocument::SHARED_TYPES],
-        'bir' => ['label' => 'To BIR', 'types' => CorporateDocument::BIR_TYPES],
-    ];
     $dealerLabels = $canDelete ? $entries->where('is_session_draft', false)->mapWithKeys(fn ($entry) => [
         $entry['dealer_application_id'] => $entry['dealer_name'].' · '.$entry['reference'],
     ])->all() : [];
@@ -29,77 +24,105 @@
         <div data-filter-region="dealer-development-list" class="grid min-w-0 gap-4">
             {{-- Filter Panel --}}
             <x-ui.panel>
+            <div x-data="{
+                period: @js($filters['updated']), from: @js($filters['updated_from']), to: @js($filters['updated_to']),
+                start: '', end: '',
+                formatDealerDate(value, month = 'long') {
+                    return value ? new Date(value + 'T00:00:00').toLocaleDateString('en-US', { month, day: 'numeric', year: 'numeric' }) : ''
+                },
+                openRange() {
+                    this.start = this.from
+                    this.end = this.to
+                    this.$refs.range.showModal()
+                }
+            }">
                 <x-ui.filter-toolbar
                     :action="route('dnd.dealer-development.index')"
                     :reset-url="route('dnd.dealer-development.index')"
-                    submit-label="Apply Filters"
+                    submit-label="Apply"
                     aria-label="Filter dealer development records"
-                    class="!flex-wrap lg:[&>.ui-field:not(.dd-document-request-filter)]:!basis-36"
+                    class="dd-directory-filters"
                 >
+                    <x-ui.sort-inputs :sort="$sort" />
                     <x-ui.filter-search
                         id="dd-filter-search"
                         label="Search Dealers"
                         :value="$filters['search']"
                         icon="search"
                         :class="$filters['search'] !== '' ? 'ui-filter-control-active' : null"
-                        placeholder="Search ref, dealer, or company"
+                        placeholder="Search dealers"
                     />
 
                     <x-ui.filter-select
                         id="dd-filter-company"
                         name="company"
                         label="Company"
-                        all-label="All companies"
+                        icon="building-2"
+                        all-label="All"
                         :options="$companyOptions"
                         :value="$filters['company']"
                         :highlighted="$filters['company'] !== ''"
-                        icon="building-2"
                     />
 
-                    <x-ui.filter-select
-                        id="dd-filter-stage"
-                        name="stage"
-                        label="Current Stage"
-                        all-label="All stages"
-                        :options="$stageOptions"
-                        :value="$filters['stage']"
-                        :highlighted="$filters['stage'] !== ''"
-                        icon="clipboard-list"
-                    />
+                    @foreach (['submit_documents' => 'Submit Documents', 'receive_documents' => 'Receive Documents'] as $key => $label)
+                        <x-ui.filter-select
+                            :id="'dd-filter-'.str_replace('_', '-', $key)"
+                            :name="$key"
+                            :label="$label"
+                            :icon="$key === 'submit_documents' ? 'upload' : 'download'"
+                            all-label="All"
+                            :options="$documentStatuses"
+                            :value="$filters[$key]"
+                            :highlighted="$filters[$key] !== ''"
+                        />
+                    @endforeach
 
                     <x-ui.filter-select
                         id="dd-filter-status"
                         name="status"
                         label="Status"
-                        all-label="All statuses"
+                        icon="filter"
+                        all-label="All"
                         :options="$statusOptions"
                         :value="$filters['status']"
                         :highlighted="$filters['status'] !== ''"
-                        icon="filter"
                     />
 
-                    <x-ui.filter-select
-                        id="dd-filter-region"
-                        name="region"
-                        label="Region"
-                        all-label="All regions"
-                        :options="$regionOptions"
-                        :value="$filters['region']"
-                        :highlighted="$filters['region'] !== ''"
-                        icon="map-pin"
-                    />
-
-                    <x-ui.filter-select
-                        id="dd-filter-document-request"
-                        name="document_request"
-                        :label="DndDashboard::DOCUMENT_REQUEST_TITLE"
-                        all-label="Any request status"
-                        :options="$documentRequestOptions"
-                        :value="$filters['document_request']"
-                        :highlighted="$filters['document_request'] !== ''"
-                        class="dd-document-request-filter !basis-56"
-                    />
+                    <div class="relative min-w-0" @change="if ($event.target.value === 'custom') openRange(); else period = $event.target.value">
+                        <x-ui.filter-select
+                            id="dd-filter-updated"
+                            name="updated"
+                            label="Last Updated"
+                            icon="calendar"
+                            all-label="Any time"
+                            :options="$updatedOptions"
+                            :value="$filters['updated']"
+                            :highlighted="$filters['updated'] !== ''"
+                        />
+                        <button type="button" x-cloak x-show="period === 'custom'" @click="openRange()"
+                            class="absolute top-0 right-0 text-xs font-semibold text-blue-700 underline"
+                            aria-label="Edit custom date range" aria-haspopup="dialog">Edit</button>
+                    </div>
+                    <input type="hidden" name="updated_from" :value="from" :disabled="period !== 'custom'">
+                    <input type="hidden" name="updated_to" :value="to" :disabled="period !== 'custom'">
                 </x-ui.filter-toolbar>
+                <x-ui.dialog id="dd-updated-range" title="Last Updated" x-ref="range"
+                    @close="document.getElementById('dd-filter-updated').value = period">
+                    <form id="dd-range-form" class="grid grid-cols-2 gap-4"
+                        @submit.prevent="from = start; to = end; period = 'custom'; $refs.range.close()">
+                        <x-ui.field label="Start date" for="dd-range-start" required>
+                            <x-ui.dnd-date-input id="dd-range-start" model="start" short-month required autofocus />
+                        </x-ui.field>
+                        <x-ui.field label="End date" for="dd-range-end" required>
+                            <x-ui.dnd-date-input id="dd-range-end" model="end" short-month required x-bind:min="start" />
+                        </x-ui.field>
+                    </form>
+                    <x-slot:footer>
+                        <x-ui.button type="button" variant="secondary" @click="$refs.range.close()">Cancel</x-ui.button>
+                        <x-ui.button type="submit" form="dd-range-form">Set range</x-ui.button>
+                    </x-slot:footer>
+                </x-ui.dialog>
+            </div>
             </x-ui.panel>
 
             {{-- Existing Dealer Development Table --}}
@@ -141,12 +164,12 @@
                                     @change="selected = $el.checked ? Object.keys(dealers) : []">
                             </th>
                         @endif
-                        <th scope="col">Reference</th>
-                        <th scope="col">Dealer &amp; Company</th>
-                        <th scope="col">Received requests</th>
-                        <th scope="col">Sent Requests</th>
-                        <th scope="col">Last Updated</th>
-                        <th scope="col" class="branch-progress-column">Dealer Development Progress</th>
+                        <x-ui.sortable-column label="Reference" column="reference" :sort="$sort" />
+                        <x-ui.sortable-column :label="'Dealer & Company'" column="dealer" :sort="$sort" />
+                        <x-ui.sortable-column label="Submit Documents" column="received" :sort="$sort" />
+                        <x-ui.sortable-column label="Receive Documents" column="sent" :sort="$sort" />
+                        <x-ui.sortable-column label="Last Updated" column="updated" :sort="$sort" />
+                        <x-ui.sortable-column label="Dealer Development Progress" column="progress" :sort="$sort" class="branch-progress-column" />
                         @if ($canDelete)<th scope="col">Actions</th>@endif
                     </tr>
                 </x-slot:head>
@@ -178,11 +201,11 @@
                             </div>
                         </td>
 
-                        <td data-label="Received requests">
+                        <td data-label="Submit Documents" @class(['dd-request-highlight-'.$filters['submit_documents'] => $filters['submit_documents'] !== ''])>
                             @if ($entry['business_permit_documents'] !== [])
                                 <x-ui.document-request-preview
                                     :id="'permit-request-'.$entry['id']"
-                                    :label="'From Permits & Licenses'"
+                                    :label="'To Permits & Licenses'"
                                     :count="count($entry['business_permit_document_needs'])"
                                     variant="in-progress"
                                     :completed="DndDashboard::requestCompleted($entry, 'received')"
@@ -194,23 +217,20 @@
                             @endif
                         </td>
 
-                        <td data-label="Sent Requests"
-                            class="max-sm:flex-col max-sm:!items-stretch max-sm:!text-left max-sm:before:!basis-auto">
+                        <td data-label="Receive Documents"
+                            @class(['max-sm:flex-col max-sm:!items-stretch max-sm:!text-left max-sm:before:!basis-auto', 'dd-request-highlight-'.$filters['receive_documents'] => $filters['receive_documents'] !== ''])>
                             @if ($entry['company_documents'] !== [])
-                                <div data-request-preview-stack class="flex w-fit flex-col items-start gap-1">
-                                    @foreach ($outgoingRecipients as $recipient => $request)
-                                        <x-ui.document-request-preview
-                                            :id="'outgoing-request-'.$entry['id'].'-'.$recipient"
-                                            :label="$request['label']"
-                                            :count="count(array_intersect_key($entry['company_document_needs'], $request['types']))"
-                                            variant="info"
-                                            :completed="collect(array_intersect_key($entry['company_documents'], $request['types']))->every(fn ($document) => $document['passes_gate'])"
-                                            :href="DndDashboard::outgoingDocumentRequestUrl($entry)"
-                                            :documents="array_intersect_key($entry['company_documents'], $request['types'])"
-                                            empty-message="No applicable Dealer Development documents."
-                                        />
-                                    @endforeach
-                                </div>
+                                <x-ui.document-request-preview
+                                    :id="'outgoing-request-'.$entry['id']"
+                                    :label="'From Permits & Licenses and BIR'"
+                                    :count="count($entry['company_document_needs'])"
+                                    variant="in-progress"
+                                    :completed="$entry['company_document_needs'] === []"
+                                    receipt-status
+                                    :href="DndDashboard::outgoingDocumentRequestUrl($entry)"
+                                    :documents="$entry['company_documents']"
+                                    empty-message="No applicable Dealer Development documents."
+                                />
                             @else
                                 <span class="text-[var(--ui-ink-subtle)]">—</span>
                             @endif

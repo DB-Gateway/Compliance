@@ -8,10 +8,16 @@
         @if (! $readOnlyDnd || filled($savedComparisonReport))
             @unless ($readOnlyDnd)
                 @include('dnd.dealer-development.partials.locked-document-field', [
-                    'visibleWhen' => '!canUploadBidComparison && !projectPlan.bid_comparison_file',
+                    'visibleWhen' => 'projectPlan.contractors.length < 2 && !projectPlan.bid_comparison_file',
+                    'lockTitle' => 'Bid Comparison Report',
+                    'label' => 'Not required for one contractor',
+                    'lockDescription' => 'You can award a single complete bid without a comparison.',
+                ])
+                @include('dnd.dealer-development.partials.locked-document-field', [
+                    'visibleWhen' => 'projectPlan.contractors.length >= 2 && !canUploadBidComparison && !projectPlan.bid_comparison_file',
                     'lockTitle' => 'Bid Comparison Report',
                     'label' => 'Upload Locked',
-                    'lockDescription' => 'Select an awarded contractor to unlock this upload.',
+                    'lockDescription' => 'Complete the name, Site Occular Report and Bid Proposal for at least two contractors.',
                 ])
             @endunless
             <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked || !canUploadBidComparison'"
@@ -19,11 +25,12 @@
                 id="pp_bid_comparison_input"
                 x-show="{{ $readOnlyDnd ? 'true' : 'canUploadBidComparison || Boolean(projectPlan.bid_comparison_file)' }}" x-cloak
                 title="Bid Comparison Report"
+                document-title-expression="projectPlan.contractors.length > 1 && !projectPlan.bid_comparison_file ? 'Bid Comparison Report (Required)' : 'Bid Comparison Report'"
                 model="projectPlan.bid_comparison_file"
                 accept=".pdf,.xls,.xlsx,.doc,.docx" formats="PDF, Excel or Word"
                 :readonly="$readOnlyDnd"
                 download-icon-only :download-url="($readOnlyDnd ? '' : '(sectionLocked || !canUploadBidComparison) && ').'uploadedFileRegistry.pp_bid_comparison_input?.url'"
-                file-error="projectPlanErrors.bid_comparison_file"
+                file-error="projectPlanErrors.bid_comparison_file || biddingFieldErrors.pp_bid_comparison_input"
                 :register-on-change="false"
                 on-change="onProjectPlanFileSelected('bid_comparison_file', $event)"
                 on-remove="clearProjectPlanFile('bid_comparison_file', 'pp_bid_comparison_input')"

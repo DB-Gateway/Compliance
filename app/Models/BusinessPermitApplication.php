@@ -136,9 +136,10 @@ class BusinessPermitApplication extends Model
             return false;
         }
 
-        $today = ($asOf ? CarbonImmutable::instance($asOf) : CarbonImmutable::now(config('compliance.sla.timezone', 'Asia/Manila')))->startOfDay();
+        $timezone = config('compliance.sla.timezone', 'Asia/Manila');
+        $today = $asOf ? CarbonImmutable::instance($asOf)->timezone($timezone) : CarbonImmutable::now($timezone);
 
-        return $this->confirmed_expiry_date->startOfDay()->lt($today);
+        return $this->confirmed_expiry_date->toDateString() < $today->toDateString();
     }
 
     public function isExpiringWithinMonths(int $months, ?CarbonInterface $asOf = null): bool
@@ -147,10 +148,13 @@ class BusinessPermitApplication extends Model
             return false;
         }
 
-        $today = ($asOf ? CarbonImmutable::instance($asOf) : CarbonImmutable::now(config('compliance.sla.timezone', 'Asia/Manila')))->startOfDay();
+        $timezone = config('compliance.sla.timezone', 'Asia/Manila');
+        $today = $asOf ? CarbonImmutable::instance($asOf)->timezone($timezone) : CarbonImmutable::now($timezone);
         $threshold = $today->addMonthsNoOverflow($months);
 
-        return ! $this->isExpired($today) && $this->confirmed_expiry_date->startOfDay()->lte($threshold);
+        $expiry = $this->confirmed_expiry_date->toDateString();
+
+        return $expiry >= $today->toDateString() && $expiry <= $threshold->toDateString();
     }
 
     public function isAddressCleared(): bool

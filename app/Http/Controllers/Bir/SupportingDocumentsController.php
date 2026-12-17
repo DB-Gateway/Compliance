@@ -121,7 +121,7 @@ class SupportingDocumentsController extends Controller
             ->values();
 
         return view('bir.supporting-documents.index', [
-            'pageTitle' => 'DND Documents',
+            'pageTitle' => 'BIR Documents',
             'documentLabel' => CorporateDocument::BIR_TYPES[$type],
             'entries' => $filteredEntries,
             'totalCount' => $allEntries->count(),
@@ -161,7 +161,7 @@ class SupportingDocumentsController extends Controller
             : [];
 
         return view('bir.supporting-documents.show', [
-            'pageTitle' => "{$dealerName} — DND Documents",
+            'pageTitle' => "{$dealerName} — BIR Documents",
             'dealerApplication' => $dealerApplication,
             'dealerName' => $dealerName,
             'company' => $company,

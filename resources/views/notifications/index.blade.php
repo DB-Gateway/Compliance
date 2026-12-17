@@ -21,6 +21,13 @@
         <x-ui.panel title="Compliance Alerts">
             <x-slot:icon><x-icons.bell width="17" height="17" /></x-slot:icon>
 
+            @if ($canFilterUnread)
+                <nav aria-label="Notification filter" class="mb-3 flex gap-2">
+                    <x-ui.button :href="route('notifications.index')" :variant="$unreadOnly ? 'secondary' : 'primary'" size="sm">All notifications</x-ui.button>
+                    <x-ui.button :href="route('notifications.index', ['unread' => 1])" :variant="$unreadOnly ? 'primary' : 'secondary'" size="sm">Unread</x-ui.button>
+                </nav>
+            @endif
+
             @if ($notifications->isEmpty())
                 <div class="dashboard-empty">
                     @if ($workflowNotificationsEnabled)

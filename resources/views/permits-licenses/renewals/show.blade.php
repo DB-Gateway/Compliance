@@ -1,6 +1,5 @@
 @php
     $site = $renewal['site'];
-    $location = collect([$site->city, $site->region])->filter()->implode(', ');
     $status = $renewal['status'];
     $file = $renewal['current_file'];
     $info = $renewal['info'];
@@ -42,9 +41,9 @@
                         {{ $site->facility_classification }}{{ in_array($site->facility_classification, ['1S', '2S', '3S'], true) ? ' Dealership' : '' }}
                     </span>
                 @endif
-                @if ($location !== '')
+                @if (filled($site->region))
                     <span class="dr-site-chip">
-                        <x-icons.map-pin width="12" height="12" aria-hidden="true" /> {{ $location }}
+                        <x-icons.map-pin width="12" height="12" aria-hidden="true" /> {{ $site->region }}
                     </span>
                 @endif
             </div>
@@ -52,7 +51,7 @@
                 <p class="dr-company-name">{{ $site->company?->legal_name ?: 'Company not recorded' }}</p>
                 <p class="flex min-w-0 items-start gap-1.5">
                     <x-icons.map-pin width="14" height="14" class="mt-0.5 shrink-0" aria-hidden="true" />
-                    <span>Lease Reference Address: {{ $site->lease_reference_address ?: 'Address not recorded' }}</span>
+                    <span>{{ $site->lease_reference_address ?: 'Address not recorded' }}</span>
                 </p>
             </div>
         </header>

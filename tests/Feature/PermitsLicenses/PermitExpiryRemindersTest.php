@@ -134,8 +134,8 @@ class PermitExpiryRemindersTest extends TestCase
         $this->assertSame(0, $secondRun['dispatched']);
         $this->assertSame(3, $activePermits1->unreadNotifications()->count());
 
-        // Advance to 1 month before PCO expiry -> fires the 2-month follow-up reminder for PCO!
-        $followUpRun = $dispatcher->dispatch(CarbonImmutable::parse('2027-02-15', 'Asia/Manila'));
+        // Manila has reached the inclusive two-month cutoff while UTC is still January 31.
+        $followUpRun = $dispatcher->dispatch(CarbonImmutable::parse('2027-01-31 16:30', 'UTC'));
         $this->assertSame(1, $followUpRun['dispatched']);
         $this->assertSame(4, $activePermits1->unreadNotifications()->count());
 

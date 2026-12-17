@@ -83,7 +83,12 @@ final class PermitLifecycle
 
     public static function overallStatus(Site $site, array $evaluation): string
     {
-        $applicable = self::filterStatuses($site, $evaluation)->reject(fn (string $state) => $state === 'optional');
+        return self::overallStatusFor(self::filterStatuses($site, $evaluation));
+    }
+
+    public static function overallStatusFor(Collection $statuses): string
+    {
+        $applicable = $statuses->reject(fn (string $state) => $state === 'optional');
 
         return match (true) {
             $applicable->every(fn (string $state) => $state === 'completed') => 'completed',

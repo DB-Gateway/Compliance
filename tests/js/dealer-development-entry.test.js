@@ -30,16 +30,28 @@ test('lease extension months and dates synchronize using calendar month annivers
     assert.equal(entry.decisionDraft.endDate, '2028-03-15');
 });
 
-test('bid comparison upload requires exactly one eligible awarded contractor', () => {
+test('a second bidder clears the single award and requires comparison before award', () => {
     const entry = newEntry();
     const [first] = entry.projectPlan.contractors;
-    assert.equal(entry.canUploadBidComparison, false);
     Object.assign(first, { name: 'First', inspection_report_file: 'site.pdf', proposal_file: 'bid.pdf' });
     assert.equal(entry.canUploadBidComparison, false);
-    first.awarded = 'yes';
-    assert.equal(entry.canUploadBidComparison, true);
-    first.proposal_file = '';
+    entry.onContractorAwardChange(0);
+    assert.equal(first.awarded, 'yes');
+    entry.addContractor();
+    assert.equal(first.awarded, 'no');
+    assert.equal(entry.canAwardContractor(first), false);
     assert.equal(entry.canUploadBidComparison, false);
+    Object.assign(entry.projectPlan.contractors[1], { ...first, name: 'Second' });
+    assert.equal(entry.canUploadBidComparison, true);
+    assert.equal(entry.canAwardContractor(first), false);
+    entry.projectPlan.bid_comparison_file = 'report.pdf';
+    assert.equal(entry.canAwardContractor(first), true);
+    entry.onContractorAwardChange(0);
+    entry.requestContractorAwardChange(0, { target: { checked: false } });
+    assert.equal(first.awarded, 'yes');
+    entry.removeContractor(1);
+    assert.equal(entry.canUploadBidComparison, false);
+    assert.equal(entry.canAwardContractor(first), true);
 });
 
 test('retention follows award cost and percentage, rounding half cents up', () => {
@@ -82,6 +94,23 @@ test('lease statistics include residual days in editable and completed records',
 });
 
 const identifiedDealer = { company_id: '1', company_name: 'Gateway Motors Corp.', dealer_name: 'Gateway Lipa Outlet' };
+
+test('company directory searches addresses and edits independently of the dealer selection', () => {
+    const companies = [{ id: '1', name: 'Alpha', address: 'Manila' }, { id: '2', name: 'Beta', address: 'Cebu' }];
+    const entry = newEntry({}, { companies, companyUpdateUrl: '/companies/__company__' });
+    entry.$refs = { editCompanyDialog: { showModal() {} } };
+    entry.$nextTick = () => {};
+    entry.openCompanyDirectory();
+    assert.equal(entry.directoryCompanies.length, 2);
+    entry.companyId = '1';
+    entry.directoryQuery = ' CEBU ';
+    assert.deepEqual(entry.directoryCompanies, [companies[1]]);
+    entry.editDirectoryCompany(companies[1]);
+    entry.companyEdit.name = 'Changed';
+    entry.returnToDirectory();
+    assert.equal(entry.companyId, '1');
+    assert.equal(entry.directoryCompanies[0].name, 'Beta');
+});
 
 function newEntry(initial = {}, options = {}) {
     let createEntry;
@@ -202,8 +231,11 @@ test('started bidding requires both files for every contractor and exactly one a
     first.proposal_file = 'first-proposal.pdf';
     entry.onContractorAwardChange(0);
     entry.onContractorAwardChange(1);
-    assert.deepEqual([first.awarded, second.awarded], ['yes', 'no']);
+    assert.deepEqual([first.awarded, second.awarded], ['no', 'no']);
     second.inspection_report_file = 'second-report.pdf';
+    entry.projectPlan.bid_comparison_file = 'report.pdf';
+    entry.onContractorAwardChange(0);
+    assert.deepEqual([first.awarded, second.awarded], ['yes', 'no']);
     entry.onContractorAwardChange(1);
     assert.deepEqual([first.awarded, second.awarded], ['no', 'yes']);
     assert.equal(entry.validateBidding(true), true);
@@ -470,7 +502,7 @@ test('a saved dealer with no statements starts with a blank SOA 1', () => {
 test('Remove keeps the first SOA and removes the last added row', () => {
     const entry = newEntry();
     Object.assign(entry.projectPlan.contractors[0], { awarded: 'yes', total_contract_cost: '500.00' });
-    entry.projectPlan.soas[0].amount = '120';
+    Object.assign(entry.projectPlan.soas[0], { date: '2026-12-17', statement: 'soa.pdf', voucher: 'cv.pdf', amount: '120', paid: '0' });
     entry.addSoa();
     assert.equal(entry.projectPlan.soas.length, 2);
     entry.removeLastSoa();
@@ -486,7 +518,7 @@ test('retention caps combined SOAs, allows corrections and releases only the ret
     plan.retention_percentage = '10';
     assert.equal(entry.soaLimitCents, 90022);
     const first = plan.soas[0];
-    first.amount = '500';
+    Object.assign(first, { date: '2026-12-17', statement: 'soa.pdf', voucher: 'cv.pdf', amount: '500', paid: '0' });
     entry.addSoa();
     const second = plan.soas[1];
     const input = { value: '400.23' };
@@ -495,6 +527,7 @@ test('retention caps combined SOAs, allows corrections and releases only the ret
     assert.match(entry.soaLimitAlert, /400.22/);
     input.value = '400.22';
     entry.onSoaMoneyInput(second, 'amount', { target: input });
+    Object.assign(second, { date: '2026-12-18', statement: 'soa.pdf', voucher: 'cv.pdf', paid: '0' });
     assert.equal(entry.soaLimitAlert, '');
     assert.equal(entry.soaBillingError, '');
     assert.equal(entry.canAddSoa, false);
@@ -560,7 +593,14 @@ test('adding an SOA requires a valid project cost for the awarded contractor', (
     bidder.total_contract_cost = '100.00';
     assert.equal(entry.canStartSoa, true);
     entry.addSoa();
+    assert.equal(entry.projectPlan.soas.length, initialCount);
+    assert.match(entry.projectPlanErrors.soas, /Complete all required fields for SOA 1/);
+    Object.assign(entry.projectPlan.soas[0], { date: '2026-12-17', statement: 'soa.pdf', voucher: 'cv.pdf', amount: '10', paid: '0' });
+    entry.addSoa();
     assert.equal(entry.projectPlan.soas.length, initialCount + 1);
+    entry.addSoa();
+    assert.equal(entry.projectPlan.soas.length, initialCount + 1);
+    assert.match(entry.projectPlanErrors.soas, /SOA 2/);
 });
 
 test('the SOA voucher checklist requires a CV for every started SOA', () => {
@@ -582,9 +622,10 @@ test('SOA totals and contract balances account for a partial payment', () => {
     Object.assign(entry.projectPlan.contractors[0], { awarded: 'yes', total_contract_cost: '1000' });
     entry.projectPlan.soas[0].amount = '100';
     entry.projectPlan.soas[0].paid = '50';
-    for (const amount of ['200', '300', '200']) {
+    Object.assign(entry.projectPlan.soas[0], { date: '2026-12-17', statement: 'soa.pdf', voucher: 'cv.pdf' });
+    for (const [index, amount] of ['200', '300', '200'].entries()) {
         entry.addSoa();
-        entry.projectPlan.soas.at(-1).amount = amount;
+        Object.assign(entry.projectPlan.soas.at(-1), { date: `2026-12-${18 + index}`, statement: 'soa.pdf', voucher: 'cv.pdf', amount, paid: '0' });
     }
     assert.deepEqual(entry.soaTotals, { billed: 800, paid: 50, outstanding: 750, unbilled: 200, remaining: 950 });
     entry.projectPlan.contractors[0].total_contract_cost = '';
@@ -616,17 +657,16 @@ test('Gateway Paid cannot exceed its SOA amount or be included in payment totals
     assert.equal(row.paid, '100.25');
 });
 
-test('started project permits require their own number, validity date, and file', async (context) => {
+test('only building permits require a validity date', async (context) => {
     const entry = newEntry(identifiedDealer);
     const fetch = context.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true }));
     assert.equal(entry.validateProjectPermits(true), true);
 
-    entry.projectPlan.occupancy_permit_date = '2026-12-11';
-    assert.deepEqual(Object.keys(entry.projectPermitErrors()), ['occupancy_permit_number', 'occupancy_permit_file']);
+    entry.projectPlan.occupancy_permit_number = 'OP-42';
+    assert.deepEqual(Object.keys(entry.projectPermitErrors()), ['occupancy_permit_file']);
     assert.equal(await entry.submitSection('autosave', 'project-plan-billing'), false);
     assert.equal(fetch.mock.callCount(), 0);
 
-    entry.projectPlan.occupancy_permit_number = 'OP-42';
     entry.projectPlan.occupancy_permit_file = 'occupancy.pdf';
     assert.equal(entry.validateProjectPermits(true), true);
 
@@ -659,6 +699,43 @@ test('SOA saves require complete rows and a total within the awarded cost', asyn
     second.amount = '49.99';
     assert.equal(entry.soaBillingError, '');
     assert.equal(entry.validateSoas(true), true);
+});
+
+test('SOA dates must follow the preceding date', () => {
+    const entry = newEntry();
+    Object.assign(entry.projectPlan.contractors[0], { awarded: 'yes', total_contract_cost: '1000' });
+    Object.assign(entry.projectPlan.soas[0], { date: '2026-12-31', statement: 's.pdf', voucher: 'v.pdf', amount: '10', paid: '0' });
+    entry.addSoa();
+    const second = entry.projectPlan.soas[1];
+    Object.assign(second, { date: '2026-12-31', statement: 's.pdf', voucher: 'v.pdf', amount: '10', paid: '0' });
+    assert.equal(entry.soaMinDate(1), '2027-01-01');
+    assert.equal(entry.soaRowIssues.some(issue => issue.index === 1 && issue.field === 'date'), true);
+    second.date = '2026-12-30';
+    assert.equal(entry.validateSoas(true), false);
+    second.date = '2027-01-01';
+    assert.equal(entry.validateSoas(true), true);
+    entry.projectPlan.soas[0].date = '2027-01-01';
+    assert.equal(entry.validateSoas(true), false);
+});
+
+test('final retention SOA appears after the certificate and non-retention billing, and balance gates completion', () => {
+    const entry = newEntry();
+    Object.assign(entry.projectPlan.contractors[0], { awarded: 'yes', total_contract_cost: '1000' });
+    entry.projectPlan.retention_percentage = '20';
+    Object.assign(entry.projectPlan.soas[0], { date: '2026-12-17', amount: '800', paid: '800', statement: 's.pdf', voucher: 'v.pdf' });
+    entry.ensureFinalRetentionSoa();
+    assert.equal(entry.projectPlan.soas.length, 1);
+    entry.projectPlan.certificate_of_completion_file = 'coc.pdf';
+    entry.ensureFinalRetentionSoa();
+    const final = entry.projectPlan.soas[1];
+    assert.equal(final.is_retention, true);
+    assert.equal(final.amount, '200.00');
+    assert.ok(entry.remainingProjectPlanMilestones.includes('Pay the remaining project balance.'));
+    Object.assign(final, { date: '2026-12-18', paid: '200', statement: 'final.pdf', voucher: 'final-cv.pdf' });
+    entry.ensureFinalRetentionSoa();
+    assert.equal(entry.projectPlan.soas.length, 2);
+    assert.equal(entry.soaTotals.remaining, 0);
+    assert.equal(entry.remainingProjectPlanMilestones.includes('Pay the remaining project balance.'), false);
 });
 
 test('Gateway Paid restores the last valid value and clears its limit feedback', (context) => {
@@ -1239,8 +1316,17 @@ test('file removal and changes to an awarded contractor wait for confirmation', 
 
     const contractors = entry.projectPlan.contractors;
     Object.assign(contractors[0], { name: 'First', inspection_report_file: 'first.pdf', proposal_file: 'first-bid.pdf', awarded: 'yes' });
-    entry.addContractor();
+    entry.projectPlan.soas[0].amount = '1000';
+    entry.requestAddContractor();
+    assert.match(entry.pendingDealerAction.message, /already has SOA entries/);
+    entry.cancelDealerAction();
+    assert.equal(contractors.length, 1);
+    assert.equal(contractors[0].awarded, 'yes');
+    entry.requestAddContractor();
+    entry.acceptDealerAction();
     Object.assign(contractors[1], { name: 'Second', inspection_report_file: 'second.pdf', proposal_file: 'second-bid.pdf' });
+    entry.projectPlan.bid_comparison_file = 'comparison.pdf';
+    entry.onContractorAwardChange(0);
     const previous = { checked: false };
     const selected = { checked: true, form: null, ownerDocument: { getElementById: () => previous } };
     entry.requestContractorAwardChange(1, { target: selected });
@@ -1254,6 +1340,16 @@ test('file removal and changes to an awarded contractor wait for confirmation', 
     entry.acceptDealerAction();
     assert.equal(contractors[0].awarded, 'no');
     assert.equal(contractors[1].awarded, 'yes');
+    selected.checked = false;
+    entry.requestContractorAwardChange(1, { target: selected });
+    assert.equal(selected.checked, true);
+    assert.equal(entry.pendingDealerAction.confirmLabel, 'Clear award');
+    entry.cancelDealerAction();
+    assert.equal(contractors[1].awarded, 'yes');
+    entry.requestContractorAwardChange(1, { target: selected });
+    entry.acceptDealerAction();
+    assert.equal(entry.awardedContractor, undefined);
+    assert.equal(entry.validateBidding(true), false);
     entry.requestContractorRemoval(1);
     assert.equal(contractors.length, 2);
     entry.cancelDealerAction();
@@ -1406,4 +1502,63 @@ test('company address follows the selected company and clears with the selection
     entry.companyQuery = '';
     entry.onCompanyQueryInput();
     assert.equal(entry.selectedCompanyAddress, '');
+});
+
+test('project duration counts the end date and caps remaining time before the start', () => {
+    const entry = newEntry();
+    entry.todayDate = '2026-12-01';
+    Object.assign(entry.projectPlan, { start_date: '2026-12-02', actual_end_date: '2026-12-02' });
+    assert.equal(entry.projectDuration.total, '0 Months, 1 Day');
+    assert.equal(entry.projectDuration.remaining, entry.projectDuration.total);
+    entry.todayDate = '2026-12-03';
+    assert.equal(entry.projectDuration.tone, 'is-expired');
+});
+
+test('project cards omit zero years independently', () => {
+    const entry = newEntry();
+    entry.todayDate = '2026-12-17';
+    Object.assign(entry.projectPlan, { start_date: '2026-12-01', actual_end_date: '2027-05-31' });
+    assert.equal(entry.projectDuration.total, '6 Months, 0 Days');
+    assert.equal(entry.projectDuration.remaining, '5 Months, 15 Days');
+    entry.projectPlan.start_date = '2026-06-01';
+    assert.equal(entry.projectDuration.total, '1 Year, 0 Months, 0 Days');
+    assert.equal(entry.projectDuration.remaining, '5 Months, 15 Days');
+});
+
+test('locked project amounts use grouping and omit whole percentage decimals', () => {
+    const entry = newEntry();
+    Object.assign(entry.projectPlan.contractors[0], { awarded: 'yes', total_contract_cost: '1000000.00' });
+    entry.projectPlan.retention_percentage = '10.00';
+    assert.equal(entry.projectCostDisplay, '1,000,000.00');
+    assert.equal(entry.retentionPercentageDisplay, '10');
+    entry.projectPlan.retention_percentage = '10.25';
+    assert.equal(entry.retentionPercentageDisplay, '10.25');
+    assert.equal(entry.awardedContractor.total_contract_cost, '1000000.00');
+});
+
+test('lease and final SOA display keeps numeric values intact', () => {
+    const entry = newEntry();
+    Object.assign(entry.lease, { monthly_rent: '10000', annual_escalation: '5.00' });
+    assert.equal(entry.leaseRentDisplay, '₱10,000.00');
+    assert.equal(entry.leaseRateDisplay, '5%');
+    entry.lease.annual_escalation = '0';
+    assert.equal(entry.leaseRateDisplay, '0%');
+    entry.lease.annual_escalation = '';
+    assert.equal(entry.leaseRateDisplay, '');
+    assert.equal(entry.finalSoaDisplay('100000.00'), '100000');
+    assert.equal(entry.finalSoaDisplay('100000.50'), '100000.50');
+});
+
+test('discarding dirty panel edits requires confirmation and supports cancellation', () => {
+    const entry = newEntry();
+    entry.$refs = { dealerActionDialog: { showModal() {}, close() {} } };
+    entry.isDirty = true;
+    let discarded = false;
+    entry.cancelSectionEdit = () => { discarded = true; };
+    entry.requestDiscardSection();
+    entry.cancelDealerAction();
+    assert.equal(discarded, false);
+    entry.requestDiscardSection();
+    entry.acceptDealerAction();
+    assert.equal(discarded, true);
 });

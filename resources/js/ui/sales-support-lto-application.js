@@ -209,6 +209,12 @@ export function registerSalesSupportLtoApplication(Alpine) {
         },
 
         selectRepresentative(name) {
+            if (!name) {
+                this.values.representative = '';
+                this.values.designation = '';
+                this.values['residential-address'] = '';
+                return;
+            }
             const preset = this.representativePresets.find(item => item.representative === name);
             if (!preset) return;
             this.values.representative = preset.representative;

@@ -16,6 +16,7 @@
         <x-ui.panel>
             <x-ui.filter-toolbar :action="$indexUrl" :reset-url="$indexUrl"
                 submit-label="Apply Filters" aria-label="Filter LTO renewals">
+                <x-ui.sort-inputs :sort="$sort" />
                 <x-ui.filter-search id="lto-renewal-search" label="Search Renewals" icon="search"
                     :value="$filters['search']" placeholder="Search dealership, company, or accreditation"
                     :class="$filters['search'] !== '' ? 'ui-filter-control-active' : null" />
@@ -41,12 +42,12 @@
 
             <x-slot:head>
                 <tr>
-                    <th scope="col">Site Reference</th>
-                    <th scope="col">Dealership &amp; Company</th>
-                    <th scope="col">Accreditation Number</th>
-                    <th scope="col">Expiry Date</th>
-                    <th scope="col">Status</th>
-                    <th scope="col" class="branch-progress-column">LTO Renewal Progress</th>
+                    <x-ui.sortable-column label="Site Reference" column="reference" :sort="$sort" />
+                    <x-ui.sortable-column :label="'Dealership & Company'" column="dealer" :sort="$sort" />
+                    <x-ui.sortable-column label="Accreditation Number" column="number" :sort="$sort" />
+                    <x-ui.sortable-column label="Expiry Date" column="expiry" :sort="$sort" />
+                    <x-ui.sortable-column label="Status" column="status" :sort="$sort" />
+                    <x-ui.sortable-column label="LTO Renewal Progress" column="progress" :sort="$sort" class="branch-progress-column" />
                 </tr>
             </x-slot:head>
 

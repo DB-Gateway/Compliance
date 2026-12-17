@@ -90,15 +90,16 @@ class DndEvidenceHistoryTest extends TestCase
         $replacement = $this->fileCorporateDocument($company, $site->id, $statement->document_type, 2);
         $entry->update(['status' => 'completed']);
 
-        $dossier = $this->get(route('dnd.dealer-development.completed', $entry))->assertOk()->viewData('dossier');
-        $current = collect($dossier['documents']['corporate_rows'])->firstWhere('type', $statement->document_type);
-        $history = collect($dossier['documents']['dispatch_history'][0]['documents'])->firstWhere('type', $statement->document_type);
-        $this->assertSame(route('corporate-documents.download', $replacement), $current['files'][0]['download_url']);
-        $this->assertSame('On File', $current['status_date']);
+        $response = $this->get(route('dnd.dealer-development.completed', $entry))->assertOk()
+            ->assertDontSee('Dispatched Document Versions')
+            ->assertSee($replacement->original_file_name)
+            ->assertDontSee('No document versions were recorded for this dispatch.');
+        $historyRows = $response->viewData('dispatchHistory');
+        $history = collect($historyRows[0]['documents'])->firstWhere('type', $statement->document_type);
         $this->assertSame(route('corporate-documents.download', $statement), $history['download_url']);
         $this->assertSame(1, $history['version_number']);
         $this->assertSame(route('dnd.dealer-development.files.download', [$entry->fresh()->sec_cert_file_id, 'download' => 1]),
-            $dossier['documents']['dispatch_history'][0]['authorization_download_url']);
+            $historyRows[0]['authorization_download_url']);
 
         $this->postJson($url, ['submit_action' => 'progress', 'section' => 'documents', 'documents' => [
             'other_documents' => ['dispatched' => 'not_yet'],
@@ -116,12 +117,11 @@ class DndEvidenceHistoryTest extends TestCase
         $entry->update(['status' => 'completed', 'other_docs_dispatched' => 'yes', 'other_docs_dispatched_date' => '2026-11-01']);
         $statement = $this->fileCorporateDocument($entry->site->company, $entry->site_id, CorporateDocument::TYPE_FINANCIAL_STATEMENT, 2);
 
-        $dossier = $this->get(route('dnd.dealer-development.completed', $entry))->assertOk()
-            ->assertSee('No document versions were recorded for this dispatch.')->viewData('dossier');
-        $this->assertSame([], $dossier['documents']['dispatch_history']);
-        $this->assertTrue($dossier['documents']['dispatch_without_versions']);
-        $current = collect($dossier['documents']['corporate_rows'])->firstWhere('type', $statement->document_type);
-        $this->assertSame('On File', $current['status_date']);
+        $this->get(route('dnd.dealer-development.completed', $entry))->assertOk()
+            ->assertDontSee('No document versions were recorded for this dispatch.')
+            ->assertViewHas('companyDocumentsByCompany', fn (array $companies) => $companies[(string) $entry->site->company_id][0]['file_name'] === $statement->original_file_name)
+            ->assertViewHas('dispatchHistory', [])
+            ->assertViewHas('dispatchWithoutVersions', true);
     }
 
     public function test_correcting_signed_lease_expiry_updates_the_current_term(): void
@@ -198,10 +198,30 @@ class DndEvidenceHistoryTest extends TestCase
 
         $save(['start_date' => '2023-01-01', 'end_date' => '2027-05-31', 'monthly_rent' => '30000'], [
             'lease_contract_file_input' => $this->pdf('original.pdf'),
+            'tax_declaration_file_input' => $this->pdf('original-tax.pdf'),
+            'rpt_file_input' => $this->pdf('original-rpt.pdf'),
+            'lease_site_plan_input' => $this->pdf('original-site-plan.pdf'),
         ]);
         $lease = $entry->site->lease()->firstOrFail();
         $initialFileId = $lease->lease_contract_file_id;
+        $ancillary = ['tax_declaration_file_id', 'rpt_file_id', 'site_plan_file_id'];
+        $initialAncillary = $lease->only($ancillary);
         $save(['renewal_intent' => 'extend', 'renewal_duration_months' => '6']);
+        $save([], [
+            'tax_declaration_file_input' => $this->pdf('extension-tax.pdf'),
+            'rpt_file_input' => $this->pdf('extension-rpt.pdf'),
+            'lease_site_plan_input' => $this->pdf('extension-site-plan.pdf'),
+        ]);
+        $this->assertSame($initialAncillary, $lease->refresh()->only($ancillary));
+        $draftAncillary = array_intersect_key($lease->renewal_draft, $initialAncillary);
+        $this->assertCount(3, $draftAncillary);
+        $this->assertSame([], array_intersect($initialAncillary, $draftAncillary));
+        $this->get(route('dnd.dealer-development.edit', $entry))->assertOk()
+            ->assertViewHas('initialFiles', fn (array $files) => $files['tax_declaration_file_input']['name'] === 'extension-tax.pdf');
+        $entry->update(['status' => 'completed']);
+        $this->get(route('dnd.dealer-development.completed', $entry))->assertOk()
+            ->assertViewHas('initialFiles', fn (array $files) => $files['tax_declaration_file_input']['name'] === 'original-tax.pdf');
+        $entry->update(['status' => 'incomplete']);
         $save(['monthly_rent' => '45000']);
         $this->assertSame('30000.00', $lease->refresh()->monthly_rent);
         $save([], ['lease_contract_file_input' => $this->pdf('extension.pdf')]);
@@ -215,7 +235,18 @@ class DndEvidenceHistoryTest extends TestCase
         $this->assertSame('45000.00', $lease->monthly_rent);
         $this->assertNull($lease->renewal_intent);
         $this->assertNull($lease->renewal_draft);
-        $this->assertSame('30000.00', $lease->priorTerms()->sole()->terms['monthly_rent']);
+        $this->assertEquals($draftAncillary, $lease->only($ancillary));
+        $prior = $lease->priorTerms()->sole()->terms;
+        $this->assertSame('30000.00', $prior['monthly_rent']);
+        $this->assertEquals($initialAncillary, array_intersect_key($prior, $initialAncillary));
+
+        $save(['renewal_intent' => 'renew', 'renewal_duration_months' => '12']);
+        $save([], ['tax_declaration_file_input' => $this->pdf('abandoned-tax.pdf')]);
+        $this->assertNotNull($lease->refresh()->renewal_draft);
+        $save(['renewal_intent' => 'end']);
+        $this->assertNull($lease->refresh()->renewal_draft);
+        $this->assertEquals($draftAncillary, $lease->only($ancillary));
+        $this->assertSame(1, $lease->priorTerms()->count());
     }
 
     private function createEntry(User $dnd): DealerApplication

@@ -36,7 +36,8 @@ class PermitReminderDispatcher
             return ['dispatched' => 0, 'recipients' => 0];
         }
 
-        $today = ($asOf ? CarbonImmutable::instance($asOf) : CarbonImmutable::now(config('compliance.sla.timezone', 'Asia/Manila')))->startOfDay();
+        $timezone = config('compliance.sla.timezone', 'Asia/Manila');
+        $today = ($asOf ? CarbonImmutable::instance($asOf)->timezone($timezone) : CarbonImmutable::now($timezone))->startOfDay();
         $recipients = $this->resolveRecipients();
 
         if ($recipients->isEmpty()) {
@@ -132,7 +133,7 @@ class PermitReminderDispatcher
             }
 
             // 2-month follow-up if still not superseded by a renewed PCO certificate
-            if ($pco->expiry_date->startOfDay()->lte($twoMonthCutoff)) {
+            if ($pco->expiry_date->toDateString() <= $twoMonthCutoff->toDateString()) {
                 if ($this->recordAndSend(
                     $pco,
                     PermitReminderDispatch::WINDOW_TWO_MONTHS_FOLLOWUP,

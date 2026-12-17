@@ -115,6 +115,12 @@ The **Final Business Plan** preview in **DND → Dealer Development → Dealer D
 
 Wire preview triggers in the page's Alpine scope. Supply the dialog's `uploadedFilePreview` state, `canPrintUploadedFile`, and the `closeUploadedFileModal`, `printUploadedFile`, and `downloadUploadedFile` handlers. Use the screen's authorized file URLs for saved files. The DND entry uses `openUploadedFileModal` with its upload registry, and the completed dossier uses `openFileGroup` with saved file metadata. [DND entry wiring](resources/js/ui/dealer-development-entry.js) · [Completed dossier wiring](resources/js/ui/dealer-development-completed.js)
 
+### Input field actions
+
+Use Dealer Information's Facility Classification row as the reference for managing input choices. Place compact, borderless text buttons to the right of the label, centered with a 4px gap. Use the body font in bold, a 13px leading icon, visible keyboard focus and a soft hover background. Use cobalt plus for Add, cobalt pencil for Modify, and muted circle-minus for Remove. Give short labels a field-specific accessible name. Reuse `dd-inline-action-link` and `dd-remove-facility-option` in Dealer Development.
+
+Group Add Document and Remove Document with the same treatment before the section status badge. Keep file upload, preview, replacement and download controls under the document upload standard. Keep record editing and dialog confirmation buttons under the record action standard.
+
 ### Record and file actions
 
 Use `<x-ui.button>` for primary **Save Changes** with `<x-icons.save>` in the icon slot, secondary **Cancel**, and secondary **Edit** with `<x-icons.pencil>`. The standard edit action group contains these actions. Use workflow-specific draft actions only where the workflow requires them.

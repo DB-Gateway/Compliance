@@ -78,7 +78,7 @@
                     @else
                     <x-ui.field :label="$label" :for="$fieldId" :required="str_starts_with($rule, 'required')"
                         :hint="$fieldHint"
-                        :class="in_array($name, ['business-address', 'residential-address'], true) ? 'md:col-span-2' : ''">
+                        :class="$key === 'confirmation' || in_array($name, ['business-address', 'residential-address'], true) ? 'md:col-span-2' : ''">
                         <x-ui.input :id="$fieldId" :type="$type" name="fields[{{ $name }}]"
                             :required="str_starts_with($rule, 'required')" :placeholder="$label"
                             :readonly="$lockedFromDnd"

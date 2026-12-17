@@ -29,18 +29,17 @@ class DndDashboardTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_documents_cards_have_role_specific_substats_without_a_total(): void
+    public function test_dnd_request_cards_have_substats_without_a_total(): void
     {
         foreach ([
-            [User::factory()->dnd()->create(), 'Received requests', ['From Permits & Licenses', 'Completed']],
-            [User::factory()->dnd()->create(), 'Sent Requests', ['To Permits & Licenses', 'To BIR', 'Completed']],
-            [User::factory()->bir()->create(), 'Lacking Documents', ['For Business Permit', 'Lease Details', 'Project Plan']],
+            [User::factory()->dnd()->create(), 'Submit Documents', ['Pending', 'Completed']],
+            [User::factory()->dnd()->create(), 'Receive Documents', ['Pending', 'Completed']],
         ] as [$user, $title, $labels]) {
             $response = $this->actingAs($user)->get(route('dashboard', ['activity' => 'missing']))->assertOk();
             $document = new \DOMDocument;
             $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
             $xpath = new \DOMXPath($document);
-            $card = $xpath->query('//article[a[@aria-label="'.$title.'"]]')->item(0);
+            $card = $xpath->query('//article[.//h2[normalize-space(.)="'.$title.'"]]')->item(0);
 
             $this->assertNotNull($card);
             $this->assertSame(0, $xpath->query('.//strong[@class="branch-total"]', $card)->length);
@@ -186,7 +185,7 @@ class DndDashboardTest extends TestCase
         $upcoming->site->projectPlan()->updateOrCreate([], ['target_completion_date' => '2027-01-28']);
 
         $attentionResponse = $this->get(route('dashboard', ['activity' => 'attention']))->assertOk()
-            ->assertSeeInOrder(['Dealer Development', 'Received requests', 'Sent Requests'])
+            ->assertSeeInOrder(['Dealer Development', 'Submit Documents', 'Receive Documents'])
             ->assertDontSee('Expiring Documents')->assertDontSee('Expired Documents')
             ->assertDontSee('Resolved Dealer')->assertDontSee('Later Dealer')
             ->assertSee('Nov 27, 2026')->assertSee('Overdue')->assertDontSee('Dec 15, 2026')->assertSee('Jan 28, 2027')
@@ -259,9 +258,17 @@ class DndDashboardTest extends TestCase
         }
 
         $directory = route('dnd.dealer-development.index', ['document_request' => 'outgoing', 'search' => 'North Dealer']);
+        foreach (['pending' => 1, 'completed' => 0] as $receive => $count) {
+            $this->get(route('dnd.dealer-development.index', [
+                'search' => 'North Dealer', 'submit_documents' => 'pending', 'receive_documents' => $receive,
+            ]))->assertOk()
+                ->assertSeeInOrder(['name="submit_documents"', 'name="receive_documents"', 'name="status"'], false)
+                ->assertDontSee('dd-filter-stage')
+                ->assertViewHas('entries', fn ($entries) => $entries->total() === $count);
+        }
         $this->get($directory)->assertOk()
-            ->assertSeeInOrder(['data-label="Received requests"', 'From Permits &amp; Licenses -', '5 files',
-                'data-label="Sent Requests"', 'To Permits &amp; Licenses -', '2 files', 'To BIR -', '1 file'], false)
+            ->assertSeeInOrder(['data-label="Submit Documents"', 'To Permits &amp; Licenses -', '5 files',
+                'data-label="Receive Documents"', 'From Permits &amp; Licenses and BIR -', '3 files'], false)
             ->assertSee(route('dnd.dealer-development.edit', [$north, 'section' => 'corporate-documents']).'#section-corporate-documents', false)
             ->assertDontSee('data-label="Completion"', false);
 
@@ -286,7 +293,7 @@ class DndDashboardTest extends TestCase
             ->assertViewHas('entries', fn ($entries) => $entries->pluck('dealer_name')->sort()->values()->all() === ['North Dealer', 'Sent Dealer']);
 
         $sentDirectory = $this->get(route('dnd.dealer-development.index', ['search' => 'Sent Dealer']))->assertOk()
-            ->assertSeeInOrder(['To Permits & Licenses -', '3 files', 'To BIR -', '1 file']);
+            ->assertSeeInOrder(['From Permits & Licenses and BIR -', '4 files']);
         $markup = new \DOMDocument;
         $markup->loadHTML($sentDirectory->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $progress = new \DOMXPath($markup);
@@ -296,7 +303,7 @@ class DndDashboardTest extends TestCase
         $this->get(route('dashboard', ['activity' => 'vat_2303']))->assertOk()
             ->assertViewHas('workflow', fn (array $data) => $data['counts']['vat_2303'] === 3 && $data['rows']->count() === 3);
         $this->get($directory)->assertOk()
-            ->assertSeeInOrder(['From Permits & Licenses -', '5 files', 'To Permits & Licenses -', '3 files', 'To BIR -', '1 file']);
+            ->assertSeeInOrder(['To Permits & Licenses -', '5 files', 'From Permits & Licenses and BIR -', '4 files']);
     }
 
     public function test_directory_makes_the_sent_request_available_after_both_confirmed_uploads(): void
@@ -306,8 +313,7 @@ class DndDashboardTest extends TestCase
         $company = Company::create(['legal_name' => 'Gateway Motors', 'legal_address' => 'Manila']);
         $dealer = $this->saveDealer($company, 'Gateway Manila', 'NCR District 1');
         $directory = route('dnd.dealer-development.index');
-        $trigger = 'id="outgoing-request-dd-app-'.$dealer->id.'-permits-trigger"';
-        $birTrigger = 'id="outgoing-request-dd-app-'.$dealer->id.'-bir-trigger"';
+        $trigger = 'id="outgoing-request-dd-app-'.$dealer->id.'-trigger"';
         $this->get($directory)->assertOk()->assertDontSee($trigger, false);
 
         $this->post(route('dnd.dealer-development.update', $dealer), [
@@ -324,7 +330,7 @@ class DndDashboardTest extends TestCase
             'files' => ['noa_award_file_input' => UploadedFile::fake()->createWithContent('award.pdf', "%PDF-1.4\nAward\n%%EOF")],
         ], ['Accept' => 'application/json'])->assertOk();
         $this->get($directory)->assertOk()->assertSee($trigger, false)
-            ->assertSeeInOrder(['To Permits & Licenses -', '3 files', 'To BIR -', '1 file']);
+            ->assertSeeInOrder(['From Permits & Licenses and BIR -', '4 files']);
 
         foreach (CorporateDocument::BIR_TYPES + CorporateDocument::SHARED_TYPES as $type => $label) {
             $path = "$type.pdf";
@@ -335,19 +341,15 @@ class DndDashboardTest extends TestCase
                 'file_sha256' => hash('sha256', Storage::disk('local')->get($path)),
             ]);
         }
-        $complete = $this->get($directory)->assertOk()->assertSee($trigger, false)->assertSee($birTrigger, false)
-            ->assertSeeInOrder(['<span>To Permits &amp; Licenses</span>', '<span>To BIR</span>'], false)
+        $complete = $this->get($directory)->assertOk()->assertSee($trigger, false)
+            ->assertSeeInOrder(['<span>All files received</span>'], false)
             ->assertDontSee('0 files');
         $document = new \DOMDocument;
         $document->loadHTML($complete->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new \DOMXPath($document);
-        $permitsPreview = $xpath->query('//*[@id="outgoing-request-dd-app-'.$dealer->id.'-permits"]')->item(0);
-        $birPreview = $xpath->query('//*[@id="outgoing-request-dd-app-'.$dealer->id.'-bir"]')->item(0);
-        $this->assertStringContainsString('ui-badge-resolved', $xpath->query('//*[@id="outgoing-request-dd-app-'.$dealer->id.'-permits-trigger"]')->item(0)->getAttribute('class'));
-        $this->assertStringContainsString('ui-badge-resolved', $xpath->query('//*[@id="outgoing-request-dd-app-'.$dealer->id.'-bir-trigger"]')->item(0)->getAttribute('class'));
-        $this->assertSame(3.0, $xpath->evaluate('count(.//li[svg and contains(., "Complete")])', $permitsPreview));
-        $this->assertStringNotContainsString('Financial Statement', $permitsPreview->textContent);
-        $this->assertSame(1.0, $xpath->evaluate('count(.//li[svg and contains(., "Financial Statement") and contains(., "Complete")])', $birPreview));
+        $permitsPreview = $xpath->query('//*[@id="outgoing-request-dd-app-'.$dealer->id. '"]')->item(0);
+        $this->assertStringContainsString('ui-badge-resolved', $xpath->query('//*[@id="outgoing-request-dd-app-'.$dealer->id.'-trigger"]')->item(0)->getAttribute('class'));
+        $this->assertSame(4.0, $xpath->evaluate('count(.//li[svg and contains(., "Complete")])', $permitsPreview));
     }
 
     public function test_business_permit_substat_lists_missing_dnd_uploads_for_saved_dealers(): void
@@ -385,16 +387,16 @@ class DndDashboardTest extends TestCase
         $this->assertSame(1, $workflow['rows']->count());
 
         $directory = $this->get(route('dnd.dealer-development.index', ['search' => 'North Dealer']))->assertOk()
-            ->assertSeeInOrder(['From Permits & Licenses -', '4 files'])
+            ->assertSeeInOrder(['To Permits & Licenses -', '4 files'])
             ->assertDontSee(route('dnd.dealer-development.edit', [$north, 'section' => 'lease-details']).'#section-lease-details', false);
         $document = new \DOMDocument;
         $document->loadHTML($directory->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new \DOMXPath($document);
-        $cell = $xpath->query('//td[@data-label="Received requests"]')->item(0);
+        $cell = $xpath->query('//td[@data-label="Submit Documents"]')->item(0);
         $this->assertNotNull($cell);
-        $this->assertStringNotContainsString('To BIR', $cell->textContent);
+        $this->assertStringNotContainsString('From BIR', $cell->textContent);
         $trigger = $xpath->query('.//button[@popovertarget]', $cell)->item(0);
-        $this->assertStringContainsString('From Permits & Licenses', $trigger->textContent);
+        $this->assertStringContainsString('To Permits & Licenses', $trigger->textContent);
         $this->assertStringContainsString('4 files', $trigger->textContent);
         $popover = $xpath->query('.//*[@id="'.$trigger->getAttribute('popovertarget').'" and @popover="auto"]', $cell)->item(0);
         $this->assertSame(5, $xpath->query('.//li/a[svg]', $popover)->length);
@@ -410,9 +412,30 @@ class DndDashboardTest extends TestCase
         $this->assertSame([], $completed->viewData('entries')->first()['business_permit_document_needs']);
         $document->loadHTML($completed->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new \DOMXPath($document);
-        $trigger = $xpath->query('//td[@data-label="Received requests"]//button[@popovertarget]')->item(0);
+        $trigger = $xpath->query('//td[@data-label="Submit Documents"]//button[@popovertarget]')->item(0);
         $this->assertNotNull($trigger);
         $this->assertStringContainsString('ui-badge-resolved', $trigger->getAttribute('class'));
+    }
+
+    public function test_directory_last_updated_uses_manila_calendar_days(): void
+    {
+        $this->actingAs(User::factory()->dnd()->create());
+        $company = Company::create(['legal_name' => 'Date Group', 'legal_address' => 'Manila']);
+        foreach (['2026-11-27 16:00:00', '2026-11-27 15:59:59', '2026-11-21 16:00:00', '2026-10-31 15:59:59'] as $i => $stamp) {
+            $dealer = $this->saveDealer($company, "Date Dealer $i", 'North Luzon');
+            DealerApplication::whereKey($dealer)->update(['updated_at' => $stamp]);
+        }
+        foreach (['today' => 1, 'yesterday' => 1, '7d' => 3, '30d' => 4, 'month' => 3, 'last_month' => 1, 'invalid' => 4] as $range => $count) {
+            $this->get(route('dnd.dealer-development.index', ['updated' => $range]))->assertOk()
+                ->assertSee('dd-filter-updated')->assertDontSee('dd-filter-region')
+                ->assertViewHas('entries', fn ($entries) => $entries->total() === $count);
+        }
+        foreach ([['2026-11-27', '2026-11-27', 1], ['2026-11-22', '2026-11-28', 3],
+            ['2026-11-28', '2026-11-22', 4], ['2026-02-30', '', 4]] as [$from, $to, $count]) {
+            $this->get(route('dnd.dealer-development.index', [
+                'updated' => 'custom', 'updated_from' => $from, 'updated_to' => $to,
+            ]))->assertOk()->assertViewHas('entries', fn ($entries) => $entries->total() === $count);
+        }
     }
 
     public function test_dnd_lists_paginate_and_ignore_array_filters(): void
@@ -435,6 +458,14 @@ class DndDashboardTest extends TestCase
         $this->assertCount(1, $second);
         $this->assertStringContainsString('search=QA', $second->previousPageUrl());
         $this->assertNotContains($second->first()['reference'], $first->pluck('reference')->all());
+
+        foreach (['reference', 'dealer', 'received', 'sent', 'updated', 'progress'] as $column) {
+            $this->get(route('dnd.dealer-development.index', ['search' => 'QA', 'sort_by' => $column, 'sort' => 'asc']))
+                ->assertOk()->assertSee('aria-sort="ascending"', false)
+                ->assertViewHas('entries', fn ($rows) => $rows->count() === 25 && str_contains($rows->nextPageUrl(), 'sort_by='.$column));
+        }
+        $this->get(route('dnd.dealer-development.index', ['search' => 'QA', 'sort_by' => 'dealer', 'sort' => 'desc']))
+            ->assertOk()->assertViewHas('entries', fn ($rows) => $rows->first()['dealer_name'] === 'QA Dealer 26');
 
         $workflow = $this->get(route('dashboard', ['activity' => 'applications', 'page' => 2]))
             ->assertOk()->viewData('workflow');

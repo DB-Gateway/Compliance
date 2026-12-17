@@ -80,4 +80,19 @@
             <span x-text="isSubmitting ? 'Saving…' : 'Save Changes'">Save Changes</span>
         </x-ui.button>
     </div>
+    @if ($isSystemAdministrator)
+        <section class="dd-activity-panel" aria-labelledby="dealer-activity-title" x-show="dealerApplicationId" x-cloak>
+            <h2 id="dealer-activity-title" class="pl-lifecycle-title">Activity history</h2>
+            <p class="ui-field-hint" x-show="!dealerActivity.length">No activity recorded yet.</p>
+            <ol aria-label="Latest 30 application events">
+                <template x-for="event in dealerActivity" :key="event.id">
+                    <li>
+                        <strong x-text="event.actor"></strong>
+                        <span class="ui-field-hint" x-text="event.time"></span>
+                        <p x-text="event.description"></p>
+                    </li>
+                </template>
+            </ol>
+        </section>
+    @endif
 </aside>

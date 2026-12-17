@@ -23,23 +23,29 @@
     <x-slot:actions>
         <div @class(['pl-permit-panel-badges' => ! $readOnlyDnd])>
             @unless ($readOnlyDnd)
-                <x-ui.button type="button" variant="secondary" size="sm" class="dd-add-document-button" x-ref="addAdditionalDocumentButton" aria-haspopup="dialog" aria-controls="addDealerDocumentDialog" x-show="!readOnlyDnd"
+                <button type="button" class="dd-inline-action-link" x-ref="addAdditionalDocumentButton" aria-haspopup="dialog" aria-controls="addDealerDocumentDialog" x-show="!readOnlyDnd"
                     x-bind:disabled="isSubmitting && !autosaveRequest" @click="openAdditionalDocumentDialog()">
-                    <x-slot:icon><x-icons.plus width="14" height="14" /></x-slot:icon>
+                    <x-icons.plus width="13" height="13" />
                     Add Document
-                </x-ui.button>
+                </button>
                 @if ($isSystemAdministrator ?? false)
-                    <x-ui.button type="button" variant="secondary" size="sm" aria-haspopup="dialog" aria-controls="removeDealerDocumentDialog" x-show="!readOnlyDnd"
+                    <button type="button" class="dd-inline-action-link dd-remove-facility-option" aria-haspopup="dialog" aria-controls="removeDealerDocumentDialog" x-show="!readOnlyDnd"
                         disabled x-bind:disabled="(isSubmitting && !autosaveRequest) || !additionalDocumentRemovalUrl || !documents.additional_documents.length"
                         @click="openAdditionalDocumentRemovalDialog()">
-                        <x-slot:icon><x-icons.trash-2 width="14" height="14" /></x-slot:icon>
+                        <x-icons.circle-minus width="13" height="13" />
                         Remove Document
-                    </x-ui.button>
+                    </button>
                 @endif
             @endunless
             @include('dnd.dealer-development.partials.section-status', ['complete' => 'isDocumentsComplete', 'started' => 'hasDocumentsActivity'])
         </div>
     </x-slot:actions>
+
+    @if (!empty($overdueDepartments))
+        <p class="dd-deadline-note" data-state="expired" x-show="isNoticeOfAwardComplete && isBusinessPlanApproved" x-cloak>
+            Overdue document requests from {{ implode(' and ', $overdueDepartments) }}
+        </p>
+    @endif
 
     <div class="dd-parts-stack">
         <section @class(['dd-part dd-part-flat', 'dd-document-entry' => ! $readOnlyDnd]) aria-labelledby="part-a-business-plan">

@@ -28,6 +28,34 @@ class GreenPrerequisiteEvaluator
         SitePermit::TYPE_OCCUPANCY_PERMIT => 'projectPlan.occupancyPermitFile',
     ];
 
+    public function evaluateDndHandoff(Site $site, CarbonImmutable $today): array
+    {
+        $site->loadMissing(['currentPermits', 'prerequisiteDecisions', ...array_values(self::DND_FILE_RELATIONS)]);
+        $permits = $site->currentPermits->keyBy('permit_type');
+        $decisions = $site->prerequisiteDecisions->keyBy('prerequisite_key');
+        $items = [];
+        foreach (SitePermit::DND_HANDOFF_TYPES as $key) {
+            $items[$key] = $this->evaluateWithDndEvidence($site, $key, $decisions->get($key), $permits->get($key), $today);
+        }
+
+        return $items;
+    }
+
+    private function evaluateWithDndEvidence(Site $site, string $key, ?SitePrerequisiteDecision $decision, ?SitePermit $permit, CarbonImmutable $today): array
+    {
+        $dndFile = null;
+        if ($permit === null && $site->isDndProposal() && isset(self::DND_FILE_RELATIONS[$key])) {
+            $file = data_get($site, self::DND_FILE_RELATIONS[$key]);
+            if ($file && (int) $file->site_id === (int) $site->id
+                && str_starts_with($file->file_path, "dnd-sites/{$site->id}/")
+                && Storage::disk('local')->exists($file->file_path)) {
+                $dndFile = $file;
+            }
+        }
+
+        return $this->evaluateGreenItem($site, $key, $decision, $permit, $today, $dndFile) + ['dnd_file' => $dndFile];
+    }
+
     /**
      * Evaluate all 12 green prerequisites, DTI renewal requirements, and Site BIR OCN/TIN for a site.
      *
@@ -74,17 +102,7 @@ class GreenPrerequisiteEvaluator
             /** @var SitePermit|null $permit */
             $permit = $permitsByType->get($key);
 
-            $dndFile = null;
-            if ($permit === null && $site->isDndProposal() && isset(self::DND_FILE_RELATIONS[$key])) {
-                $file = data_get($site, self::DND_FILE_RELATIONS[$key]);
-                if ($file && (int) $file->site_id === (int) $site->id
-                    && str_starts_with($file->file_path, "dnd-sites/{$site->id}/")
-                    && Storage::disk('local')->exists($file->file_path)) {
-                    $dndFile = $file;
-                }
-            }
-            $evaluated = $this->evaluateGreenItem($site, $key, $decision, $permit, $today, $dndFile);
-            $evaluated['dnd_file'] = $dndFile;
+            $evaluated = $this->evaluateWithDndEvidence($site, $key, $decision, $permit, $today);
             $items[$key] = $evaluated;
 
             if ($evaluated['passes_gate']) {

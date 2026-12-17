@@ -28,6 +28,7 @@
                     aria-label="Filter permit records"
                     class="!flex-nowrap"
                 >
+                    <x-ui.sort-inputs :sort="$sort" />
                     @foreach (['queue', 'readiness', 'origin', 'classification', 'brand', 'region', 'permit_type'] as $key)
                         @if ($filters[$key] !== '')
                             <input type="hidden" name="{{ $key }}" value="{{ $filters[$key] }}">
@@ -120,12 +121,12 @@
 
                 <x-slot:head>
                     <tr>
-                        <th scope="col">Reference</th>
-                        <th scope="col">Dealer &amp; Company</th>
-                        <th scope="col">Received requests</th>
-                        <th scope="col">Sent Requests</th>
-                        <th scope="col">Last Updated</th>
-                        <th scope="col" class="branch-progress-column">Permits Progress</th>
+                        <x-ui.sortable-column label="Reference" column="reference" :sort="$sort" />
+                        <x-ui.sortable-column :label="'Dealer & Company'" column="dealer" :sort="$sort" />
+                        <x-ui.sortable-column label="Received requests" column="received" :sort="$sort" />
+                        <x-ui.sortable-column label="Sent Requests" column="sent" :sort="$sort" />
+                        <x-ui.sortable-column label="Last Updated" column="updated" :sort="$sort" />
+                        <x-ui.sortable-column label="Permits Progress" column="progress" :sort="$sort" class="branch-progress-column" />
                     </tr>
                 </x-slot:head>
 

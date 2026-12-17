@@ -14,8 +14,8 @@ final class DndDashboard
     public const DOCUMENT_REQUEST_TITLE = 'Document request';
 
     public const DOCUMENT_REQUEST_TYPES = [
-        'outgoing' => ['label' => 'Dealer development (Sent)', 'files' => 'company_document_needs', 'activity' => 'waiting_for_dealer_development'],
-        'incoming' => ['label' => 'Business Permit (Received)', 'files' => 'business_permit_document_needs', 'activity' => 'business'],
+        'outgoing' => ['label' => 'Receive Documents', 'files' => 'company_document_needs', 'activity' => 'waiting_for_dealer_development'],
+        'incoming' => ['label' => 'Submit Documents', 'files' => 'business_permit_document_needs', 'activity' => 'business'],
     ];
 
     public const DOCUMENT_FILTERS = [

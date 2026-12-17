@@ -26,6 +26,7 @@
             <x-ui.panel footer-class="ui-panel-footer-compact">
                 <x-ui.filter-toolbar :action="$indexUrl" :reset-url="$indexUrl"
                     submit-label="Apply Filters" aria-label="Filter LTO applications">
+                    <x-ui.sort-inputs :sort="$sort" />
                     <x-ui.filter-search id="lto-filter-search" label="Search Applications"
                         :value="$filters['search']" icon="search" placeholder="Search reference, dealer, or company"
                         :class="$filters['search'] !== '' ? 'ui-filter-control-active' : null" />
@@ -90,11 +91,11 @@
 
                 <x-slot:head>
                     <tr>
-                        <th scope="col">Reference</th>
-                        <th scope="col">Dealer &amp; Company</th>
-                        <th scope="col">Document Request</th>
-                        <th scope="col">Last Updated</th>
-                        <th scope="col" class="branch-progress-column">LTO Application Progress</th>
+                        <x-ui.sortable-column label="Reference" column="reference" :sort="$sort" />
+                        <x-ui.sortable-column :label="'Dealer & Company'" column="dealer" :sort="$sort" />
+                        <x-ui.sortable-column label="Document Request" column="requests" :sort="$sort" />
+                        <x-ui.sortable-column label="Last Updated" column="updated" :sort="$sort" />
+                        <x-ui.sortable-column label="LTO Application Progress" column="progress" :sort="$sort" class="branch-progress-column" />
                     </tr>
                 </x-slot:head>
 

@@ -18,12 +18,17 @@
                     <span class="dr-site-chip">{{ $dealership['facility_classification'] }}</span>
                 @endif
             </div>
-            @if ($dealership['address'])
-                <p class="flex min-w-0 items-start gap-1.5">
-                    <x-icons.map-pin width="14" height="14" class="mt-0.5 shrink-0" aria-hidden="true" />
-                    <span>{{ $dealership['address'] }}</span>
-                </p>
-            @endif
+            <div class="dd-completed-overview-meta">
+                @if (filled($dealership['legal_name']))
+                    <span class="dr-company-name">{{ $dealership['legal_name'] }}</span>
+                @endif
+                @if (filled($dealership['address']))
+                    <span class="dd-completed-overview-location">
+                        <x-icons.map-pin width="14" height="14" aria-hidden="true" />
+                        <span>{{ $dealership['address'] }}</span>
+                    </span>
+                @endif
+            </div>
         </header>
 
         @include('sales-support.applications.partials.feedback-toast', ['toastSource' => 'pageToast'])

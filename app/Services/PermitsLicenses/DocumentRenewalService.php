@@ -75,9 +75,8 @@ class DocumentRenewalService
      * Build the live renewal queue across all sites for the Renewals index screen.
      *
      * @param  array{search: string, permit_type: string, window: string, dealer: string, document_request: string}  $filters
-     * @return Collection<int, array<string, mixed>>
      */
-    public function paginateQueue(Request $request, array $filters): LengthAwarePaginator
+    public function paginateQueue(Request $request, array $filters, array $sort = ['column' => '', 'direction' => 'asc']): LengthAwarePaginator
     {
         $today = $this->resolveToday(null);
         $dealer = $filters['dealer'];
@@ -87,11 +86,16 @@ class DocumentRenewalService
         $sitePermitTypes = $permitType === ''
             ? SitePermit::EXPIRING_TYPES_REQUIRING_DATE
             : array_intersect(SitePermit::EXPIRING_TYPES_REQUIRING_DATE, [$permitType]);
+        $todayDate = $today->toDateString();
+        $expiryThresholds = [];
+        foreach ([self::TYPE_BUSINESS_PERMIT, ...$sitePermitTypes] as $type) {
+            $expiryThresholds[$type] = $today->addMonthsNoOverflow($this->reminderMonths($type))->toDateString();
+        }
 
         $siteQuery = Site::query()->availableToPermits()
-            ->with(['company:id,legal_name', 'dealerApplication.noaFile'])
+            ->with(['company:id,legal_name', 'dealerApplication:id,site_id,noa_status,noa_file_id', 'dealerApplication.noaFile:id,site_id,file_path'])
             ->when($dealer !== '', fn ($query) => $query->whereKey($dealer))
-            ->when($includeBusinessPermits, fn ($query) => $query->with([
+            ->when($includeBusinessPermits && $requestType === '', fn ($query) => $query->with([
                 'businessPermitApplications' => fn ($applications) => $applications
                     ->where('status', BusinessPermitApplication::STATUS_ISSUED)
                     ->select(['id', 'site_id', 'status', 'permit_year', 'issued_permit_number', 'application_reference',
@@ -105,6 +109,7 @@ class DocumentRenewalService
                 'currentPermits.uploader:id,name',
                 'currentPermits.addressReviewer:id,name',
                 'prerequisiteDecisions.decider:id,name',
+                'businessPermitApplications',
             ]);
         } elseif ($sitePermitTypes !== []) {
             $siteQuery->with([
@@ -129,9 +134,10 @@ class DocumentRenewalService
                     $site,
                     self::TYPE_BUSINESS_PERMIT,
                     $latestIssuedBp->issued_permit_number ?: $latestIssuedBp->application_reference,
-                    $latestIssuedBp->confirmed_expiry_date,
+                    $latestIssuedBp->confirmed_expiry_date?->toDateString(),
                     $latestIssuedBp->permit_original_file_name,
-                    $today
+                    $todayDate,
+                    $expiryThresholds[self::TYPE_BUSINESS_PERMIT]
                 ));
             }
 
@@ -144,9 +150,10 @@ class DocumentRenewalService
                     $site,
                     $permit->permit_type,
                     $permit->permit_number,
-                    $permit->expiry_date,
+                    $permit->expiry_date?->toDateString(),
                     $permit->original_file_name,
-                    $today
+                    $todayDate,
+                    $expiryThresholds[$permit->permit_type]
                 ));
             }
         }
@@ -176,7 +183,14 @@ class DocumentRenewalService
             ])
             ->values();
 
-        return WorkflowPagination::fromRows($request, $rows, $filters)
+        $rows = \App\Support\TableSort::apply($rows, $sort, [
+            'dealer' => fn ($row) => $row['site_name'],
+            'document' => fn ($row) => $row['document_label'],
+            'status' => fn ($row) => $row['sort_priority'],
+            'timing' => fn ($row) => $row['expiry_date'],
+            'expiry' => fn ($row) => $row['expiry_date'],
+        ], fn ($row) => $row['site_name'].' '.$row['document_type'].' '.$row['site_id']);
+        return WorkflowPagination::fromRows($request, $rows, $filters + \App\Support\TableSort::query($sort))
             ->through(fn (array $row) => $this->formatQueueRow($row, $today));
     }
 
@@ -643,19 +657,17 @@ class DocumentRenewalService
         Site $site,
         string $documentType,
         ?string $permitNumber,
-        ?CarbonInterface $expiryDate,
+        ?string $expiryDate,
         ?string $fileName,
-        CarbonImmutable $today
+        string $todayDate,
+        string $threshold
     ): array {
-        $expiry = $this->normalizeCalendarDate($expiryDate, $today);
-        $threshold = $today->addMonthsNoOverflow($this->reminderMonths($documentType));
-
-        if ($expiry !== null && $expiry->lt($today)) {
+        if ($expiryDate !== null && $expiryDate < $todayDate) {
             $state = 'expired';
             $badge = 'Expired';
             $badgeVariant = 'danger';
             $sortPriority = 0;
-        } elseif ($expiry !== null && $expiry->lte($threshold)) {
+        } elseif ($expiryDate !== null && $expiryDate <= $threshold) {
             $state = 'expiring';
             $badge = 'Expiring Soon';
             $badgeVariant = 'in-progress';
@@ -675,8 +687,8 @@ class DocumentRenewalService
             'document_type' => $documentType,
             'document_label' => $this->documentLabel($documentType),
             'permit_number' => $permitNumber ?: 'Not recorded',
-            'expiry_date' => $expiry,
-            'expiry_sort' => $expiry?->toDateString() ?? '9999-12-31',
+            'expiry_date' => $expiryDate,
+            'expiry_sort' => $expiryDate ?? '9999-12-31',
             'file_name' => $fileName,
             'state' => $state,
             'badge' => $badge,
@@ -687,7 +699,8 @@ class DocumentRenewalService
 
     private function formatQueueRow(array $row, CarbonImmutable $today): array
     {
-        $expiry = $row['expiry_date'];
+        $expiry = $row['expiry_date'] === null ? null
+            : CarbonImmutable::createFromFormat('!Y-m-d', $row['expiry_date'], $today->getTimezone());
         $days = $expiry === null ? null : (int) $today->diffInDays($expiry, false);
         $row['expiry_date'] = $expiry?->format('F j, Y') ?? 'No expiry';
         $row['renewal_timing'] = match (true) {

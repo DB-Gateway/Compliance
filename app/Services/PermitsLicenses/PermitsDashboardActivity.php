@@ -2,12 +2,11 @@
 
 namespace App\Services\PermitsLicenses;
 
-use App\Support\WorkflowPagination;
-
 use App\Models\AuditLog;
 use App\Models\BusinessPermitApplication;
 use App\Models\Site;
 use App\Models\SitePermit;
+use App\Support\WorkflowPagination;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -41,7 +40,7 @@ class PermitsDashboardActivity
         $rows = collect();
         foreach ($sites as $site) {
             $application = $site->businessPermitApplications->first();
-            $rows->push($this->siteRow($site, $evaluations[$site->id], $application, $today));
+            $rows->push($this->siteActivity($site) + ['site_model' => $site, 'permit' => $application]);
 
             $due = $dueBySite[$site->id];
             $issued = $site->latestIssuedBusinessPermit();
@@ -86,7 +85,24 @@ class PermitsDashboardActivity
             'company' => $company,
             'date' => $date,
             'activity' => $filter === 'all' ? '' : $filter,
-        ])->fragment('recent-activity');
+        ])->fragment('recent-activity')->through(function (array $row) use ($evaluations, $today) {
+            $site = $row['site_model'];
+            $permit = $row['permit'];
+            if ($row['type'] === 'permits') {
+                return $this->formatSiteRow($row, $site, $evaluations[$site->id], $permit, $today);
+            }
+
+            $status = $row['renewal_status'];
+            $progress = ['Not Started' => 'Pending', 'In Progress' => 'Pending', 'Completed' => 'Pending'];
+            $progress[$status] = $status === 'Completed' ? 'Completed' : 'Current';
+            unset($row['site_model'], $row['permit'], $row['renewal_status']);
+
+            return $row + ['progress' => $progress, 'url' => route('permits-licenses.renewals.document.show', [
+                'site' => $site,
+                'documentType' => $permit instanceof BusinessPermitApplication
+                    ? DocumentRenewalService::TYPE_BUSINESS_PERMIT : $permit->permit_type,
+            ])];
+        });
 
         return [
             'rows' => $pagination->getCollection(),
@@ -109,14 +125,11 @@ class PermitsDashboardActivity
         ?BusinessPermitApplication $application,
         CarbonInterface $today,
     ): array {
-        $items = collect($evaluation['items']);
-        $baseline = $items->only(SitePermit::DND_HANDOFF_TYPES);
-        $other = $items->except([...SitePermit::DND_HANDOFF_TYPES, SitePermit::TYPE_BFP_FSIC])->values();
-        foreach (['cgli', 'performance_bond'] as $type) {
-            $item = $evaluation['dti_renewal'][$type];
-            $other->push($item + ['passes_gate' => in_array($item['status'], ['valid', 'not_applicable'], true)]);
-        }
+        return $this->formatSiteRow($this->siteActivity($site), $site, $evaluation, $application, $today);
+    }
 
+    private function siteActivity(Site $site): array
+    {
         return $this->siteDetails($site) + [
             'type' => 'permits',
             'reference' => $site->reference_code,
@@ -125,6 +138,27 @@ class PermitsDashboardActivity
                 ->concat($site->currentPermits->pluck('updated_at'))
                 ->concat($site->prerequisiteDecisions->pluck('updated_at'))
                 ->concat($site->businessPermitApplications->pluck('updated_at'))->max(),
+        ];
+    }
+
+    private function formatSiteRow(
+        array $row,
+        Site $site,
+        array $evaluation,
+        ?BusinessPermitApplication $application,
+        CarbonInterface $today,
+    ): array {
+        $items = collect($evaluation['items']);
+        $baseline = $items->only(SitePermit::DND_HANDOFF_TYPES);
+        $other = $items->except([...SitePermit::DND_HANDOFF_TYPES, SitePermit::TYPE_BFP_FSIC])->values();
+        foreach (['cgli', 'performance_bond'] as $type) {
+            $item = $evaluation['dti_renewal'][$type];
+            $other->push($item + ['passes_gate' => in_array($item['status'], ['valid', 'not_applicable'], true)]);
+        }
+
+        unset($row['site_model'], $row['permit']);
+
+        return $row + [
             'url' => route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']),
             'progress' => [
                 'Requirements from DND' => $this->permitGroupStatus($baseline),
@@ -147,6 +181,7 @@ class PermitsDashboardActivity
     private function permitGroupStatus(Collection $items): string
     {
         $applicable = $items->where('status', '!=', 'not_applicable');
+
         return match (true) {
             $applicable->isEmpty() => 'Not Applicable',
             $applicable->every('passes_gate', true) => 'Completed',
@@ -158,19 +193,15 @@ class PermitsDashboardActivity
     private function renewalRow(Site $site, SitePermit|BusinessPermitApplication $permit, string $status): array
     {
         $business = $permit instanceof BusinessPermitApplication;
-        $progress = ['Not Started' => 'Pending', 'In Progress' => 'Pending', 'Completed' => 'Pending'];
-        $progress[$status] = $status === 'Completed' ? 'Completed' : 'Current';
 
         return $this->siteDetails($site) + [
             'type' => 'renewals',
             'reference' => $business ? $permit->application_reference : ($permit->permit_number ?: $site->reference_code),
             'subject' => $business ? 'Business Permit' : $this->renewals->documentLabel($permit->permit_type),
             'updated' => $permit->updated_at,
-            'url' => route('permits-licenses.renewals.document.show', [
-                'site' => $site,
-                'documentType' => $business ? DocumentRenewalService::TYPE_BUSINESS_PERMIT : $permit->permit_type,
-            ]),
-            'progress' => $progress,
+            'site_model' => $site,
+            'permit' => $permit,
+            'renewal_status' => $status,
         ];
     }
 

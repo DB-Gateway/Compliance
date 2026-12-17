@@ -136,6 +136,7 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertDontSee('data-label="Completion"', false)
             ->assertDontSee('Financial Statement');
 
+        $permitsPage = $this->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))->assertOk();
         $overview = str($permitsPage->getContent())->after('<header class="dr-overview pl-dealer-overview">')->before('</header>');
         $this->assertStringContainsString($company->legal_name, (string) $overview);
         $this->assertStringContainsString($site->lease->site_address, (string) $overview);

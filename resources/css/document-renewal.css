@@ -541,6 +541,11 @@
 
 .dr-renew-form .ui-input {
     min-height: 42px;
+    font-weight: 500;
+}
+
+.dr-renew-form .dd-date-input-display {
+    font-weight: 500;
 }
 
 .dr-renew-form .ui-textarea {

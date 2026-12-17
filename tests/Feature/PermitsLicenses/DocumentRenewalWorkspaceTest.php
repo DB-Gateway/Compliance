@@ -81,6 +81,19 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->assertViewHas('rows', fn ($rows) => $rows->pluck('permit_number')->values()->all() === ['FSIC-26', 'FSIC-27'])
             ->assertSee('permit_type=bfp_fsic');
 
+        foreach (['reference', 'dealer', 'received', 'sent', 'updated', 'progress'] as $column) {
+            $this->get(route('permits-licenses.dealer-compliance.index', ['queue' => 'expired', 'sort_by' => $column, 'sort' => 'asc']))
+                ->assertOk()->assertSee('aria-sort="ascending"', false)
+                ->assertViewHas('pagination', fn ($page) => str_contains($page->nextPageUrl(), 'sort_by='.$column));
+        }
+        foreach (['dealer', 'document', 'status', 'timing', 'expiry'] as $column) {
+            $this->get(route('permits-licenses.renewals.index', ['permit_type' => SitePermit::TYPE_BFP_FSIC, 'sort_by' => $column, 'sort' => 'desc']))
+                ->assertOk()->assertSee('aria-sort="descending"', false)
+                ->assertViewHas('pagination', fn ($page) => str_contains($page->nextPageUrl(), 'sort_by='.$column));
+        }
+        $this->get(route('permits-licenses.renewals.index', ['sort_by' => 'expiry', 'sort' => 'desc']))
+            ->assertOk()->assertViewHas('rows', fn ($rows) => $rows->first()['permit_number'] === 'FSIC-27');
+
         $dashboard = route('permits-licenses.dashboard', ['activity' => 'renewals', 'region' => 'NCR', 'company' => $company->id, 'date' => $today->toDateString(), 'page' => 2]);
         $this->get($dashboard)->assertOk()
             ->assertSee('BFP Certificate')
@@ -195,7 +208,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->get(route('permits-licenses.renewals.index'))
             ->assertOk()
             ->assertSee('Document Renewals')
-            ->assertSeeInOrder(['>Status</th>', '>Renewal Timing</th>', '>Expiry Date</th>'], false)
+            ->assertSeeInOrder(['>Status</span>', '>Renewal Timing</span>', '>Expiry Date</span>'], false)
             ->assertSee('data-label="Renewal Timing"', false)
             ->assertDontSee('>Action</th>', false)
             ->assertDontSee('data-label="Action"', false)
@@ -203,7 +216,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->assertDontSee('Documents Needing Renewal')
             ->assertDontSee('Click any document below to view its current file and submit a renewal.')
             ->assertDontSee('ui-panel-header', false)
-            ->assertSeeInOrder(['>Dealer</th>', 'data-label="Dealer"', 'Gateway Fairview Motors (Quezon City)'], false)
+            ->assertSeeInOrder(['>Dealer</span>', 'data-label="Dealer"', 'Gateway Fairview Motors (Quezon City)'], false)
             ->assertDontSee('Gateway Fairview Motors Corp.')
             ->assertSee('Gateway Cebu North')
             ->assertSee('data-row-href="'.e($renewalUrl).'"', false)
@@ -237,11 +250,12 @@ class DocumentRenewalWorkspaceTest extends TestCase
                 '<h1>Gateway Fairview Motors (Quezon City)</h1>',
                 'TEST-2026-001',
                 '1S Dealership',
-                'Quezon City, NCR District 2',
+                'NCR District 2',
                 '<p class="dr-company-name">Gateway Fairview Motors Corp.</p>',
-                'Lease Reference Address',
                 'Neopolitan Business Center Blk 4 Lot 4, Regalado Avenue, Lagro, Novaliches, Quezon City',
             ], false)
+            ->assertDontSee('Lease Reference Address')
+            ->assertDontSee('Quezon City, NCR District 2')
             ->assertSee('Expired')
             ->assertSee('Secretarys_Certificate_Gateway_Fairview.pdf')
             ->assertSee('View File')
@@ -287,11 +301,12 @@ class DocumentRenewalWorkspaceTest extends TestCase
                 '<h1>Gateway Cebu North</h1>',
                 'TEST-2026-002',
                 '1S Dealership',
-                'Cebu City, Visayas',
+                'Visayas',
                 '<p class="dr-company-name">Gateway Fairview Motors Corp.</p>',
-                'Lease Reference Address',
                 'North Reclamation Area, Subangdaku, Mandaue City, Cebu',
             ], false)
+            ->assertDontSee('Lease Reference Address')
+            ->assertDontSee('Cebu City, Visayas')
             ->assertSee('Expiring Soon')
             ->assertSee('Secretarys_Certificate_Sanitary_Cebu_North.pdf')
             ->assertSee('SP-2025-01904')

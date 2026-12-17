@@ -12,6 +12,10 @@ test('representative preset fills the application details and uploaded files sho
     assert.equal(item.values.representative, 'Corazon G. Ortega');
     assert.equal(item.values.designation, 'VP SALES SUPPORT');
     assert.equal(item.values['residential-address'], '2280 CHINO ROCES AVENUE EXTENSION MAGALLANES MAKATI CITY');
+    item.selectRepresentative('');
+    assert.equal(item.values.representative, '');
+    assert.equal(item.values.designation, '');
+    assert.equal(item.values['residential-address'], '');
     assert.match(item.uploadTime({ uploaded_at: '2026-12-16T02:00:00Z' }), /^Uploaded on December 16, 2026/);
     assert.equal(item.uploadTime({ file: {} }), 'Ready to upload');
 });

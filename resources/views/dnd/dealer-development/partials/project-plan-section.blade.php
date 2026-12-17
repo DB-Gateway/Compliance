@@ -2,7 +2,6 @@
     $readOnlyDnd = (bool) ($readOnlyDnd ?? false);
     $ocularInspectionStatus = $formState['project_plan']['ocular_inspection_status'];
     $ocularInspectionYesValue = $ocularInspectionCompleted ? $ocularInspectionStatus : 'completed';
-    $architecturalApprovalStatus = $formState['project_plan']['architectural_approval_status'];
     $inspectionDealerName = trim($formState['dealer_name'] ?? '') ?: 'this dealer';
 @endphp
 
@@ -79,50 +78,29 @@
                     <h3 class="dd-part-title" id="pp-architectural-design-heading">Architectural Design</h3>
                 </div>
                 <div class="dd-part-box">
-                    <div class="dd-part-box dd-dispatch-bar dd-tinted-question dd-tinted-question-neutral">
-                        <div class="dd-dispatch-label">
-                            <strong id="pp_architectural_approval_label">Who Approved the Architectural Design?</strong>
-                            @if ($architecturalApprovalStatus === 'approved_both')
-                                <small class="dd-project-plan-choice-note" x-show="projectPlan.architectural_approval_status === 'approved_both'"
-                                    title="{{ $architecturalApprovalOptions['approved_both'] }}">Both approved</small>
-                            @endif
-                        </div>
-                        <div class="dd-dispatch-controls" role="radiogroup" aria-labelledby="pp_architectural_approval_label">
-                            @foreach (['approved_gateway' => 'Gateway', 'approved_distributor' => 'Distributor'] as $value => $label)
-                                <label class="dd-choice-pill">
-                                    <input type="radio" name="project_plan[architectural_approval_status]" value="{{ $value }}"
-                                        class="dd-choice-input" @checked($architecturalApprovalStatus === $value)
-                                        @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
-                                        x-model="projectPlan.architectural_approval_status"
-                                        @change="onProjectPlanFieldChange('architectural_approval_status', $event.target.value)">
-                                    <span>{{ $label }}</span>
-                                </label>
-                            @endforeach
-                        </div>
-                    </div>
-
-                    @unless ($readOnlyDnd)
-                        @include('dnd.dealer-development.partials.locked-document-field', [
-                            'visibleWhen' => '!isArchitecturalDesignApproved && !projectPlan.final_architectural_plan_file',
-                            'lockTitle' => 'Architectural Design',
-                            'label' => 'Upload Locked',
-                        ])
-                    @endunless
-
-                    <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked || !isArchitecturalDesignApproved'"
+                    <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                         replaceable :document-style="! $readOnlyDnd" class="dd-dealer-document-upload" :view-action="! $readOnlyDnd"
                         id="pp_final_architectural_plan_input"
-                        x-show="{{ $readOnlyDnd ? 'true' : 'isArchitecturalDesignApproved || Boolean(projectPlan.final_architectural_plan_file)' }}" x-cloak
                         title="{{ $readOnlyDnd ? 'Architectural Design' : 'Upload Architectural Design' }}"
                         model="projectPlan.final_architectural_plan_file"
+                        :register-on-change="false" on-change="onProjectPlanFileSelected('final_architectural_plan_file', $event)"
+                        on-remove="clearProjectPlanFile('final_architectural_plan_file', 'pp_final_architectural_plan_input')"
                         accept=".pdf,.dwg,.dxf,.zip,.png,.jpg,.jpeg"
                         formats="PDF, DWG, DXF, ZIP, PNG or JPEG"
                         :readonly="$readOnlyDnd"
-                        download-icon-only :download-url="($readOnlyDnd ? '' : '(sectionLocked || !isArchitecturalDesignApproved) && ').'uploadedFileRegistry.pp_final_architectural_plan_input?.url'"
+                        download-icon-only :download-url="($readOnlyDnd ? '' : 'sectionLocked && ').'uploadedFileRegistry.pp_final_architectural_plan_input?.url'"
                         :file-error="$readOnlyDnd ? null : 'projectPlanErrors.final_architectural_plan_file'"
                     >
                         <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
                     </x-ui.file-dropzone>
+                    <label class="ui-confirmation-row bg-transparent border-0" for="pp_architectural_confirmed">
+                        <input type="checkbox" id="pp_architectural_confirmed" class="rounded border-slate-400"
+                            @disabled($readOnlyDnd) :disabled="sectionLocked || !projectPlan.final_architectural_plan_file"
+                            :checked="isArchitecturalDesignApproved"
+                            @change="projectPlan.architectural_approval_status = $event.target.checked ? 'approved' : '';
+                                onProjectPlanFieldChange('architectural_approval_status', projectPlan.architectural_approval_status)">
+                        <span>I confirm that the architectural design for <strong x-text="dealerName.trim() || 'this dealer'">{{ $inspectionDealerName }}</strong> is final and approved.</span>
+                    </label>
                 </div>
             </section>
         </div>
@@ -148,7 +126,7 @@
                                 @click="requestContractorRemoval(projectPlan.contractors.length - 1)">
                                 <x-icons.x width="14" height="14" /> Remove
                             </button>
-                            <button type="button" class="dd-inline-action-link" x-bind:disabled="sectionLocked" @click="addContractor()">
+                            <button type="button" class="dd-inline-action-link" x-bind:disabled="sectionLocked" @click="requestAddContractor()">
                                 <x-icons.plus width="14" height="14" /> Add Contractor
                             </button>
                         </div>
@@ -190,7 +168,7 @@
                                             class="dd-bid-upload"
                                             id="pp_contractor_inspection_"
                                             indexed
-                                            title="Site Occular Report" upload-label="Upload File" :preview-label="($completedView ?? false) ? 'View' : 'View file'"
+                                            title="Site Occular Report" upload-label="Upload File" preview-label="View"
                                             model="contractor.inspection_report_file"
                                             accept=".pdf,.png,.jpg,.jpeg"
                                             formats="PDF, PNG or JPEG"
@@ -212,7 +190,7 @@
                                             class="dd-bid-upload"
                                             id="pp_contractor_proposal_"
                                             indexed
-                                            title="Bid Proposal" upload-label="Upload File" :preview-label="($completedView ?? false) ? 'View' : 'View file'"
+                                            title="Bid Proposal" upload-label="Upload File" preview-label="View"
                                             model="contractor.proposal_file"
                                             accept=".pdf,.xlsx,.doc,.docx"
                                             formats="PDF, Excel or Word"
@@ -228,7 +206,7 @@
                                         </x-ui.file-dropzone>
                                     </td>
                                     <td data-label="Awarded" class="relative">
-                                        <input type="radio" name="project-award" :id="'pp_contractor_award_' + index"
+                                        <input type="checkbox" class="rounded border-slate-400" name="project-award" :id="'pp_contractor_award_' + index"
                                             :checked="contractor.awarded === 'yes'"
                                             :aria-label="'Award bid to ' + (contractor.name || 'contractor ' + (index + 1))"
                                             :aria-invalid="biddingFieldErrors.pp_contractor_award_0 ? 'true' : null"
@@ -272,8 +250,9 @@
                             <label for="pp_total_contract_cost" class="ui-field-label">Total Project Cost</label>
                             <div class="relative">
                                 <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[var(--ui-ink-muted)]" aria-hidden="true">₱</span>
-                                <input id="pp_total_contract_cost" class="ui-input pl-8" :value="awardedContractor?.total_contract_cost ?? ''"
-                                    type="number" min="0" max="999999999999.99" step="0.01" inputmode="decimal"
+                                <input id="pp_total_contract_cost" class="ui-input pl-8"
+                                    :type="sectionLocked ? 'text' : 'number'"
+                                    :value="sectionLocked ? projectCostDisplay : (awardedContractor?.total_contract_cost ?? '')" min="0" max="999999999999.99" step="0.01" inputmode="decimal"
                                     aria-describedby="pp_contractors-error pp-bidding-alert" placeholder="0.00"
                                     :readonly="!awardedContractor" @focus="attemptedField = 'cost'"
                                     @if ($readOnlyDnd) disabled @else :disabled="sectionLocked" @endif
@@ -293,9 +272,9 @@
                             <div class="relative">
                                 <input id="pp_retention_percentage" name="project_plan[retention_percentage]"
                                     class="ui-input pr-10" type="number" min="0.01" max="100" step="0.01"
-                                    inputmode="decimal" placeholder="0.00" x-model="projectPlan.retention_percentage"
+                                    inputmode="decimal" placeholder="0.00" :value="sectionLocked ? retentionPercentageDisplay : projectPlan.retention_percentage"
                                     @if ($readOnlyDnd) disabled @else :disabled="sectionLocked" @endif
-                                    @input="projectPlanErrors.retention_percentage = ''; onProjectPlanFieldChange('retention_percentage', $event.target.value)"
+                                    @input="projectPlan.retention_percentage = $event.target.value; projectPlanErrors.retention_percentage = ''; onProjectPlanFieldChange('retention_percentage', $event.target.value)"
                                     :aria-invalid="retentionPercentageError || projectPlanErrors.retention_percentage ? 'true' : null"
                                     :readonly="!canStartSoa" @focus="attemptedField = 'percentage'"
                                     aria-describedby="pp_retention_percentage-error pp-bidding-alert">
@@ -408,12 +387,35 @@
             <x-ui.validation-banner id="pp-timeline-alert" hidden x-bind:hidden="!timelineAlert">
                 <span x-text="timelineAlert"></span>
             </x-ui.validation-banner>
+            <div class="dd-lease-summary-grid" aria-live="polite" x-show="projectDuration" x-cloak>
+                <div class="dd-lease-stat is-term">
+                    <div class="dd-lease-stat-copy">
+                        <span class="dd-lease-stat-label">Total Project Duration</span>
+                        <strong class="dd-lease-stat-value" x-text="projectDuration?.total">—</strong>
+                    </div>
+                    <span class="dd-lease-stat-icon" aria-hidden="true">
+                        <x-icons.calendar width="22" height="22" />
+                    </span>
+                </div>
+
+                <div
+                    class="dd-lease-stat"
+                    :class="projectDuration?.tone"
+                >
+                    <div class="dd-lease-stat-copy">
+                        <span class="dd-lease-stat-label">Remaining Project Period</span>
+                        <strong class="dd-lease-stat-value" x-text="projectDuration?.remaining">—</strong>
+                    </div>
+                    <span class="dd-lease-stat-icon" aria-hidden="true">
+                        <x-icons.hourglass width="22" height="22" />
+                    </span>
+                </div>
+            </div>
         </section>
 
-        @include('dnd.dealer-development.partials.project-soas')
 
         {{-- 4. GOVERNMENT PERMITS & ENGINEERING DISCIPLINES --}}
-        <section id="pp-permits-disciplines" class="dd-part dd-part-flat gap-6" aria-label="Government Permits &amp; Engineering Disciplines">
+        <section id="pp-permits-disciplines" class="dd-part dd-part-flat gap-6" aria-label="Permits, billing and construction plans">
             @foreach (['building' => 'Building Permit', 'occupancy' => 'Occupancy Permit'] as $permit => $permitLabel)
                 @php
                     $numberField = $permit.'_permit_number';
@@ -453,6 +455,7 @@
                                 x-text="projectPlanErrors.{{ $numberField }}" x-cloak></p>
                         </div>
 
+                        @if ($permit === 'building')
                         <div class="ui-field">
                             <label for="pp_{{ $dateField }}" class="ui-field-label">Validity Date
                                 @unless ($readOnlyDnd)
@@ -470,10 +473,14 @@
                                 x-bind:aria-required="{{ $permitStarted }} ? 'true' : null"
                                 aria-describedby="pp_{{ $dateField }}-error"
                             />
+                            <span x-data="{ get expiry() { return this.describeDateRangeValidity(this.projectPlan.{{ $dateField }}, this.projectPlan.{{ $dateField }}, true) } }"
+                                class="dd-deadline-note" :data-state="expiry.state" x-cloak
+                                x-show="['expiring', 'expired'].includes(expiry.state)" x-text="expiry.label"></span>
                             <p id="pp_{{ $dateField }}-error" class="ui-field-error" role="alert"
                                 x-show="projectPlanErrors.{{ $dateField }}"
                                 x-text="projectPlanErrors.{{ $dateField }}" x-cloak></p>
                         </div>
+                        @endif
 
                         <div class="ui-field min-w-0">
                             <span class="ui-field-label">Permit File
@@ -486,7 +493,7 @@
                                     replaceable inline-icon-actions small-icon-actions class="dd-project-upload"
                                     :id="$fileInputId"
                                     :title="$readOnlyDnd ? $permitLabel : 'Upload '.$permitLabel"
-                                    upload-label="Upload File" preview-label="View file"
+                                    upload-label="Upload File" preview-label="View"
                                     :model="$fileModel"
                                     accept=".pdf,.png,.jpg,.jpeg"
                                     formats="PDF, PNG or JPEG"
@@ -496,13 +503,12 @@
                                     :on-remove="'clearProjectPlanFile('.\Illuminate\Support\Js::from($fileField).', '.\Illuminate\Support\Js::from($fileInputId).')'"
                                 />
                             @endif
-                            @unless ($completedView ?? false)
-                            <p class="ui-field-hint truncate" x-cloak x-show="{{ $fileModel }}"
-                                x-text="{{ $fileModel }}" :title="{{ $fileModel }} || null">{{ $savedFile }}</p>
-                            @endunless
                         </div>
                     </div>
                 </div>
+                @if ($permit === 'building')
+                    @include('dnd.dealer-development.partials.project-soas')
+                @endif
             @endforeach
 
             <div class="dd-part-box dd-permit-group" role="group" aria-labelledby="pp-construction-plans-heading">
@@ -540,7 +546,7 @@
                                     replaceable inline-icon-actions small-icon-actions class="dd-project-upload"
                                     :id="'pp_discipline_'.$disciplineKey.'_file'"
                                     :title="$readOnlyDnd ? $planLabel : 'Upload '.$planLabel"
-                                    upload-label="Upload File" preview-label="View file"
+                                    upload-label="Upload File" preview-label="View"
                                     :model="$planModel"
                                     accept=".pdf,.dwg,.dxf,.png,.jpg,.jpeg"
                                     formats="PDF, DWG, DXF, PNG or JPEG"

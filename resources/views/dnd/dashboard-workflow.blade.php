@@ -35,11 +35,10 @@
             'label' => $label, 'count' => $counts[DndDashboard::DOCUMENT_REQUEST_TYPES[$type]['activity']],
             'href' => $documentRequestUrl($type), 'state' => $state,
         ];
-        $receivedSubstats = [$documentSubstat('incoming', 'From Permits & Licenses', 'current'),
+        $receivedSubstats = [$documentSubstat('incoming', 'Pending', 'pending'),
             ['label' => 'Completed', 'count' => $counts['received_requests_completed'], 'href' => $documentRequestUrl('incoming_completed'), 'state' => 'completed']];
         $sentSubstats = [
-            ['label' => 'To Permits & Licenses', 'count' => $counts['outgoing_permits'], 'href' => $documentRequestUrl('outgoing_permits'), 'state' => 'review'],
-            ['label' => 'To BIR', 'count' => $counts['outgoing_bir'], 'href' => $documentRequestUrl('outgoing_bir'), 'state' => 'review'],
+            $documentSubstat('outgoing', 'Pending', 'pending'),
             ['label' => 'Completed', 'count' => $counts['sent_requests_completed'], 'href' => $documentRequestUrl('outgoing_completed'), 'state' => 'completed'],
         ];
         $documentFilters = array_column(DndDashboard::DOCUMENT_REQUEST_TYPES, 'label', 'activity');
@@ -68,9 +67,9 @@
                     :value="$counts['expired']" :href="$cardUrl('expired')" :active="$filter === 'expired'" :small="true" />
             </x-ui.dashboard-card-stack>
         @else
-            <x-ui.dashboard-card title="Received requests" icon="download" tone="current"
+            <x-ui.dashboard-card title="Submit Documents" icon="download" tone="current"
                 :substats="$receivedSubstats" :href="$documentRequestUrl('incoming')" />
-            <x-ui.dashboard-card title="Sent Requests" icon="send" tone="request"
+            <x-ui.dashboard-card title="Receive Documents" icon="send" tone="request"
                 :substats="$sentSubstats" :href="$documentRequestUrl('outgoing')" />
         @endif
     </x-ui.dashboard-cards>
@@ -161,7 +160,7 @@
     </x-ui.table>
     @if ($isBirDashboard)
         <div class="flex flex-wrap items-center gap-3">
-            <x-ui.button :href="route('bir.supporting-documents.index')">View DND Documents</x-ui.button>
+            <x-ui.button :href="route('bir.supporting-documents.index')">View BIR Documents</x-ui.button>
         </div>
     @endif
 </div>

@@ -185,11 +185,12 @@ class DashboardController extends Controller
 
         foreach ($sites as $site) {
             $eval = $evaluations[$site->id] = $evaluator->evaluate($site, $today);
-            $permitStatus = PermitLifecycle::overallStatus($site, $eval);
+            $lifecycleStatuses = PermitLifecycle::filterStatuses($site, $eval);
+            $permitStatus = PermitLifecycle::overallStatusFor($lifecycleStatuses);
             if (isset($permitStatusCounts[$permitStatus])) {
                 $permitStatusCounts[$permitStatus]++;
             }
-            $businessPermitStatus = PermitLifecycle::filterStatuses($site, $eval)->get('business-permit');
+            $businessPermitStatus = $lifecycleStatuses->get('business-permit');
             if (isset($businessPermitStatusCounts[$businessPermitStatus])) {
                 $businessPermitStatusCounts[$businessPermitStatus]++;
             }

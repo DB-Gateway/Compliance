@@ -12,6 +12,7 @@
                 aria-label="Filter renewals"
                 class="!flex-nowrap"
             >
+                <x-ui.sort-inputs :sort="$sort" />
                 <x-ui.filter-search
                     id="dr-filter-search"
                     label="Search"
@@ -55,11 +56,11 @@
         <x-ui.table caption="Documents due for renewal">
             <x-slot:head>
                 <tr>
-                    <th scope="col">Dealer</th>
-                    <th scope="col">Document</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Renewal Timing</th>
-                    <th scope="col">Expiry Date</th>
+                    <x-ui.sortable-column label="Dealer" column="dealer" :sort="$sort" />
+                    <x-ui.sortable-column label="Document" column="document" :sort="$sort" />
+                    <x-ui.sortable-column label="Status" column="status" :sort="$sort" />
+                    <x-ui.sortable-column label="Renewal Timing" column="timing" :sort="$sort" />
+                    <x-ui.sortable-column label="Expiry Date" column="expiry" :sort="$sort" />
                 </tr>
             </x-slot:head>
 

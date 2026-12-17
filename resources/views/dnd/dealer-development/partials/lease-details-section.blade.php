@@ -68,7 +68,7 @@
                 ] as $docCard)
                     <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
                         replaceable :document-style="! $readOnlyDnd" :view-action="! $readOnlyDnd"
-                        class="dd-dealer-document-upload"
+                        class="dd-dealer-document-upload" download-icon-only download-when-locked
                         :id="$docCard['id']"
                         :title="$docCard['title']"
                         :model="'lease.' . $docCard['key']"
@@ -314,15 +314,15 @@
                         <x-ui.input
                             id="lease_monthly_rent"
                             name="lease[monthly_rent]"
-                            type="number"
+                            type="number" x-bind:type="sectionLocked ? 'text' : 'number'"
                             min="0"
                             step="0.01"
                             inputmode="decimal"
                             placeholder="e.g., 4,50000.00"
                             :value="$formState['lease']['monthly_rent']"
                             :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                            x-model="lease.monthly_rent"
-                            x-on:input="onLeaseFieldChange('monthly_rent', lease.monthly_rent)"
+                            x-bind:value="sectionLocked ? leaseRentDisplay : lease.monthly_rent"
+                            x-on:input="lease.monthly_rent = $event.target.value; onLeaseFieldChange('monthly_rent', lease.monthly_rent)"
                             x-bind:aria-invalid="leaseErrors.monthly_rent ? 'true' : null"
                             aria-describedby="lease_monthly_rent-error"
                             required
@@ -344,7 +344,7 @@
                         <x-ui.input
                             id="lease_annual_escalation"
                             name="lease[annual_escalation]"
-                            type="number"
+                            type="number" x-bind:type="sectionLocked ? 'text' : 'number'"
                             min="0"
                             max="100"
                             step="0.01"
@@ -352,8 +352,8 @@
                             placeholder="e.g., 5.0"
                             :value="$formState['lease']['annual_escalation']"
                             :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                            x-model="lease.annual_escalation"
-                            x-on:input="onLeaseFieldChange('annual_escalation', lease.annual_escalation)"
+                            x-bind:value="sectionLocked ? leaseRateDisplay : lease.annual_escalation"
+                            x-on:input="lease.annual_escalation = $event.target.value; onLeaseFieldChange('annual_escalation', lease.annual_escalation)"
                             x-bind:aria-invalid="leaseErrors.annual_escalation ? 'true' : null"
                             aria-describedby="lease_annual_escalation-error"
                         />
@@ -413,7 +413,7 @@
                     <div class="dd-lease-summary-grid" aria-live="polite">
                         <div class="dd-lease-stat is-term">
                             <div class="dd-lease-stat-copy">
-                                <span class="dd-lease-stat-label">Total Agreed Term</span>
+                                <span class="dd-lease-stat-label">Total Lease Term</span>
                                 <strong class="dd-lease-stat-value" x-text="leaseAgreedTermLabel">—</strong>
                             </div>
                             <span class="dd-lease-stat-icon" aria-hidden="true">
@@ -426,7 +426,7 @@
                             :class="leaseRemainingPeriodTone"
                         >
                             <div class="dd-lease-stat-copy">
-                                <span class="dd-lease-stat-label">Remaining Period</span>
+                                <span class="dd-lease-stat-label">Remaining Lease Period</span>
                                 <strong class="dd-lease-stat-value" x-text="leaseRemainingPeriodLabel">—</strong>
                             </div>
                             <span class="dd-lease-stat-icon" aria-hidden="true">
@@ -581,11 +581,11 @@
                 <dd x-text="leaseRenewalNoticeMeta ? `${leaseRenewalNoticeMeta.startDisplayDate} – ${leaseRenewalNoticeMeta.endDisplayDate}` : '—'"></dd>
             </div>
             <div class="dd-lease-terms-dl-row">
-                <dt>Total Agreed Term</dt>
+                <dt>Total Lease Term</dt>
                 <dd x-text="leaseAgreedTermLabel"></dd>
             </div>
             <div class="dd-lease-terms-dl-row">
-                <dt>Remaining Period</dt>
+                <dt>Remaining Lease Period</dt>
                 <dd x-text="leaseRemainingPeriodLabel"></dd>
             </div>
             <div class="dd-lease-terms-dl-row">

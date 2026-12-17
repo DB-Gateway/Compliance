@@ -383,7 +383,7 @@ class AdministrationController extends Controller
         if ($category === 'master_data') {
             $query->where(function (Builder $sub): void {
                 $sub->whereIn('audit_logs.module', AuditLog::rawModulesForCanonical(AuditLog::MODULE_AREAS_BRANCHES))
-                    ->orWhere('audit_logs.action', 'company_created');
+                    ->orWhereIn('audit_logs.action', ['company_created', 'company_updated', 'company_deactivated']);
             });
 
             return;

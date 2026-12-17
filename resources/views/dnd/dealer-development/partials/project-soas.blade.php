@@ -42,7 +42,7 @@
         </p>
     @endunless
     <div class="dd-escalation-table-wrap">
-        <table class="dd-escalation-table dd-bidding-table dd-soa-table" aria-labelledby="pp-soas-heading">
+        <table :class="{ 'is-readonly': sectionLocked }" class="dd-escalation-table dd-bidding-table dd-soa-table" aria-labelledby="pp-soas-heading">
             <thead>
                 <tr>
                     @foreach (['SOA', 'Date', 'SOA File', 'CV', 'SOA Amount', 'Gateway Paid', 'Outstanding'] as $label)
@@ -57,11 +57,12 @@
                 <template x-for="(row, index) in projectPlan.soas" :key="row.rowKey">
                     <tr>
                         <td>
-                            <span class="whitespace-nowrap" x-text="'SOA ' + (index + 1)"></span>
+                            <span class="whitespace-normal" x-text="row.is_retention ? 'Final SOA' : 'SOA ' + (index + 1)"></span>
                         </td>
                         <td data-label="Date" class="relative">
                             <div class="dd-soa-feedback" :class="{ 'has-soa-error': soaFieldFeedback[row.rowKey]?.date?.visible }">
                                 <x-ui.dnd-date-input model="row.date" short-month x-bind:id="'pp_soa_date_' + index"
+                                    x-bind:min="soaMinDate(index)"
                                     x-bind:aria-label="'Date for SOA ' + (index + 1)"
                                     x-bind:aria-describedby="soaFieldFeedback[row.rowKey]?.date?.visible ? 'pp_soa_date_error_' + index : null"
                                     x-on:input="if ($event.target.value) hideSoaFieldFeedback(row, 'date')"
@@ -82,7 +83,7 @@
                                     <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked || !canEditSoa(row)'"
                                         :id="'pp_soa_'.$field.'_'" :title="'Upload '.$label" :model="'row.'.$field"
                                         indexed replaceable inline-icon-actions small-icon-actions class="dd-bid-upload"
-                                        upload-label="Upload File" :preview-label="($completedView ?? false) ? 'View' : 'View file'"
+                                        upload-label="Upload File" preview-label="View"
                                         accept=".pdf,.png,.jpg,.jpeg" formats="PDF, PNG or JPEG"
                                         subtitle="Required for each SOA. PDF, PNG or JPEG."
                                         :compact="true" :full="false" :readonly="$readOnlyDnd"
@@ -101,12 +102,16 @@
                         @endforeach
                         @foreach (['amount' => 'SOA Amount', 'paid' => 'Gateway Paid'] as $field => $label)
                             <td data-label="{{ $label }}" class="relative">
+                                @php($amountValue = $field === 'amount' ? 'row.is_retention ? finalSoaDisplay(row.amount) : row.amount' : 'row.paid')
                                 <div class="dd-soa-feedback" :class="{ 'has-soa-error': soaFieldFeedback[row.rowKey]?.{{ $field }}?.visible }">
-                                    <input class="ui-input" :id="'pp_soa_{{ $field }}_' + index"
-                                        :aria-label="'{{ $label }} for SOA ' + (index + 1)" :value="row.{{ $field }}"
+                                    <span x-cloak x-show="sectionLocked" class="block text-right whitespace-nowrap tabular-nums"
+                                        x-text="row.{{ $field }} === '' ? '—' : formatSoaCurrency(row.{{ $field }})"></span>
+                                    <input x-show="!sectionLocked" class="ui-input" :id="'pp_soa_{{ $field }}_' + index"
+                                        :aria-label="'{{ $label }} for SOA ' + (index + 1)" :value="{{ $amountValue }}"
                                         :aria-describedby="soaFieldFeedback[row.rowKey]?.{{ $field }}?.visible ? 'pp_soa_{{ $field }}_error_' + index : null"
                                         type="number" step="0.01" inputmode="decimal" placeholder="0.00"
                                         @if ($field === 'amount')
+                                            :readonly="Boolean(row.is_retention)"
                                             :min="row.paid || 0" :max="soaRowMaxCents(row) / 100"
                                             :aria-invalid="soaLimitAlert && soaLimitAttempt?.key === row.rowKey ? 'true' : null"
                                             @input.stop="checkSoaLimit(row, $event.target.value)"

@@ -19,6 +19,7 @@ use App\Services\SalesSupport\LtoBusinessPermitDocuments;
 use App\Services\SalesSupport\LtoPrintableApplication;
 use App\Services\SalesSupport\LtoSignedFormReader;
 use App\Support\WorkflowPagination;
+use App\Support\TableSort;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as ModelCollection;
@@ -250,6 +251,7 @@ class LtoWorkspaceController extends Controller
             $value = $request->query($name);
             $filters[$name] = is_string($value) && isset($choices[$value]) ? $value : '';
         }
+        $sort = TableSort::resolve($request, ['reference', 'dealer', 'requests', 'updated', 'progress'], 'updated', 'desc');
 
         $matching = $applications->filter(fn ($application) =>
             ($filters['search'] === '' || Str::contains(implode(' ', [
@@ -259,18 +261,27 @@ class LtoWorkspaceController extends Controller
             && in_array($filters['company'], ['', $application['company_code']], true)
             && in_array($filters['progress'], ['', $application['workflow_progress']], true)
         );
-        $requiresProgress = $filters['stage'] !== '' || $filters['status'] !== '';
+        $requiresProgress = $filters['stage'] !== '' || $filters['status'] !== '' || in_array($sort['column'], ['requests', 'progress'], true);
         if ($requiresProgress) {
             $matching = $this->applicationProgress($matching, $sections)
                 ->filter(fn ($application) => in_array($filters['stage'], ['', $application['stage']], true)
                     && in_array($filters['status'], ['', $application['status']], true));
         }
-        $pagination = WorkflowPagination::fromRows($request, $matching, $filters);
+        $matching = TableSort::apply($matching, $sort, [
+            'reference' => fn ($row) => $row['reference_code'],
+            'dealer' => fn ($row) => $row['operating_name'],
+            'requests' => fn ($row) => $this->businessPermitRequest($row['reference_code'], $row['saved_keys'])['count'],
+            'updated' => fn ($row) => $row['updated_at']?->getTimestamp(),
+            'progress' => fn ($row) => $row['completed_sections'],
+        ], fn ($row) => $row['reference_code']);
+        $sortQuery = $request->has('sort_by') ? TableSort::query($sort) : ($request->query('sort') === 'asc' ? ['sort' => 'asc'] : []);
+        $pagination = WorkflowPagination::fromRows($request, $matching, $filters + $sortQuery);
         $visible = $requiresProgress ? $pagination->getCollection() : $this->applicationProgress($pagination->getCollection(), $sections);
 
         return view('sales-support.applications.index', [
             'pageTitle' => 'LTO Application',
             'filters' => $filters,
+            'sort' => $sort,
             'options' => $options,
             'total' => $applications->count(),
             'hasApplications' => $applications->isNotEmpty(),
@@ -318,6 +329,7 @@ class LtoWorkspaceController extends Controller
             'fields' => LtoDraftItem::FIELDS,
             'saved' => $savedPresentation,
             'businessPermitDocuments' => $businessPermitDocuments,
+            'businessPermitValidity' => $this->businessPermits->validityForSite($dealer?->site),
             'autoDate' => now('Asia/Manila')->toDateString(),
             'dealership' => $this->dealership($reference, $dealer),
         ]);
@@ -682,6 +694,7 @@ class LtoWorkspaceController extends Controller
             'status' => is_string($status) && isset(self::RENEWAL_STATUSES[$status]) ? $status : '',
             'progress' => is_string($progress) && isset(self::WORKFLOW_PROGRESS[$progress]) ? $progress : '',
         ];
+        $sort = TableSort::resolve($request, ['reference', 'dealer', 'number', 'expiry', 'status', 'progress']);
         $total = LtoAccreditation::whereHas('site')->count();
         $accreditations = LtoAccreditation::with('site.company')->whereHas('site')
             ->when($filters['company'] !== '', fn ($query) => $query->whereHas('site', fn ($siteQuery) => $siteQuery->where('company_id', $filters['company'])))
@@ -695,7 +708,20 @@ class LtoWorkspaceController extends Controller
                 $record->site->operating_name, $record->site->reference_code, $record->site->company?->legal_name, $record->accreditation_number,
             ]), $filters['search'], ignoreCase: true));
         }
-        if ($filters['progress'] !== '') {
+        if ($sort['column'] !== '') {
+            $matching = $this->renewalProgress($this->renewalEntries($request, $accreditations));
+            if ($filters['progress'] !== '') $matching = $matching->where('workflow_progress', $filters['progress']);
+            $matching = TableSort::apply($matching, $sort, [
+                'reference' => fn ($row) => $row['reference_code'],
+                'dealer' => fn ($row) => $row['operating_name'],
+                'number' => fn ($row) => $row['accreditation_number'],
+                'expiry' => fn ($row) => $row['expires_on']?->getTimestamp(),
+                'status' => fn ($row) => ['expired' => 0, 'expiring' => 1, 'active' => 2][$row['status']],
+                'progress' => fn ($row) => count(array_filter($row['progress'], fn ($state) => $state === 'Completed')),
+            ], fn ($row) => $row['reference_code']);
+            $pagination = WorkflowPagination::fromRows($request, $matching, $filters + TableSort::query($sort));
+            $visible = $pagination->getCollection();
+        } elseif ($filters['progress'] !== '') {
             $matching = $this->renewalProgress($this->renewalEntries($request, $accreditations), completionOnly: true)
                 ->where('workflow_progress', $filters['progress']);
             $pagination = WorkflowPagination::fromRows($request, $matching, $filters);
@@ -715,6 +741,7 @@ class LtoWorkspaceController extends Controller
             'statuses' => self::RENEWAL_STATUSES,
             'progressOptions' => self::WORKFLOW_PROGRESS,
             'filters' => $filters,
+            'sort' => $sort,
         ]);
     }
 
@@ -886,6 +913,7 @@ class LtoWorkspaceController extends Controller
             'fields' => LtoDraftItem::FIELDS,
             'saved' => $savedPresentation,
             'businessPermitDocuments' => $businessPermitDocuments,
+            'businessPermitValidity' => $completedRenewal ? null : $this->businessPermits->validityForSite($accreditation->site),
             'inventoryTask' => $inventoryTask,
             'dealership' => $this->renewalDealership($accreditation),
         ]);

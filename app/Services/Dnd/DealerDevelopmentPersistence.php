@@ -28,6 +28,12 @@ use Illuminate\Validation\ValidationException;
 
 final class DealerDevelopmentPersistence
 {
+    private const LEASE_SUPPORTING_FILES = [
+        'tax_declaration_file' => 'tax_declaration_file_input',
+        'rpt_file' => 'rpt_file_input',
+        'site_plan_file' => 'lease_site_plan_input',
+    ];
+
     /**
      * @return array<int, array<string, string>>
      */
@@ -36,15 +42,24 @@ final class DealerDevelopmentPersistence
         return Company::query()
             ->where('is_active', true)
             ->orderBy('legal_name')
-            ->get(['id', 'legal_name', 'legal_address', 'tin'])
-            ->map(fn (Company $company) => [
-                'id' => (string) $company->id,
-                'name' => $company->legal_name,
-                'address' => $company->legal_address,
-                'tin' => (string) ($company->tin ?? ''),
-            ])
+            ->select(['id', 'legal_name', 'legal_address', 'tin'])
+            ->withExists(['sites', 'corporateDocuments'])->get()
+            ->map($this->companyOption(...))
             ->values()
             ->all();
+    }
+
+    /** @return array{id: string, name: string, address: string, tin: string, inUse: bool} */
+    public function companyOption(Company $company): array
+    {
+        return [
+            'id' => (string) $company->id,
+            'name' => $company->legal_name,
+            'address' => $company->legal_address,
+            'tin' => (string) ($company->tin ?? ''),
+            'inUse' => ($company->sites_exists ?? $company->sites()->exists())
+                || ($company->corporate_documents_exists ?? $company->corporateDocuments()->exists()),
+        ];
     }
 
     /**
@@ -110,6 +125,14 @@ final class DealerDevelopmentPersistence
 
             return $dispatch;
         }, array_reverse($history));
+    }
+
+    public function dispatchWithoutVersions(DealerApplication $application, array $history): bool
+    {
+        return $application->other_docs_dispatched === 'yes' && ! collect($history)->contains(
+            fn (array $dispatch) => (int) $dispatch['company_id'] === (int) $application->site->company_id
+                && $dispatch['dispatched_date'] === $application->other_docs_dispatched_date?->toDateString()
+        );
     }
 
     public function leaseTermsHistory(DealerApplication $application): array
@@ -405,6 +428,7 @@ final class DealerDevelopmentPersistence
                     'date' => $row['date'] ?? '',
                     'amount' => (string) ($row['amount'] ?? ''),
                     'paid' => (string) ($row['paid'] ?? ''),
+                    'is_retention' => (bool) ($row['is_retention'] ?? false),
                     'voucher_id' => $storedFiles["pp_soa_voucher_{$index}"]->id
                         ?? (filled($row['voucher'] ?? null) ? ($existingSoa['voucher_id'] ?? null) : null),
                     'statement_id' => $storedFiles["pp_soa_statement_{$index}"]->id
@@ -476,16 +500,20 @@ final class DealerDevelopmentPersistence
 
             if ($user?->isDnd() && config('compliance.features.permits_licenses') && config('compliance.features.dnd_document_notifications')) {
                 $handoffTypes = array_intersect_key([
-                    'tax_declaration_file_input' => SitePermit::TYPE_TAX_DECLARATION,
-                    'rpt_file_input' => SitePermit::TYPE_RPT_DOCUMENT,
                     'pp_building_permit_file_input' => SitePermit::TYPE_BUILDING_PERMIT,
                     'pp_occupancy_permit_file_input' => SitePermit::TYPE_OCCUPANCY_PERMIT,
                 ], $storedFiles);
-                $readyContractIds = [$storedFiles['lease_contract_file_input']->id ?? null, $existingLease?->renewal_draft['lease_contract_file_id'] ?? null];
-                $signedContractChanged = $lease->lease_contract_file_id && $lease->lease_contract_file_id !== $existingLease?->lease_contract_file_id
-                    && in_array($lease->lease_contract_file_id, $readyContractIds, true);
-                if ($signedContractChanged) {
-                    $handoffTypes = [SitePermit::TYPE_LEASE_CONTRACT, ...$handoffTypes];
+                foreach ([
+                    'lease_contract_file' => ['lease_contract_file_input', SitePermit::TYPE_LEASE_CONTRACT],
+                    'tax_declaration_file' => ['tax_declaration_file_input', SitePermit::TYPE_TAX_DECLARATION],
+                    'rpt_file' => ['rpt_file_input', SitePermit::TYPE_RPT_DOCUMENT],
+                ] as $field => [$input, $type]) {
+                    $key = $field.'_id';
+                    $currentId = $lease->{$key};
+                    $readyIds = [$storedFiles[$input]->id ?? null, $existingLease?->renewal_draft[$key] ?? null];
+                    if ($currentId && $currentId !== $existingLease?->{$key} && in_array($currentId, $readyIds, true)) {
+                        $handoffTypes[] = $type;
+                    }
                 }
                 if ($handoffTypes !== [] && $application->hasConfirmedNoticeOfAward()) {
                     $recipients = User::where('system_role', User::ROLE_PERMITS_LICENSES)
@@ -516,6 +544,10 @@ final class DealerDevelopmentPersistence
         $storedFileId = $files['lease_contract_file_input']->id ?? null;
         $draft = $existing?->renewal_draft;
         $current = $existing?->termSnapshot();
+        $supportingFields = array_map(fn (string $field) => $field.'_id', array_keys(self::LEASE_SUPPORTING_FILES));
+        if ($existing) {
+            $current += $existing->only($supportingFields);
+        }
         $filename = $state['lease_contract_file'] ?? '';
         $candidate = [
             'lease_contract_file_id' => $this->resolveFileId($site, $user, $files, 'lease_contract_file_input', $filename,
@@ -545,19 +577,26 @@ final class DealerDevelopmentPersistence
         $preparingReplacement = $expectsRenewal
             || $candidate['start_date'] !== ($current['start_date'] ?? null)
             || ($newContract !== null && $newContract !== $signedFileId);
+        foreach (self::LEASE_SUPPORTING_FILES as $field => $input) {
+            $key = $field.'_id';
+            $previousId = $draft !== null && array_key_exists($key, $draft) ? $draft[$key] : ($current[$key] ?? null);
+            $candidate[$key] = $this->resolveFileId($site, $user, $files, $input, $state[$field], $previousId);
+        }
+        $changesSupportingFiles = $current && array_intersect_key($candidate, array_flip($supportingFields))
+            !== array_intersect_key($current, array_flip($supportingFields));
         $pending = null;
         $promoted = false;
 
         if ($decisionSubmitted && $decision === 'end' && $draft) {
             $candidate = $current;
         } elseif ($recordedEnd !== null && filled($signedContract?->file_path)
-            && $preparingReplacement && ($replacesTerm || $draft !== null || ($expectsRenewal && ($storedFileId || $changesTerms)))) {
+            && $preparingReplacement && ($replacesTerm || $draft !== null || ($expectsRenewal && ($storedFileId || $changesTerms || $changesSupportingFiles)))) {
             $draftFile = $newContract !== null && $newContract !== $storedFileId ? $site->files->firstWhere('id', $newContract) : null;
             $hasReplacement = $storedFileId !== null || (filled($draftFile?->file_path) && Storage::disk('local')->fileExists($draftFile->file_path));
             if ($replacesTerm && filled($candidate['start_date']) && filled($candidate['monthly_rent']) && $hasReplacement
                 && $candidate['lease_contract_file_id'] === $newContract && $newContract !== $signedFileId) {
                 $existing->priorTerms()->create(['terms' => $current + $existing->only([
-                    'tax_declaration_file_id', 'rpt_file_id', 'site_plan_file_id', 'renewal_intent', 'renewal_duration_months', 'renewal_end_date',
+                    'renewal_intent', 'renewal_duration_months', 'renewal_end_date',
                 ])]);
                 $promoted = true;
             } else {
@@ -575,9 +614,6 @@ final class DealerDevelopmentPersistence
         }
 
         return SiteLease::updateOrCreate(['site_id' => $site->id], $candidate + [
-            'tax_declaration_file_id' => $this->resolveFileId($site, $user, $files, 'tax_declaration_file_input', $state['tax_declaration_file'], $existing?->tax_declaration_file_id),
-            'rpt_file_id' => $this->resolveFileId($site, $user, $files, 'rpt_file_input', $state['rpt_file'], $existing?->rpt_file_id),
-            'site_plan_file_id' => $this->resolveFileId($site, $user, $files, 'lease_site_plan_input', $state['site_plan_file'], $existing?->site_plan_file_id),
             'site_address' => $this->nullIfEmpty($state['site_address']),
             'lot_area' => $this->nullIfEmpty($state['lot_area']),
             'city' => $this->nullIfEmpty($state['city']),
@@ -666,6 +702,12 @@ final class DealerDevelopmentPersistence
                 $leaseState[$field] = (string) ($lease->renewal_draft[$field] ?? '');
             }
             $leaseState['lease_contract_file'] = $fileName($lease->renewal_draft['lease_contract_file_id'] ?? null);
+            foreach (self::LEASE_SUPPORTING_FILES as $field => $input) {
+                $key = $field.'_id';
+                if (array_key_exists($key, $lease->renewal_draft)) {
+                    $leaseState[$field] = $fileName($lease->renewal_draft[$key]);
+                }
+            }
         }
 
         $contractors = $projectPlan?->contractors->map(fn (SiteProjectContractor $c) => [
@@ -692,6 +734,7 @@ final class DealerDevelopmentPersistence
         $projectPlanState = array_replace(DealerDevelopmentController::defaultProjectPlanState(), $projectPlan ? [
             'soas' => array_map(fn (array $row) => [
                 'date' => $row['date'], 'amount' => $row['amount'], 'paid' => $row['paid'],
+                'is_retention' => (bool) ($row['is_retention'] ?? false),
                 'voucher' => $uploadedFileName($row['voucher_id'] ?? null),
                 'statement' => $uploadedFileName($row['statement_id'] ?? null),
             ], $projectPlan->soas ?? []),
@@ -744,7 +787,7 @@ final class DealerDevelopmentPersistence
      * @param  (callable(SiteFile): string)|null  $urlBuilder
      * @return array<string, array<string, mixed>>
      */
-    public function initialFilesMap(DealerApplication $application, ?callable $urlBuilder = null): array
+    public function initialFilesMap(DealerApplication $application, ?callable $urlBuilder = null, bool $includeRenewalDraft = true): array
     {
         $site = $application->site;
         $filesById = $site->files->keyBy('id');
@@ -763,11 +806,14 @@ final class DealerDevelopmentPersistence
             }
         }
 
-        $pairs = $documentPairs + [
-            'lease_contract_file_input' => $urlBuilder === null && $lease?->renewal_draft !== null
-                ? $lease->renewal_draft['lease_contract_file_id'] : $lease?->lease_contract_file_id,
-            'tax_declaration_file_input' => $lease?->tax_declaration_file_id,
-            'rpt_file_input' => $lease?->rpt_file_id,
+        $leaseDraft = $urlBuilder === null && $includeRenewalDraft ? ($lease?->renewal_draft ?? []) : [];
+        $leaseFiles = [];
+        foreach (['lease_contract_file' => 'lease_contract_file_input'] + array_diff_key(self::LEASE_SUPPORTING_FILES, ['site_plan_file' => true]) as $field => $input) {
+            $key = $field.'_id';
+            $leaseFiles[$input] = array_key_exists($key, $leaseDraft) ? $leaseDraft[$key] : $lease?->{$key};
+        }
+
+        $pairs = $documentPairs + $leaseFiles + [
             'pp_ocular_inspection_report_input' => $plan?->ocular_inspection_report_file_id,
             'pp_final_architectural_plan_input' => $plan?->final_architectural_plan_file_id,
             'pp_bid_comparison_input' => $plan?->bid_comparison_file_id,
@@ -805,7 +851,7 @@ final class DealerDevelopmentPersistence
                     ? $urlBuilder($file)
                     : route('dnd.dealer-development.files.download', $file),
             ];
-            if ($urlBuilder === null && isset($documentPairs[$inputId])) {
+            if ($urlBuilder === null) {
                 $result[$inputId]['uploaded_at'] = $file->created_at?->toDateString();
                 $result[$inputId]['downloadUrl'] = route('dnd.dealer-development.files.download', [$file, 'download' => 1]);
                 if ($inputId === 'sc_notarized_file_input') {

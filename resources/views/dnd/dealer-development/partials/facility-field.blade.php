@@ -5,7 +5,7 @@
             <span class="ui-field-required" aria-hidden="true">*</span>
         </label>
         @unless ($completedView ?? false)
-        <div class="flex shrink-0 items-center gap-1">
+        <div class="flex shrink-0 items-center gap-1" x-show="!sectionLocked" x-cloak>
             <button type="button" class="dd-inline-action-link"
                 aria-label="Add {{ strtolower($label) }}" aria-haspopup="dialog" aria-controls="addFacilityOptionDialog"
                 @click="openFacilityOptionDialog('{{ $field }}', '{{ $label }}', '{{ $model }}')">

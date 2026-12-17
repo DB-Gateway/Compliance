@@ -16,6 +16,7 @@
     }
     $alpineConfig = [
         'isNewEntry' => $isNewEntry,
+        'dealerActivity' => $dealerActivity ?? [],
         'readOnlyDnd' => $completedView,
         'isCompletedEntry' => ($formState['status'] ?? 'incomplete') === 'completed' && $dealerApplicationId !== null,
         'completedUrl' => $dealerApplicationId ? route('dnd.dealer-development.completed', $dealerApplicationId) : null,
@@ -24,6 +25,7 @@
         'savedCompleteSections' => $savedCompleteSections,
         'savedFacilityHub' => $savedFacilityHub,
         'companies' => $companies,
+        'selectedInactiveCompany' => $selectedInactiveCompany ?? null,
         'distributors' => $distributors,
         'companyDocumentsByCompany' => $companyDocumentsByCompany ?? [],
         'companyDocumentsEndpoint' => $companyDocumentsEndpoint ?? null,
@@ -40,6 +42,9 @@
         'completionUrl' => $dealerApplicationId ? route('dnd.dealer-development.complete', $dealerApplicationId) : null,
         'readyToComplete' => $dealerApplicationId && $initialCompletedCount === count($steps) && $formState['status'] !== 'completed' && !$errors->any(),
         'companyStoreUrl' => route('dnd.dealer-development.companies.store'),
+        'companyRemoveUrl' => $isSystemAdministrator && ! $completedView ? route('dnd.dealer-development.companies.remove') : null,
+        'companyUpdateUrl' => $isSystemAdministrator && ! $completedView
+            ? route('dnd.dealer-development.companies.update', ['company' => '__company__']) : null,
         'facilityOptionStoreUrl' => route('dnd.dealer-development.facility-options.store'),
         'facilityOptionDeleteUrl' => $canRemoveFacilityOptions ? route('dnd.dealer-development.facility-options.destroy') : null,
         'customFacilityOptions' => array_map(fn (array $usage) => $usage['custom'], $facilityOptionUsage),
@@ -184,27 +189,44 @@
                         </span>
                     </div>
 
-                    <fieldset class="dd-form-grid pl-permit-grid-2 dd-dealer-info-grid min-w-0" x-bind:disabled="sectionLocked" @disabled(in_array('dealer-information', $savedCompleteSections, true))>
-                        <div class="ui-field ui-field-full">
-                            <div class="dd-field-label-row">
-                                <label for="company_name_search" class="ui-field-label">
-                                    <span>Company Name</span>
-                                    <span class="ui-field-required" aria-hidden="true">*</span>
-                                    <span class="sr-only">(Required)</span>
-                                </label>
-
-                                @unless ($completedView)
+                    <div class="dd-field-label-row mb-1 items-center">
+                        <label for="company_name_search" class="ui-field-label">
+                            <span>Company Name</span>
+                            <span class="ui-field-required" aria-hidden="true">*</span>
+                            <span class="sr-only">(Required)</span>
+                        </label>
+                        @unless ($completedView)
+                            <div class="flex flex-wrap items-center justify-end gap-2" x-show="!sectionLocked" x-cloak>
+                                @if ($isSystemAdministrator)
+                                    <button type="button" class="dd-inline-action-link" x-ref="editCompanyButton"
+                                        data-company-edit aria-haspopup="dialog" aria-controls="editCompanyDialog"
+                                        x-bind:disabled="isSavingCompany" x-on:click="openCompanyDirectory()">
+                                        <x-icons.pencil width="13" height="13" />
+                                        Modify Companies
+                                    </button>
+                                @endif
                                 <button
                                     type="button"
                                     class="dd-inline-action-link"
+                                    x-bind:disabled="sectionLocked" @disabled(in_array('dealer-information', $savedCompleteSections, true))
                                     @click="openAddCompanyModal()"
                                 >
                                     <x-icons.plus width="13" height="13" />
                                     <span>Register New Company</span>
                                 </button>
-                                @endunless
+                                @if ($isSystemAdministrator)
+                                    <button type="button" class="dd-inline-action-link dd-remove-facility-option" data-company-edit
+                                        aria-label="Remove companies" aria-haspopup="dialog" aria-controls="removeCompaniesDialog"
+                                        @click="openCompanyRemoval()">
+                                        <x-icons.circle-minus width="13" height="13" /> Remove
+                                    </button>
+                                @endif
                             </div>
+                        @endunless
+                    </div>
 
+                    <fieldset class="dd-form-grid pl-permit-grid-2 dd-dealer-info-grid min-w-0" x-bind:disabled="sectionLocked" @disabled(in_array('dealer-information', $savedCompleteSections, true))>
+                        <div class="ui-field ui-field-full">
                             <div
                                 class="ui-combobox"
                                 @click.outside="closeCompanyDropdown(true)"
@@ -236,7 +258,7 @@
                                     >
 
                                     @unless ($completedView)
-                                    <div class="ui-combobox-actions">
+                                    <div class="ui-combobox-actions" x-show="!sectionLocked" x-cloak>
                                         <button
                                             type="button"
                                             class="ui-combobox-icon-btn"
@@ -463,25 +485,27 @@
             @include('dnd.dealer-development.partials.facility-option-remove-dialog')
         @endif
 
-        <x-ui.dialog
-            id="completeDealerEntryDialog"
-            x-ref="completeEntryDialog"
-            title="Complete this dealer entry?"
-            aria-describedby="completeDealerEntryDescription"
-            size="sm"
-            :dismissible="false"
-            @cancel="if (isSubmitting) $event.preventDefault()"
-        >
-            <p id="completeDealerEntryDescription" class="m-0 text-[var(--ui-ink-muted)]">
-                Your files and changes are saved. Confirm to mark this dealer entry as Completed.
-            </p>
-            <p class="ui-field-error" role="alert" x-show="completionError" x-text="completionError" x-cloak></p>
+        @unless ($completedView)
+            <x-ui.dialog
+                id="completeDealerEntryDialog"
+                x-ref="completeEntryDialog"
+                title="Complete this dealer entry?"
+                aria-describedby="completeDealerEntryDescription"
+                size="sm"
+                :dismissible="false"
+                @cancel="if (isSubmitting) $event.preventDefault()"
+            >
+                <p id="completeDealerEntryDescription" class="m-0 text-[var(--ui-ink-muted)]">
+                    Your files and changes are saved. Confirm to mark this dealer entry as Completed.
+                </p>
+                <p class="ui-field-error" role="alert" x-show="completionError" x-text="completionError" x-cloak></p>
 
-            <x-slot:footer>
-                <x-ui.button type="button" variant="secondary" data-dialog-close x-bind:disabled="isSubmitting" autofocus>Cancel</x-ui.button>
-                <x-ui.button type="button" @click="confirmCompletion()" x-bind:disabled="isSubmitting">Save and Complete</x-ui.button>
-            </x-slot:footer>
-        </x-ui.dialog>
+                <x-slot:footer>
+                    <x-ui.button type="button" variant="secondary" data-dialog-close x-bind:disabled="isSubmitting" autofocus>Cancel</x-ui.button>
+                    <x-ui.button type="button" @click="confirmCompletion()" x-bind:disabled="isSubmitting">Save and Complete</x-ui.button>
+                </x-slot:footer>
+            </x-ui.dialog>
+        @endunless
 
         <x-ui.dialog
             id="addNewCompanyDialog"
@@ -555,6 +579,11 @@
                 </div>
             </form>
         </x-ui.dialog>
+
+        @if ($isSystemAdministrator && ! $completedView)
+            @include('dnd.dealer-development.partials.edit-company-dialog')
+            @include('dnd.dealer-development.partials.remove-companies-dialog')
+        @endif
 
         <x-ui.dialog
             id="cancelEntryDialog"

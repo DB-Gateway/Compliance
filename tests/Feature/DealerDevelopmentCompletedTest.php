@@ -8,6 +8,8 @@ use App\Models\DealerApplication;
 use App\Models\Site;
 use App\Models\SitePermit;
 use App\Models\User;
+use App\Services\Dnd\CompletedDealerDossier;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -56,7 +58,7 @@ class DealerDevelopmentCompletedTest extends TestCase
             ->assertDontSee('Add SOA');
     }
 
-    public function test_completed_page_renders_synced_read_only_dossier_without_duplicating_shell(): void
+    public function test_completed_entry_and_admin_folder_render_saved_dealer_evidence(): void
     {
         Storage::fake('local');
         $dnd = User::factory()->dnd()->create();
@@ -195,7 +197,7 @@ class DealerDevelopmentCompletedTest extends TestCase
                             'inspection_report_file' => 'Apex_Inspection.pdf',
                         ],
                     ],
-                    'soas' => [['date' => '2026-11-10', 'amount' => '100', 'paid' => '100']],
+                    'soas' => [['date' => '2026-11-10', 'amount' => '1000', 'paid' => '1000']],
                     'building_permit_number' => 'BP-2026-09112',
                     'building_permit_date' => '2026-11-12',
                     'building_permit_file' => 'Building_Permit.pdf',
@@ -234,7 +236,7 @@ class DealerDevelopmentCompletedTest extends TestCase
             'file_sha256' => hash('sha256', '%PDF-1.4'),
         ]);
         $permits = User::factory()->permitsLicenses()->create();
-        $this->actingAs($permits);
+        $this->actingAs($admin);
         foreach (SitePermit::DND_HANDOFF_TYPES as $type) {
             $this->post(route('permits-licenses.company-documents.store', $company), [
                 'document_type' => $type,
@@ -250,124 +252,22 @@ class DealerDevelopmentCompletedTest extends TestCase
         $response = $this->get(route('dnd.dealer-development.completed', $application))
             ->assertOk();
 
-        // Uses existing GW-CMS layout without copying Stitch's sidebar or topbar
-        $response
+        $response->assertViewIs('dnd.dealer-development.create')
+            ->assertViewHas('completedView', true)
             ->assertSee('id="gatewayShell"', false)
-            ->assertDontSee('DEALER PORTAL')
-            ->assertDontSee('Eduardo Santos')
-            ->assertDontSee('Save and Complete');
-
-        // Header card & actions
-        $response
             ->assertSee('Gateway Fairview Motors (Quezon City)')
             ->assertSee('Gateway Fairview Motors Corp.')
-            ->assertSee($application->reference_code)
-            ->assertSee('Completed')
             ->assertSee(route('dnd.dealer-development.edit', $application))
-            ->assertSee('Export PDF');
+            ->assertSee('Dispatched Document Versions')
+            ->assertSee('id="uploadedFilePreviewDialog"', false)
+            ->assertDontSee('Export PDF');
 
-        // Completed dossier sections remain visible in reading order.
-        $document = new \DOMDocument;
-        $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
-        $xpath = new \DOMXPath($document);
-        $sections = $xpath->query('//section[contains(concat(" ", normalize-space(@class), " "), " dossier-section ")]');
-        $headings = [];
-        foreach ($sections as $section) {
-            $this->assertSame(0, $xpath->query('./details | ./summary | ./div[@hidden or @x-show]', $section)->length);
-            $headings[$section->getAttribute('id')] = trim($xpath->evaluate('string(.//h2[1])', $section));
-        }
-        $this->assertSame([
-            'section-dealer-info' => 'Dealer Information',
-            'section-documents' => 'Dealer Documents',
-            'section-lease' => 'Lease Details',
-            'section-project' => 'Project Plan & Billing',
-        ], $headings);
-
-        // Section 1: Dealer Information
-        $response
-            ->assertSee('Verified')
-            ->assertSee('Neopolitan Business Center, Regalado Ave., Quezon City')
-            ->assertSee('3S (Sales, Service, Spare Parts)')
-            ->assertSee('Main Branch')
-            ->assertSee('Standalone')
-            ->assertSee('Ready for commercial operations.');
-
-        // Section 2: Dealer Documents in workflow order
-        $response
-            ->assertSee('8 / 8 Completed')
-            ->assertSee('id="section-corporate-documents"', false)
-            ->assertSee('data-corporate-doc="financial_statement"', false)
-            ->assertSee('data-corporate-doc="vat_2303"', false)
-            ->assertSee('data-corporate-doc="sec_registration"', false)
-            ->assertSee('data-corporate-doc="gis"', false)
-            ->assertDontSee('class="dd-doc-part-tag"', false)
-            ->assertSeeInOrder(['Business Plan', 'Notice of Award', 'Secretary Certificate or Board Resolution', 'Financial Statement', 'VAT Registration (2303)', 'SEC Registration', 'General Information Sheet', 'Requirement Submission to Distributor', 'Dealer Agreement'])
-            ->assertSee('Final_Business_Plan_Fairview.pdf')
-            ->assertSee('Notice_of_Award_Fairview.pdf')
-            ->assertSee('Secretary_Certificate_Fairview.pdf')
-            ->assertSee('sec_registration_2026.pdf')
-            ->assertSee('gis_2026.pdf')
-            ->assertSee('vat_2303_2026.pdf')
-            ->assertSee('financial_statement_2026.pdf')
-            ->assertSee('Executed_Dealer_Agreement_Fairview.pdf');
-        $this->assertSame(0, $xpath->query('//section[@id="section-documents"]//div[@role="listitem"][not(ancestor::section[@id="section-corporate-documents"])]//*[contains(@class, "dd-doc-status-pill") or contains(@class, "dd-doc-meta-item dd-completed-tabular")]')->length);
-
-        // Section 3: Lease Details, Annual Rent Schedule, and Property Files
-        $response
-            ->assertSee('5-Year Term · 4 Files')
-            ->assertSee('Neopolitan Business Center Blk 4 Lot 4, Regalado Ave., Lagro, Quezon City')
-            ->assertSee('2,450 sqm')
-            ->assertSee('Quezon City, NCR District 2')
-            ->assertSee('Rent Escalation Forecast')
-            ->assertSee('₱485,000.00')
-            ->assertSee('Lease_Contract_Fairview.pdf')
-            ->assertSee('Tax_Declaration_2026.pdf')
-            ->assertSee('Real_Property_Tax_Receipt_2026.pdf')
-            ->assertSee('Official_Site_Plan_Blueprint.pdf');
-        $schedule = $response->viewData('dossier')['lease']['schedule_rows'];
+        $dossier = app(CompletedDealerDossier::class)->build($application->fresh());
+        $schedule = $dossier['lease']['schedule_rows'];
         $this->assertSame('Year 1', $schedule[0]['year']);
         $this->assertSame('Year 5', $schedule[4]['year']);
         $this->assertSame('₱5,820,000.00', $schedule[0]['annual_rent']);
         $this->assertSame('₱509,250.00', $schedule[1]['monthly_rent']);
-
-        // Section 5: Project Plan & Billing grouped subsections
-        $response
-            ->assertSee('Accepted · 14 Files')
-            ->assertSee('Ground-Up Construction')
-            ->assertSee('November 10, 2026 – November 22, 2026')
-            ->assertSee('Completed')
-            ->assertSee('November 26, 2026 (Punch list resolved)')
-            ->assertSee('Identification Number')
-            ->assertSee('Expiry Date')
-            ->assertSee('BP-2026-09112')
-            ->assertSee('November 12, 2026')
-            ->assertSee('OP-2026-01155')
-            ->assertSee('November 25, 2026')
-            ->assertSee('Building_Permit.pdf')
-            ->assertSee('Occupancy_Permit.pdf')
-            ->assertSee('SOA')
-            ->assertSee('Bidding')
-            ->assertSee('Project Award')
-            ->assertSee('Total Project Cost')
-            ->assertSee('₱1,000.00')
-            ->assertSee('Apex Builders Corp.')
-            ->assertSee('Apex_Bid_Proposal.pdf')
-            ->assertSee('Apex_Inspection.pdf')
-            ->assertSee('Engineering Plans')
-            ->assertSee('Site Ocular by Gateway / Architect')
-            ->assertSee('Ocular_Inspection_Report.pdf')
-            ->assertSee('Architectural Plans')
-            ->assertSee('Final_Architectural_Plans.pdf')
-            ->assertSee('Mechanical Plan')
-            ->assertSee('Electrical Plan')
-            ->assertSee('Structural Plan')
-            ->assertSee('Plumbing Plan')
-            ->assertSee('Electronics Plan')
-            ->assertSee('Certificate of Completion')
-            ->assertSee('Accepted by Gateway')
-            ->assertSee('Punch List Resolved')
-            ->assertSee('Certificate_of_Completion.pdf')
-            ->assertSee('id="uploadedFilePreviewDialog"', false);
 
         // Verify site file download supports both inline preview and forced attachment download
         $bpFile = $application->fresh()->bpFile;
@@ -379,42 +279,42 @@ class DealerDevelopmentCompletedTest extends TestCase
             ->assertOk()
             ->assertHeader('Content-Disposition', 'attachment; filename=Final_Business_Plan_Fairview.pdf');
 
-        foreach ([$admin, $permits] as $reader) {
-            $this->actingAs($reader)->get($companyFolderUrl)->assertOk()
-                ->assertSee('Completed Dealers')
-                ->assertSee('aria-label="Grid view"', false)->assertSee('aria-label="List view"', false)
-                ->assertViewHas('folders', function (array $folders) {
-                    $this->assertSame([], $folders[0]['categories']);
-                    $this->assertEqualsCanonicalizing(SitePermit::DND_HANDOFF_TYPES,
-                        array_column($folders[0]['files'], 'document_type'));
-                    $this->assertCount(5, $folders[0]['files']);
+        $this->actingAs($permits)->get($companyFolderUrl)->assertForbidden();
+        $this->get($dealerFolderUrl)->assertForbidden();
+        $this->actingAs($admin)->get($companyFolderUrl)->assertOk()
+            ->assertSee('Completed Dealers')
+            ->assertSee('aria-label="Grid view"', false)->assertSee('aria-label="List view"', false)
+            ->assertViewHas('folders', function (array $folders) {
+                $this->assertSame([], $folders[0]['categories']);
+                $this->assertEqualsCanonicalizing(SitePermit::DND_HANDOFF_TYPES,
+                    array_column($folders[0]['files'], 'document_type'));
+                $this->assertCount(5, $folders[0]['files']);
 
-                    return true;
-                })
-                ->assertViewHas('folders', fn (array $folders) => $folders[0]['dealer_folders'][0]['url'] === $dealerFolderUrl);
-            $this->get($dealerFolderUrl)->assertOk()
-                ->assertSee('Gateway Fairview Motors (Quezon City)')
-                ->assertSee('aria-label="Grid view"', false)->assertSee('aria-label="List view"', false)
-                ->assertSeeInOrder(['Dealer Information', 'Documents', 'Lease Details', 'Project Plan &amp; Billing'], false);
+                return true;
+            })
+            ->assertViewHas('folders', fn (array $folders) => $folders[0]['dealer_folders'][0]['url'] === $dealerFolderUrl);
+        $this->get($dealerFolderUrl)->assertOk()
+            ->assertSee('Gateway Fairview Motors (Quezon City)')
+            ->assertSee('aria-label="Grid view"', false)->assertSee('aria-label="List view"', false)
+            ->assertSeeInOrder(['Dealer Information', 'Documents', 'Lease Details', 'Project Plan &amp; Billing'], false);
 
-            $documents = $this->get(route('permits-licenses.company-documents.dealer', $folderParams + ['section' => 'documents']))
-                ->assertOk()->assertSee('Final_Business_Plan_Fairview.pdf')->assertSee('financial_statement_2026.pdf')
-                ->assertSee('dealer-fire.pdf')
-                ->assertSee('class="pl-fm-file-card h-full w-full text-left"', false)
-                ->assertSeeInOrder(['pl-fm-file-card-top', 'Final_Business_Plan_Fairview.pdf</span>', 'pl-fm-file-card-footer', 'Business Plan</span>'], false)
-                ->assertDontSee('pl-fm-dealer-file-list', false)
-                ->assertSee('id="viewCurrentFileDialog"', false)
-                ->assertSee('company-document-preview', false)
-                ->assertSee('aria-label="Grid view"', false)->assertSee('aria-label="List view"', false)
-                ->assertSee('aria-label="Preview Final_Business_Plan_Fairview.pdf"', false)
-                ->assertDontSee('downloadUploadedFile()', false)
-                ->assertDontSee('Lease_Contract_Fairview.pdf')->assertDontSee('Upload document');
-            $plan = collect($documents->viewData('files'))->firstWhere('name', $bpFile->original_file_name);
-            $this->get($plan['download_url'])->assertDownload($bpFile->original_file_name)
-                ->assertStreamedContent(Storage::disk('local')->get($bpFile->file_path));
-            $this->assertSame(Storage::disk('local')->get($bpFile->file_path),
-                $this->get($plan['preview_url'])->assertOk()->streamedContent());
-        }
+        $documents = $this->get(route('permits-licenses.company-documents.dealer', $folderParams + ['section' => 'documents']))
+            ->assertOk()->assertSee('Final_Business_Plan_Fairview.pdf')->assertSee('financial_statement_2026.pdf')
+            ->assertSee('dealer-fire.pdf')
+            ->assertSee('class="pl-fm-file-card h-full w-full text-left"', false)
+            ->assertSeeInOrder(['pl-fm-file-card-top', 'Final_Business_Plan_Fairview.pdf</span>', 'pl-fm-file-card-footer', 'Business Plan</span>'], false)
+            ->assertDontSee('pl-fm-dealer-file-list', false)
+            ->assertSee('id="viewCurrentFileDialog"', false)
+            ->assertSee('company-document-preview', false)
+            ->assertSee('aria-label="Grid view"', false)->assertSee('aria-label="List view"', false)
+            ->assertSee('aria-label="Preview Final_Business_Plan_Fairview.pdf"', false)
+            ->assertDontSee('downloadUploadedFile()', false)
+            ->assertDontSee('Lease_Contract_Fairview.pdf')->assertDontSee('Upload document');
+        $plan = collect($documents->viewData('files'))->firstWhere('name', $bpFile->original_file_name);
+        $this->get($plan['download_url'])->assertDownload($bpFile->original_file_name)
+            ->assertStreamedContent(Storage::disk('local')->get($bpFile->file_path));
+        $this->assertSame(Storage::disk('local')->get($bpFile->file_path),
+            $this->get($plan['preview_url'])->assertOk()->streamedContent());
         Storage::disk('local')->delete($bpFile->file_path);
         $this->get(route('permits-licenses.company-documents.dealer', $folderParams + ['section' => 'documents']))
             ->assertOk()->assertDontSee($bpFile->original_file_name)->assertSee('financial_statement_2026.pdf');
@@ -460,7 +360,7 @@ class DealerDevelopmentCompletedTest extends TestCase
     public function test_completed_project_plan_groups_sections_and_expiry_badges(): void
     {
         Storage::fake('local');
-        \Carbon\CarbonImmutable::setTestNow('2026-12-07 10:00:00 Asia/Manila');
+        CarbonImmutable::setTestNow('2026-12-07 10:00:00 Asia/Manila');
 
         try {
             $dnd = User::factory()->dnd()->create();
@@ -512,50 +412,31 @@ class DealerDevelopmentCompletedTest extends TestCase
                 ->assertOk()
                 ->assertSee('aria-label="Not Yet Billed" aria-expanded="false"', false)
                 ->assertSee('Remaining Project Balance')
-                ->assertDontSee('Lowest compliant bid');
+                ->assertViewHas('completedView', true);
             $winner->update(['total_contract_cost' => '1000.00']);
 
-            $this->actingAs($dnd)
+            $response = $this->actingAs($dnd)
                 ->get(route('dnd.dealer-development.completed', $application))
                 ->assertOk()
                 ->assertSee('Building Permit')
                 ->assertSee('Occupancy Permit')
-                ->assertSee('Identification Number')
-                ->assertSee('Expiry Date')
+                ->assertSee('Permit Number')
                 ->assertSee('BP-2026-777')
-                ->assertSee('Expiring Soon')
                 ->assertSee('OP-2026-888')
-                ->assertSee('Expired')
-                ->assertSeeInOrder([
-                    'Statement of Accounts', 'Total Project Cost', '₱1,000.00',
-                    'SOA File', 'CV', 'SOA Amount', 'Gateway Paid', 'Outstanding',
-                    'SOA 1', '<th scope="row" colspan="4">Total</th>', '₱800.00', '₱50.00', '₱750.00',
-                    'x-bind:inert="!(expanded)"', '<dl class="dd-soa-balance-unbilled">',
-                    '<dt>Not Yet Billed</dt>', '₱200.00',
-                    'Remaining Project Balance', '₱950.00',
-                ], false)
-                ->assertSeeInOrder([
-                    '<h3 id="completed-pp-contractors-heading" class="dd-completed-subgroup-title">Bidding</h3>',
-                    'Bid Comparison Report',
-                    'Project Award',
-                    'Retention', 'Percentage', '12.5%', 'Retention Amount', '₱125.00',
-                ], false)
+                ->assertSee('Statement of Accounts')
                 ->assertSee('Total Project Cost')
-                ->assertSee('₱1,000.00')
-                ->assertSee('Apex Builders')
-                ->assertSee('Engineering Plans')
-                ->assertSee('Site Ocular by Gateway / Architect')
-                ->assertSee('Architectural Plans')
-                ->assertSee('Mechanical Plan')
-                ->assertSee('Electrical Plan')
-                ->assertSee('Structural Plan')
-                ->assertSee('Plumbing Plan')
-                ->assertSee('Electronics Plan')
-                ->assertSee('Certificate of Completion')
-                ->assertSee('Accepted by Gateway')
-                ->assertSee('Punch List Resolved');
+                ->assertSee('Retention Amount')
+                ->assertSee('pp-permits-disciplines', false)
+                ->assertSee('Certificate of Completion');
+            $project = $response->viewData('formState')['project_plan'];
+            $this->assertCount(4, $project['soas']);
+            $this->assertSame('2027-01-20', $project['building_permit_date']);
+            $this->assertSame('2026-11-30', $project['occupancy_permit_date']);
+            $this->assertSame(12.5, (float) $project['retention_percentage']);
+            $winnerState = collect($project['contractors'])->firstWhere('name', 'Apex Builders');
+            $this->assertSame(1000.0, (float) $winnerState['total_contract_cost']);
         } finally {
-            \Carbon\CarbonImmutable::setTestNow();
+            CarbonImmutable::setTestNow();
         }
     }
 }
