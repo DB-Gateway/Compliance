@@ -22,7 +22,7 @@
 
     <x-slot:actions>
         <div @class(['pl-permit-panel-badges' => ! $readOnlyDnd])>
-            @unless ($readOnlyDnd)
+            @unless ($readOnlyDnd || $dealerClosed)
                 <button type="button" class="dd-inline-action-link" x-ref="addAdditionalDocumentButton" aria-haspopup="dialog" aria-controls="addDealerDocumentDialog" x-show="!readOnlyDnd"
                     x-bind:disabled="isSubmitting && !autosaveRequest" @click="openAdditionalDocumentDialog()">
                     <x-icons.plus width="13" height="13" />
@@ -315,6 +315,8 @@
     </div>
 
     @unless ($readOnlyDnd)
-        @include('dnd.dealer-development.partials.section-actions', ['section' => 'documents'])
+        @unless ($dealerClosed)
+            @include('dnd.dealer-development.partials.section-actions', ['section' => 'documents'])
+        @endunless
     @endunless
 </x-ui.panel>

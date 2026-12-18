@@ -67,9 +67,9 @@
                     :value="$counts['expired']" :href="$cardUrl('expired')" :active="$filter === 'expired'" :small="true" />
             </x-ui.dashboard-card-stack>
         @else
-            <x-ui.dashboard-card title="Submit Documents" icon="download" tone="current"
+            <x-ui.dashboard-card title="Submit Documents" icon="send" tone="current"
                 :substats="$receivedSubstats" :href="$documentRequestUrl('incoming')" />
-            <x-ui.dashboard-card title="Receive Documents" icon="send" tone="request"
+            <x-ui.dashboard-card title="Receive Documents" icon="download" tone="request"
                 :substats="$sentSubstats" :href="$documentRequestUrl('outgoing')" />
         @endif
     </x-ui.dashboard-cards>
@@ -108,7 +108,12 @@
             @isset($filterLabels[$filter])<p class="branch-meta mt-2">{{ $filterLabels[$filter] }}</p>@endisset
         </x-slot:toolbar>
         <x-slot:head>
-            <tr><th scope="col">Activity</th><th scope="col">Type</th><th scope="col" class="branch-progress-column">Activity Progress</th></tr>
+            <tr>
+                <th scope="col">Activity</th>
+                <th scope="col">Type</th>
+                <th scope="col" class="branch-updated-column">Last Updated</th>
+                <th scope="col" class="branch-progress-column">Activity Progress</th>
+            </tr>
         </x-slot:head>
         @foreach ($rows as $row)
             @php($deadline = $isAttention ? ($row['project_deadline'] ?? null) : null)
@@ -116,9 +121,16 @@
                 <td data-label="Activity"><div>
                     <a class="ui-table-ref" href="{{ $row['url'] }}">{{ $row['reference'] }}</a>
                     <p class="branch-subject">@if ($row['type'] === 'Renewal'){{ $row['subject'] }} · @endif{{ $row['dealer'] }}</p>
-                    <p class="branch-meta">{{ $row['region'] }} · @if ($row['updated'])<time datetime="{{ $row['updated']->toAtomString() }}">{{ $row['updated']->format('M j, Y, g:i A') }}</time>@else Update time unavailable @endif</p>
+                    @if ($row['type'] === 'Dealer Application')
+                        <p class="branch-meta">{{ ucfirst($row['dealer_status'] ?? 'active') }}</p>
+                    @endif
                 </div></td>
-                <td data-label="Type" class="branch-type"><x-ui.badge :variant="$row['type'] === 'Renewal' ? 'in-progress' : 'info'">{{ $row['type'] === 'Dealer Application' ? 'Dealer Development' : $row['type'] }}</x-ui.badge></td>
+                <td data-label="Type" class="branch-type">
+                    <span class="branch-type-label">{{ $row['type'] === 'Renewal' ? 'Lease' : ($row['type'] === 'Dealer Application' ? 'Dealer Development' : $row['type']) }}</span>
+                </td>
+                <td data-label="Last Updated" class="branch-updated-column">
+                    @if ($row['updated'])<time class="branch-updated-time" datetime="{{ $row['updated']->toAtomString() }}">{{ $row['updated']->format('M j, Y, g:i A') }}</time>@else <span class="branch-updated-time">Update time unavailable</span> @endif
+                </td>
                 <td data-label="Activity Progress" class="branch-progress-column">
                     <x-ui.branch-progress :progress="$row['progress']" label="Activity progress" :pending-is-current="$row['type'] === 'Dealer Application'" />
                     @if ($deadline)

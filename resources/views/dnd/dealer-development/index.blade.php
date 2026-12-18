@@ -3,10 +3,21 @@
     use Illuminate\Support\Str;
 
     $filterQuery = array_filter($filters, fn ($value) => $value !== '');
+    $showDealerStatus = $dealerStatusOptions !== [];
     $canDelete = auth()->user()->isSystemAdministrator();
+    $dealerSelection = $entries->where('is_session_draft', false)->mapWithKeys(fn ($entry) => [
+        $entry['dealer_application_id'] => true,
+    ])->all();
     $dealerLabels = $canDelete ? $entries->where('is_session_draft', false)->mapWithKeys(fn ($entry) => [
         $entry['dealer_application_id'] => $entry['dealer_name'].' · '.$entry['reference'],
     ])->all() : [];
+    $reportDealers = $entries->where('is_session_draft', false)->keyBy('dealer_application_id')
+        ->map(fn ($entry) => [
+            'reference' => $entry['reference'],
+            'name' => $entry['dealer_name'],
+            'company' => $entry['company_name'],
+            'status' => $entry['dealer_status'] === \App\Models\Site::DEALER_STATUS_CLOSED ? 'Closed' : 'Active',
+        ])->all();
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
@@ -41,7 +52,7 @@
                     :reset-url="route('dnd.dealer-development.index')"
                     submit-label="Apply"
                     aria-label="Filter dealer development records"
-                    class="dd-directory-filters"
+                    :class="$showDealerStatus ? 'dd-directory-filters dd-directory-filters-with-dealer-status' : 'dd-directory-filters'"
                 >
                     <x-ui.sort-inputs :sort="$sort" />
                     <x-ui.filter-search
@@ -64,6 +75,19 @@
                         :highlighted="$filters['company'] !== ''"
                     />
 
+                    @if ($showDealerStatus)
+                        <x-ui.filter-select
+                            id="dd-filter-dealer-status"
+                            name="dealer_status"
+                            label="Dealer Status"
+                            icon="circle-dot"
+                            all-label="All"
+                            :options="$dealerStatusOptions"
+                            :value="$filters['dealer_status']"
+                            :highlighted="$filters['dealer_status'] !== ''"
+                        />
+                    @endif
+
                     @foreach (['submit_documents' => 'Submit Documents', 'receive_documents' => 'Receive Documents'] as $key => $label)
                         <x-ui.filter-select
                             :id="'dd-filter-'.str_replace('_', '-', $key)"
@@ -80,7 +104,7 @@
                     <x-ui.filter-select
                         id="dd-filter-status"
                         name="status"
-                        label="Status"
+                        label="Progress"
                         icon="filter"
                         all-label="All"
                         :options="$statusOptions"
@@ -129,8 +153,13 @@
             @if ($canDelete && $errors->any())
                 <x-ui.alert variant="danger">{{ $errors->first() }}</x-ui.alert>
             @endif
-            <div @if ($canDelete) x-data="{ dealers: @js($dealerLabels), selected: [], pending: [],
-                confirmDeletion(ids) { this.pending = [...ids]; this.$refs.confirmation.showModal(); } }" @endif>
+            @if ($errors->dealerExport->any())
+                <x-ui.alert variant="danger">{{ $errors->dealerExport->first() }}</x-ui.alert>
+            @endif
+            <div x-data="{ dealers: @js($dealerLabels), selectableDealers: @js($dealerSelection), reportDealers: @js($reportDealers),
+                selected: [], pending: [], reportSelection: [],
+                confirmDeletion(ids) { this.pending = [...ids]; this.$refs.confirmation.showModal(); },
+                previewReport() { this.reportSelection = [...this.selected]; this.$refs.reportPreview.showModal(); } }">
             <x-ui.table caption="Existing dealer development records" class="dd-entries-table workflow-activity">
                 <x-slot:toolbar>
                     <div class="dd-table-header-bar">
@@ -142,6 +171,10 @@
                             @endif
                         </p>
                         <div class="ml-auto flex flex-wrap items-center gap-2">
+                            <x-ui.export-button disabled x-bind:disabled="!selected.length"
+                                aria-controls="dealerDevelopmentExport" @click="previewReport()">
+                                Export Report
+                            </x-ui.export-button>
                             @if ($canDelete && $dealerLabels)
                                 <x-ui.button type="button" variant="soft-danger" size="sm" x-cloak x-show="selected.length"
                                     @click="confirmDeletion(selected)">Delete selected (<span x-text="selected.length"></span>)</x-ui.button>
@@ -156,15 +189,18 @@
 
                 <x-slot:head>
                     <tr>
-                        @if ($canDelete)
-                            <th scope="col">
-                                <input type="checkbox" aria-label="Select all visible dealers" @disabled(!$dealerLabels)
-                                    :checked="selected.length > 0 && selected.length === Object.keys(dealers).length"
-                                    x-effect="$el.indeterminate = selected.length > 0 && selected.length < Object.keys(dealers).length"
-                                    @change="selected = $el.checked ? Object.keys(dealers) : []">
-                            </th>
+                        <th scope="col" class="dd-selection-column">
+                            <input class="dd-directory-checkbox" type="checkbox" aria-label="Select all visible dealers" @disabled(!$dealerSelection)
+                                :checked="selected.length > 0 && selected.length === Object.keys(selectableDealers).length"
+                                x-effect="$el.indeterminate = selected.length > 0 && selected.length < Object.keys(selectableDealers).length"
+                                @change="selected = $el.checked ? Object.keys(selectableDealers) : []">
+                        </th>
+                        @unless ($showDealerStatus)
+                            <x-ui.sortable-column label="Reference" column="reference" :sort="$sort" />
+                        @endunless
+                        @if ($showDealerStatus)
+                            <x-ui.sortable-column label="Dealer Status" column="dealer_status" :sort="$sort" class="dd-dealer-status-column" />
                         @endif
-                        <x-ui.sortable-column label="Reference" column="reference" :sort="$sort" />
                         <x-ui.sortable-column :label="'Dealer & Company'" column="dealer" :sort="$sort" />
                         <x-ui.sortable-column label="Submit Documents" column="received" :sort="$sort" />
                         <x-ui.sortable-column label="Receive Documents" column="sent" :sort="$sort" />
@@ -179,32 +215,47 @@
                         $rowUrl = $entry['edit_url'] ?? route('dnd.dealer-development.create');
                     @endphp
                     <tr class="dd-clickable-row" data-row-href="{{ $rowUrl }}">
-                        @if ($canDelete)
-                            <td data-label="Select" @click.stop>
-                                @unless ($entry['is_session_draft'])
-                                    <input type="checkbox" value="{{ $entry['dealer_application_id'] }}" x-model="selected"
-                                        aria-label="Select {{ $entry['dealer_name'] }} ({{ $entry['reference'] }})">
-                                @endunless
+                        <td data-label="Select" class="dd-selection-column" @click.stop>
+                            @unless ($entry['is_session_draft'])
+                                <input class="dd-directory-checkbox" type="checkbox" value="{{ $entry['dealer_application_id'] }}" x-model="selected"
+                                    aria-label="Select {{ $entry['dealer_name'] }} ({{ $entry['reference'] }})">
+                            @endunless
+                        </td>
+                        @unless ($showDealerStatus)
+                            <td data-label="Reference" class="dd-ref-col">
+                                <a class="ui-table-ref" href="{{ $rowUrl }}">{{ $entry['reference'] }}</a>
+                                @if ($entry['is_session_draft'])
+                                    <span class="dd-session-tag">Current Draft</span>
+                                @endif
+                            </td>
+                        @endunless
+
+                        @if ($showDealerStatus)
+                            <td data-label="Dealer Status" class="dd-dealer-status-column">
+                                <x-ui.badge :variant="$entry['dealer_status'] === 'closed' ? 'neutral' : 'active'" class="dd-directory-status-badge">
+                                    {{ $dealerStatusOptions[$entry['dealer_status']] }}
+                                </x-ui.badge>
                             </td>
                         @endif
-                        <td data-label="Reference" class="dd-ref-col">
-                            <a class="ui-table-ref" href="{{ $rowUrl }}">{{ $entry['reference'] }}</a>
-                            @if ($entry['is_session_draft'])
-                                <span class="dd-session-tag">Current Draft</span>
-                            @endif
-                        </td>
 
                         <td data-label="Dealer &amp; Company">
                             <div class="dd-dealer-cell">
-                                <span class="dd-dealer-name">{{ $entry['dealer_name'] }}</span>
+                                @if ($showDealerStatus)
+                                    <a class="dd-dealer-name hover:underline" href="{{ $rowUrl }}">{{ $entry['dealer_name'] }}</a>
+                                @else
+                                    <span class="dd-dealer-name">{{ $entry['dealer_name'] }}</span>
+                                @endif
                                 <span class="dd-dealer-company" title="{{ $entry['company_name'] }}">{{ $entry['company_name'] }}</span>
+                                @if ($showDealerStatus && $entry['is_session_draft'])
+                                    <span class="dd-session-tag">Current Draft</span>
+                                @endif
                             </div>
                         </td>
-
                         <td data-label="Submit Documents" @class(['dd-request-highlight-'.$filters['submit_documents'] => $filters['submit_documents'] !== ''])>
                             @if ($entry['business_permit_documents'] !== [])
                                 <x-ui.document-request-preview
                                     :id="'permit-request-'.$entry['id']"
+                                    completion-text="All files sent"
                                     :label="'To Permits & Licenses'"
                                     :count="count($entry['business_permit_document_needs'])"
                                     variant="in-progress"
@@ -227,6 +278,8 @@
                                     variant="in-progress"
                                     :completed="$entry['company_document_needs'] === []"
                                     receipt-status
+                                    show-received-count
+                                    compact-received-count
                                     :href="DndDashboard::outgoingDocumentRequestUrl($entry)"
                                     :documents="$entry['company_documents']"
                                     empty-message="No applicable Dealer Development documents."
@@ -282,6 +335,7 @@
                     <x-slot:pagination>{{ $entries->links() }}</x-slot:pagination>
                 @endif
             </x-ui.table>
+            @include('dnd.dealer-development.partials.directory-export-dialog')
             @if ($canDelete && $dealerLabels)
                 <x-ui.dialog id="deleteDealerApplications" x-ref="confirmation" variant="danger"
                     title="Delete selected dealer records?" description="This permanently deletes the listed dealers and their linked sites, permits, LTO applications, and private uploads. Shared company documents are kept.">

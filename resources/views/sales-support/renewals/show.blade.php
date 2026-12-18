@@ -6,6 +6,7 @@
         default => 'resolved',
     };
     $overviewData = '{ get currentExpiry() { return saved.lto_accreditation?.renewal_overview ?? '.Illuminate\Support\Js::from($renewalOverview).' } }';
+    $dealerClosed = config('compliance.features.dealer_operational_status') && ($accreditation->site?->isDealerClosed() ?? false);
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
@@ -17,9 +18,12 @@
         <x-ui.alert variant="success" dismissible>{{ session('success') }}</x-ui.alert>
     @endif
 
-    <div class="pl-permit-page grid w-full max-w-none gap-4" x-data="salesSupportLtoApplication(@js($sectionKeys), @js((object) $saved->all()), true, @js($completedRenewal))"
+    <div class="pl-permit-page grid w-full max-w-none gap-4" x-data="salesSupportLtoApplication(@js($sectionKeys), @js((object) $saved->all()), true, @js($completedRenewal), @js($dealerClosed))"
         @click.window="guardExitLink($event)" @submit.window="guardExitForm($event)"
         @beforeunload.window="warnBeforeUnload($event)">
+        @if (config('compliance.features.dealer_operational_status') && $accreditation->site?->isDealerClosed())
+            <div class="ui-alert ui-alert-warning" role="status"><div class="ui-alert-content">Dealer closed. LTO work and requests are paused; existing records remain available.</div></div>
+        @endif
         <header class="dr-overview pl-dealer-overview">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex min-w-0 flex-wrap items-center gap-2">
@@ -42,7 +46,7 @@
                     @endif
                 </div>
                 <nav aria-label="LTO renewal navigation" class="ml-auto flex flex-wrap items-center justify-end gap-2">
-                    @if ($completedRenewal)
+                    @if ($completedRenewal && (! $dealerClosed || $historicalRenewal))
                         <x-ui.button :href="route('sales-support.renewals.show', ['accreditation' => $accreditation, 'cycle' => $nextRenewalCycle])"
                             variant="secondary" size="sm">{{ $historicalRenewal ? 'Current Renewal' : 'Start Next Renewal' }}</x-ui.button>
                     @endif
@@ -155,7 +159,7 @@
                                 @foreach ($section['items'] as $item)
                                     @include('sales-support.applications.partials.draft-item', ['isRenewal' => true])
                                 @endforeach
-                                @if ($id !== 'renewal-form' && ! $completedRenewal)
+                                @if ($id !== 'renewal-form' && ! $completedRenewal && ! $dealerClosed)
                                     <div class="pl-permit-actions-row mt-4">
                                         <div class="pl-permit-actions-end">
                                             <x-ui.button type="button" variant="secondary" size="sm" x-cloak

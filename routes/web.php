@@ -78,6 +78,8 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->group(function () {
             Route::get('/', [DealerDevelopmentController::class, 'index'])
                 ->name('index');
+            Route::post('/export', [DealerDevelopmentController::class, 'exportReport'])
+                ->name('export');
             Route::delete('/', [DealerDevelopmentController::class, 'destroy'])
                 ->middleware('role:system_admin')->name('destroy');
 
@@ -88,6 +90,9 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->whereNumber('dealerApplication')
                 ->name('edit');
 
+            Route::get('/{dealerApplication}/leases/eligible', [DealerDevelopmentController::class, 'eligibleLeases'])
+                ->whereNumber('dealerApplication')->name('leases.eligible');
+
             Route::get('/{dealerApplication}/completed', [DealerDevelopmentController::class, 'completed'])
                 ->whereNumber('dealerApplication')
                 ->name('completed');
@@ -95,6 +100,9 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
             Route::post('/{dealerApplication}/complete', [DealerDevelopmentController::class, 'complete'])
                 ->whereNumber('dealerApplication')
                 ->name('complete');
+
+            Route::post('/{dealerApplication}/dealer-status', [\App\Http\Controllers\Dnd\DealerOperationalStatusController::class, 'update'])
+                ->middleware('feature:dealer_operational_status')->whereNumber('dealerApplication')->name('dealer-status.update');
 
             Route::post('/', [DealerDevelopmentController::class, 'store'])
                 ->name('store');
@@ -132,7 +140,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
     |--------------------------------------------------------------------------
     */
 
-    Route::middleware('role:bir,system_admin')
+    Route::middleware(['role:bir,system_admin', \App\Http\Middleware\BlockClosedDealerRequestChanges::class])
         ->prefix('bir')
         ->name('bir.')
         ->group(function () {
@@ -184,7 +192,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('sites.business-permits.download');
         });
 
-    Route::middleware(['feature:permits_licenses', 'role:permits_licenses,system_admin'])
+    Route::middleware(['feature:permits_licenses', 'role:permits_licenses,system_admin', \App\Http\Middleware\BlockClosedDealerPermitChanges::class])
         ->prefix('permits-licenses')
         ->name('permits-licenses.')
         ->group(function () {
@@ -323,7 +331,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->whereNumber('site')->whereIn('fileType', ['ctc', 'receipt'])->name('business-permits.file');
         });
 
-    Route::middleware(['feature:inventory', 'role:inventory'])
+    Route::middleware(['feature:inventory', 'role:inventory', \App\Http\Middleware\BlockClosedDealerRequestChanges::class])
         ->prefix('inventory')
         ->name('inventory.')
         ->group(function () {

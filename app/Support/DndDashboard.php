@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
+use App\Models\Site;
 use App\Models\SitePermit;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
@@ -197,6 +198,7 @@ final class DndDashboard
             $dealer = [
                 'reference' => $entry['reference'],
                 'dealer' => $entry['dealer_name'],
+                'dealer_status' => $entry['dealer_status'] ?? Site::DEALER_STATUS_ACTIVE,
                 'region' => self::dealerRegion($entry),
                 'url' => $entry['edit_url'],
             ];

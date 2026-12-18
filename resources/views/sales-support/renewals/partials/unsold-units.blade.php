@@ -17,7 +17,7 @@
 @endif
 @include('sales-support.renewals.partials.unsold-units-table')
 
-@if (! $completedRenewal && ! $signedFile && config('compliance.features.inventory'))
+@if (! $completedRenewal && ! $signedFile && ! ($dealerClosed ?? false) && config('compliance.features.inventory'))
     <div class="pl-permit-actions-row mt-4">
         @if ($inventoryTask?->requested_at)
             <p class="ui-field-hint">Inventory was notified on {{ $inventoryTask->requested_at->timezone(config('compliance.sla.timezone'))->format('M j, Y') }}.</p>

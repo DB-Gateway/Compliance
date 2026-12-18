@@ -12,6 +12,7 @@ use App\Notifications\LtoInventoryNotification;
 use App\Notifications\SalesSupportBusinessPermitNotification;
 use App\Services\Dnd\DndFileRequestInbox;
 use App\Services\Dnd\DndNotificationReads;
+use App\Services\Dnd\DeferredDealerNotifications;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -109,8 +110,8 @@ class NotificationsController extends Controller
 
     private function visibleNotifications(User $user): MorphMany
     {
-        return $user->notifications()->when(! $this->fileRequests->canReceiveRequests($user),
-            fn ($inbox) => $inbox->where('type', '!=', DndFileRequestInbox::TYPE));
+        return DeferredDealerNotifications::excludePaused($user->notifications()->when(! $this->fileRequests->canReceiveRequests($user),
+            fn ($inbox) => $inbox->where('type', '!=', DndFileRequestInbox::TYPE)));
     }
 
     private function formattedNotifications(Collection $notifications): Collection
@@ -162,6 +163,14 @@ class NotificationsController extends Controller
         $data = is_array($notification->data) ? $notification->data : [];
         $createdAt = $notification->created_at;
         $summary = $this->notificationSummary($notification->type, $data, $requestResponse, $companyName);
+        $user = request()->user();
+        if ($user->isPermitsLicenses() || $user->isSalesSupport()) {
+            $summary['category'] = match ($summary['category']) {
+                'Received Requests' => 'Submit Documents',
+                'Sent Requests' => 'Receive Documents',
+                default => $summary['category'],
+            };
+        }
 
         return [
             'id' => $notification->id,
@@ -215,6 +224,9 @@ class NotificationsController extends Controller
                 break;
             case 'dnd_lease_expiry':
                 $category = 'Lease deadline';
+                break;
+            case 'lto_expiry':
+                $category = 'LTO deadline';
                 break;
         }
 

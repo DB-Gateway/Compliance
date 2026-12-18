@@ -189,7 +189,7 @@
                         <p class="ui-field-hint" x-show="accreditationLocked && accreditationIssued" x-cloak>{{ $accLockMessage }}</p>
                     @endif
 
-                    @if (! $issuedRenewal || $canCorrectRenewal)
+                    @if ((! $issuedRenewal || $canCorrectRenewal) && ! ($dealerClosed ?? false))
                     <div class="pl-permit-actions-row mt-4" x-show="!accreditationLocked" @if ($accInitiallyLocked) x-cloak @endif>
                         <div class="pl-permit-actions-end">
                             <x-ui.button type="button" variant="secondary" size="sm" x-cloak

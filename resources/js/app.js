@@ -3,6 +3,7 @@ import './ui/desktop-notifications';
 import { initUiDialogs } from './ui/dialog';
 import { initPageFilters } from './ui/page-filters';
 import { initClickableRows } from './ui/clickable-rows';
+import { registerDealerReport } from './ui/dealer-report';
 import { initDocumentRequestPreviews } from './ui/document-request-previews';
 import { initDocumentReads } from './ui/document-reads';
 import { initDndReads } from './ui/dnd-reads';
@@ -20,6 +21,7 @@ import { registerInventoryWorksheet } from './ui/inventory-worksheet';
 import Alpine from 'alpinejs';
 
 window.Alpine = Alpine;
+registerDealerReport(Alpine);
 registerNotificationToast(Alpine);
 registerDealerDevelopmentCompleted(Alpine);
 registerDealerDevelopmentEntry(Alpine);

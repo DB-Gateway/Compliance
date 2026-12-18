@@ -38,6 +38,7 @@ class CorporateDocumentRepository
             return DB::transaction(function () use ($company, $uploads, $request, $site, $expectedCompanyId, &$writtenPaths) {
                 if ($site !== null) {
                     $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+                    abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
                     if ((int) $site->company_id !== $expectedCompanyId || (int) $site->company_id !== (int) $company->id) {
                         throw ValidationException::withMessages(['applicant_company_id' => 'The applicant company changed. Reload the dealer before uploading.'])
                             ->errorBag('uploadSupportingDocuments');
@@ -161,7 +162,7 @@ class CorporateDocumentRepository
         $applications = DealerApplication::query()
             ->when($site !== null, fn ($query) => $query->where('site_id', $site->id))
             ->whereHas('site', fn ($query) => $query->where('company_id', $company->id))
-            ->with(['site:id,company_id,operating_name', 'site.currentCorporateDocuments:id,site_id,company_id,document_type',
+            ->with([config('compliance.features.dealer_operational_status') ? 'site:id,company_id,operating_name,dealer_operational_status' : 'site:id,company_id,operating_name', 'site.currentCorporateDocuments:id,site_id,company_id,document_type',
                 'bpFile:id,site_id,file_path', 'noaFile:id,site_id,file_path'])
             ->withWhereHas('creator', fn ($query) => $query
                 ->where('system_role', User::ROLE_DND)
@@ -171,6 +172,7 @@ class CorporateDocumentRepository
             ->groupBy('created_by');
 
         foreach ($applications as $entries) {
+            $activeNotified = false;
             foreach ($entries as $application) {
                 if ((int) $application->site?->company_id !== (int) $company->id) {
                     continue;
@@ -180,8 +182,11 @@ class CorporateDocumentRepository
                 $effective = array_values(array_filter($documents, fn (CorporateDocument $document) =>
                     $current->get($document->document_type)?->is($document)));
                 if ($effective !== []) {
-                    $application->creator?->notify(new DndSupportingDocumentNotification($effective, $company, $application));
-                    break;
+                    $closed = config('compliance.features.dealer_operational_status') && $application->site->isDealerClosed();
+                    if ($closed || ! $activeNotified) {
+                        $application->creator?->notify(new DndSupportingDocumentNotification($effective, $company, $application, $closed));
+                        $activeNotified = $activeNotified || ! $closed;
+                    }
                 }
             }
         }

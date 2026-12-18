@@ -1,5 +1,6 @@
 @php
     $site = $accreditation->site;
+    $dealerClosed = config('compliance.features.dealer_operational_status') && $site->isDealerClosed();
     $completed = $historicalTask || $hasSignedFile;
     $canRestoreFile = $historicalTask && ! $hasSignedFile && $task->completed_at;
     $version = $task->version ?? 0;
@@ -37,9 +38,12 @@
 
     <x-ui.document-reads section="inventory" :record="$site->id" :cycle="$task->renewal_cycle" />
     <div id="inventory-task" class="grid gap-4"
-        @unless ($completed)
+        @unless ($completed || $dealerClosed)
             x-data="inventoryWorksheet(@js($restoreDraft), @js($rows), @js($blank), @js($placeholders), @js($errors->getMessages()))"
         @endunless>
+        @if ($dealerClosed)
+            <div class="ui-alert ui-alert-warning" role="status"><div class="ui-alert-content">Dealer closed. This request is paused; existing records remain available.</div></div>
+        @endif
         <header class="dr-overview pl-dealer-overview">
             <div class="flex items-center justify-between gap-4">
                 <div class="flex min-w-0 items-center gap-3">
@@ -60,7 +64,7 @@
                     </div>
                 </div>
 
-                @unless ($completed)
+                @if (! $completed && ! $dealerClosed)
                     <div class="flex shrink-0 items-center gap-2">
                         <x-ui.button type="button" variant="secondary" data-dialog-open="inventory-import"
                             aria-haspopup="dialog" x-bind:disabled="dirty">
@@ -83,13 +87,13 @@
                             Upload Signed Form
                         </x-ui.button>
                     </div>
-                @elseif ($canRestoreFile)
+                @elseif ($canRestoreFile && ! $dealerClosed)
                     <x-ui.button type="button" variant="secondary" data-dialog-open="inventory-upload-signed" aria-haspopup="dialog">
                         Restore Signed PDF
                     </x-ui.button>
-                @endunless
+                @endif
             </div>
-            @unless ($completed)
+            @unless ($completed || $dealerClosed)
                 <div role="status">
                     <p class="text-right" x-cloak x-show="dirty">Save your changes before importing, exporting, or uploading.</p>
                 </div>
@@ -112,7 +116,19 @@
             </x-ui.toast>
         @endif
 
-        @if ($completed)
+        @if ($dealerClosed && ! $completed)
+            <x-ui.panel title="Unsold Units" variant="dossier">
+                <p>Submitter: {{ $task->submitter_name ?: 'Not recorded' }} · Designation: {{ $task->designation ?: 'Not recorded' }}</p>
+                <x-ui.table caption="Saved unsold units">
+                    <x-slot:head><tr>@foreach ($headers as $label)<th scope="col">{{ $label }}</th>@endforeach</tr></x-slot:head>
+                    @forelse ($task->units ?? [] as $unit)
+                        <tr>@foreach ($headers as $key => $label)<td>{{ $unit[$key] ?? '' }}</td>@endforeach</tr>
+                    @empty
+                        <tr><td colspan="{{ count($headers) }}">No saved units.</td></tr>
+                    @endforelse
+                </x-ui.table>
+            </x-ui.panel>
+        @elseif ($completed)
             @include('inventory.tasks.completed-summary')
         @else
             @if ($task->completed_at)
@@ -138,7 +154,7 @@
             </x-ui.dialog>
         @endif
 
-        @if (! $completed || $canRestoreFile)
+        @if (! $dealerClosed && (! $completed || $canRestoreFile))
             <x-ui.dialog id="inventory-upload-signed" title="Upload Signed Form">
                 <form method="POST" action="{{ route('inventory.tasks.upload', $taskParameters) }}"
                     enctype="multipart/form-data" id="inventory-upload-form" class="grid gap-3">
@@ -160,7 +176,7 @@
             </x-ui.dialog>
         @endif
 
-        @if (! $completed || $hasSignedFile)
+        @if ((! $dealerClosed && ! $completed) || $hasSignedFile)
             @include('permits-licenses.corporate-documents.preview')
         @endif
     </div>

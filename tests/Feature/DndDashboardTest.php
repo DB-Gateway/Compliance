@@ -268,7 +268,7 @@ class DndDashboardTest extends TestCase
         }
         $this->get($directory)->assertOk()
             ->assertSeeInOrder(['data-label="Submit Documents"', 'To Permits &amp; Licenses -', '5 files',
-                'data-label="Receive Documents"', 'From Permits &amp; Licenses and BIR -', '3 files'], false)
+                'data-label="Receive Documents"', 'From Permits &amp; Licenses and BIR -', '1 file received'], false)
             ->assertSee(route('dnd.dealer-development.edit', [$north, 'section' => 'corporate-documents']).'#section-corporate-documents', false)
             ->assertDontSee('data-label="Completion"', false);
 
@@ -293,7 +293,7 @@ class DndDashboardTest extends TestCase
             ->assertViewHas('entries', fn ($entries) => $entries->pluck('dealer_name')->sort()->values()->all() === ['North Dealer', 'Sent Dealer']);
 
         $sentDirectory = $this->get(route('dnd.dealer-development.index', ['search' => 'Sent Dealer']))->assertOk()
-            ->assertSeeInOrder(['From Permits & Licenses and BIR -', '4 files']);
+            ->assertSeeInOrder(['From Permits & Licenses and BIR -', '0 files received']);
         $markup = new \DOMDocument;
         $markup->loadHTML($sentDirectory->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $progress = new \DOMXPath($markup);
@@ -303,7 +303,7 @@ class DndDashboardTest extends TestCase
         $this->get(route('dashboard', ['activity' => 'vat_2303']))->assertOk()
             ->assertViewHas('workflow', fn (array $data) => $data['counts']['vat_2303'] === 3 && $data['rows']->count() === 3);
         $this->get($directory)->assertOk()
-            ->assertSeeInOrder(['To Permits & Licenses -', '5 files', 'From Permits & Licenses and BIR -', '4 files']);
+            ->assertSeeInOrder(['To Permits & Licenses -', '5 files', 'From Permits & Licenses and BIR -', '0 files received']);
     }
 
     public function test_directory_makes_the_sent_request_available_after_both_confirmed_uploads(): void
@@ -330,7 +330,7 @@ class DndDashboardTest extends TestCase
             'files' => ['noa_award_file_input' => UploadedFile::fake()->createWithContent('award.pdf', "%PDF-1.4\nAward\n%%EOF")],
         ], ['Accept' => 'application/json'])->assertOk();
         $this->get($directory)->assertOk()->assertSee($trigger, false)
-            ->assertSeeInOrder(['From Permits & Licenses and BIR -', '4 files']);
+            ->assertSeeInOrder(['From Permits & Licenses and BIR -', '0 files received']);
 
         foreach (CorporateDocument::BIR_TYPES + CorporateDocument::SHARED_TYPES as $type => $label) {
             $path = "$type.pdf";
@@ -463,6 +463,19 @@ class DndDashboardTest extends TestCase
             $this->get(route('dnd.dealer-development.index', ['search' => 'QA', 'sort_by' => $column, 'sort' => 'asc']))
                 ->assertOk()->assertSee('aria-sort="ascending"', false)
                 ->assertViewHas('entries', fn ($rows) => $rows->count() === 25 && str_contains($rows->nextPageUrl(), 'sort_by='.$column));
+        }
+        foreach (['reference', 'dealer', 'updated'] as $column) {
+            foreach (['asc', 'desc'] as $direction) {
+                $parameters = ['sort_by' => $column, 'sort' => $direction];
+                foreach ([1, 2] as $page) {
+                    $fast = $this->get(route('dnd.dealer-development.index', $parameters + ['page' => $page]))
+                        ->assertOk()->viewData('entries');
+                    $filtered = $this->get(route('dnd.dealer-development.index', $parameters + ['page' => $page, 'search' => 'QA']))
+                        ->assertOk()->viewData('entries');
+                    $this->assertSame($filtered->pluck('reference')->all(), $fast->pluck('reference')->all());
+                    $this->assertSame($filtered->total(), $fast->total());
+                }
+            }
         }
         $this->get(route('dnd.dealer-development.index', ['search' => 'QA', 'sort_by' => 'dealer', 'sort' => 'desc']))
             ->assertOk()->assertViewHas('entries', fn ($rows) => $rows->first()['dealer_name'] === 'QA Dealer 26');

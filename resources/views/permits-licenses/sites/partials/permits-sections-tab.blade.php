@@ -164,7 +164,7 @@
                                 $isNotApplicable = ($item['status'] ?? '') === 'not_applicable';
                                 $isMatchingError = $uploadErrors->any() && old('permit_type') === $reqKey;
                                 $useOldInput = $isMatchingError && ! $uploadErrors->has('current_permit_id');
-                                $startsEditing = $groupedSave ? $denrStartsEditing : ($permit === null || $isMatchingError);
+                                $startsEditing = ! $dealerClosed && ($groupedSave ? $denrStartsEditing : ($permit === null || $isMatchingError));
                                 $hasStoredFile = (bool) ($item['has_stored_file'] ?? false);
 
                                 $numberId = 'permit-number-'.$reqKey;
@@ -208,6 +208,7 @@
                                             <strong class="text-[var(--ui-crimson-700)]">Address mismatch:</strong>
                                             <span>{{ $permit->printed_address }}</span>
                                         </div>
+                                        @unless ($dealerClosed)
                                         <x-ui.button
                                             type="button"
                                             variant="primary"
@@ -216,6 +217,7 @@
                                         >
                                             Confirm Same Site
                                         </x-ui.button>
+                                        @endunless
                                     </div>
                                 @endif
 
@@ -396,7 +398,7 @@
                             </section>
                         @endforeach
                     </div>
-                    @if ($groupedSave)
+                    @if ($groupedSave && ! $dealerClosed)
                         <div class="pl-permit-actions-end pl-denr-actions mt-2">
                             <x-ui.button type="button" variant="secondary" size="sm" class="w-40"
                                 x-bind:disabled="savingDenr" @click="cancelDenrEdits($el.closest('.ui-panel'))">
@@ -411,6 +413,7 @@
                             </x-ui.button>
                         </div>
                     @endif
+                    @unless ($dealerClosed)
                     <div class="pl-permit-actions-end pl-permit-panel-edit mt-2">
                         <x-ui.button type="button" variant="secondary" size="sm" class="w-40"
                             aria-label="Edit {{ $section['title'] }}"
@@ -420,6 +423,7 @@
                             Edit
                         </x-ui.button>
                     </div>
+                    @endunless
                 </x-ui.panel>
             @endforeach
         </div>

@@ -40,25 +40,25 @@ class BusinessPermitLifecycleTest extends TestCase
         $permitsList = route('permits-licenses.dealer-compliance.index');
         $dashboard = route('permits-licenses.dashboard');
 
-        $this->actingAs($sales)->get($salesList)->assertOk()->assertDontSee('Business Permit for LTO (Sent)');
+        $this->actingAs($sales)->get($salesList)->assertOk()->assertDontSee('Business Permit for LTO');
         $this->get(route('dashboard'))->assertViewHas('sentRequestCounts', ['permits' => 0, 'inventory' => 0, 'completed' => 0]);
-        $this->actingAs($permits)->get($permitsList)->assertOk()->assertDontSee('From Sales Support -');
+        $this->actingAs($permits)->get($permitsList)->assertOk()->assertDontSee('To Sales Support -');
         $this->get($dashboard)->assertViewHas('documentRequestCounts', fn ($counts) => $counts['lto_received'] === 0);
         $this->get($dashboard)->assertViewHas('completedDocumentRequestCounts', ['received' => 0, 'sent' => 1]);
         $this->get(route('permits-licenses.dealer-compliance.index', ['document_request' => 'sent_completed']))
-            ->assertOk()->assertSee($site->operating_name)->assertSee('<span>To DND</span>', false)->assertDontSee('0 files');
+            ->assertOk()->assertSee($site->operating_name)->assertSee('<span>All files received</span>', false)->assertDontSee('0 files');
         $this->actingAs(User::factory()->dnd()->create())->get(route('dashboard'))
             ->assertViewHas('workflow', fn ($data) => $data['counts']['received_requests_completed'] === 1);
         $this->get(route('dnd.dealer-development.index', ['document_request' => 'incoming_completed']))
-            ->assertOk()->assertSee($site->operating_name)->assertSee('<span>From Permits &amp; Licenses</span>', false);
+            ->assertOk()->assertSee($site->operating_name)->assertSee('<span>All files sent</span>', false);
 
         Storage::disk('local')->put($sanitaryPath, 'sanitary');
         $evaluation = app(GreenPrerequisiteEvaluator::class)->evaluate($site->fresh());
         $this->assertTrue($evaluation['ready_for_business_permit'], json_encode($evaluation['blocking_reasons']));
-        $this->actingAs($sales)->get($salesList)->assertOk()->assertSee('Business Permit for LTO (Sent)')->assertSee('2 files');
+        $this->actingAs($sales)->get($salesList)->assertOk()->assertSee('Business Permit for LTO')->assertSee('0 files received');
         $this->get(route('dashboard'))->assertViewHas('sentRequestCounts', ['permits' => 1, 'inventory' => 0, 'completed' => 0]);
         $this->get(route('dashboard', ['activity' => 'request_permits']))->assertSee($site->operating_name);
-        $this->actingAs($permits)->get($permitsList)->assertOk()->assertSee('From Sales Support -')->assertSee('2 files');
+        $this->actingAs($permits)->get($permitsList)->assertOk()->assertSee('To Sales Support -')->assertSee('2 files');
         $this->get($dashboard)->assertViewHas('documentRequestCounts', fn ($counts) => $counts['lto_received'] === 1);
         $this->get($dashboard)->assertViewHas('completedDocumentRequestCounts', ['received' => 0, 'sent' => 1]);
 
@@ -76,12 +76,12 @@ class BusinessPermitLifecycleTest extends TestCase
         $accreditation = LtoAccreditation::create(['site_id' => $site->id, 'expires_on' => today('Asia/Manila')->addDays(5)]);
         $this->actingAs($sales)->post(route('sales-support.renewals.notify-inventory', $accreditation))->assertRedirect();
         $this->get(route('dashboard'))->assertViewHas('sentRequestCounts', ['permits' => 0, 'inventory' => 1, 'completed' => 1]);
-        $salesComplete = $this->get($salesList)->assertSee('<span>Business Permit for LTO (Sent)</span>', false)->assertDontSee('0 files');
+        $salesComplete = $this->get($salesList)->assertSee('<span>All files received</span>', false)->assertDontSee('0 files');
         $salesDom = new \DOMDocument;
         $salesDom->loadHTML($salesComplete->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $salesXpath = new \DOMXPath($salesDom);
-        $this->assertSame(1, $salesXpath->query('//td[@data-label="Document Request"]//button[contains(@class, "ui-badge-resolved")]')->length);
-        $permitComplete = $this->actingAs($permits)->get($permitsList)->assertSee('<span>From Sales Support</span>', false)->assertSee('<span>To DND</span>', false)->assertDontSee('0 files');
+        $this->assertSame(1, $salesXpath->query('//td[@data-label="Receive Documents"]//button[contains(@class, "ui-badge-resolved")]')->length);
+        $permitComplete = $this->actingAs($permits)->get($permitsList)->assertSee('<span>All files sent</span>', false)->assertSee('<span>All files received</span>', false)->assertDontSee('0 files');
         $this->get($dashboard)->assertViewHas('completedDocumentRequestCounts', ['received' => 1, 'sent' => 1]);
         $this->get(route('permits-licenses.dealer-compliance.index', ['document_request' => 'received_completed']))->assertSee($site->operating_name);
         foreach (['', SitePermit::TYPE_BFP_FSIC] as $type) {
@@ -93,7 +93,7 @@ class BusinessPermitLifecycleTest extends TestCase
         $permitDom = new \DOMDocument;
         $permitDom->loadHTML($permitComplete->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $permitXpath = new \DOMXPath($permitDom);
-        $this->assertSame(2, $permitXpath->query('//td[@data-label="Received requests" or @data-label="Sent Requests"]//*[contains(@class, "ui-badge-resolved")]')->length);
+        $this->assertSame(2, $permitXpath->query('//td[@data-label="Submit Documents" or @data-label="Receive Documents"]//*[contains(@class, "ui-badge-resolved")]')->length);
         $this->actingAs($sales);
         $task = $accreditation->inventoryTask()->sole();
         Storage::disk('local')->put('signed-unsold.pdf', 'signed');
@@ -102,8 +102,8 @@ class BusinessPermitLifecycleTest extends TestCase
         $this->get(route('dashboard', ['activity' => 'request_completed']))->assertViewHas('pagination', fn ($page) => $page->total() === 2);
 
         Storage::disk('local')->delete($sanitaryPath);
-        $this->actingAs($sales)->get($salesList)->assertDontSee('Business Permit for LTO (Sent)');
-        $this->actingAs($permits)->get($permitsList)->assertDontSee('From Sales Support -');
+        $this->actingAs($sales)->get($salesList)->assertDontSee('Business Permit for LTO');
+        $this->actingAs($permits)->get($permitsList)->assertDontSee('To Sales Support -');
     }
 
     public function test_draft_handoff_files_notify_sales_support_when_issued(): void

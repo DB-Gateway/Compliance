@@ -28,9 +28,11 @@ The Sales Support dashboard links the LTO Application and LTO Renewal cards to t
 
 The Deadline Tracker card displays Expiring and Expired accreditation counts, each linking to the corresponding renewal list filter.
 
-The Sent Requests card counts open Business Permit requests to Permits & Licenses and explicitly notified unsold-unit requests to Inventory. Completed counts each dealership once when all its applicable current requests are complete. Each substat filters Recent Activity to its matching requests; a missing file reopens the corresponding request. Inventory requests follow the currently displayed renewal cycle.
+The Receive Documents card counts open Business Permit requests to Permits & Licenses and explicitly notified unsold-unit requests to Inventory. Completed counts each dealership once when all its applicable current requests are complete. Pending and Completed substats filter Recent Activity to their matching document work items; a missing file reopens the corresponding request. Inventory requests follow the currently displayed renewal cycle.
 
 The LTO Renewal list filters by dealer and displays the same expiry labels in its Status filter and column. Up to date covers dates beyond the 60-day alert window. Expiring Soon includes today through day 60. Expired covers dates before today.
+
+When dealer operational status is enabled, the daily scheduler sends active Sales Support accounts one LTO expiry notification per accreditation and recorded expiry date once it enters the 60-day window, including already expired accreditations. This notification continues when a dealer is closed. A changed expiry date can produce a new notification for the new term.
 
 The Applications and Renewals lists and the dashboard's Recent Activity show 25 rows per page. Filter changes start on page one, and page links preserve the active filters.
 
@@ -63,6 +65,8 @@ Company folders show 25 files per page in Grid and List. Search and category fil
 Both pages use the Sales Support feature gate and account middleware. File actions use the existing checklist and permit handoff endpoints, including the draft owner's revision check. Other corporate documents and department files require a separate sharing decision. Attachment updates continue through their owning workflow.
 
 ## Verification Checklist
+
+- The LTO Application and LTO Renewal tables show Dealer Status independently of LTO progress. **Export Report** downloads the selected rows on the current page as CSV, including their references.
 
 - Provision and sign in as Sales Support. Confirm dashboard type filters and the role-specific navigation.
 - At desktop width, open all five company folders from Documents. Check the breadcrumb, search, persistent Grid/List view, empty folders, and authorized preview and download.

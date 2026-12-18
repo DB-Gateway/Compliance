@@ -6,7 +6,7 @@
     id="section-lease-details"
     data-dd-section="lease-details"
     @focusin.capture="activateUnfinishedSection('lease-details', $event)" @pointerdown.capture="activateUnfinishedSection('lease-details', $event)"
-                    x-data="{ get sectionLocked() { return this.isSectionLocked('lease-details') } }"
+                    x-data="{ get sectionLocked() { return this.isSectionLocked('lease-details') }, get leaseFieldsLocked() { return this.sectionLocked || ((this.lease.lease_source === 'existing' || this.lease.linked_dealers.length > 1) && !this.sharedLeaseEditing) } }"
     :disclosure="$readOnlyDnd ? 'lease-details' : null"
     class="dd-section-anchor dd-section-panel"
     x-bind:class="sectionPanelClasses('lease-details')"
@@ -37,6 +37,91 @@
     </div>
 
     <div class="dd-parts-stack dd-lease-layout">
+        @if ($readOnlyDnd)
+            <div x-show="lease.linked_dealers.length > 1" x-cloak class="ui-inline-alert">
+                Linked dealers:
+                <template x-for="dealer in lease.linked_dealers" :key="dealer.id">
+                    <a x-show="dealer.dealer_application_id" class="ui-table-ref" :href="`/dnd/dealer-development/${dealer.dealer_application_id}/edit?section=lease-details`" x-text="dealer.name"></a>
+                </template>
+            </div>
+        @endif
+        @if (! $readOnlyDnd)
+            <section class="dd-part" aria-label="Lease source">
+                <div x-show="lease.linked_dealers.length < 2" class="dd-lease-source-tabs" role="tablist" aria-label="Lease source">
+                    <button type="button" role="tab" :aria-selected="lease.lease_source !== 'existing'" :class="{ 'is-active': lease.lease_source !== 'existing' }" :disabled="sectionLocked" @click="restoreNewLease()">Create a new lease</button>
+                    <button type="button" role="tab" :aria-selected="lease.lease_source === 'existing'" :class="{ 'is-active': lease.lease_source === 'existing' }" :disabled="sectionLocked" @click="openLeasePicker()">Use an existing lease</button>
+                </div>
+                <div x-show="(lease.lease_source === 'existing' || lease.linked_dealers.length > 1) && !sharedLeaseEditing" x-cloak class="dd-shared-lease-question">
+                    <x-ui.button type="button" variant="secondary" @click="requestSharedLeaseEdit()"><x-icons.pencil width="15" height="15" /> Edit Lease</x-ui.button>
+                </div>
+                <div x-show="sharedLeaseEditing" x-cloak class="dd-shared-lease-notice" role="status">
+                    <x-icons.circle-check width="18" height="18" />
+                    <span>Changes affect the lease for:
+                    <template x-for="dealer in lease.linked_dealers" :key="dealer.id">
+                        <a x-show="dealer.dealer_application_id" class="ui-table-ref" :href="`/dnd/dealer-development/${dealer.dealer_application_id}/edit?section=lease-details`" x-text="dealer.name"></a>
+                    </template>
+                    </span>
+                </div>
+            </section>
+            <x-ui.dialog id="sharedLeaseEditDialog" x-ref="sharedLeaseEditDialog" title="Edit shared lease?" size="sm">
+                <p>Changes to this lease and its documents will apply to every linked dealer. Continue to edit the shared lease?</p>
+                <x-slot:footer>
+                    <x-ui.button type="button" variant="secondary" @click="$refs.sharedLeaseEditDialog.close()">Cancel</x-ui.button>
+                    <x-ui.button type="button" @click="confirmSharedLeaseEdit()">Confirm Edit</x-ui.button>
+                </x-slot:footer>
+            </x-ui.dialog>
+            <x-ui.dialog id="leasePickerDialog" x-ref="leasePickerDialog" size="xl" aria-labelledby="leasePickerTitle" @close="leasePickerSelection = null; leasePickerConfirmed = false">
+                <x-slot:header>
+                    <h2 id="leasePickerTitle" class="ui-dialog-title dd-lease-picker-title">Use an Existing Lease</h2>
+                    <p class="dd-lease-picker-subtitle"><span x-text="dealerName.trim() || 'New dealer'"></span><span x-show="companyName"> · </span><span x-text="companyName"></span></p>
+                </x-slot:header>
+                <div class="dd-lease-picker-filters">
+                    <div class="ui-field"><label class="ui-field-label" for="lease-source-search">Search eligible leases</label>
+                    <input id="lease-source-search" class="ui-input" type="search" x-model="leasePickerSearch" @input="leasePickerPage = 1" placeholder="Search dealer or site address"></div>
+                    <div class="ui-field"><label class="ui-field-label" for="lease-filter-company">Company</label><select id="lease-filter-company" class="ui-select" x-model="leasePickerCompany" @change="leasePickerPage = 1"><option value="">All</option><template x-for="company in leasePickerCompanies" :key="company"><option :value="company" x-text="company"></option></template></select></div>
+                    <div class="ui-field"><label class="ui-field-label" for="lease-filter-region">Region</label><select id="lease-filter-region" class="ui-select" x-model="leasePickerRegion" @change="leasePickerPage = 1"><option value="">All</option><template x-for="region in leasePickerRegions" :key="region"><option :value="region" x-text="region"></option></template></select></div>
+                </div>
+                <div class="ui-table-wrap dd-lease-picker-table">
+                    <table class="ui-table">
+                        <thead><tr>
+                            @foreach (['dealer' => 'Dealer & Company', 'address' => 'Site Address', 'end_date' => 'Validity'] as $key => $label)
+                                <th scope="col" :aria-sort="leasePickerSort === '{{ $key }}' ? (leasePickerDirection === 'asc' ? 'ascending' : 'descending') : 'none'"><button type="button" class="dd-lease-picker-sort" @click="sortLeasePicker('{{ $key }}')">{{ $label }} <x-icons.chevron-down width="15" height="15" aria-hidden="true" x-bind:class="{ 'rotate-180': leasePickerSort === '{{ $key }}' && leasePickerDirection === 'asc' }" /></button></th>
+                            @endforeach
+                        </tr></thead>
+                        <tbody>
+                            <template x-for="option in pagedLeaseOptions" :key="option.id">
+                                <tr :class="{ 'is-selected': leasePickerSelection?.id === option.id }">
+                                    <td><label class="dd-lease-picker-dealer"><input type="radio" name="selected_lease" :value="option.id" :checked="leasePickerSelection?.id === option.id" @change="leasePickerSelection = option; leasePickerConfirmed = false"><span><strong x-text="option.dealer"></strong><small x-text="option.company"></small></span></label></td>
+                                    <td x-text="[option.address, option.city, option.region].filter(Boolean).join(', ')"></td>
+                                    <td><strong :class="'dd-lease-validity-' + leasePickerValidity(option.end_date).tone" x-text="leasePickerValidity(option.end_date).label"></strong><span class="dd-lease-picker-dates" x-text="`${formatDealerDate(option.start_date, 'short')} – ${formatDealerDate(option.end_date, 'short')}`"></span></td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+                <p x-show="eligibleLeases.length === 0">No complete, unexpired leases are available.</p>
+                <p x-show="eligibleLeases.length > 0 && filteredLeaseOptions.length === 0" x-cloak>No leases match your filters.</p>
+                <div class="dd-lease-picker-pagination" x-show="filteredLeaseOptions.length > 4" x-cloak>
+                    <span x-text="`Showing ${(leasePickerPage - 1) * 4 + 1}–${Math.min(leasePickerPage * 4, filteredLeaseOptions.length)} of ${filteredLeaseOptions.length}`"></span>
+                    <div><x-ui.button type="button" variant="secondary" x-bind:disabled="leasePickerPage <= 1" @click="leasePickerPage--">Previous</x-ui.button> <span x-text="`Page ${leasePickerPage} of ${leasePickerPages}`"></span> <x-ui.button type="button" variant="secondary" x-bind:disabled="leasePickerPage >= leasePickerPages" @click="leasePickerPage++">Next</x-ui.button></div>
+                </div>
+                <div class="ui-confirmation-row bg-transparent border-0 dd-lease-picker-confirmation">
+                    <input type="checkbox" id="lease-address-verified" class="rounded border-slate-400" x-model="leasePickerConfirmed" :disabled="!leasePickerSelection">
+                    <label for="lease-address-verified">I confirm that I have checked the selected lease and its site address matches <strong x-text="dealerName.trim() || 'this dealer'"></strong>'s site.</label>
+                </div>
+                <x-slot:footer>
+                    <x-ui.button type="button" variant="secondary" @click="$refs.leasePickerDialog.close()">Cancel</x-ui.button>
+                    <x-ui.button type="button" x-bind:disabled="!leasePickerSelection || !leasePickerConfirmed" @click="confirmLeasePicker()">Confirm</x-ui.button>
+                </x-slot:footer>
+            </x-ui.dialog>
+            <x-ui.dialog id="leaseSourceConfirmDialog" x-ref="leaseSourceConfirmDialog" title="Use the selected lease?" size="sm" @close="pendingLeaseSelection = null">
+                <p>Existing lease details and selected uploads will be replaced when you save. Your current input remains available until then.</p>
+                <x-slot:footer>
+                    <x-ui.button type="button" variant="secondary" @click="$refs.leaseSourceConfirmDialog.close()">Cancel</x-ui.button>
+                    <x-ui.button type="button" @click="confirmLeaseSelection()">Use Lease</x-ui.button>
+                </x-slot:footer>
+            </x-ui.dialog>
+        @endif
         {{-- Primary Property Documents --}}
         <section @class(['dd-part', 'dd-document-entry' => ! $readOnlyDnd]) aria-label="Primary Property Documents">
             <div class="dd-lease-doc-grid">
@@ -66,7 +151,7 @@
                         'icon' => 'banknote',
                     ],
                 ] as $docCard)
-                    <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                    <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'leaseFieldsLocked'"
                         replaceable :document-style="! $readOnlyDnd" :view-action="! $readOnlyDnd"
                         class="dd-dealer-document-upload" download-icon-only download-when-locked
                         :id="$docCard['id']"
@@ -111,7 +196,7 @@
                         type="text"
                         placeholder="e.g., 123 Main Street, Lipa City"
                         :value="$formState['lease']['site_address']"
-                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
+                        :disabled="$readOnlyDnd" x-bind:disabled="leaseFieldsLocked"
                         x-model="lease.site_address"
                         x-on:input="onLeaseFieldChange('site_address', lease.site_address)"
                         x-bind:aria-invalid="leaseErrors.site_address ? 'true' : null"
@@ -143,7 +228,7 @@
                         inputmode="decimal"
                         placeholder="e.g., 4500"
                         :value="$formState['lease']['lot_area']"
-                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
+                        :disabled="$readOnlyDnd" x-bind:disabled="leaseFieldsLocked"
                         x-model="lease.lot_area"
                         x-on:input="onLeaseFieldChange('lot_area', lease.lot_area)"
                         x-bind:aria-invalid="leaseErrors.lot_area ? 'true' : null"
@@ -172,7 +257,7 @@
                         type="text"
                         placeholder="e.g., Lipa City"
                         :value="$formState['lease']['city']"
-                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
+                        :disabled="$readOnlyDnd" x-bind:disabled="leaseFieldsLocked"
                         x-model="lease.city"
                         x-on:input="onLeaseFieldChange('city', lease.city)"
                         x-bind:aria-invalid="leaseErrors.city ? 'true' : null"
@@ -198,7 +283,7 @@
                     <x-ui.select
                         id="lease_region"
                         name="lease[region]"
-                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
+                        :disabled="$readOnlyDnd" x-bind:disabled="leaseFieldsLocked"
                         x-model="lease.region"
                         x-on:change="onLeaseFieldChange('region', lease.region)"
                         x-bind:aria-invalid="leaseErrors.region ? 'true' : null"
@@ -244,7 +329,7 @@
                                     <div x-text="leaseDecisionSummary"></div>
                                 </div>
                                 <x-ui.button type="button" size="sm" variant="secondary" aria-haspopup="dialog"
-                                    aria-controls="leaseDecisionDialog" x-bind:disabled="isSubmitting || (sectionLocked && !readOnlyDnd)" x-on:click="openLeaseDecision()">Review decision</x-ui.button>
+                                    aria-controls="leaseDecisionDialog" x-bind:disabled="isSubmitting" x-on:click="openLeaseDecision()">Review decision</x-ui.button>
                             </div>
                         </x-ui.alert>
                     </template>
@@ -260,7 +345,7 @@
                             id="lease_start_date"
                             name="lease[start_date]"
                             :value="$formState['lease']['start_date']"
-                            :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
+                            :disabled="$readOnlyDnd" x-bind:disabled="leaseFieldsLocked"
                             model="lease.start_date"
                             x-on:input="onLeaseFieldChange('start_date', lease.start_date)"
                             x-bind:aria-invalid="leaseErrors.start_date ? 'true' : null"
@@ -277,7 +362,7 @@
                         ></p>
                     </div>
 
-                    <div class="ui-field" :data-dnd-expiry="editingSection === 'lease-details' ? null : lease.end_date">
+                    <div class="ui-field" @if ($completedView ?? false) data-dnd-expiry="{{ $formState['lease']['end_date'] }}" @else :data-dnd-expiry="editingSection === 'lease-details' ? null : lease.end_date" @endif>
                         <label for="lease_end_date" class="ui-field-label">
                             <span>Lease End Date</span>
                             <span class="ui-field-required" aria-hidden="true">*</span>
@@ -287,7 +372,7 @@
                             id="lease_end_date"
                             name="lease[end_date]"
                             :value="$formState['lease']['end_date']"
-                            :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
+                            :disabled="$readOnlyDnd" x-bind:disabled="leaseFieldsLocked"
                             model="lease.end_date"
                             x-bind:min="earliestLeaseEndDate"
                             x-on:input="onLeaseFieldChange('end_date', lease.end_date)"
@@ -314,14 +399,14 @@
                         <x-ui.input
                             id="lease_monthly_rent"
                             name="lease[monthly_rent]"
-                            type="number" x-bind:type="sectionLocked ? 'text' : 'number'"
+                            type="number" x-bind:type="leaseFieldsLocked ? 'text' : 'number'"
                             min="0"
                             step="0.01"
                             inputmode="decimal"
                             placeholder="e.g., 4,50000.00"
                             :value="$formState['lease']['monthly_rent']"
-                            :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                            x-bind:value="sectionLocked ? leaseRentDisplay : lease.monthly_rent"
+                            :disabled="$readOnlyDnd" x-bind:disabled="leaseFieldsLocked"
+                            x-bind:value="leaseFieldsLocked ? leaseRentDisplay : lease.monthly_rent"
                             x-on:input="lease.monthly_rent = $event.target.value; onLeaseFieldChange('monthly_rent', lease.monthly_rent)"
                             x-bind:aria-invalid="leaseErrors.monthly_rent ? 'true' : null"
                             aria-describedby="lease_monthly_rent-error"
@@ -344,15 +429,15 @@
                         <x-ui.input
                             id="lease_annual_escalation"
                             name="lease[annual_escalation]"
-                            type="number" x-bind:type="sectionLocked ? 'text' : 'number'"
+                            type="number" x-bind:type="leaseFieldsLocked ? 'text' : 'number'"
                             min="0"
                             max="100"
                             step="0.01"
                             inputmode="decimal"
                             placeholder="e.g., 5.0"
                             :value="$formState['lease']['annual_escalation']"
-                            :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
-                            x-bind:value="sectionLocked ? leaseRateDisplay : lease.annual_escalation"
+                            :disabled="$readOnlyDnd" x-bind:disabled="leaseFieldsLocked"
+                            x-bind:value="leaseFieldsLocked ? leaseRateDisplay : lease.annual_escalation"
                             x-on:input="lease.annual_escalation = $event.target.value; onLeaseFieldChange('annual_escalation', lease.annual_escalation)"
                             x-bind:aria-invalid="leaseErrors.annual_escalation ? 'true' : null"
                             aria-describedby="lease_annual_escalation-error"
@@ -376,7 +461,7 @@
                             id="lease_escalation_start_date"
                             name="lease[escalation_start_date]"
                             :value="$formState['lease']['escalation_start_date'] ?? ''"
-                            :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked || !canChooseLeaseEscalationDate"
+                            :disabled="$readOnlyDnd" x-bind:disabled="leaseFieldsLocked || !canChooseLeaseEscalationDate"
                             model="lease.escalation_start_date"
                             x-bind:min="lease.start_date || null"
                             x-bind:max="lease.end_date || null"

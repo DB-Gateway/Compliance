@@ -10,13 +10,14 @@ use App\Services\SalesSupport\LtoBusinessPermitDocuments;
 final class PermitDocumentRequests
 {
     public const TYPES = [
-        'received' => 'Dealer Development (Received)',
-        'sent' => 'Business Permit (Sent)',
-        'lto_received' => 'Business Permit for LTO (Received)',
+        'received' => 'Submit Documents to DND',
+        'sent' => 'Receive Documents from DND',
+        'lto_received' => 'Submit Documents to Sales Support',
     ];
-    public const FILTER_OPTIONS = ['all' => 'All open requests'] + self::TYPES + [
-        'received_completed' => 'Received requests (Completed)',
-        'sent_completed' => 'Sent requests (Completed)',
+    public const FILTER_OPTIONS = ['all' => 'All pending documents'] + self::TYPES + [
+        'submit_pending' => 'Submit Documents (Pending)',
+        'received_completed' => 'Submit Documents (Completed)',
+        'sent_completed' => 'Receive Documents (Completed)',
     ];
 
     public const RELATIONS = [
@@ -30,6 +31,11 @@ final class PermitDocumentRequests
 
     public static function forSite(Site $site, array $evaluation): array
     {
+        $snapshot = $site->paused_permit_requests;
+        if (config('compliance.features.dealer_operational_status') && $site->isDealerClosed()
+            && ($snapshot['version'] ?? null) === 1 && is_array($snapshot['requests'] ?? null)) {
+            return $snapshot['requests'];
+        }
         $received = self::receivedDocuments($site);
         $sent = $site->isDndProposal() && $site->isAvailableToPermits()
             ? collect($evaluation['items'])->only(SitePermit::DND_HANDOFF_TYPES)
@@ -55,6 +61,7 @@ final class PermitDocumentRequests
         return match ($type) {
             '' => true,
             'all' => collect($requests)->contains(fn (array $request) => $request['count'] > 0),
+            'submit_pending' => $requests['received']['count'] > 0 || $requests['lto_received']['count'] > 0,
             'received_completed' => self::completedCount($requests, ['received', 'lto_received']) > 0,
             'sent_completed' => self::completed($requests, ['sent']),
             default => $requests[$type]['count'] > 0,

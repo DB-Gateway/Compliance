@@ -1,6 +1,6 @@
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header>
-        <h1 class="gateway-topbar-title">Document Renewals</h1>
+        <h1 class="gateway-topbar-title">Permits Renewals</h1>
     </x-slot:topbar-header>
 
     <div class="grid gap-5">
@@ -47,7 +47,7 @@
                     :highlighted="$filters['window'] !== ''"
                     icon="clock"
                 />
-                <x-ui.filter-select id="dr-filter-document-request" name="document_request" label="Document Request"
+                <x-ui.filter-select id="dr-filter-document-request" name="document_request" label="Documents to Submit or Receive"
                     all-label="Any status" :options="$requestOptions" :value="$filters['document_request']"
                     :highlighted="$filters['document_request'] !== ''" />
             </x-ui.filter-toolbar>

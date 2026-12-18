@@ -107,7 +107,7 @@
                                             @include('permits-licenses.sites.partials.checklist-decision', ['optional' => $doc['is_not_applicable']])
                                         </div>
                                     @endif
-                                    @if ($canManageBaseline && ! $doc['eval']['is_auto_resolved'])
+                                    @if ($canManageBaseline && ! $dealerClosed && ! $doc['eval']['is_auto_resolved'])
                                         <div class="col-span-2 pl-5">
                                             <x-ui.button type="button" variant="secondary" size="sm" @click="openUpload('{{ $doc['key'] }}')"
                                                 aria-label="{{ $doc['permit'] ? 'Replace' : 'Upload' }} {{ $doc['label'] }}">

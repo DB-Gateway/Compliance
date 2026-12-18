@@ -1,5 +1,5 @@
 @php
-    $types = ['all' => 'All', 'permits' => 'Permits', 'renewals' => 'Renewals'];
+    $types = ['all' => 'All', 'permits' => 'Permits', 'renewals' => 'Permits Renewals'];
     $dashboardRoute = request()->routeIs('permits-licenses.dashboard') ? 'permits-licenses.dashboard' : 'dashboard';
     $activityUrl = fn (array $query = []) => route($dashboardRoute, array_filter($query, fn ($value) => $value !== '')).'#recent-activity';
 @endphp
@@ -14,7 +14,7 @@
         :options="$activity['regions']->mapWithKeys(fn ($region) => [$region => $region])->all()" :value="$activity['region']"
         :highlighted="$activity['region'] !== ''" icon="map-pin" select-aria-label="Region" />
     <x-ui.filter-select id="activity-filter-type" name="activity" :label="null" all-label="All types"
-        :options="['permits' => 'Permits', 'renewals' => 'Renewals']" :value="$activity['filter'] === 'all' ? '' : $activity['filter']"
+        :options="['permits' => 'Permits', 'renewals' => 'Permits Renewals']" :value="$activity['filter'] === 'all' ? '' : $activity['filter']"
         :highlighted="$activity['filter'] !== 'all'" icon="filter" select-aria-label="Activity type" />
     <div class="ui-field permits-dashboard-date">
         <div class="relative">

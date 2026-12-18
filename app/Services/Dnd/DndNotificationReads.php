@@ -14,7 +14,7 @@ final class DndNotificationReads
             return [];
         }
 
-        $items = $user->unreadNotifications()
+        $items = DeferredDealerNotifications::excludePaused($user->unreadNotifications())
             ->when($directory,
                 fn ($query) => $query->where('type', DndSupportingDocumentNotification::class),
                 fn ($query) => $query->whereIn('type', [DndSupportingDocumentNotification::class, 'dnd_lease_expiry'])

@@ -1322,6 +1322,28 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->get($editUrl)->assertOk()->assertDontSee('Early draft note');
     }
 
+    public function test_dealer_sections_can_save_and_upload_before_a_lease_exists(): void
+    {
+        Storage::fake('local');
+        config(['compliance.features.permits_licenses' => true, 'compliance.features.dnd_document_notifications' => true]);
+        $this->actingAs(User::factory()->dnd()->create());
+        $company = $this->createCompany('No Lease Yet Company');
+        $response = $this->postJson(route('dnd.dealer-development.store'), [
+            'submit_action' => 'progress', 'section' => 'dealer-information',
+            'company_id' => (string) $company->id, 'company_name' => $company->legal_name,
+            'dealer_name' => 'No Lease Yet Dealer',
+        ])->assertOk();
+        $dealer = DealerApplication::findOrFail($response->json('dealer_application_id'));
+        $this->assertNull($dealer->site->lease);
+
+        $this->post($response->json('update_url'), [
+            'payload' => json_encode(['submit_action' => 'progress', 'section' => 'documents'], JSON_THROW_ON_ERROR),
+            'files' => ['bp_final_file_input' => UploadedFile::fake()->createWithContent('plan.pdf', "%PDF-1.4\nReview\n%%EOF")],
+        ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('ok', true);
+        $this->assertNotNull($dealer->fresh()->bp_file_id);
+        $this->assertNull($dealer->fresh()->site->lease);
+    }
+
     public function test_save_and_continue_validates_all_required_dealer_information_fields(): void
     {
         $dnd = User::factory()->dnd()->create();

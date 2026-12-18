@@ -839,6 +839,13 @@
         align-items: start;
     }
 
+    #section-dealer-information .dd-dealer-company-grid {
+        grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+        gap: 4px 14px;
+        align-items: start;
+        margin-bottom: 16px;
+    }
+
     .dd-inline-action-link {
         display: inline-flex;
         align-items: center;
@@ -1037,6 +1044,10 @@
         font-family: var(--ui-font-sans);
     }
 
+    .dd-index-page > [data-filter-region] {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
     .dd-index-header {
         align-items: center;
         margin-bottom: 16px;
@@ -1081,6 +1092,63 @@
     .dd-entries-table .ui-table th,
     .dd-entries-table .ui-table td {
         padding: 11px 12px;
+    }
+
+    .dd-entries-table .dd-selection-column {
+        width: 42px;
+        text-align: center;
+    }
+
+    .dd-index-page input[type="checkbox"],
+    .dd-dealer-form input[type="checkbox"] {
+        display: inline-grid;
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        place-content: center;
+        appearance: none;
+        border: 1.5px solid var(--ui-input-hover-border);
+        border-radius: 4px;
+        background-color: var(--ui-surface);
+        vertical-align: middle;
+        cursor: pointer;
+    }
+
+    .dd-index-page input[type="checkbox"]:checked,
+    .dd-dealer-form input[type="checkbox"]:checked {
+        border-color: var(--ui-cobalt-600);
+        background-color: var(--ui-cobalt-600);
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8.2 3 3 6-6.4' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    }
+
+    .dd-index-page input[type="checkbox"]:indeterminate,
+    .dd-dealer-form input[type="checkbox"]:indeterminate {
+        border-color: var(--ui-cobalt-600);
+        background-color: var(--ui-cobalt-600);
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8h9' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+    }
+
+    .dd-index-page input[type="checkbox"]:focus-visible,
+    .dd-dealer-form input[type="checkbox"]:focus-visible {
+        outline: 2px solid var(--ui-focus-outline);
+        outline-offset: 2px;
+    }
+
+    .dd-index-page input[type="checkbox"]:disabled,
+    .dd-dealer-form input[type="checkbox"]:disabled {
+        background-color: var(--ui-surface-subtle);
+        cursor: not-allowed;
+    }
+
+    .dd-entries-table .dd-dealer-status-column {
+        width: 122px;
+    }
+
+    .dd-entries-table .dd-directory-status-badge {
+        padding: 4px 10px;
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 1.2;
     }
 
     .dd-entries-table .ui-table tbody tr.dd-clickable-row {
@@ -2183,6 +2251,12 @@
         border-color: var(--ui-status-done-border);
         background: #ecfdf5;
     }
+
+    .dd-lease-stat.is-warning { border-color: #f5c08c; background: #fff2e5; }
+    .dd-lease-stat.is-warning .dd-lease-stat-label,
+    .dd-lease-stat.is-warning .dd-lease-stat-icon,
+    .ui-field.is-warning .dd-date-input-display { color: #a14812; }
+    .ui-field.is-expired .dd-date-input-display { color: var(--ui-crimson-700); }
 
     .dd-lease-stat.is-expired {
         border-color: var(--ui-crimson-border);
@@ -5374,6 +5448,16 @@
 /* Dealer Development desktop typography and project documents. */
 .dd-dealer-form .dd-section-panel > .dossier-panel-header { border-bottom: 1px solid var(--ui-divider); border-radius: 0; }
 .dd-dealer-form .pl-dealer-overview .pl-dealer-reference { background: var(--ui-surface); color: var(--ui-ink-strong); border: 1px solid var(--ui-border); }
+.dd-dealer-form .pl-dealer-overview .dd-dealer-status-chip {
+    border-color: var(--ui-status-done-border);
+    background: var(--ui-status-done-bg);
+    color: var(--ui-status-done);
+}
+.dd-dealer-form .pl-dealer-overview .dd-dealer-status-chip.is-closed {
+    border-color: var(--ui-border-strong);
+    background: var(--ui-status-pending-bg);
+    color: var(--ui-status-pending);
+}
 .dd-dealer-form :is(.dd-date-input-display, .dd-date-input > input) { font-size: var(--ui-type-control); font-weight: 500; }
 .dd-dealer-form :is(#lease-renewal-decision, #pp-timeline) .dd-lease-stat-label { font-weight: 600; }
 .dd-dealer-form :is(#lease-renewal-decision, #pp-timeline) .dd-lease-stat-value { font-weight: 600; }
@@ -5601,6 +5685,64 @@
     width: calc(100% + 8px);
 }
 
+.dd-dealer-form #section-lease-details .dd-lease-source-tabs {
+    display: flex;
+    gap: 12px;
+    margin-top: -6px;
+    margin-bottom: 16px;
+    border-bottom: 0;
+}
+.dd-lease-source-tabs button {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 46px;
+    padding: 12px 16px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface);
+    color: var(--ui-ink-muted);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color .14s ease, background-color .14s ease, border-color .14s ease;
+}
+.dd-lease-source-tabs button:not(:disabled):hover { background: var(--ui-cobalt-soft); color: var(--ui-cobalt-700); }
+.dd-lease-source-tabs button.is-active { border-color: var(--ui-cobalt-600); background: var(--ui-cobalt-soft); color: var(--ui-cobalt-700); }
+.dd-lease-source-tabs button:not(:disabled):active { background: #dce9ff; }
+.dd-lease-source-tabs button:focus-visible { outline: 2px solid var(--ui-focus-outline); outline-offset: -2px; }
+.dd-lease-source-tabs button:disabled { opacity: .6; cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) { .dd-lease-source-tabs button { transition: none; } }
+.dd-lease-picker-search { margin-bottom: 16px; }
+.dd-lease-picker-table { max-height: 300px; overflow: auto; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); }
+.dd-lease-picker-table .is-selected { background: #eff6ff; }
+.dd-lease-picker-dealer { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.dd-lease-picker-dealer span, .dd-lease-picker-dates { display: grid; gap: 4px; }
+.dd-lease-picker-dealer small { color: var(--ui-ink-muted); }
+.dd-lease-picker-dates { white-space: nowrap; font-weight: 400; }
+.dd-lease-picker-confirmation { margin-top: 16px; }
+.dd-lease-picker-title { font-size: 19px; }
+.dd-lease-picker-subtitle { margin: 4px 0 0; color: var(--ui-ink-muted); font-size: 13px; }
+.dd-lease-picker-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-bottom: 16px; }
+.dd-lease-picker-filters .ui-field { min-width: 0; }
+.dd-lease-picker-sort { display: inline-flex; align-items: center; gap: 4px; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+.dd-lease-picker-sort:hover { color: var(--ui-cobalt-600); }
+.dd-lease-picker-sort:focus-visible { outline: 2px solid var(--ui-focus-outline); outline-offset: 3px; }
+.dd-lease-picker-sort svg { opacity: .65; }
+.dd-lease-validity-expiring { color: var(--ui-status-current-accent, #c76a00); }
+.dd-lease-validity-expired { color: var(--ui-crimson-600); }
+.dd-lease-validity-valid { color: var(--ui-ink-strong); }
+.dd-lease-picker-pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; color: var(--ui-ink-muted); font-size: 12px; }
+.dd-lease-picker-pagination > div { display: flex; align-items: center; gap: 8px; }
+.dd-lease-picker-confirmation label { font-size: 14px; line-height: 1.5; }
+.dd-shared-lease-question { display: flex; justify-content: flex-end; }
+.dd-shared-lease-notice { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid #bfd4fb; border-radius: var(--ui-radius-md); background: var(--ui-cobalt-soft); color: var(--ui-cobalt-700); font-size: 13px; }
+.dd-shared-lease-notice svg { flex: 0 0 auto; }
+.dd-shared-lease-notice a { margin-left: 6px; }
+
+.dd-index-page .dd-directory-filters-with-dealer-status {
+    grid-template-columns: minmax(116px, 1.2fr) minmax(86px, 1fr) minmax(91px, 1fr) repeat(2, minmax(114px, 1fr)) minmax(105px, 1fr) minmax(112px, 1.1fr) auto;
+}
+
 .dd-directory-filters .ui-field .relative > span {
     left: 7px;
 }
@@ -5714,7 +5856,9 @@
 }
 
 .dd-dealer-form .pl-lifecycle-card.is-selected {
-    box-shadow: inset 3px 0 var(--ui-crimson-500);
+    border-color: #dce2e9;
+    background: #f8f9fb;
+    box-shadow: inset 3px 0 #adb8c5;
 }
 
 .dd-dealer-form #section-project-plan-billing .dd-contractors-table th:last-child {

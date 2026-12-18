@@ -1,5 +1,6 @@
 @php
     $site = $renewal['site'];
+    $dealerClosed = config('compliance.features.dealer_operational_status') && $site->isDealerClosed();
     $status = $renewal['status'];
     $file = $renewal['current_file'];
     $info = $renewal['info'];
@@ -26,10 +27,13 @@
     <x-slot:page-title>{{ $pageTitle }}</x-slot:page-title>
 
     <x-slot:topbar-header>
-        <span class="gateway-topbar-title">Renewals</span>
+        <span class="gateway-topbar-title">Permits Renewals</span>
     </x-slot:topbar-header>
 
     <div class="dr-page" x-data="{}">
+        @if ($dealerClosed)
+            <div class="ui-alert ui-alert-warning" role="status"><div class="ui-alert-content">Dealer closed. Permit work and requests are paused; existing records remain available.</div></div>
+        @endif
         <header class="dr-overview pl-dealer-overview">
             <div class="flex min-w-0 flex-wrap items-center gap-2">
                 <h1>{{ $site->operating_name }}</h1>
@@ -230,6 +234,9 @@
 
             {{-- Right Panel: Renew Document Form with Submit Button at Bottom --}}
             <x-ui.panel :title="'Renew '.$renewal['short_title']" class="dr-panel">
+                @if ($dealerClosed)
+                    <p class="ui-field-hint">Reopen the dealer to renew this document.</p>
+                @else
                 <form
                     id="renewDocumentForm"
                     method="POST"
@@ -435,6 +442,7 @@
                         @endif
                     </div>
                 </form>
+                @endif
             </x-ui.panel>
         </div>
     </div>

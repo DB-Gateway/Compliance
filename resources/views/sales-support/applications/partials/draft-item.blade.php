@@ -3,12 +3,12 @@
     $representativePresetsUrl = route('sales-support.representative-presets.index');
     $isRenewal = $isRenewal ?? false;
     $isSignedForm = in_array($key, ['signed-form', 'renewal-signed-form'], true);
-    $closedRenewal = $isRenewal && $completedRenewal;
+    $closedRenewal = ($isRenewal && $completedRenewal) || ($dealerClosed ?? false);
     $printable = $key === 'signed-form';
     $allowsUpload = \App\Models\LtoDraftItem::allowsUpload($key);
     $hasItemHeading = count($section['items']) > 1 && ! in_array($id, ['documents-ids', 'secretary-certificate', 'photos'], true);
     $editing = $isSignedForm ? 'editing' : "panelEditing('{$id}')";
-    $locked = $isSignedForm ? '!editing || busy' : "panelLocked('{$id}')";
+    $locked = ($dealerClosed ?? false) ? 'true' : ($isSignedForm ? '!editing || busy' : "panelLocked('{$id}')");
     $inputs = $fields[$key] ?? [];
     $inputs = match ($key) {
         'confirmation' => Illuminate\Support\Arr::except($inputs, ['created-date']),

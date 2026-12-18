@@ -15,6 +15,7 @@ use App\Support\TableSort;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Carbon\CarbonImmutable;
 use Illuminate\View\View;
 
 class DealerComplianceDirectoryController extends Controller
@@ -32,12 +33,20 @@ class DealerComplianceDirectoryController extends Controller
     public function __invoke(Request $request, GreenPrerequisiteEvaluator $evaluator, PermitsDashboardActivity $activity): View|RedirectResponse
     {
         $filters = [];
-        foreach (['search', 'dealer', 'company', 'brand', 'region', 'classification', 'permit_type', 'queue', 'origin', 'readiness', 'stage', 'status'] as $key) {
+        foreach (['search', 'dealer', 'company', 'brand', 'region', 'classification', 'permit_type', 'queue', 'origin', 'readiness', 'stage', 'status', 'submit_documents', 'receive_documents'] as $key) {
             $filters[$key] = trim($request->string($key)->toString());
         }
         $requestType = PermitDocumentRequests::filterType($request->query('document_request'));
         $filters['document_request'] = $requestType;
-        $sort = TableSort::resolve($request, ['reference', 'dealer', 'received', 'sent', 'updated', 'progress']);
+        $updatedOptions = ['today' => 'Today', 'yesterday' => 'Yesterday', '7d' => 'Last 7 days', '30d' => 'Last 30 days', 'month' => 'This month', 'last_month' => 'Last month', 'custom' => 'Custom range'];
+        $updated = $request->query('updated');
+        $filters['updated'] = is_string($updated) && isset($updatedOptions[$updated]) ? $updated : '';
+        if ($filters['updated'] === 'custom' && validator($request->query(), [
+            'updated_from' => 'required|string|date_format:Y-m-d', 'updated_to' => 'required|string|date_format:Y-m-d|after_or_equal:updated_from',
+        ])->fails()) $filters['updated'] = '';
+        $filters['updated_from'] = $filters['updated'] === 'custom' ? $request->query('updated_from') : '';
+        $filters['updated_to'] = $filters['updated'] === 'custom' ? $request->query('updated_to') : '';
+        $sort = TableSort::resolve($request, ['reference', 'dealer_status', 'dealer', 'received', 'sent', 'updated', 'progress']);
         $filters['stage'] = match ($filters['stage']) {
             'dnd_documents' => 'dnd-requirements',
             'business_permits' => 'business-permit',
@@ -80,6 +89,14 @@ class DealerComplianceDirectoryController extends Controller
             'businessPermitApplications', ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS)]);
 
         $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
+        $day = CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila'));
+        [$updatedStart, $updatedEnd] = match ($filters['updated']) {
+            'today' => [$day, $day->addDay()], 'yesterday' => [$day->subDay(), $day],
+            '7d' => [$day->subDays(6), $day->addDay()], '30d' => [$day->subDays(29), $day->addDay()],
+            'month' => [$day->startOfMonth(), $day->addDay()], 'last_month' => [$day->startOfMonth()->subMonth(), $day->startOfMonth()],
+            'custom' => [CarbonImmutable::parse($filters['updated_from'], $day->timezone), CarbonImmutable::parse($filters['updated_to'], $day->timezone)->addDay()],
+            default => [null, null],
+        };
         $onboardingCompanies = Company::query()->orderBy('legal_name')->get(['id', 'legal_name']);
         $companies = $onboardingCompanies->pluck('legal_name', 'id');
         $stages = PermitLifecycle::STAGES;
@@ -89,6 +106,8 @@ class DealerComplianceDirectoryController extends Controller
         $rows = collect();
         foreach ($sites as $site) {
             $evaluation = $evaluator->evaluate($site, $today);
+            $entry = $updatedStart ? $activity->siteRow($site, $evaluation, $site->businessPermitApplications->first(), $today) : null;
+            if ($updatedStart && (! $entry['updated'] || $entry['updated'] < $updatedStart || $entry['updated'] >= $updatedEnd)) continue;
             $type = $filters['permit_type'];
             $status = $evaluation['items'][$type]['status'] ?? null;
             if ($type !== '' && ($status === 'not_applicable'
@@ -117,9 +136,22 @@ class DealerComplianceDirectoryController extends Controller
                 continue;
             }
 
-            $documentRequests = $requestType === '' ? null : PermitDocumentRequests::forSite($site, $evaluation);
+            $documentRequests = $requestType === '' && $filters['submit_documents'] === '' && $filters['receive_documents'] === '' ? null : PermitDocumentRequests::forSite($site, $evaluation);
+            if ($documentRequests !== null) {
+                $submitMatches = match ($filters['submit_documents']) {
+                    'pending' => PermitDocumentRequests::matchesFilter($documentRequests, 'submit_pending'),
+                    'completed' => PermitDocumentRequests::matchesFilter($documentRequests, 'received_completed'),
+                    default => true,
+                };
+                $receiveMatches = match ($filters['receive_documents']) {
+                    'pending' => $documentRequests['sent']['count'] > 0,
+                    'completed' => PermitDocumentRequests::matchesFilter($documentRequests, 'sent_completed'),
+                    default => true,
+                };
+                if (! $submitMatches || ! $receiveMatches) continue;
+            }
             if ($documentRequests === null || PermitDocumentRequests::matchesFilter($documentRequests, $requestType)) {
-                $rows->push(compact('site', 'documentRequests', 'expired', 'expiring', 'evaluation'));
+                $rows->push(compact('site', 'documentRequests', 'expired', 'expiring', 'evaluation', 'entry'));
             }
         }
 
@@ -134,9 +166,10 @@ class DealerComplianceDirectoryController extends Controller
         }
         $rows = TableSort::apply($rows, $sort, [
             'reference' => fn ($row) => $row['site']->dealerApplication?->reference_code ?? $row['site']->reference_code,
+            'dealer_status' => fn ($row) => $row['site']->isDealerClosed() ? 'Closed' : 'Active',
             'dealer' => fn ($row) => $row['site']->operating_name,
             'received' => fn ($row) => $row['documentRequests']['received']['count'] + $row['documentRequests']['lto_received']['count'],
-            'sent' => fn ($row) => $row['documentRequests']['sent']['count'],
+            'sent' => fn ($row) => collect($row['documentRequests']['sent']['documents'])->where('passes_gate', true)->count(),
             'updated' => fn ($row) => $row['entry']['updated']?->getTimestamp(),
             'progress' => fn ($row) => count(array_filter($row['entry']['progress'], fn ($state) => $state === 'Completed')),
         ], fn ($row) => $row['site']->reference_code);
@@ -160,6 +193,7 @@ class DealerComplianceDirectoryController extends Controller
             'statusOptions' => $statuses,
             'dealerOptions' => $dealerOptions,
             'requestOptions' => PermitDocumentRequests::FILTER_OPTIONS,
+            'updatedOptions' => $updatedOptions,
             'onboardingCompanies' => $onboardingCompanies,
             'onboardingAreas' => Area::where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]);

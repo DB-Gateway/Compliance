@@ -456,7 +456,7 @@
                         </div>
 
                         @if ($permit === 'building')
-                        <div class="ui-field">
+                        <div class="ui-field" :class="deadlineTone(projectPlan.building_permit_date)">
                             <label for="pp_{{ $dateField }}" class="ui-field-label">Validity Date
                                 @unless ($readOnlyDnd)
                                     <span class="ui-field-required" x-show="{{ $permitStarted }}" x-cloak aria-hidden="true">*</span>
@@ -655,6 +655,8 @@
     </div>
 
     @unless ($readOnlyDnd)
-        @include('dnd.dealer-development.partials.section-actions', ['section' => 'project-plan-billing'])
+        @unless ($dealerClosed)
+            @include('dnd.dealer-development.partials.section-actions', ['section' => 'project-plan-billing'])
+        @endunless
     @endunless
 </x-ui.panel>

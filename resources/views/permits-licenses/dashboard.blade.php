@@ -6,11 +6,10 @@
         'href' => $documentRequestUrl($type), 'state' => $state,
     ];
     $receivedSubstats = [
-        $documentSubstat('received', 'From DND', 'current'),
-        $documentSubstat('lto_received', 'From Sales Support', 'current'),
+        ['label' => 'Pending', 'count' => $documentRequestCounts['received'] + $documentRequestCounts['lto_received'], 'href' => $documentRequestUrl('submit_pending'), 'state' => 'pending'],
         ['label' => 'Completed', 'count' => $completedDocumentRequestCounts['received'], 'href' => $documentRequestUrl('received_completed'), 'state' => 'completed'],
     ];
-    $sentSubstats = [$documentSubstat('sent', 'To DND', 'review'),
+    $sentSubstats = [$documentSubstat('sent', 'Pending', 'pending'),
         ['label' => 'Completed', 'count' => $completedDocumentRequestCounts['sent'], 'href' => $documentRequestUrl('sent_completed'), 'state' => 'completed']];
 @endphp
 
@@ -34,15 +33,15 @@
                 :href="route('permits-licenses.dealer-compliance.index')"
                 :pending="['count' => $permitStatusCounts['not_started'] + $permitStatusCounts['pending'], 'href' => $permitStatusUrl('incomplete')]"
                 :completed="['count' => $permitStatusCounts['completed'], 'href' => $permitStatusUrl('completed')]" />
-            <x-ui.dashboard-card title="Renewal" icon="calendar" tone="warning"
+            <x-ui.dashboard-card title="Permits Renewals" icon="calendar" tone="warning"
                 :href="route('permits-licenses.renewals.index')"
                 :substats="[
                     ['label' => 'Expiring Soon', 'count' => $metrics['expiring_total'] - $metrics['expired_total'], 'href' => route('permits-licenses.renewals.index', ['window' => 'expiring'])],
-                    ['label' => 'Expired', 'count' => $metrics['expired_total'], 'href' => route('permits-licenses.renewals.index', ['window' => 'expired'])],
+                    ['label' => 'Expired', 'count' => $metrics['expired_total'], 'href' => route('permits-licenses.renewals.index', ['window' => 'expired']), 'state' => 'danger'],
                 ]" />
-            <x-ui.dashboard-card title="Received requests" icon="download" tone="current"
+            <x-ui.dashboard-card title="Submit Documents" icon="download" tone="current"
                 :substats="$receivedSubstats" />
-            <x-ui.dashboard-card title="Sent Requests" icon="send" tone="request"
+            <x-ui.dashboard-card title="Receive Documents" icon="send" tone="request"
                 :substats="$sentSubstats" :href="$documentRequestUrl('sent')" />
         </x-ui.dashboard-cards>
 

@@ -36,7 +36,7 @@ final class CompletedDealerDossier
         $timezone = (string) config('compliance.sla.timezone', 'Asia/Manila');
         $state = $this->persistence->toFormState($application);
         $site = $application->site;
-        $filesById = $site->files->keyBy('id');
+        $filesById = $site->evidenceFiles()->keyBy('id');
         $companyDocs = $this->persistence->corporateDocumentsForApplicant($site->company, $site);
         $dispatchHistory = $this->persistence->dispatchHistoryForDisplay($application);
 

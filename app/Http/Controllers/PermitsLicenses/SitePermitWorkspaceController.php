@@ -179,6 +179,7 @@ class SitePermitWorkspaceController extends Controller
 
         DB::transaction(function () use ($request, $site, $data, $comparator, $audit): void {
             $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
             FacilityOption::lockSelection(FacilityOption::CLASSIFICATION, $data['facility_classification'], array_keys(Site::CLASSIFICATIONS));
             FacilityOption::lockSelection(FacilityOption::TYPE, $data['facility_type'], array_keys(Site::FACILITY_TYPES));
             $oldValues = $site->only([
@@ -242,6 +243,7 @@ class SitePermitWorkspaceController extends Controller
 
         DB::transaction(function () use ($request, $site, $prerequisiteKey, $data, $audit): void {
             $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
             $existing = SitePrerequisiteDecision::query()
                 ->where('site_id', $site->id)
                 ->where('prerequisite_key', $prerequisiteKey)
@@ -321,6 +323,7 @@ class SitePermitWorkspaceController extends Controller
                 $audit
             ): SitePermit {
                 $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+                abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
                 if ($permitType === SitePermit::TYPE_PERFORMANCE_BOND && ! $evaluator->evaluate($site)['dti_renewal']['performance_bond']['required']) {
                     throw ValidationException::withMessages(['permit_type' => GreenPrerequisiteEvaluator::BOND_ELIGIBILITY_MESSAGE])
                         ->errorBag('uploadSitePermit');
@@ -491,13 +494,22 @@ class SitePermitWorkspaceController extends Controller
 
     public function downloadSiteFile(Request $request, Site $site, SiteFile $siteFile): StreamedResponse
     {
-        abort_unless((int) $siteFile->site_id === (int) $site->id, 404);
+        $isOwnSiteFile = (int) $siteFile->site_id === (int) $site->id;
+        $lease = $site->lease;
+        $isCurrentLeaseFile = $lease
+            && (int) $siteFile->site_lease_id === (int) $lease->id
+            && collect([$lease->lease_contract_file_id, $lease->tax_declaration_file_id, $lease->rpt_file_id, $lease->site_plan_file_id])
+                ->contains(fn ($id) => $id !== null && (int) $id === (int) $siteFile->id);
+        abort_unless($isOwnSiteFile || $isCurrentLeaseFile, 404);
 
         $filePath = (string) $siteFile->file_path;
         abort_unless(
             $filePath !== ''
             && ! str_contains($filePath, '..')
-            && Str::startsWith($filePath, "dnd-sites/{$site->id}/")
+            && ! str_contains($filePath, '\\')
+            && ($isCurrentLeaseFile
+                ? Str::startsWith($filePath, 'dnd-sites/')
+                : Str::startsWith($filePath, "dnd-sites/{$site->id}/"))
             && Storage::disk('local')->exists($filePath),
             404
         );
@@ -552,6 +564,8 @@ class SitePermitWorkspaceController extends Controller
         $wasReadyForBusinessPermit = $this->isReadyForBusinessPermit($site, $evaluator);
 
         DB::transaction(function () use ($request, $site, $sitePermit, $reason, $audit): void {
+            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
             $originalReference = $sitePermit->compared_reference_address;
             $sitePermit = $site->currentPermits()->lockForUpdate()->findOrFail($sitePermit->id);
             $request->ensureCurrentComparison($sitePermit, $originalReference);

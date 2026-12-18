@@ -15,6 +15,7 @@ use App\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -79,6 +80,12 @@ final class DealerDevelopmentDeletion
                     "Deleted dealer development record {$application->reference_code} and its linked workflows.", $application,
                     oldValues: $application->only(['reference_code', 'site_id', 'status']));
             }
+
+            // Site-owned dealer evidence is deleted with its dealer. Lease evidence has
+            // independent ownership and must survive deletion of any linked site.
+            $dealerFiles = DB::table('site_files')->whereIn('site_id', $siteIds);
+            if (Schema::hasColumn('site_files', 'site_lease_id')) $dealerFiles->whereNull('site_lease_id');
+            $dealerFiles->delete();
 
             // The site owns the remaining dealer, lease, project, and permit records by foreign key.
             Site::withoutGlobalScope('renewal_samples')->whereKey($sites->modelKeys())->delete();

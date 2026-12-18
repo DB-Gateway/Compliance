@@ -52,6 +52,11 @@ class LtoBusinessPermitDocuments
 
     public function requirementsForSite(?Site $site, bool $lock = false): array
     {
+        $snapshot = $site?->paused_permit_requests;
+        if (! $lock && config('compliance.features.dealer_operational_status') && $site?->isDealerClosed()
+            && ($snapshot['version'] ?? null) === 1 && is_array($snapshot['lto_business_permit'] ?? null)) {
+            return $snapshot['lto_business_permit'];
+        }
         $permit = $this->permitForSite($site, $lock);
         $expired = (bool) $permit?->isExpired();
         $permitValid = $permit?->hasValidIssuedPermit() ?? false;

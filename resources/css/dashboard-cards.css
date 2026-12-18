@@ -263,13 +263,11 @@
     min-width: 0;
 }
 
-.branch-substat i {
-    width: 9px;
-    height: 9px;
-    flex: 0 0 9px;
-    border-radius: 50%;
-    background: var(--stat-accent);
+.branch-substat-icon {
+    flex: 0 0 14px;
+    color: var(--stat-accent);
 }
+
 
 .branch-substat strong {
     color: var(--stat-fg);
@@ -502,7 +500,12 @@
 .workflow-activity .branch-view-all:focus-visible { outline: 2px solid var(--ui-focus-outline); outline-offset: 3px; }
 .workflow-activity .branch-subject { margin: 7px 0; color: #0b2447; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
 .workflow-activity .branch-meta { margin: 0; color: #7185a1; font-size: 12px; }
-.workflow-activity .branch-type { width: 140px; color: #526482; font-size: 12px; }
+#recent-activity .ui-table { table-layout: fixed; }
+#recent-activity .ui-table th:first-child, #recent-activity .ui-table td:first-child { width: 46%; }
+.workflow-activity .branch-type { width: 16%; color: #526482; font-size: 12px; }
+.workflow-activity .branch-type-label { color: #526482; font-size: 12px; font-weight: 600; }
+.workflow-activity .branch-updated-column { width: 19%; white-space: nowrap; }
+.workflow-activity .branch-updated-time { color: var(--ui-ink); font-size: 12px; }
 .workflow-activity .branch-progress { width: min(100%, 164px); min-width: 150px; margin-left: auto; display: grid; gap: 3px; }
 .workflow-activity .branch-progress-step { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 8.5px; line-height: 1.2; font-weight: 700; color: #344f73; }
 .workflow-activity .branch-progress-label { display: flex; align-items: center; gap: 6px; text-align: left; }
@@ -512,10 +515,10 @@
 .workflow-activity .branch-progress-step.is-current .branch-progress-state { color: #246bfd; background: #e5efff; }
 .workflow-activity .branch-progress-step.is-done i { background: #13ad5c; border-color: #13ad5c; }
 .workflow-activity .branch-progress-step.is-done .branch-progress-state { color: #0a9147; background: #e5f6ec; }
-.workflow-activity .branch-progress-column { width: 184px; text-align: right; }
+.workflow-activity .branch-progress-column { width: 19%; text-align: right; }
 .workflow-activity .branch-progress { min-width: 0; }
 @media (max-width: 640px) {
-    .workflow-activity .branch-type, .workflow-activity .branch-progress-column { width: auto; }
+    .workflow-activity .branch-type, .workflow-activity .branch-updated-column, .workflow-activity .branch-progress-column { width: auto; }
 }
 
 /* Dashboard activity filters: one compact desktop row, without a surrounding panel. */

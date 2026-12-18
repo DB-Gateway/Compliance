@@ -235,6 +235,13 @@ class InventoryWorkspaceController extends Controller
         ]);
         $disk = Storage::disk('local');
         $path = null;
+        if (DB::transactionLevel() > 0) {
+            DB::afterRollBack(function () use ($disk, &$path): void {
+                if ($path) {
+                    $disk->delete($path);
+                }
+            });
+        }
         try {
             $this->update($accreditation, $cycle, $data['version'], function (LtoInventoryTask $task, bool $historical) use ($request, $accreditation, $data, $disk, &$path): void {
                 if ($task->exported_version !== $task->version) {
@@ -289,6 +296,8 @@ class InventoryWorkspaceController extends Controller
     private function update(LtoAccreditation $accreditation, int $cycle, int $version, Closure $change, bool $allowHistoricalFileRestore = false): mixed
     {
         return DB::transaction(function () use ($accreditation, $cycle, $version, $change, $allowHistoricalFileRestore) {
+            $site = \App\Models\Site::query()->lockForUpdate()->findOrFail($accreditation->site_id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing inventory requests.');
             $locked = LtoAccreditation::whereKey($accreditation->id)->lockForUpdate()->firstOrFail();
             $historical = $cycle < $locked->nextRenewalCycle();
             abort_if($historical && ! $allowHistoricalFileRestore, 409, 'This renewal cycle has closed. Open the current task.');

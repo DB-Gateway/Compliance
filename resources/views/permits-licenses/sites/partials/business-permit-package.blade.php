@@ -29,7 +29,7 @@
     :data-bp-locked="packageReady ? 'false' : 'true'"
     x-data="{
         get packageReady() { return @js($issued) || this.bpReady },
-        editing: @js(! $issued),
+        editing: @js(! $issued && ! $dealerClosed),
         validity: @js($validUntil),
         ctc: @js($initialCtc),
         savedFiles: @js($savedFiles),
@@ -163,7 +163,7 @@
                         class="pl-permit-ctc-fieldset min-w-0"
                         data-bp-ctc-upload
                         @disabled($ctcLocked)
-                        x-bind:disabled="!packageReady || ctc !== 'obtained'"
+                        @if ($dealerClosed) x-bind:disabled="!packageReady || !editing || ctc !== 'obtained'" @else x-bind:disabled="!packageReady || ctc !== 'obtained'" @endif
                     >
                         <x-permits-licenses.permit-file-field
                             label="CTC File"
@@ -182,6 +182,7 @@
 
     </fieldset>
 
+    @unless ($dealerClosed)
     <div class="pl-permit-actions-end pt-1" x-show="packageReady">
         @if ($issued)
             <x-ui.button type="button" variant="secondary" size="sm" class="w-40" x-show="!editing" @click="editing = true" x-cloak>
@@ -208,4 +209,5 @@
             {{ $issued ? 'Save Changes' : 'Save Business Permit' }}
         </x-ui.button>
     </div>
+    @endunless
 </form>

@@ -12,6 +12,7 @@ class SiteFile extends Model
 
     protected $fillable = [
         'site_id',
+        'site_lease_id',
         'context',
         'original_file_name',
         'file_path',
@@ -35,5 +36,10 @@ class SiteFile extends Model
     public function uploader(): BelongsTo
     {
         return $this->belongsTo(User::class, 'uploaded_by');
+    }
+
+    public function lease(): BelongsTo
+    {
+        return $this->belongsTo(SiteLease::class, 'site_lease_id');
     }
 }

@@ -89,6 +89,13 @@ final class DndFileRequestInbox
             $isBir = $recipient->isBir();
             $requiredTypes = $isBir ? CorporateDocument::BIR_TYPES : CorporateDocument::SHARED_TYPES;
             $previous = $inbox->get()->keyBy('data.dealer_application_id');
+            $pausedIds = config('compliance.features.dealer_operational_status')
+                ? DealerApplication::query()->whereKey($previous->keys()->filter()->all())
+                    ->whereHas('site', fn ($query) => $query->where('dealer_operational_status', 'closed'))->pluck('id')
+                : collect();
+            foreach ($pausedIds as $pausedId) {
+                $previous->forget($pausedId);
+            }
             $entries = DealerApplication::query()
                 ->when($dealerApplicationIds !== null, fn ($query) => $query->whereKey($dealerApplicationIds))
                 ->whereNotNull('bp_file_id')
@@ -99,7 +106,9 @@ final class DndFileRequestInbox
                 ->with([
                     'bpFile:id,site_id,file_path',
                     'noaFile:id,site_id,file_path',
-                    'site:id,company_id,operating_name',
+                    config('compliance.features.dealer_operational_status')
+                        ? 'site:id,company_id,operating_name,dealer_operational_status'
+                        : 'site:id,company_id,operating_name',
                     'site.company:id,legal_name',
                     'site.company.currentCompanyWideCorporateDocuments' => fn ($query) => $query
                         ->select('company_id', 'document_type', 'file_path')
@@ -114,6 +123,12 @@ final class DndFileRequestInbox
             $newRequests = [];
             $timestamp = now();
             foreach ($entries as $entry) {
+                if (config('compliance.features.dealer_operational_status') && $entry->site?->isDealerClosed()) {
+                    // Keep the existing request and its timestamp unchanged while paused.
+                    $previous->pull($entry->id);
+
+                    continue;
+                }
                 if (! $entry->canRequestCompanyDocuments()) {
                     continue;
                 }

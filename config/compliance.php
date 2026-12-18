@@ -40,6 +40,8 @@ return [
     |
     */
     'features' => [
+        // Kept off until all cross-department closure protections are complete.
+        'dealer_operational_status' => filter_var(env('CMS_DEALER_OPERATIONAL_STATUS_ENABLED', false), FILTER_VALIDATE_BOOL),
         'permits_licenses' => filter_var(env('CMS_PERMITS_LICENSES_ENABLED', true), FILTER_VALIDATE_BOOL),
         'sales_support' => filter_var(env('CMS_SALES_SUPPORT_ENABLED', true), FILTER_VALIDATE_BOOL),
         'inventory' => filter_var(env('CMS_INVENTORY_ENABLED', true), FILTER_VALIDATE_BOOL),

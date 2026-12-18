@@ -142,6 +142,14 @@ test('completed dealer view locks every section while the edit page remains edit
     }
 });
 
+test('closed dealer locks dealer work but allows lease edits', () => {
+    const entry = newEntry(identifiedDealer, { dealerClosed: true, isCompletedEntry: true });
+    for (const section of ['dealer-information', 'documents', 'project-plan-billing']) {
+        assert.equal(entry.isSectionLocked(section), true);
+    }
+    assert.equal(entry.isSectionLocked('lease-details'), false);
+});
+
 test('dealer date fields show the full month name without changing the ISO date', () => {
     const entry = newEntry();
     entry.lease.start_date = '2026-09-08';

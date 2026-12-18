@@ -6,7 +6,7 @@
         'Company' => $companies->get($filters['company']),
         'Stage' => $stageOptions[$filters['stage']] ?? null,
         'Progress' => $statusOptions[$filters['status']] ?? null,
-        'Document Request' => $requestOptions[$filters['document_request']] ?? null,
+        'Documents to Submit or Receive' => $requestOptions[$filters['document_request']] ?? null,
         ...collect($filterQuery)->except(['search', 'dealer', 'company', 'stage', 'status', 'document_request'])
             ->mapWithKeys(fn ($value, $key) => [Str::headline($key) => Str::headline($value)])->all(),
     ];
@@ -21,12 +21,13 @@
         <div data-filter-region="permits-directory" class="grid min-w-0 gap-4">
             {{-- Filter Panel --}}
             <x-ui.panel footer-class="ui-panel-footer-compact">
+                <div x-data="{ period: @js($filters['updated']), from: @js($filters['updated_from']), to: @js($filters['updated_to']), start: '', end: '', formatDealerDate(value, month = 'long') { return value ? new Date(value + 'T00:00:00').toLocaleDateString('en-US', { month, day: 'numeric', year: 'numeric' }) : '' }, openRange() { this.start = this.from; this.end = this.to; this.$refs.range.showModal() } }">
                 <x-ui.filter-toolbar
                     :action="route('permits-licenses.dealer-compliance.index')"
                     :reset-url="route('permits-licenses.dealer-compliance.index')"
                     submit-label="Apply"
                     aria-label="Filter permit records"
-                    class="!flex-nowrap"
+                    class="dd-directory-filters"
                 >
                     <x-ui.sort-inputs :sort="$sort" />
                     @foreach (['queue', 'readiness', 'origin', 'classification', 'brand', 'region', 'permit_type'] as $key)
@@ -36,50 +37,53 @@
                     @endforeach
                     <x-ui.filter-search
                         id="pl-filter-search"
-                        label="Search"
+                        label="Search Dealers"
                         :value="$filters['search']"
                         icon="search"
                         :class="$filters['search'] !== '' ? 'ui-filter-control-active' : null"
                         placeholder="Dealer or reference"
                     />
 
-                    <x-ui.filter-select id="pl-filter-dealer" name="dealer" label="Dealer"
-                        all-label="All dealers" :options="$dealerOptions" :value="$filters['dealer']"
-                        :highlighted="$filters['dealer'] !== ''" />
+                    @if ($filters['dealer'] !== '')<input type="hidden" name="dealer" value="{{ $filters['dealer'] }}">@endif
+                    @if ($filters['stage'] !== '')<input type="hidden" name="stage" value="{{ $filters['stage'] }}">@endif
 
                     <x-ui.filter-select
                         id="pl-filter-company"
                         name="company"
                         label="Company"
-                        all-label="All companies"
+                        icon="building-2" all-label="All"
                         :options="$companies"
                         :value="$filters['company']"
                         :highlighted="$filters['company'] !== ''"
                     />
 
-                    <x-ui.filter-select
-                        id="pl-filter-stage"
-                        name="stage"
-                        label="Stage"
-                        all-label="All stages"
-                        :options="$stageOptions"
-                        :value="$filters['stage']"
-                        :highlighted="$filters['stage'] !== ''"
-                    />
-
-                    <x-ui.filter-select
-                        id="pl-filter-status"
-                        name="status"
-                        label="Progress"
-                        all-label="Any progress"
-                        :options="$statusOptions"
-                        :value="$filters['status']"
-                        :highlighted="$filters['status'] !== ''"
-                    />
-                    <x-ui.filter-select id="pl-filter-document-request" name="document_request" label="Document Request"
-                        all-label="Any status" :options="$requestOptions" :value="$filters['document_request']"
-                        :highlighted="$filters['document_request'] !== ''" />
+                    @foreach (['submit_documents' => 'Submit Documents', 'receive_documents' => 'Receive Documents'] as $key => $label)
+                        <x-ui.filter-select :id="'pl-filter-'.str_replace('_', '-', $key)" :name="$key" :label="$label"
+                            :icon="$key === 'submit_documents' ? 'upload' : 'download'" all-label="All"
+                            :options="['pending' => 'Pending', 'completed' => 'Completed']" :value="$filters[$key]"
+                            :highlighted="$filters[$key] !== ''" />
+                    @endforeach
+                    <x-ui.filter-select id="pl-filter-status" name="status" label="Progress" icon="filter" all-label="All"
+                        :options="$statusOptions" :value="$filters['status']" :highlighted="$filters['status'] !== ''" />
+                    <div class="relative min-w-0" @change="if ($event.target.value === 'custom') openRange(); else period = $event.target.value">
+                        <x-ui.filter-select id="pl-filter-updated" name="updated" label="Last Updated" icon="calendar" all-label="Any time"
+                            :options="$updatedOptions" :value="$filters['updated']" :highlighted="$filters['updated'] !== ''" />
+                        <button type="button" x-cloak x-show="period === 'custom'" @click="openRange()" class="absolute top-0 right-0 text-xs font-semibold text-blue-700 underline">Edit</button>
+                    </div>
+                    <input type="hidden" name="updated_from" :value="from" :disabled="period !== 'custom'">
+                    <input type="hidden" name="updated_to" :value="to" :disabled="period !== 'custom'">
+                    @if ($filters['document_request'] !== '')
+                        <input type="hidden" name="document_request" value="{{ $filters['document_request'] }}">
+                    @endif
                 </x-ui.filter-toolbar>
+                <x-ui.dialog id="pl-updated-range" title="Last Updated" x-ref="range" @close="document.getElementById('pl-filter-updated').value = period">
+                    <form id="pl-range-form" class="grid grid-cols-2 gap-4" @submit.prevent="from = start; to = end; period = 'custom'; $refs.range.close()">
+                        <x-ui.field label="Start date" for="pl-range-start" required><x-ui.dnd-date-input id="pl-range-start" model="start" short-month required autofocus /></x-ui.field>
+                        <x-ui.field label="End date" for="pl-range-end" required><x-ui.dnd-date-input id="pl-range-end" model="end" short-month required x-bind:min="start" /></x-ui.field>
+                    </form>
+                    <x-slot:footer><x-ui.button type="button" variant="secondary" @click="$refs.range.close()">Cancel</x-ui.button><x-ui.button type="submit" form="pl-range-form">Set range</x-ui.button></x-slot:footer>
+                </x-ui.dialog>
+                </div>
 
                 @if ($filterQuery)
                     <x-slot:footer>
@@ -103,7 +107,7 @@
             </x-ui.panel>
 
             {{-- Existing Dealer Development Table --}}
-            <x-ui.table caption="Existing permit records" class="dd-entries-table workflow-activity">
+            <x-ui.table caption="Existing permit records" class="dd-entries-table workflow-activity" data-dealer-report x-data="dealerReport('permits-report')">
                 <x-slot:toolbar>
                     <div class="dd-table-header-bar">
                         <div class="dd-table-header-title-wrap">
@@ -116,15 +120,17 @@
                                 {{ \Illuminate\Support\Str::plural('record', $pagination->total()) }}
                             </span>
                         </div>
+                        <x-ui.dealer-report-export />
                     </div>
                 </x-slot:toolbar>
 
                 <x-slot:head>
                     <tr>
-                        <x-ui.sortable-column label="Reference" column="reference" :sort="$sort" />
+                        <x-ui.dealer-report-select-all />
+                        <x-ui.sortable-column label="Dealer Status" column="dealer_status" :sort="$sort" class="dd-dealer-status-column" />
                         <x-ui.sortable-column :label="'Dealer & Company'" column="dealer" :sort="$sort" />
-                        <x-ui.sortable-column label="Received requests" column="received" :sort="$sort" />
-                        <x-ui.sortable-column label="Sent Requests" column="sent" :sort="$sort" />
+                        <x-ui.sortable-column label="Submit Documents" column="received" :sort="$sort" />
+                        <x-ui.sortable-column label="Receive Documents" column="sent" :sort="$sort" />
                         <x-ui.sortable-column label="Last Updated" column="updated" :sort="$sort" />
                         <x-ui.sortable-column label="Permits Progress" column="progress" :sort="$sort" class="branch-progress-column" />
                     </tr>
@@ -135,31 +141,43 @@
                         $site = $row['site'];
                         $entry = $row['entry'];
                         $rowUrl = route('permits-licenses.sites.show', $site);
+                        $reference = $site->dealerApplication?->reference_code ?? $site->reference_code;
+                        $dealerStatus = $site->isDealerClosed() ? 'Closed' : 'Active';
+                        $companyName = $site->company?->legal_name ?? 'Company not yet selected';
+                        $received = $row['documentRequests']['received'];
+                        $ltoReceived = $row['documentRequests']['lto_received'];
+                        $sent = $row['documentRequests']['sent'];
+                        $report = [
+                            'Reference' => $reference,
+                            'Dealer Status' => $dealerStatus,
+                            'Dealer' => $site->operating_name,
+                            'Company' => $companyName,
+                            'Files to Submit to DND' => $received['count'],
+                            'Files to Submit to Sales Support' => $ltoReceived['count'],
+                            'Files Awaited from DND' => $sent['count'],
+                            'Last Updated' => $entry['updated']->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->toIso8601String(),
+                            ...$entry['progress'],
+                        ];
                     @endphp
-                    <tr class="dd-clickable-row" data-row-href="{{ $rowUrl }}">
-                        <td data-label="Reference" class="dd-ref-col">
-                            <a class="ui-table-ref" href="{{ $rowUrl }}">{{ $site->dealerApplication?->reference_code ?? $site->reference_code }}</a>
-                        </td>
+                    <tr class="dd-clickable-row" data-row-href="{{ $rowUrl }}" data-report-id="{{ $site->id }}" data-report-record="{{ json_encode($report) }}">
+                        <x-ui.dealer-report-select-row :id="$site->id" :label="$site->operating_name.' ('.$reference.')'" />
+                        <x-ui.dealer-status-cell :status="$dealerStatus" />
 
                         <td data-label="Dealer &amp; Company">
                             <div class="dd-dealer-cell">
-                                <span class="dd-dealer-name">{{ $site->operating_name }}</span>
-                                <span class="dd-dealer-company" title="{{ $site->company?->legal_name ?? 'Company not yet selected' }}">{{ $site->company?->legal_name ?? 'Company not yet selected' }}</span>
+                                <a class="dd-dealer-name hover:underline" href="{{ $rowUrl }}">{{ $site->operating_name }}</a>
+                                <span class="dd-dealer-company" title="{{ $companyName }}">{{ $companyName }}</span>
                             </div>
                         </td>
 
-                        @php
-                            $received = $row['documentRequests']['received'];
-                            $ltoReceived = $row['documentRequests']['lto_received'];
-                            $sent = $row['documentRequests']['sent'];
-                        @endphp
-                        <td data-label="Received requests">
+                        <td data-label="Submit Documents" @class(['dd-request-highlight-'.$filters['submit_documents'] => $filters['submit_documents'] !== ''])>
                             @if ($received['documents'] !== [] || $ltoReceived['documents'] !== [])
                                 <div data-request-preview-stack class="flex w-fit flex-col items-start gap-1">
                                     @if ($received['documents'] !== [])
                                         <x-ui.document-request-preview
                                             :id="'permits-received-request-'.$site->id"
-                                            label="From DND"
+                                            completion-text="All files sent"
+                                            label="To DND"
                                             :count="$received['count']"
                                             variant="in-progress"
                                             :completed="\App\Services\PermitsLicenses\PermitDocumentRequests::completed($row['documentRequests'], ['received'])"
@@ -171,7 +189,8 @@
                                     @if ($ltoReceived['documents'] !== [])
                                         <x-ui.document-request-preview
                                             :id="'permits-lto-request-'.$site->id"
-                                            label="From Sales Support"
+                                            completion-text="All files sent"
+                                            label="To Sales Support"
                                             :count="$ltoReceived['count']"
                                             variant="in-progress"
                                             :completed="\App\Services\PermitsLicenses\PermitDocumentRequests::completed($row['documentRequests'], ['lto_received'])"
@@ -185,13 +204,16 @@
                             @endif
                         </td>
 
-                        <td data-label="Sent Requests">
+                        <td data-label="Receive Documents" @class(['dd-request-highlight-'.$filters['receive_documents'] => $filters['receive_documents'] !== ''])>
                             @if ($sent['documents'] !== [])
                                 <x-ui.document-request-preview
                                     :id="'permits-sent-request-'.$site->id"
-                                    label="To DND"
+                                    completion-text="All files received"
+                                    show-received-count
+                                    hide-received-suffix
+                                    label="From DND"
                                     :count="$sent['count']"
-                                    variant="info"
+                                    variant="in-progress"
                                     :completed="\App\Services\PermitsLicenses\PermitDocumentRequests::completed($row['documentRequests'], ['sent'])"
                                     :documents="array_map(fn ($item) => $item + ['url' => route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']).'#rail-doc-'.$item['key']], $sent['documents'])"
                                     empty-message="No applicable Business Permit documents."

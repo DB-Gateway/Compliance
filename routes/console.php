@@ -5,6 +5,7 @@ use App\Services\DatabaseResetService;
 use App\Services\Dnd\DndFileRequestInbox;
 use App\Services\Dnd\LeaseReminders;
 use App\Services\PermitsLicenses\PermitReminderDispatcher;
+use App\Services\SalesSupport\LtoExpiryReminders;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -49,6 +50,13 @@ Artisan::command('compliance:dispatch-lease-reminders', function (LeaseReminders
 Schedule::command('compliance:dispatch-lease-reminders')
     ->dailyAt('08:00')
     ->timezone(config('compliance.sla.timezone', 'Asia/Manila'));
+
+Artisan::command('compliance:dispatch-lto-reminders', function (LtoExpiryReminders $reminders): void {
+    $this->info('LTO reminders sent: '.$reminders->dispatch());
+})->purpose('Notify Sales Support of LTO accreditation expiry');
+
+Schedule::command('compliance:dispatch-lto-reminders')
+    ->dailyAt('08:00')->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->withoutOverlapping();
 
 Artisan::command('compliance:reconcile-dnd-file-requests', function (DndFileRequestInbox $requests): void {
     $requests->reconcileAll();

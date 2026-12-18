@@ -6,10 +6,21 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Schema;
 
 class SiteLease extends Model
 {
     use HasFactory;
+
+    protected static function booted(): void
+    {
+        static::created(function (SiteLease $lease): void {
+            if ($lease->site_id && Schema::hasColumn('sites', 'current_lease_id')) {
+                Site::whereKey($lease->site_id)->whereNull('current_lease_id')
+                    ->update(['current_lease_id' => $lease->id]);
+            }
+        });
+    }
 
     public const TERM_FIELDS = [
         'lease_contract_file_id', 'start_date', 'end_date', 'monthly_rent', 'annual_escalation', 'escalation_start_date',
@@ -53,6 +64,16 @@ class SiteLease extends Model
     public function site(): BelongsTo
     {
         return $this->belongsTo(Site::class);
+    }
+
+    public function linkedSites(): HasMany
+    {
+        return $this->hasMany(Site::class, 'current_lease_id');
+    }
+
+    public function files(): HasMany
+    {
+        return $this->hasMany(SiteFile::class, 'site_lease_id')->orderByDesc('id');
     }
 
     public function priorTerms(): HasMany

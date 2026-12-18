@@ -4,6 +4,7 @@
     $dealerRef = $site->dealerApplication?->reference_code ?: $site->reference_code;
     $supportingUploadedCount = collect($supportingCorporateDocs)->where('available', true)->count();
     $supportingTotalCount = count($supportingCorporateDocs);
+    $dealerClosed = config('compliance.features.dealer_operational_status') && $site->isDealerClosed();
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
@@ -12,6 +13,9 @@
     </x-slot:topbar-header>
 
     <div class="pl-permit-page grid w-full max-w-none gap-4">
+        @if ($dealerClosed)
+            <div class="ui-alert ui-alert-warning" role="status"><div class="ui-alert-content">Dealer closed. Permit work and requests are paused; existing records remain available.</div></div>
+        @endif
         <header class="dr-overview pl-dealer-overview">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex min-w-0 flex-wrap items-center gap-2">
@@ -61,7 +65,7 @@
                             </span>
                         @endif
                     </div>
-                    @if ($canManageBaseline)
+                    @if ($canManageBaseline && ! $dealerClosed)
                         <x-ui.button type="button" variant="secondary" size="sm" class="ml-auto shrink-0" data-dialog-open="editSiteDialog" aria-controls="editSiteDialog">
                             <x-slot:icon><x-icons.pencil width="14" height="14" /></x-slot:icon>
                             Edit Site Details
@@ -90,7 +94,7 @@
         @endif
 
         {{-- Edit Site Dialog (Existing Operating Site or Admin) --}}
-        @if ($canManageBaseline)
+        @if ($canManageBaseline && ! $dealerClosed)
             <x-ui.dialog id="editSiteDialog" title="Edit Site Baseline Details" size="lg" :open="$updateSiteErrors->any()">
                 <form method="POST" action="{{ route('permits-licenses.sites.update', $site) }}" class="grid gap-4">
                     @csrf

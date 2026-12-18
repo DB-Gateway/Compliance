@@ -40,6 +40,7 @@ class BusinessPermitController extends Controller
         $data = $request->validated();
         $application = DB::transaction(function () use ($request, $site, $data, $evaluator, $audit): BusinessPermitApplication {
             $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
             abort_unless($site->isAvailableToPermits(), 404);
             $check = $evaluator->evaluateForStart($site, $data['application_type']);
             if (! $check['allowed']) {
@@ -99,6 +100,7 @@ class BusinessPermitController extends Controller
 
         $submission = DB::transaction(function () use ($request, $site, $application, $validated, $evaluator, $audit): BusinessPermitSubmission {
             $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
             $application = $this->lockForTransition($application, [
                 BusinessPermitApplication::STATUS_PREPARING,
                 BusinessPermitApplication::STATUS_LGU_CORRECTION,
@@ -168,6 +170,8 @@ class BusinessPermitController extends Controller
         ]);
 
         DB::transaction(function () use ($request, $site, $application, $validated, $audit): void {
+            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
             $application = $this->lockForTransition($application, [BusinessPermitApplication::STATUS_SUBMITTED],
                 'Only submitted applications can be flagged for LGU correction.');
             $latestSubmission = $application->submissions()->orderByDesc('submission_number')->lockForUpdate()->first();
@@ -212,6 +216,7 @@ class BusinessPermitController extends Controller
 
         $application = DB::transaction(function () use ($request, $site, $application, $comparator, $storage, $audit): BusinessPermitApplication {
             $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
             $application = $this->lockForTransition($application, [BusinessPermitApplication::STATUS_SUBMITTED],
                 'Only submitted applications can record an issued Business Permit.');
             $storedFile = $storage->store($request->file('permit_file'), "business-permits/site-{$site->id}/app-{$application->id}");
@@ -297,6 +302,7 @@ class BusinessPermitController extends Controller
         try {
             $application = DB::transaction(function () use ($request, $site, $evaluator, $storage, $comparator, $audit, $data, $year, $destination, &$storedPaths) {
                 $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+                abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
                 $type = $site->businessPermitApplications()->where('permit_year', '<', $year)
                     ->where('status', BusinessPermitApplication::STATUS_ISSUED)->exists()
                     ? BusinessPermitApplication::TYPE_RENEWAL : BusinessPermitApplication::TYPE_NEW;
@@ -445,6 +451,8 @@ class BusinessPermitController extends Controller
         $reason = trim((string) $request->validated()['reason']);
 
         DB::transaction(function () use ($request, $site, $application, $reason, $audit): void {
+            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
             $originalReference = $application->compared_reference_address;
             $application = $site->businessPermitApplications()->lockForUpdate()->findOrFail($application->id);
             $request->ensureCurrentComparison($application, $originalReference);
@@ -493,7 +501,14 @@ class BusinessPermitController extends Controller
             "business-permits/site-{$site->id}/app-{$application->id}/receipt"
         );
 
+        if (DB::transactionLevel() > 0) {
+            DB::afterRollBack(fn () => \Illuminate\Support\Facades\Storage::disk('local')->delete($storedFile['file_path']));
+        }
+
+        try {
         DB::transaction(function () use ($request, $site, $application, $data, $storedFile, $audit): void {
+            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
             $oldValues = $application->only(['receipt_number', 'receipt_file_path']);
 
             $application->update([
@@ -512,6 +527,11 @@ class BusinessPermitController extends Controller
                 $application->only(['receipt_number', 'receipt_original_file_name'])
             );
         });
+
+        } catch (\Throwable $error) {
+            \Illuminate\Support\Facades\Storage::disk('local')->delete($storedFile['file_path']);
+            throw $error;
+        }
 
         if ($application->hasReceipt()) {
             $this->notifySalesSupport($site, ['receipt']);
@@ -545,7 +565,14 @@ class BusinessPermitController extends Controller
             )
             : null;
 
+        if ($storedFile !== null && DB::transactionLevel() > 0) {
+            DB::afterRollBack(fn () => \Illuminate\Support\Facades\Storage::disk('local')->delete($storedFile['file_path']));
+        }
+
+        try {
         DB::transaction(function () use ($request, $site, $application, $data, $storedFile, $audit): void {
+            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
             $oldValues = $application->only(['ctc_status', 'ctc_file_path']);
 
             $attributes = [
@@ -573,6 +600,13 @@ class BusinessPermitController extends Controller
                 $application->only(['ctc_status', 'ctc_original_file_name'])
             );
         });
+
+        } catch (\Throwable $error) {
+            if ($storedFile !== null) {
+                \Illuminate\Support\Facades\Storage::disk('local')->delete($storedFile['file_path']);
+            }
+            throw $error;
+        }
 
         if ($storedFile !== null && $application->hasCtc()) {
             $this->notifySalesSupport($site, ['ctc']);

@@ -12,10 +12,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 class Site extends Model
 {
     use HasFactory;
+
+    public const DEALER_STATUS_ACTIVE = 'active';
+
+    public const DEALER_STATUS_CLOSED = 'closed';
 
     public const ORIGIN_DND_PROPOSAL = 'dnd_proposal';
 
@@ -74,6 +79,7 @@ class Site extends Model
     ];
 
     protected $fillable = [
+        'current_lease_id',
         'reference_code',
         'company_id',
         'area_id',
@@ -98,6 +104,7 @@ class Site extends Model
     {
         return [
             'has_workshop' => 'boolean',
+            'paused_permit_requests' => 'array',
         ];
     }
 
@@ -128,6 +135,16 @@ class Site extends Model
     {
         $year = now(config('compliance.sla.timezone', 'Asia/Manila'))->year;
         return PermitReferenceSequence::reserve("DEALER-{$year}-", 3, static::withoutGlobalScope('renewal_samples')->toBase(), 'reference_code');
+    }
+
+    public function isDealerActive(): bool
+    {
+        return $this->dealer_operational_status === self::DEALER_STATUS_ACTIVE;
+    }
+
+    public function isDealerClosed(): bool
+    {
+        return $this->dealer_operational_status === self::DEALER_STATUS_CLOSED;
     }
 
     public function company(): BelongsTo
@@ -190,9 +207,11 @@ class Site extends Model
         return $this->hasOne(DealerApplication::class);
     }
 
-    public function lease(): HasOne
+    public function lease(): BelongsTo|HasOne
     {
-        return $this->hasOne(SiteLease::class);
+        return Schema::hasColumn($this->getTable(), 'current_lease_id')
+            ? $this->belongsTo(SiteLease::class, 'current_lease_id')
+            : $this->hasOne(SiteLease::class);
     }
 
     public function projectPlan(): HasOne
@@ -203,6 +222,16 @@ class Site extends Model
     public function files(): HasMany
     {
         return $this->hasMany(SiteFile::class)->orderByDesc('id');
+    }
+
+    public function evidenceFiles(): Collection
+    {
+        $files = $this->files;
+        if (Schema::hasColumn('site_files', 'site_lease_id')) {
+            $files = $files->merge($this->lease?->files ?? collect());
+        }
+
+        return $files->keyBy('id')->values();
     }
 
     public function isGroundUpConstruction(): bool

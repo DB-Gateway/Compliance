@@ -229,6 +229,11 @@ class DndEvidenceHistoryTest extends TestCase
         $this->assertSame('2027-05-31', $lease->end_date->toDateString());
         $this->assertSame('extend', $lease->renewal_intent);
 
+        $save(['end_date' => '2027-02-28']);
+        $this->assertSame($initialFileId, $lease->refresh()->lease_contract_file_id);
+        $this->assertSame('2027-05-31', $lease->end_date->toDateString());
+        $this->assertSame(0, $lease->priorTerms()->count());
+
         $save(['end_date' => '2027-11-30']);
         $this->assertNotSame($initialFileId, $lease->refresh()->lease_contract_file_id);
         $this->assertSame('2027-11-30', $lease->end_date->toDateString());

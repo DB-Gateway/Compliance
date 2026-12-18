@@ -238,7 +238,7 @@ class PermitsPrototypeRoutesTest extends TestCase
                 ->assertOk()
                 ->assertSee('branch-summary-cols-5', false)
                 ->assertDontSee('aria-label="All Activity"', false)
-                ->assertSeeInOrder(['Permits', 'Pending', 'Completed', 'Business Permit', 'Pending', 'Completed', 'Renewal', 'Expiring permits', 'Due permits', 'Received requests', 'From DND', 'From Sales Support', 'Sent Requests', 'To DND', 'Recent Activity'])
+                ->assertSeeInOrder(['Permits', 'Pending', 'Completed', 'Business Permit', 'Pending', 'Completed', 'Renewal', 'Expiring permits', 'Due permits', 'Submit Documents', 'To DND', 'To Sales Support', 'Receive Documents', 'From DND', 'Recent Activity'])
                 ->assertSee('href="'.e(route('permits-licenses.dealer-compliance.index', ['stage' => 'business-permit', 'status' => 'pending'])).'"', false)
                 ->assertSee('href="'.e(route('permits-licenses.dealer-compliance.index', ['stage' => 'business-permit', 'status' => 'completed'])).'"', false)
                 ->assertDontSee('Incomplete')

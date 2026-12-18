@@ -112,6 +112,14 @@ Dealer Agreement status starts as Pending. The agreement unlocks after the Busin
 
 ### Create New Entry availability
 
+Dealer operational status is separate from application and site workflow status. Existing and newly created dealer sites default to Active. DND and system administrators can choose Active or Closed from the Dealer Status dropdown in Dealer Information. The dropdown shows the saved status until the user confirms the change. Closure pauses dealer work in DND, Permits, and LTO while preserving access to existing records and allowing lease management. Lease, permit, and LTO expiry reminders continue. DND suppresses overdue request notices during closure and uses the original request dates when work resumes.
+
+The Dealer Development directory displays Dealer Status and Dealer & Company as its first two data columns when dealer operational status is enabled. Dealer names open their records, and references remain searchable. The Dealer Status filter combines with the Progress filter, which continues to show Pending and Completed applications.
+
+**Export Report** opens a confirmation dialog for the checked saved dealers on the current page. The Excel workbook contains their references, dealer and company names, operational status, outstanding document counts, last update, and section progress.
+
+When the gated closure flow is used, capture a versioned Permits request summary at closure. Permits uses that snapshot while the dealer is closed, even if a company-wide document is updated for another dealer. Reopening clears the snapshot and recomputes the current request summary. Original request notifications and their timestamps remain intact during closure.
+
 Remarks are optional. Facility Hub is required to complete Dealer Information in the editor, directory, and dashboard. A draft may be saved before a hub is selected. Older records already completed with a blank hub keep their status. Clearing a previously saved hub makes Dealer Information pending.
 
 Facility Classification offers 3S, 2S, 1S, Mall Inline, Car Display only, Service only, and Stock Yard. Existing 4S records can keep their saved classification or switch to a current option. Facility Type offers Main Branch, Satellite Branch, and Stock Yard. Facility Hub sits next to Remarks and offers Standalone, Bacoor hub, Otis hub, Carmona hub, and Talisay Cebu hub. DND and System Admin users can add named options from each field. New options are selected immediately, audited, and available on later records. Option names are unique within each field, ignoring case.
@@ -122,7 +130,7 @@ Dealer Information, Documents, Lease Details, and Project Plan (Section 4) are a
 
 The Dealer Development Progress column reflects each saved section using the same statuses as the Create Dealer section header. An untouched section is Not Started, a partially filled section is Pending, and a section meeting its requirements is Completed.
 
-The **Received requests** column shows outstanding Business Permit files **From Permits & Licenses**. The **Sent Requests** column shows separate corporate file counts **To Permits & Licenses** and **To BIR**. The sent requests become available after the Business Plan and Notice of Award are uploaded and confirmed, stay visible with zero outstanding files, and link to the company files in Dealer Documents. Hovering over each request opens its file preview, with a check for a file that meets the requirement and a clock while action is pending. The Document request filter shows all open requests or either request direction.
+The **Received requests** column shows outstanding Business Permit files **From Permits & Licenses**. The **Sent Requests** column shows separate corporate file counts **To Permits & Licenses** and **To BIR**. The sent requests become available after the Business Plan and Notice of Award are uploaded and confirmed, stay visible with zero outstanding files, and link to the company files in Dealer Documents. Receive Documents shows the number of files received. Hovering over each request opens its file preview, with a check for a file that meets the requirement and a clock while action is pending. The Document request filter shows all open requests or either request direction.
 
 The sticky Save button persists form changes and uploads. When all four available sections meet their completion requirements, the saved entry shows 99% and remains Incomplete while the form asks for confirmation. Cancel closes the dialog and retains the saved progress. Save and Complete checks the saved requirements, marks the entry Completed at 100%, and opens its read-only completion page. Staff can reopen confirmation for a fully saved entry.
 
@@ -187,6 +195,8 @@ Confirm whether company-owned sites are in scope and whether the company package
 ## DND dashboard
 
 The dashboard uses saved dealer entries, current lease terms and the officer’s session draft when present. All Activity opens the full activity list for the current search and region. Dealer Development and Deadline Tracker filter Recent Activity. Document request opens the Dealer Development list within the same search and region.
+
+Recent Activity shows the dealer status in the activity details and the update date and time in a separate Last Updated column. Submit Documents and Receive Documents use their corresponding send and download icons.
 
 - **Dealer Development** shows In Progress and Completed. Entries awaiting final confirmation are available through the card title, which opens all dealer development activity.
 - **Deadline Tracker** shows Lease End Date and Project End Date. Lease follow-ups use the 12-month reminder window and include expired terms awaiting action. A recorded End decision closes the follow-up. Project follow-ups use the latest saved target, including overdue dates and targets within two calendar months, until the actual Project End Date is recorded. The queue shows the relevant deadline and links to the working section.

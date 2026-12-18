@@ -57,6 +57,7 @@ class LtoWorkspaceController extends Controller
         'request_permits' => 'No open requests to Permits & Licenses.',
         'request_inventory' => 'No open requests to Inventory.',
         'request_completed' => 'No completed requests.',
+        'request_pending' => 'No pending documents to receive.',
     ];
 
     private const WORKFLOW_PROGRESS = ['pending' => 'Pending', 'completed' => 'Completed'];
@@ -106,12 +107,13 @@ class LtoWorkspaceController extends Controller
         $rows = match ($filter) {
             'all' => $activityRows,
             'expiring', 'expired' => $activityRows->where('type', 'renewals')->where('status', $filter),
-            'request_permits', 'request_inventory', 'request_completed' => $activityRows->filter(function (array $row) use ($filter, $requests): bool {
+            'request_permits', 'request_inventory', 'request_pending', 'request_completed' => $activityRows->filter(function (array $row) use ($filter, $requests): bool {
                 $key = $row['type'] === 'applications' ? $row['reference_code'] : $row['id'];
                 return $requests->contains(fn (array $item) => $item['type'] === $row['type'] && $item['key'] === $key
                     && match ($filter) {
                         'request_permits' => $item['type'] === 'applications' && ! $item['complete'],
                         'request_inventory' => $item['type'] === 'renewals' && ! $item['complete'],
+                        'request_pending' => ! $item['complete'],
                         default => $item['complete'],
                     });
             }),
@@ -251,7 +253,22 @@ class LtoWorkspaceController extends Controller
             $value = $request->query($name);
             $filters[$name] = is_string($value) && isset($choices[$value]) ? $value : '';
         }
-        $sort = TableSort::resolve($request, ['reference', 'dealer', 'requests', 'updated', 'progress'], 'updated', 'desc');
+        $filters['receive_documents'] = in_array($request->query('receive_documents'), ['pending', 'completed'], true) ? $request->query('receive_documents') : '';
+        $updatedOptions = ['today' => 'Today', 'yesterday' => 'Yesterday', '7d' => 'Last 7 days', '30d' => 'Last 30 days', 'month' => 'This month', 'last_month' => 'Last month', 'custom' => 'Custom range'];
+        $updated = $request->query('updated');
+        $filters['updated'] = is_string($updated) && isset($updatedOptions[$updated]) ? $updated : '';
+        if ($filters['updated'] === 'custom' && validator($request->query(), ['updated_from' => 'required|date_format:Y-m-d', 'updated_to' => 'required|date_format:Y-m-d|after_or_equal:updated_from'])->fails()) $filters['updated'] = '';
+        $filters['updated_from'] = $filters['updated'] === 'custom' ? $request->query('updated_from') : '';
+        $filters['updated_to'] = $filters['updated'] === 'custom' ? $request->query('updated_to') : '';
+        $day = \Carbon\CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila'));
+        [$start, $end] = match ($filters['updated']) {
+            'today' => [$day, $day->addDay()], 'yesterday' => [$day->subDay(), $day],
+            '7d' => [$day->subDays(6), $day->addDay()], '30d' => [$day->subDays(29), $day->addDay()],
+            'month' => [$day->startOfMonth(), $day->addDay()], 'last_month' => [$day->startOfMonth()->subMonth(), $day->startOfMonth()],
+            'custom' => [\Carbon\CarbonImmutable::parse($filters['updated_from'], $day->timezone), \Carbon\CarbonImmutable::parse($filters['updated_to'], $day->timezone)->addDay()],
+            default => [null, null],
+        };
+        $sort = TableSort::resolve($request, ['reference', 'dealer_status', 'dealer', 'requests', 'updated', 'progress'], 'updated', 'desc');
 
         $matching = $applications->filter(fn ($application) =>
             ($filters['search'] === '' || Str::contains(implode(' ', [
@@ -260,17 +277,26 @@ class LtoWorkspaceController extends Controller
             && in_array($filters['dealer'], ['', $application['reference_code']], true)
             && in_array($filters['company'], ['', $application['company_code']], true)
             && in_array($filters['progress'], ['', $application['workflow_progress']], true)
+            && (! $start || ($application['updated_at'] >= $start && $application['updated_at'] < $end))
         );
-        $requiresProgress = $filters['stage'] !== '' || $filters['status'] !== '' || in_array($sort['column'], ['requests', 'progress'], true);
+        $requiresProgress = $filters['stage'] !== '' || $filters['status'] !== '' || $filters['receive_documents'] !== '' || in_array($sort['column'], ['requests', 'progress'], true);
         if ($requiresProgress) {
             $matching = $this->applicationProgress($matching, $sections)
                 ->filter(fn ($application) => in_array($filters['stage'], ['', $application['stage']], true)
                     && in_array($filters['status'], ['', $application['status']], true));
+            if ($filters['receive_documents'] !== '') {
+                $matching = $matching->filter(function ($application) use ($filters) {
+                    if (! $application['show_permit_request']) return false;
+                    $count = $this->businessPermitRequest($application['reference_code'], $application['saved_keys'])['count'];
+                    return $filters['receive_documents'] === 'pending' ? $count > 0 : $application['has_lto_permit_request'] && $count === 0;
+                });
+            }
         }
         $matching = TableSort::apply($matching, $sort, [
             'reference' => fn ($row) => $row['reference_code'],
+            'dealer_status' => fn ($row) => $row['dealer_status'] ?? '—',
             'dealer' => fn ($row) => $row['operating_name'],
-            'requests' => fn ($row) => $this->businessPermitRequest($row['reference_code'], $row['saved_keys'])['count'],
+            'requests' => fn ($row) => collect($this->businessPermitRequest($row['reference_code'], $row['saved_keys'])['documents'])->where('passes_gate', true)->count(),
             'updated' => fn ($row) => $row['updated_at']?->getTimestamp(),
             'progress' => fn ($row) => $row['completed_sections'],
         ], fn ($row) => $row['reference_code']);
@@ -283,6 +309,7 @@ class LtoWorkspaceController extends Controller
             'filters' => $filters,
             'sort' => $sort,
             'options' => $options,
+            'updatedOptions' => $updatedOptions,
             'total' => $applications->count(),
             'hasApplications' => $applications->isNotEmpty(),
             'applications' => $visible->keyBy('reference_code')->map(fn ($entry) => [
@@ -324,6 +351,7 @@ class LtoWorkspaceController extends Controller
 
         return view('sales-support.applications.create', [
             'permitSiteId' => $dealer?->site_id,
+            'dealerClosed' => config('compliance.features.dealer_operational_status') && ($dealer?->site?->isDealerClosed() ?? false),
             'pageTitle' => 'New LTO Application',
             'sections' => LtoDraftItem::sections(),
             'fields' => LtoDraftItem::FIELDS,
@@ -344,6 +372,7 @@ class LtoWorkspaceController extends Controller
 
         return [
             'reference_code' => $reference,
+            'dealer_status' => $site ? ($site->isDealerClosed() ? 'Closed' : 'Active') : '—',
             'operating_name' => $site?->operating_name ?? 'DND dealer unavailable',
             'company_code' => (string) $site?->company_id,
             'legal_name' => $site?->company?->legal_name ?? '',
@@ -482,6 +511,8 @@ class LtoWorkspaceController extends Controller
             : collect(LtoDraftItem::sections())->search(fn ($section) => collect($section['items'])->contains('key', $item));
         abort_if($section === false, 404);
         $reference = $this->reference($request);
+        $dealerSite = DealerApplication::with('site')->where('reference_code', $reference)->first()?->site;
+        abort_if($dealerSite?->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing the LTO application.');
         $draft = $this->drafts($request)->where('reference', $reference);
         if (! $draft->exists()) {
             $this->ensureEligible(DealerApplication::where('reference_code', $reference)->first());
@@ -566,18 +597,24 @@ class LtoWorkspaceController extends Controller
                 abort_unless($path, 503, 'Upload storage is unavailable.');
                 $uploaded[] = ['path' => $path, 'name' => $file->getClientOriginalName(), 'uploaded_at' => now()->toIso8601String()];
             }
-            $row = DB::transaction(function () use ($request, $reference, $draft, $item, $allowsUpload, $signedForm, $isAccreditation, $manualOverride, $data, $uploaded, &$replaced) {
+            if (DB::transactionLevel() > 0) {
+                DB::afterRollBack(fn () => $disk->delete(array_column($uploaded, 'path')));
+            }
+            $row = DB::transaction(function () use ($request, $reference, $draft, $item, $allowsUpload, $signedForm, $isAccreditation, $manualOverride, $data, $uploaded, $dealerSite, &$replaced) {
+                $lockedSite = $dealerSite ? Site::query()->lockForUpdate()->findOrFail($dealerSite->id) : null;
+                abort_if($lockedSite?->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing the LTO application.');
                 $request->user()->newQuery()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
                 // Existing dealer-linked drafts also need to serialize writes with dealer deletion.
                 $dealer = $reference === LtoDraftItem::REFERENCE ? null
                     : DealerApplication::where('reference_code', $reference)->lockForUpdate()->first();
+                abort_if(($lockedSite && $dealer?->site_id !== $lockedSite->id) || ($dealer && ! $lockedSite), 409, 'The linked dealer changed. Reload the application.');
                 if (! $draft->exists()) {
                     $this->ensureEligible($dealer);
                 } elseif ($reference !== LtoDraftItem::REFERENCE) {
                     abort_unless($dealer?->site?->isAvailableToPermits(), 403, 'The linked dealer is unavailable.');
                 }
                 $row = (clone $draft)->firstOrNew(['item_key' => $item]);
-                $site = $isAccreditation && $dealer?->site_id ? Site::lockForUpdate()->findOrFail($dealer->site_id) : null;
+                $site = $isAccreditation && $dealer?->site_id ? ($lockedSite ?? Site::lockForUpdate()->findOrFail($dealer->site_id)) : null;
                 if ($isAccreditation && ! $row->exists) {
                     $this->ensureChecklistReadyForAccreditation($draft, $site, lock: true);
                 }
@@ -640,7 +677,7 @@ class LtoWorkspaceController extends Controller
             $disk->delete(array_column($uploaded, 'path'));
             throw $error;
         }
-        $disk->delete(array_column($replaced, 'path'));
+        DB::afterCommit(fn () => $disk->delete(array_column($replaced, 'path')));
 
         $payload = $row->presentation();
         if ($signedUpload && $scanResult !== null) {
@@ -694,7 +731,7 @@ class LtoWorkspaceController extends Controller
             'status' => is_string($status) && isset(self::RENEWAL_STATUSES[$status]) ? $status : '',
             'progress' => is_string($progress) && isset(self::WORKFLOW_PROGRESS[$progress]) ? $progress : '',
         ];
-        $sort = TableSort::resolve($request, ['reference', 'dealer', 'number', 'expiry', 'status', 'progress']);
+        $sort = TableSort::resolve($request, ['reference', 'dealer_status', 'dealer', 'number', 'expiry', 'status', 'progress']);
         $total = LtoAccreditation::whereHas('site')->count();
         $accreditations = LtoAccreditation::with('site.company')->whereHas('site')
             ->when($filters['company'] !== '', fn ($query) => $query->whereHas('site', fn ($siteQuery) => $siteQuery->where('company_id', $filters['company'])))
@@ -713,6 +750,7 @@ class LtoWorkspaceController extends Controller
             if ($filters['progress'] !== '') $matching = $matching->where('workflow_progress', $filters['progress']);
             $matching = TableSort::apply($matching, $sort, [
                 'reference' => fn ($row) => $row['reference_code'],
+                'dealer_status' => fn ($row) => $row['site']->isDealerClosed() ? 'Closed' : 'Active',
                 'dealer' => fn ($row) => $row['operating_name'],
                 'number' => fn ($row) => $row['accreditation_number'],
                 'expiry' => fn ($row) => $row['expires_on']?->getTimestamp(),
@@ -843,6 +881,7 @@ class LtoWorkspaceController extends Controller
             if (! $site) {
                 throw ValidationException::withMessages(['site_id' => 'Select an available dealership.']);
             }
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before recording LTO accreditation.');
             if (LtoAccreditation::where('site_id', $site->id)->exists()) {
                 throw ValidationException::withMessages(['site_id' => 'An accreditation is already recorded for this dealership.']);
             }
@@ -921,8 +960,11 @@ class LtoWorkspaceController extends Controller
 
     public function notifyInventory(Request $request, LtoAccreditation $accreditation, AuditLogger $audit): RedirectResponse
     {
+        abort_if($accreditation->site?->isDealerClosed(), 403, 'This dealer is closed. Reopen it before requesting inventory documents.');
         $cycle = $this->renewalCycle($request, $accreditation);
         DB::transaction(function () use ($request, $accreditation, $cycle, $audit): void {
+            $site = Site::query()->lockForUpdate()->findOrFail($accreditation->site_id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before requesting inventory documents.');
             $locked = LtoAccreditation::whereKey($accreditation->id)->lockForUpdate()->firstOrFail();
             abort_unless($locked->site, 404);
             abort_unless($cycle === $locked->nextRenewalCycle(), 409, 'This renewal cycle has closed. Open the current checklist.');
@@ -995,6 +1037,7 @@ class LtoWorkspaceController extends Controller
             ->contains(fn ($section) => collect($section['items'])->contains('key', $item)), 404);
         $accreditation->load('site.company');
         abort_unless($accreditation->site, 404);
+        abort_if($accreditation->site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing the LTO renewal.');
 
         $reference = LtoDraftItem::renewalReference($accreditation->site->reference_code);
         $cycle = $this->renewalCycle($request, $accreditation);
@@ -1078,12 +1121,15 @@ class LtoWorkspaceController extends Controller
                 abort_unless($path, 503, 'Upload storage is unavailable.');
                 $uploaded[] = ['path' => $path, 'name' => $file->getClientOriginalName(), 'uploaded_at' => now()->toIso8601String()];
             }
+            if (DB::transactionLevel() > 0) {
+                DB::afterRollBack(function () use ($disk, $uploaded, &$archived): void {
+                    $disk->delete([...array_column($uploaded, 'path'), ...$archived]);
+                });
+            }
             $row = DB::transaction(function () use ($request, $accreditation, $reference, $cycle, $draft, $item, $isAccreditation, $signedForm, $manualOverride, $data, $disk, $uploaded, &$replaced, &$archived) {
+                $site = Site::query()->lockForUpdate()->findOrFail($accreditation->site_id);
+                abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing the LTO renewal.');
                 $request->user()->newQuery()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
-                if ($isAccreditation) {
-                    // Keep both permit files tied to the same issued record while archiving them.
-                    Site::whereKey($accreditation->site_id)->lockForUpdate()->firstOrFail();
-                }
                 $lockedAccreditation = LtoAccreditation::whereKey($accreditation->id)->lockForUpdate()->first();
                 abort_unless($lockedAccreditation && $lockedAccreditation->site, 404);
                 $row = (clone $draft)->firstOrNew(['item_key' => $item]);
@@ -1171,7 +1217,7 @@ class LtoWorkspaceController extends Controller
             $disk->delete([...array_column($uploaded, 'path'), ...$archived]);
             throw $error;
         }
-        $disk->delete(array_column($replaced, 'path'));
+        DB::afterCommit(fn () => $disk->delete(array_column($replaced, 'path')));
 
         $payload = $this->renewalPresentation($accreditation, $row);
         if ($scanResult !== null) {

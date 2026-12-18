@@ -404,7 +404,7 @@ class AdminDashboardActivity
             DndSupportingDocumentNotification::class,
         ];
 
-        $rawRows = DB::table('notifications')
+        $rawRows = \App\Services\Dnd\DeferredDealerNotifications::excludePaused(DB::table('notifications'))
             ->whereIn('type', $handoffTypes)
             ->orderByDesc('created_at')
             ->limit(60)

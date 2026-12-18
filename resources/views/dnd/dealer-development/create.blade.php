@@ -4,7 +4,10 @@
     $initialActiveId = $dealerApplicationId !== null && in_array($requestedSection, ['documents', 'corporate-documents'], true)
         ? 'documents' : 'dealer-information';
     $readOnlyDnd = false;
+    $dealerStatusEnabled = config('compliance.features.dealer_operational_status');
+    $dealerClosed = $dealerStatusEnabled && $dealerOperationalStatus === 'closed';
     $completedView = $completedView ?? false;
+    $canChangeDealerStatus = $dealerStatusEnabled && $dealerApplicationId && ! $completedView;
     $sectionPanelVariant = 'dossier';
     $isSystemAdministrator = auth()->user()->isSystemAdministrator();
     $canRemoveFacilityOptions = $isSystemAdministrator;
@@ -18,6 +21,7 @@
         'isNewEntry' => $isNewEntry,
         'dealerActivity' => $dealerActivity ?? [],
         'readOnlyDnd' => $completedView,
+        'dealerClosed' => $dealerClosed,
         'isCompletedEntry' => ($formState['status'] ?? 'incomplete') === 'completed' && $dealerApplicationId !== null,
         'completedUrl' => $dealerApplicationId ? route('dnd.dealer-development.completed', $dealerApplicationId) : null,
         'initialActiveId' => $initialActiveId,
@@ -32,6 +36,7 @@
         'pendingLeaseRenewal' => $pendingLeaseRenewal ?? false,
         'currentSignedTerm' => $currentSignedTerm ?? null,
         'initialFiles' => $initialFiles ?? [],
+        'eligibleLeases' => $eligibleLeases ?? [],
         'dealerReference' => $dealerReference,
         'dealerApplicationId' => $dealerApplicationId ?? null,
         'editUrl' => $dealerApplicationId ? route('dnd.dealer-development.edit', $dealerApplicationId) : null,
@@ -68,7 +73,8 @@
             'facility_hub' => $errors->first('facility_hub'),
             'remarks' => $errors->first('remarks'),
         ],
-        'flashStatus' => auth()->user()->isSystemAdministrator() ? null : session('dealer_development_status'),
+        'flashStatus' => session('dealer_operational_status_feedback')
+            ?? ($isSystemAdministrator ? null : session('dealer_development_status')),
     ];
 @endphp
 
@@ -92,6 +98,17 @@
                     <h2 class="pl-overview-title" x-text="dealerName.trim() || 'Create Dealer'">{{ trim($formState['dealer_name']) ?: 'Create Dealer' }}</h2>
                     <span class="dr-site-chip pl-dealer-reference" x-show="dealerReference" x-text="dealerReference"
                         @if (!$dealerReference) x-cloak @endif>{{ $dealerReference }}</span>
+                    @if ($dealerStatusEnabled && $dealerApplicationId)
+                        <span @class(['dr-site-chip dd-dealer-status-chip', 'is-closed' => $dealerClosed])>
+                            @if ($dealerClosed)
+                                <x-icons.lock-keyhole width="14" height="14" aria-hidden="true" />
+                                Closed
+                            @else
+                                <x-icons.circle-check width="14" height="14" aria-hidden="true" />
+                                Active
+                            @endif
+                        </span>
+                    @endif
                 </div>
                 <div class="ml-auto flex items-center gap-2">
                     @if ($completedView)
@@ -108,7 +125,7 @@
                         aria-haspopup="dialog" @click="openCompletionDialog()">Complete Dealer</x-ui.button>
                 </div>
             </div>
-            @if ($completedView)
+            @if ($completedView || filled($formState['company_name']) || filled($formState['lease']['site_address'] ?? null))
                 <div class="dd-completed-overview-meta">
                     @if (filled($formState['company_name']))
                         <span class="dr-company-name">{{ $formState['company_name'] }}</span>
@@ -174,6 +191,10 @@
                         </div>
                     </x-slot:actions>
 
+                    @if ($dealerClosed)
+                        <div class="ui-alert ui-alert-warning" role="status"><div class="ui-alert-content">Dealer closed. DND, Permits, and LTO work and requests are paused. Lease management remains available.</div></div>
+                    @endif
+
                     <div
                         class="ui-validation-banner"
                         style="margin-top: 0; margin-bottom: 16px;"
@@ -189,44 +210,47 @@
                         </span>
                     </div>
 
-                    <div class="dd-field-label-row mb-1 items-center">
-                        <label for="company_name_search" class="ui-field-label">
-                            <span>Company Name</span>
-                            <span class="ui-field-required" aria-hidden="true">*</span>
-                            <span class="sr-only">(Required)</span>
-                        </label>
-                        @unless ($completedView)
-                            <div class="flex flex-wrap items-center justify-end gap-2" x-show="!sectionLocked" x-cloak>
-                                @if ($isSystemAdministrator)
-                                    <button type="button" class="dd-inline-action-link" x-ref="editCompanyButton"
-                                        data-company-edit aria-haspopup="dialog" aria-controls="editCompanyDialog"
-                                        x-bind:disabled="isSavingCompany" x-on:click="openCompanyDirectory()">
-                                        <x-icons.pencil width="13" height="13" />
-                                        Modify Companies
+                    <div class="dd-form-grid pl-permit-grid-2 dd-dealer-company-grid">
+                        <div @class(['dd-field-label-row items-center', 'ui-field-full' => ! $dealerStatusEnabled])>
+                            <label for="company_name_search" class="ui-field-label">
+                                <span>Company Name</span>
+                                <span class="ui-field-required" aria-hidden="true">*</span>
+                                <span class="sr-only">(Required)</span>
+                            </label>
+                            @unless ($completedView)
+                                <div class="flex flex-wrap items-center justify-end gap-2" x-show="!sectionLocked" x-cloak>
+                                    @if ($isSystemAdministrator)
+                                        <button type="button" class="dd-inline-action-link" x-ref="editCompanyButton"
+                                            data-company-edit aria-haspopup="dialog" aria-controls="editCompanyDialog"
+                                            x-bind:disabled="isSavingCompany" x-on:click="openCompanyDirectory()">
+                                            <x-icons.pencil width="13" height="13" />
+                                            Modify Companies
+                                        </button>
+                                    @endif
+                                    <button
+                                        type="button"
+                                        class="dd-inline-action-link"
+                                        x-bind:disabled="sectionLocked" @disabled(in_array('dealer-information', $savedCompleteSections, true))
+                                        @click="openAddCompanyModal()"
+                                    >
+                                        <x-icons.plus width="13" height="13" />
+                                        <span>Register New Company</span>
                                     </button>
-                                @endif
-                                <button
-                                    type="button"
-                                    class="dd-inline-action-link"
-                                    x-bind:disabled="sectionLocked" @disabled(in_array('dealer-information', $savedCompleteSections, true))
-                                    @click="openAddCompanyModal()"
-                                >
-                                    <x-icons.plus width="13" height="13" />
-                                    <span>Register New Company</span>
-                                </button>
-                                @if ($isSystemAdministrator)
-                                    <button type="button" class="dd-inline-action-link dd-remove-facility-option" data-company-edit
-                                        aria-label="Remove companies" aria-haspopup="dialog" aria-controls="removeCompaniesDialog"
-                                        @click="openCompanyRemoval()">
-                                        <x-icons.circle-minus width="13" height="13" /> Remove
-                                    </button>
-                                @endif
-                            </div>
-                        @endunless
-                    </div>
+                                    @if ($isSystemAdministrator)
+                                        <button type="button" class="dd-inline-action-link dd-remove-facility-option" data-company-edit
+                                            aria-label="Remove companies" aria-haspopup="dialog" aria-controls="removeCompaniesDialog"
+                                            @click="openCompanyRemoval()">
+                                            <x-icons.circle-minus width="13" height="13" /> Remove
+                                        </button>
+                                    @endif
+                                </div>
+                            @endunless
+                        </div>
+                        @if ($dealerStatusEnabled)
+                            <label for="dealer_operational_status" class="ui-field-label self-end" data-dd-dealer-status>Dealer Status</label>
+                        @endif
 
-                    <fieldset class="dd-form-grid pl-permit-grid-2 dd-dealer-info-grid min-w-0" x-bind:disabled="sectionLocked" @disabled(in_array('dealer-information', $savedCompleteSections, true))>
-                        <div class="ui-field ui-field-full">
+                        <fieldset @class(['ui-field min-w-0', 'ui-field-full' => ! $dealerStatusEnabled]) x-bind:disabled="sectionLocked" @disabled($completedView || $dealerClosed || in_array('dealer-information', $savedCompleteSections, true))>
                             <div
                                 class="ui-combobox"
                                 @click.outside="closeCompanyDropdown(true)"
@@ -352,8 +376,22 @@
                                 x-text="errors.company_name"
                                 @if (! $errors->has('company_name')) x-cloak @endif
                             >{{ $errors->first('company_name') }}</p>
-                        </div>
+                        </fieldset>
+                        @if ($dealerStatusEnabled)
+                            <x-ui.select
+                                id="dealer_operational_status"
+                                data-dd-dealer-status
+                                :disabled="! $canChangeDealerStatus"
+                                :aria-controls="$canChangeDealerStatus ? 'dealerStatusDialog' : null"
+                                x-on:change="$el.value = $el.querySelector('option[selected]').value; document.getElementById('dealerStatusDialog').showModal()"
+                            >
+                                <option value="active" @selected($dealerOperationalStatus === 'active')>Active</option>
+                                <option value="closed" @selected($dealerOperationalStatus === 'closed')>Closed</option>
+                            </x-ui.select>
+                        @endif
+                    </div>
 
+                    <fieldset class="dd-form-grid pl-permit-grid-2 dd-dealer-info-grid min-w-0" x-bind:disabled="sectionLocked" @disabled($completedView || $dealerClosed || in_array('dealer-information', $savedCompleteSections, true))>
                         <div class="ui-field ui-field-full">
                             <label for="company_address" class="ui-field-label">Company Address</label>
                             <textarea id="company_address" class="ui-textarea" rows="2" readonly
@@ -431,10 +469,27 @@
                         @endif
 
                     </fieldset>
-                    @include('dnd.dealer-development.partials.section-actions', ['section' => 'dealer-information'])
+                    @unless ($dealerClosed)
+                        @include('dnd.dealer-development.partials.section-actions', ['section' => 'dealer-information'])
+                    @endunless
 
                 </x-ui.panel>
             </form>
+
+            @if ($canChangeDealerStatus)
+                <x-ui.dialog id="dealerStatusDialog" :title="$dealerOperationalStatus === 'closed' ? 'Reopen this dealer?' : 'Close this dealer?'" size="sm">
+                    <p>{{ $dealerOperationalStatus === 'closed' ? 'Dealer work and requests can resume.' : 'DND, Permits, and LTO work and requests will pause. Existing records remain available to view. Lease, Permits, and LTO expiry reminders will continue.' }}</p>
+                    <x-slot:footer>
+                        <x-ui.button type="button" variant="secondary" data-dialog-close>Cancel</x-ui.button>
+                        <form action="{{ route('dnd.dealer-development.dealer-status.update', $dealerApplicationId) }}" method="POST">
+                            @csrf
+                            <input type="hidden" name="status" value="{{ $dealerOperationalStatus === 'closed' ? 'active' : 'closed' }}">
+                            <input type="hidden" name="confirmed" value="1">
+                            <x-ui.button type="submit">{{ $dealerOperationalStatus === 'closed' ? 'Reopen Dealer' : 'Close Dealer' }}</x-ui.button>
+                        </form>
+                    </x-slot:footer>
+                </x-ui.dialog>
+            @endif
 
             @include('dnd.dealer-development.partials.documents-section')
 

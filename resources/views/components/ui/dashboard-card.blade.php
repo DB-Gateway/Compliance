@@ -33,6 +33,14 @@
             'active' => ! empty($stat['active']),
             'children' => is_array($stat['children'] ?? null) ? $stat['children'] : [],
             'menu_label' => $stat['menu_label'] ?? null,
+            'icon' => $stat['icon'] ?? match (true) {
+                str_contains(strtolower($stat['label'] ?? $defaultLabel), 'expir') => 'calendar',
+                in_array($stat['state'] ?? $defaultState, ['completed', 'resolved', 'compliant', 'done'], true) => 'circle-check',
+                in_array($stat['state'] ?? $defaultState, ['danger', 'overdue', 'for_revision'], true) => 'triangle-alert',
+                in_array($stat['state'] ?? $defaultState, ['review', 'under_review', 'for_assessment'], true) => 'file-check',
+                in_array($stat['state'] ?? $defaultState, ['pending', 'current', 'in_progress'], true) => 'clock',
+                default => 'circle-dot',
+            },
         ];
     };
 
@@ -71,9 +79,9 @@
                 @if (! empty($stat['children']))
                     <div class="branch-substat-wrap">
                         @if (! empty($stat['href']))
-                            <a class="branch-substat state-{{ $stat['state'] }} {{ ! empty($stat['active']) ? 'is-active' : '' }}" href="{{ $stat['href'] }}" @if (! empty($stat['active'])) aria-current="page" @endif><span><i aria-hidden="true"></i>{{ $stat['label'] }}</span><strong{!! ! empty($stat['x_text']) ? ' x-text="'.e($stat['x_text']).'"' : '' !!}>{{ $stat['count'] }}</strong></a>
+                            <a class="branch-substat state-{{ $stat['state'] }} {{ ! empty($stat['active']) ? 'is-active' : '' }}" href="{{ $stat['href'] }}" @if (! empty($stat['active'])) aria-current="page" @endif><span><x-dynamic-component :component="'icons.'.$stat['icon']" class="branch-substat-icon" width="14" height="14" aria-hidden="true" />{{ $stat['label'] }}</span><strong{!! ! empty($stat['x_text']) ? ' x-text="'.e($stat['x_text']).'"' : '' !!}>{{ $stat['count'] }}</strong></a>
                         @else
-                            <div class="branch-substat state-{{ $stat['state'] }} {{ ! empty($stat['active']) ? 'is-active' : '' }}"><span><i aria-hidden="true"></i>{{ $stat['label'] }}</span><strong{!! ! empty($stat['x_text']) ? ' x-text="'.e($stat['x_text']).'"' : '' !!}>{{ $stat['count'] }}</strong></div>
+                            <div class="branch-substat state-{{ $stat['state'] }} {{ ! empty($stat['active']) ? 'is-active' : '' }}"><span><x-dynamic-component :component="'icons.'.$stat['icon']" class="branch-substat-icon" width="14" height="14" aria-hidden="true" />{{ $stat['label'] }}</span><strong{!! ! empty($stat['x_text']) ? ' x-text="'.e($stat['x_text']).'"' : '' !!}>{{ $stat['count'] }}</strong></div>
                         @endif
                         <div class="branch-substat-menu" role="menu" aria-label="{{ $stat['menu_label'] ?? 'Filter '.$stat['label'] }}">
                             @foreach ($stat['children'] as $child)
@@ -96,9 +104,9 @@
                         </div>
                     </div>
                 @elseif (! empty($stat['href']))
-                    <a class="branch-substat state-{{ $stat['state'] }} {{ ! empty($stat['active']) ? 'is-active' : '' }}" href="{{ $stat['href'] }}" @if (! empty($stat['active'])) aria-current="page" @endif><span><i aria-hidden="true"></i>{{ $stat['label'] }}</span><strong{!! ! empty($stat['x_text']) ? ' x-text="'.e($stat['x_text']).'"' : '' !!}>{{ $stat['count'] }}</strong></a>
+                    <a class="branch-substat state-{{ $stat['state'] }} {{ ! empty($stat['active']) ? 'is-active' : '' }}" href="{{ $stat['href'] }}" @if (! empty($stat['active'])) aria-current="page" @endif><span><x-dynamic-component :component="'icons.'.$stat['icon']" class="branch-substat-icon" width="14" height="14" aria-hidden="true" />{{ $stat['label'] }}</span><strong{!! ! empty($stat['x_text']) ? ' x-text="'.e($stat['x_text']).'"' : '' !!}>{{ $stat['count'] }}</strong></a>
                 @else
-                    <div class="branch-substat state-{{ $stat['state'] }} {{ ! empty($stat['active']) ? 'is-active' : '' }}"><span><i aria-hidden="true"></i>{{ $stat['label'] }}</span><strong{!! ! empty($stat['x_text']) ? ' x-text="'.e($stat['x_text']).'"' : '' !!}>{{ $stat['count'] }}</strong></div>
+                    <div class="branch-substat state-{{ $stat['state'] }} {{ ! empty($stat['active']) ? 'is-active' : '' }}"><span><x-dynamic-component :component="'icons.'.$stat['icon']" class="branch-substat-icon" width="14" height="14" aria-hidden="true" />{{ $stat['label'] }}</span><strong{!! ! empty($stat['x_text']) ? ' x-text="'.e($stat['x_text']).'"' : '' !!}>{{ $stat['count'] }}</strong></div>
                 @endif
             @endforeach
         </div>

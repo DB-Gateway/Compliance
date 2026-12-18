@@ -1,8 +1,9 @@
-@props(['id', 'label', 'count', 'variant', 'documents', 'emptyMessage', 'href' => null, 'completed' => false, 'receiptStatus' => false])
+@props(['id', 'label', 'count', 'variant', 'documents', 'emptyMessage', 'href' => null, 'completed' => false, 'receiptStatus' => false, 'completionText' => null, 'showReceivedCount' => false, 'compactReceivedCount' => false, 'hideReceivedSuffix' => false])
 
 @php
     $triggerClass = 'inline-flex w-fit cursor-pointer items-center rounded border px-1.5 py-0.5 text-left text-[11px] leading-tight font-medium transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-[var(--ui-focus-outline)]';
     $triggerClass .= ' '.($completed ? 'ui-badge-resolved' : ($count > 0 ? 'ui-badge-'.$variant : 'ui-badge-neutral'));
+    $displayCount = $showReceivedCount ? collect($documents)->where('passes_gate', true)->count() : $count;
     $rowClass = 'flex items-center gap-1.5 px-1 py-1';
     $linkClass = $rowClass.' rounded text-inherit no-underline transition-colors hover:bg-[var(--ui-surface-subtle)] focus-visible:outline-2 focus-visible:outline-[var(--ui-focus-outline)]';
 @endphp
@@ -15,9 +16,9 @@
         data-permit-request-trigger class="{{ $triggerClass }}">
 @endif
     @if ($completed)
-        <span>{{ $receiptStatus ? 'All files received' : $label }}</span>
+        <span>{{ $completionText ?? ($receiptStatus ? 'All files received' : $label) }}</span>
     @else
-        <span>{{ $label }} - <span class="font-semibold tabular-nums">{{ $count }} {{ Str::plural('file', $count) }}</span></span>
+        <span>{{ $label }}@if (! $compactReceivedCount || $displayCount > 0) - <span class="font-semibold tabular-nums">{{ $displayCount }} {{ Str::plural('file', $displayCount) }}{{ $showReceivedCount && ! $compactReceivedCount && ! $hideReceivedSuffix ? ' received' : '' }}</span>@endif</span>
     @endif
 @if ($href)
     </a>
@@ -28,7 +29,7 @@
     role="group" aria-labelledby="{{ $id }}-trigger"
     class="fixed inset-auto m-0 max-h-[calc(100dvh-1rem)] w-64 max-w-[calc(100vw-1rem)] overflow-auto rounded-md border border-[var(--ui-divider)] bg-[var(--ui-surface)] p-1.5 text-left text-[11px] leading-tight text-[var(--ui-ink)] shadow-md">
     @if ($documents !== [])
-        @if ($receiptStatus && $completed)
+        @if (($receiptStatus || $completionText) && $completed)
             <p class="px-1 py-1 font-semibold">{{ $label }}</p>
         @endif
         <ul class="grid gap-0.5">

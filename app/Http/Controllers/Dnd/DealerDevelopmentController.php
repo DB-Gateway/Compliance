@@ -15,6 +15,7 @@ use App\Models\SiteProjectPlan;
 use App\Services\AuditLogger;
 use App\Services\Dnd\DealerDevelopmentDeletion;
 use App\Services\Dnd\DealerDevelopmentPersistence;
+use App\Services\Dnd\DealerDevelopmentReport;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use App\Support\DndDashboard;
 use App\Support\TableSort;
@@ -44,6 +45,7 @@ class DealerDevelopmentController extends Controller
     public function __construct(
         private readonly DealerDevelopmentPersistence $persistence,
         private readonly GreenPrerequisiteEvaluator $permitPrerequisites,
+        private readonly \App\Services\Dnd\LinkedLeases $linkedLeases,
     ) {}
     private const STATUS_DATES = [
         'business_plan' => ['status' => 'status', 'date' => 'date', 'empty' => ''],
@@ -478,6 +480,7 @@ class DealerDevelopmentController extends Controller
                 'stage_id' => $stageId,
                 'stage_label' => $stageLabel,
                 'status' => 'incomplete',
+                'dealer_status' => Site::DEALER_STATUS_ACTIVE,
                 'updated_at' => 'Today · '.($draft['saved_at'] ?? 'Just now'),
                 'updated_by' => $request->user()?->name ?? 'DND Officer',
                 'is_session_draft' => true,
@@ -519,7 +522,7 @@ class DealerDevelopmentController extends Controller
         $documentAvailability = [];
         return $dbApplications->map(function (DealerApplication $application) use ($timezone, $totalSteps, $urlResolver, $businessPermitDate, &$documentAvailability): array {
             $site = $application->site;
-            $files = $site->files->keyBy('id');
+            $files = $site->evidenceFiles()->keyBy('id');
             $application->setRelation('bpFile', $files->get($application->bp_file_id));
             $application->setRelation('noaFile', $files->get($application->noa_file_id));
             $state = $this->persistence->toFormState($application, forListing: true, filesById: $files);
@@ -594,6 +597,7 @@ class DealerDevelopmentController extends Controller
                 'total_sections' => $totalSteps,
                 'completion_percent' => $completionPercent,
                 'status' => $isCompleted ? 'completed' : 'incomplete',
+                'dealer_status' => $site->dealer_operational_status ?? Site::DEALER_STATUS_ACTIVE,
                 'updated_at' => $application->updated_at?->timezone($timezone)->format('F j, Y · g:i A') ?? 'Just now',
                 'updated_by' => $application->updater?->name ?? $application->creator?->name ?? 'DND Officer',
                 'is_session_draft' => false,
@@ -626,7 +630,7 @@ class DealerDevelopmentController extends Controller
         $ids = (clone $query)->toBase()
             ->leftJoin('sites', 'sites.id', '=', 'dealer_applications.site_id')
             ->leftJoin('companies', 'companies.id', '=', 'sites.company_id')
-            ->leftJoin('site_leases', 'site_leases.site_id', '=', 'sites.id')
+            ->leftJoin('site_leases', 'site_leases.'.(\Illuminate\Support\Facades\Schema::hasColumn('sites', 'current_lease_id') ? 'id' : 'site_id'), '=', \Illuminate\Support\Facades\Schema::hasColumn('sites', 'current_lease_id') ? 'sites.current_lease_id' : 'sites.id')
             ->select('dealer_applications.id', 'dealer_applications.reference_code',
                 'sites.operating_name', 'companies.legal_name', 'site_leases.site_address')
             ->get()
@@ -648,7 +652,8 @@ class DealerDevelopmentController extends Controller
 
     private function listingRegions(array $sessionEntries): Collection
     {
-        return DealerApplication::query()->leftJoin('site_leases', 'site_leases.site_id', '=', 'dealer_applications.site_id')
+        return DealerApplication::query()->join('sites', 'sites.id', '=', 'dealer_applications.site_id')
+            ->leftJoin('site_leases', 'site_leases.'.(\Illuminate\Support\Facades\Schema::hasColumn('sites', 'current_lease_id') ? 'id' : 'site_id'), '=', \Illuminate\Support\Facades\Schema::hasColumn('sites', 'current_lease_id') ? 'sites.current_lease_id' : 'sites.id')
             ->distinct()->pluck('site_leases.region')
             ->map(fn ($region) => $region ?: 'Region not recorded')
             ->merge(array_map(DndDashboard::dealerRegion(...), $sessionEntries))->unique()->sort()->values();
@@ -701,12 +706,38 @@ class DealerDevelopmentController extends Controller
         return $filesRemoved ? $response : $response->withErrors(['ids' => 'Dealer records were deleted, but some private files could not be removed.']);
     }
 
+    public function exportReport(Request $request, DealerDevelopmentReport $report): Response
+    {
+        $validated = $request->validateWithBag('dealerExport', [
+            'dealer_ids' => ['required', 'array', 'list', 'min:1', 'max:'.WorkflowPagination::ROWS_PER_PAGE],
+            'dealer_ids.*' => ['required', 'integer', 'min:1', 'distinct'],
+        ]);
+        $ids = array_map('intval', $validated['dealer_ids']);
+        $query = $this->listingCandidates('', '')->whereHas('site')->whereKey($ids);
+        $entries = collect($this->persistedEntries(businessPermitDate: $this->businessPermitDate(), query: $query))
+            ->keyBy('dealer_application_id');
+
+        if ($entries->count() !== count($ids)) {
+            throw ValidationException::withMessages(['dealer_ids' => 'Some selected dealer records are no longer available. Select your dealers again.'])
+                ->errorBag('dealerExport');
+        }
+
+        return response($report->workbook(array_map(fn (int $id) => $entries->get($id), $ids)), 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="dealer-development-report.xlsx"',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
     public function index(Request $request): View
     {
         $sessionEntries = $this->sessionEntries($request);
         $steps = self::workflowSteps();
         $stageOptions = collect($steps)->pluck('label', 'id')->all();
         $statusOptions = self::statusLabels();
+        $dealerStatusOptions = config('compliance.features.dealer_operational_status')
+            ? [Site::DEALER_STATUS_ACTIVE => 'Active', Site::DEALER_STATUS_CLOSED => 'Closed']
+            : [];
         $documentStatuses = ['pending' => 'Pending', 'completed' => 'Completed'];
         $documentRequest = $request->query('document_request');
         $documentRequest = in_array($documentRequest, ['all', 'incoming', 'incoming_completed', 'outgoing', 'outgoing_completed', 'outgoing_permits', 'outgoing_bir'], true)
@@ -757,6 +788,7 @@ class DealerDevelopmentController extends Controller
         $company = $filterValue('company');
         $stage = $filterValue('stage');
         $status = $filterValue('status');
+        $dealerStatus = $filterValue('dealer_status');
 
         if ($company !== '' && ! array_key_exists($company, $companyOptions)) {
             $company = '';
@@ -778,6 +810,7 @@ class DealerDevelopmentController extends Controller
             'company' => $company,
             'stage' => $stage,
             'status' => $status,
+            'dealer_status' => isset($dealerStatusOptions[$dealerStatus]) ? $dealerStatus : '',
             'region' => $region,
             'updated' => $updated,
             'updated_from' => $updated === 'custom' ? $request->query('updated_from') : '',
@@ -786,7 +819,11 @@ class DealerDevelopmentController extends Controller
             'submit_documents' => is_string($submit) && isset($documentStatuses[$submit]) ? $submit : '',
             'receive_documents' => is_string($receive) && isset($documentStatuses[$receive]) ? $receive : '',
         ];
-        $sort = TableSort::resolve($request, ['reference', 'dealer', 'received', 'sent', 'updated', 'progress']);
+        $sortColumns = ['reference', 'dealer', 'received', 'sent', 'updated', 'progress'];
+        if ($dealerStatusOptions !== []) {
+            $sortColumns[] = 'dealer_status';
+        }
+        $sort = TableSort::resolve($request, $sortColumns);
 
         $savedCount = DealerApplication::query()->count();
         $totalCount = $savedCount + count($sessionEntries);
@@ -796,7 +833,25 @@ class DealerDevelopmentController extends Controller
             ->when($status === 'completed', fn (Builder $applications) => $applications->where('status', 'completed'))
             ->when($status === 'incomplete', fn (Builder $applications) => $applications->where('status', '!=', 'completed'));
 
-        if ($sort['column'] === '' && ! array_any($filters, fn (string $value) => $value !== '')) {
+        if ($sessionEntries === [] && in_array($sort['column'], ['dealer', 'reference', 'updated'], true)
+            && ! array_any($filters, fn (string $value) => $value !== '')) {
+            $rows = (clone $candidates)->toBase()
+                ->join('sites', 'sites.id', '=', 'dealer_applications.site_id')
+                ->select('dealer_applications.id', 'dealer_applications.reference_code', 'dealer_applications.updated_at', 'sites.operating_name')
+                ->get();
+            $rows = TableSort::apply($rows, $sort, [
+                'reference' => fn ($row) => $row->reference_code,
+                'dealer' => fn ($row) => $row->operating_name ?: 'Untitled Dealer Entry',
+                'updated' => fn ($row) => $row->updated_at,
+            ], fn ($row) => $row->reference_code)->values();
+            $perPage = WorkflowPagination::ROWS_PER_PAGE;
+            $page = min(LengthAwarePaginator::resolveCurrentPage(), max(1, (int) ceil($totalCount / $perPage)));
+            $ids = $rows->forPage($page, $perPage)->pluck('id')->all();
+            $entriesById = collect($this->persistedEntries(businessPermitDate: $this->businessPermitDate(), query: $candidates->whereKey($ids)))
+                ->keyBy('dealer_application_id');
+            $onPage = collect($ids)->map(fn ($id) => $entriesById->get($id))->filter()->values()->all();
+            $entries = new LengthAwarePaginator($onPage, $totalCount, $perPage, $page, ['path' => $request->url(), 'query' => TableSort::query($sort)]);
+        } elseif ($sort['column'] === '' && ! array_any($filters, fn (string $value) => $value !== '')) {
             $perPage = WorkflowPagination::ROWS_PER_PAGE;
             $page = min(LengthAwarePaginator::resolveCurrentPage(), max(1, (int) ceil($totalCount / $perPage)));
             $offset = ($page - 1) * $perPage;
@@ -815,6 +870,7 @@ class DealerDevelopmentController extends Controller
             'totalCount' => $totalCount,
             'companyOptions' => $companyOptions,
             'statusOptions' => $statusOptions,
+            'dealerStatusOptions' => $dealerStatusOptions,
             'updatedOptions' => $updatedOptions,
             'documentStatuses' => $documentStatuses,
             'filters' => $filters,
@@ -824,7 +880,7 @@ class DealerDevelopmentController extends Controller
 
     private function filterDirectoryEntries(Request $request, Collection $allEntries, array $filters, array $sort): LengthAwarePaginator
     {
-        ['search' => $search, 'company' => $company, 'stage' => $stage, 'status' => $status,
+        ['search' => $search, 'company' => $company, 'stage' => $stage, 'status' => $status, 'dealer_status' => $dealerStatus,
             'region' => $region, 'document_request' => $documentRequest] = $filters;
         $today = CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila'));
         $tomorrow = $today->addDay();
@@ -841,7 +897,7 @@ class DealerDevelopmentController extends Controller
             'last_month' => [$today->startOfMonth()->subMonth(), $today->startOfMonth()],
             default => [null, null],
         };
-        $filteredEntries = $allEntries->filter(function (array $entry) use ($search, $company, $stage, $status, $region, $documentRequest, $filters, $start, $end): bool {
+        $filteredEntries = $allEntries->filter(function (array $entry) use ($search, $company, $stage, $status, $dealerStatus, $region, $documentRequest, $filters, $start, $end): bool {
             if ($start !== null) {
                 $updated = $entry['updated_iso'] ? CarbonImmutable::parse($entry['updated_iso']) : null;
                 if (! $updated || $updated < $start || $updated >= $end) {
@@ -873,6 +929,10 @@ class DealerDevelopmentController extends Controller
                 return false;
             }
 
+            if ($dealerStatus !== '' && $entry['dealer_status'] !== $dealerStatus) {
+                return false;
+            }
+
             if ($region !== '' && DndDashboard::dealerRegion($entry) !== $region) {
                 return false;
             }
@@ -899,8 +959,9 @@ class DealerDevelopmentController extends Controller
         $filteredEntries = TableSort::apply($filteredEntries, $sort, [
             'reference' => fn ($row) => $row['reference'],
             'dealer' => fn ($row) => $row['dealer_name'],
+            'dealer_status' => fn ($row) => $row['dealer_status'],
             'received' => fn ($row) => count($row['business_permit_document_needs']),
-            'sent' => fn ($row) => count($row['company_document_needs']),
+            'sent' => fn ($row) => collect($row['company_documents'])->where('passes_gate', true)->count(),
             'updated' => fn ($row) => $row['updated_iso'],
             'progress' => fn ($row) => count($row['completed_section_ids']),
         ], fn ($row) => $row['reference']);
@@ -917,7 +978,8 @@ class DealerDevelopmentController extends Controller
     {
         $hasPrimaryDocs = filled($lease['lease_contract_file'] ?? '')
             && filled($lease['tax_declaration_file'] ?? '')
-            && filled($lease['rpt_file'] ?? '');
+            && filled($lease['rpt_file'] ?? '')
+            && (! array_key_exists('primary_documents_available', $lease) || $lease['primary_documents_available']);
 
         $lotArea = $lease['lot_area'] ?? '';
         $hasSiteDetails = filled($lease['site_address'] ?? '')
@@ -1344,6 +1406,7 @@ class DealerDevelopmentController extends Controller
     {
         DB::transaction(function () use ($request, $dealerApplication): void {
             $site = Site::query()->lockForUpdate()->findOrFail($dealerApplication->site_id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before completing its application.');
             $dealerApplication->refresh();
             if ($dealerApplication->status === 'completed') {
                 return;
@@ -1407,6 +1470,12 @@ class DealerDevelopmentController extends Controller
         return $this->renderEntryForm($request, $dealerApplication);
     }
 
+    public function eligibleLeases(Request $request, DealerApplication $dealerApplication): JsonResponse
+    {
+        $dealerApplication->loadMissing('site');
+        return response()->json(['leases' => $this->linkedLeases->eligible($request->user(), $dealerApplication->site)]);
+    }
+
     private function dealerActivity(DealerApplication $application): array
     {
         return AuditLog::query()->with('user:id,name')
@@ -1424,6 +1493,10 @@ class DealerDevelopmentController extends Controller
 
     private function overdueDepartments(DealerApplication $application, array $companyDocuments): array
     {
+        if ($application->site->isDealerClosed()) {
+            return [];
+        }
+
         $missing = $this->persistence->missingCompanyDocuments($companyDocuments);
         if (! $missing || ! $application->site->company?->is_active || ! $application->canRequestCompanyDocuments()
             || ! config('compliance.features.permits_licenses', true)) {
@@ -1572,12 +1645,15 @@ class DealerDevelopmentController extends Controller
             'priorLeaseTerms' => $dealerApplication ? $this->persistence->leaseTermsHistory($dealerApplication) : [],
             'pendingLeaseRenewal' => $site?->lease?->renewal_draft !== null,
             'currentSignedTerm' => $site?->lease?->termSnapshot(),
+            'dealerOperationalStatus' => $site?->dealer_operational_status ?? Site::DEALER_STATUS_ACTIVE,
             'facilityClassificationOptions' => self::facilityClassificationOptions(),
             'hasLegacy4sClassification' => $hasLegacy4sClassification,
             'facilityTypeOptions' => self::facilityTypeOptions(),
             'facilityHubOptions' => self::facilityHubOptions(),
             'facilityOptionUsage' => $facilityOptionUsage,
             'regionOptions' => self::regionOptions(),
+            'eligibleLeases' => (!$completedView && $dealerApplication)
+                ? $this->linkedLeases->eligible($request->user(), $dealerApplication->site) : [],
             'projectTypeOptions' => self::projectTypeOptions(),
             'ocularInspectionCompleted' => self::isOcularInspectionCompleted($projectPlanState['ocular_inspection_status']),
             'architecturalApprovalOptions' => self::architecturalApprovalOptions(),
@@ -1637,6 +1713,7 @@ class DealerDevelopmentController extends Controller
 
         [$documents, $revisions, $paths] = DB::transaction(function () use ($request, $dealerApplication, $data): array {
             $site = Site::query()->lockForUpdate()->findOrFail($dealerApplication->site_id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before removing documents.');
             $dealerApplication->refresh();
             $dealerApplication->setRelation('site', $site->load(['lease', 'projectPlan.contractors']));
 
@@ -1751,6 +1828,12 @@ class DealerDevelopmentController extends Controller
             $section = 'dealer-information';
         }
 
+        if ($dealerApplication?->site?->isDealerClosed()) {
+            abort_unless($section === 'lease-details', 403, 'This dealer is closed. Reopen it before changing its work.');
+            $request->replace(Arr::only($request->all(), ['section', 'submit_action', 'section_revision', 'section_scope', 'lease']));
+            $request->files->replace(['files' => $this->sectionFiles($request->file('files', []), 'lease-details')]);
+        }
+
         $input = $request->all();
         $decisionOnly = $dealerApplication?->status === 'completed'
             && $section === 'lease-details'
@@ -1820,6 +1903,11 @@ class DealerDevelopmentController extends Controller
             'documents.additional_documents.*.document_number' => ['nullable', 'string', 'max:100'],
             'documents.additional_documents.*.file_name' => ['nullable', 'string', 'max:255'],
             'lease' => ['nullable', 'array'],
+            'lease.lease_source' => ['nullable', Rule::in(['new', 'existing'])],
+            'lease.existing_lease_id' => ['nullable', 'integer', 'min:1'],
+            'lease.address_verified' => ['nullable', 'boolean'],
+            'lease.lease_revision' => ['nullable', 'string', 'size:64'],
+            'lease.shared_lease_confirmed' => ['nullable', 'boolean'],
             'lease.renewal_intent' => ['nullable', Rule::in(['renew', 'extend', 'end'])],
             'lease.renewal_duration_months' => ['nullable', 'integer'],
             'lease.renewal_end_date' => ['nullable', 'date_format:Y-m-d'],
@@ -2038,10 +2126,39 @@ class DealerDevelopmentController extends Controller
             is_array($existingDraft['lease'] ?? null) ? $existingDraft['lease'] : []
         );
         $incomingLease = $hasDealerIdentity ? ($input['lease'] ?? []) : [];
+        if (($incomingLease['lease_source'] ?? 'new') === 'existing' && array_intersect(array_keys($uploadedFiles), ['lease_contract_file_input', 'tax_declaration_file_input', 'rpt_file_input', 'lease_site_plan_input'])) {
+            throw ValidationException::withMessages(['lease.lease_source' => 'Save the link before changing shared lease documents.']);
+        }
         $leaseState = [];
         foreach (self::defaultLeaseState() as $key => $default) {
             $rawValue = array_key_exists($key, $incomingLease) ? $incomingLease[$key] : ($previousLease[$key] ?? $default);
             $leaseState[$key] = trim((string) ($rawValue ?? ''));
+        }
+        foreach (['lease_source', 'existing_lease_id', 'address_verified', 'lease_revision', 'shared_lease_confirmed'] as $metadataKey) {
+            if (array_key_exists($metadataKey, $incomingLease)) $leaseState[$metadataKey] = $incomingLease[$metadataKey];
+        }
+
+        if (($incomingLease['lease_source'] ?? 'new') === 'existing') {
+            $selectedLease = $this->linkedLeases->resolve(
+                $request->user(), $dealerApplication?->site ?? throw ValidationException::withMessages(['lease.existing_lease_id' => 'Save dealer information before selecting a shared lease.']),
+                (int) ($incomingLease['existing_lease_id'] ?? 0), (string) ($incomingLease['lease_revision'] ?? ''),
+                filter_var($incomingLease['address_verified'] ?? false, FILTER_VALIDATE_BOOL),
+            );
+            $leaseState = array_replace($leaseState, [
+                'site_address' => $selectedLease->site_address, 'lot_area' => (string) $selectedLease->lot_area,
+                'city' => $selectedLease->city, 'region' => $selectedLease->region,
+                'start_date' => $selectedLease->start_date?->toDateString(), 'end_date' => $selectedLease->end_date?->toDateString(),
+                'monthly_rent' => (string) $selectedLease->monthly_rent, 'annual_escalation' => (string) $selectedLease->annual_escalation,
+                'escalation_start_date' => $selectedLease->escalation_start_date?->toDateString(),
+                'lease_contract_file' => $selectedLease->leaseContractFile?->original_file_name ?? '',
+                'tax_declaration_file' => $selectedLease->taxDeclarationFile?->original_file_name ?? '',
+                'rpt_file' => $selectedLease->rptFile?->original_file_name ?? '',
+                'site_plan_file' => $selectedLease->sitePlanFile?->original_file_name ?? '',
+                'lease_source' => 'existing', 'existing_lease_id' => $selectedLease->id,
+                'address_verified' => true, 'lease_revision' => $incomingLease['lease_revision'],
+            ]);
+        } else {
+            $leaseState['lease_source'] = 'new';
         }
 
         if (array_key_exists('renewal_intent', $incomingLease) && ! array_key_exists('renewal_end_date', $incomingLease)) {
@@ -2377,7 +2494,9 @@ class DealerDevelopmentController extends Controller
                 'documents' => $documentsState,
                 'dispatch_evidence' => $dispatchEvidence,
                 'lease' => $leaseState,
+                'section' => $section,
                 'lease_decision_submitted' => array_key_exists('renewal_intent', $incomingLease),
+                'closed_lease_only' => $section === 'lease-details',
                 'project_plan' => $projectPlanState,
             ],
             $uploadedFiles,
@@ -2417,6 +2536,7 @@ class DealerDevelopmentController extends Controller
         );
 
         $nextSection = match (true) {
+            $savedApplication->site->isDealerClosed() => null,
             $action === 'continue' && $section === 'dealer-information' => 'documents',
             $action === 'continue' && $section === 'documents' => 'lease-details',
             $action === 'continue' && $section === 'lease-details' => 'project-plan-billing',
@@ -2443,8 +2563,9 @@ class DealerDevelopmentController extends Controller
                 'update_url' => route('dnd.dealer-development.update', $savedApplication),
                 'edit_url' => route('dnd.dealer-development.edit', $savedApplication),
                 'completion_url' => route('dnd.dealer-development.complete', $savedApplication),
-                'ready_to_complete' => $requirementsComplete && $savedApplication->status !== 'completed',
+                'ready_to_complete' => $requirementsComplete && $savedApplication->status !== 'completed' && ! $savedApplication->site->isDealerClosed(),
                 'section_revisions' => $this->sectionRevisions($savedApplication),
+                'lease_after_save' => $this->persistence->toFormState($savedApplication)['lease'],
                 ...($request->user()->isSystemAdministrator() ? ['dealer_activity' => $this->dealerActivity($savedApplication)] : []),
                 'documents_after_company_change' => $applicantChanged
                     ? [...$documentsState, 'additional_documents' => $additionalDocuments] : null,

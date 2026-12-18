@@ -7,9 +7,12 @@
         <h1 class="gateway-topbar-title">{{ $pageTitle }}</h1>
     </x-slot:topbar-header>
 
-    <div class="pl-permit-page grid w-full max-w-none gap-4" x-data="salesSupportLtoApplication(@js($sectionKeys), @js((object) $saved->all()))"
+    <div class="pl-permit-page grid w-full max-w-none gap-4" x-data="salesSupportLtoApplication(@js($sectionKeys), @js((object) $saved->all()), false, false, @js($dealerClosed ?? false))"
         @click.window="guardExitLink($event)" @submit.window="guardExitForm($event)"
         @beforeunload.window="warnBeforeUnload($event)">
+        @if ($dealerClosed ?? false)
+            <div class="ui-alert ui-alert-warning" role="status"><div class="ui-alert-content">Dealer closed. LTO work and requests are paused; existing records remain available.</div></div>
+        @endif
         <header class="dr-overview pl-dealer-overview">
             <div class="flex min-w-0 flex-wrap items-center gap-2">
                 <h1>{{ $dealership['operating_name'] }}</h1>
@@ -70,7 +73,7 @@
                                 @foreach ($section['items'] as $item)
                                     @include('sales-support.applications.partials.draft-item')
                                 @endforeach
-                                @if ($id !== 'application-form')
+                                @if ($id !== 'application-form' && ! ($dealerClosed ?? false))
                                     <div class="pl-permit-actions-row mt-4">
                                         <div class="pl-permit-actions-end">
                                             <x-ui.button type="button" variant="secondary" size="sm" x-cloak

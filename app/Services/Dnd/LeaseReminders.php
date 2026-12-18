@@ -7,6 +7,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Ramsey\Uuid\Uuid;
 
 final class LeaseReminders
@@ -18,25 +19,27 @@ final class LeaseReminders
         }
 
         $today = CarbonImmutable::today(config('compliance.sla.timezone'));
+        $shared = Schema::hasColumn('sites', 'current_lease_id');
         $leases = SiteLease::query()
             ->whereBetween('end_date', [$today->toDateString(), $today->addYearNoOverflow()->endOfMonth()->endOfDay()])
             ->where(fn (Builder $q) => $q->whereNull('renewal_intent')->orWhere('renewal_intent', '!=', 'end'))
-            ->whereHas('site.dealerApplication');
+            ->whereHas($shared ? 'linkedSites.dealerApplication' : 'site.dealerApplication');
 
         if ($reader?->isDnd()) {
-            $leases->whereHas('site', fn (Builder $q) => $q->where('created_by', $reader->id));
+            $leases->whereHas($shared ? 'linkedSites' : 'site', fn (Builder $q) => $q->where('created_by', $reader->id));
         } elseif ($reader?->isSystemAdministrator()) {
-            $leases->whereDoesntHave('site.creator', fn (Builder $q) => $q
+            $leases->whereDoesntHave($shared ? 'linkedSites.creator' : 'site.creator', fn (Builder $q) => $q
                 ->where('system_role', User::ROLE_DND)
                 ->where('account_status', User::STATUS_ACTIVE));
         }
 
         $count = 0;
         foreach ($leases->select('id')->lazyById() as $candidate) {
-            $count += DB::transaction(function () use ($candidate, $today, $reader) {
-                $lease = SiteLease::with(['site.creator', 'site.dealerApplication'])->lockForUpdate()->find($candidate->id);
+            $count += DB::transaction(function () use ($candidate, $today, $reader, $shared) {
+                $lease = SiteLease::with($shared ? ['linkedSites.creator', 'linkedSites.dealerApplication'] : ['site.creator', 'site.dealerApplication'])->lockForUpdate()->find($candidate->id);
+                $site = $shared ? $lease?->linkedSites->first(fn ($site) => $site->dealerApplication && (! $reader?->isDnd() || $site->created_by === $reader->id)) : $lease?->site;
                 $expiry = $lease?->end_date;
-                if (! $expiry || ! $lease->site?->dealerApplication || $lease->renewal_intent === 'end' || $expiry->toDateString() < $today->toDateString()) {
+                if (! $expiry || ! $site?->dealerApplication || $lease->renewal_intent === 'end' || $expiry->toDateString() < $today->toDateString()) {
                     return 0;
                 }
                 $months = $this->currentMilestone($expiry->toImmutable(), $today);
@@ -44,7 +47,7 @@ final class LeaseReminders
                     return 0;
                 }
 
-                $owner = $lease->site->creator;
+                $owner = $site->creator;
                 $needsOwner = ! $owner?->isActive() || ! $owner->isDnd();
                 $recipients = $needsOwner
                     ? User::where('system_role', User::ROLE_SYSTEM_ADMIN)->where('account_status', User::STATUS_ACTIVE)->get()
@@ -53,7 +56,7 @@ final class LeaseReminders
                 $sent = 0;
                 foreach ($recipients as $recipient) {
                     if ($reader === null || $recipient->is($reader)) {
-                        $sent += (int) $this->notify($recipient, $lease, $months, $needsOwner);
+                        $sent += (int) $this->notify($recipient, $lease, $site, $months, $needsOwner);
                     }
                 }
 
@@ -76,9 +79,8 @@ final class LeaseReminders
         return null;
     }
 
-    private function notify(User $recipient, SiteLease $lease, int $months, bool $needsOwner): bool
+    private function notify(User $recipient, SiteLease $lease, \App\Models\Site $site, int $months, bool $needsOwner): bool
     {
-        $site = $lease->site;
         $date = $lease->end_date->toDateString();
         $id = Uuid::uuid5(Uuid::NAMESPACE_URL, "gw-cms/lease/{$lease->id}/{$date}/{$months}/{$recipient->id}");
         $action = $needsOwner ? 'Review DND ownership for this site.' : 'Review whether to renew, extend, or end the lease.';

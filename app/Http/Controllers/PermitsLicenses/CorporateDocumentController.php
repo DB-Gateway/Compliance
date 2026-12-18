@@ -212,7 +212,7 @@ class CorporateDocumentController extends Controller
             : $storage->download($corporateDocument->file_path, $corporateDocument->downloadName(), $corporateDocument->mime_type);
 
         if ($request->isMethod('GET') && $request->user()->isDnd()) {
-            $request->user()->unreadNotifications()->where('type', DndSupportingDocumentNotification::class)
+            \App\Services\Dnd\DeferredDealerNotifications::excludePaused($request->user()->unreadNotifications())->where('type', DndSupportingDocumentNotification::class)
                 ->whereJsonContains('data->document_ids', $corporateDocument->id)
                 ->update(['read_at' => now()]);
         }

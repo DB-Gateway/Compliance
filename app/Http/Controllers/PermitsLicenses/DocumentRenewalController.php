@@ -191,6 +191,7 @@ class DocumentRenewalController extends Controller
                 &$writtenPath
             ): BusinessPermitApplication {
                 $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+                abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
                 $check = $evaluator->evaluateForStart($site, BusinessPermitApplication::TYPE_RENEWAL);
                 if (! $check['allowed']) {
                     throw ValidationException::withMessages(['prerequisites' => $check['message']])
@@ -330,6 +331,7 @@ class DocumentRenewalController extends Controller
                 $audit
             ): SitePermit {
                 $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+                abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
                 if ($permitType === SitePermit::TYPE_PERFORMANCE_BOND && ! $evaluator->evaluate($site)['dti_renewal']['performance_bond']['required']) {
                     throw ValidationException::withMessages(['permit_type' => GreenPrerequisiteEvaluator::BOND_ELIGIBILITY_MESSAGE])
                         ->errorBag('renewalUpload')->redirectTo(route('permits-licenses.renewals.document.show', [$site, $permitType]));

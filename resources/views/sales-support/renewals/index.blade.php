@@ -31,18 +31,20 @@
             </x-ui.filter-toolbar>
         </x-ui.panel>
 
-        <x-ui.table caption="LTO accreditations" class="dd-entries-table workflow-activity">
+        <x-ui.table caption="LTO accreditations" class="dd-entries-table workflow-activity" data-dealer-report x-data="dealerReport('lto-renewal-report')">
             <x-slot:toolbar>
                 <div class="dd-table-header-bar">
                     <p class="shrink-0 text-xs font-medium text-[var(--ui-ink-subtle)]">
                         Showing {{ number_format($rows->count()) }} of {{ number_format($total) }} {{ Str::plural('entry', $total) }}
                     </p>
+                    <x-ui.dealer-report-export />
                 </div>
             </x-slot:toolbar>
 
             <x-slot:head>
                 <tr>
-                    <x-ui.sortable-column label="Site Reference" column="reference" :sort="$sort" />
+                    <x-ui.dealer-report-select-all />
+                    <x-ui.sortable-column label="Dealer Status" column="dealer_status" :sort="$sort" class="dd-dealer-status-column" />
                     <x-ui.sortable-column :label="'Dealership & Company'" column="dealer" :sort="$sort" />
                     <x-ui.sortable-column label="Accreditation Number" column="number" :sort="$sort" />
                     <x-ui.sortable-column label="Expiry Date" column="expiry" :sort="$sort" />
@@ -52,14 +54,26 @@
             </x-slot:head>
 
             @forelse ($rows as $row)
-                @php($renewalUrl = route('sales-support.renewals.show', $row['id']))
-                <tr class="dd-clickable-row" data-row-href="{{ $renewalUrl }}">
-                    <td data-label="Site Reference" class="dd-ref-col">
-                        <a class="ui-table-ref" href="{{ $renewalUrl }}">{{ $row['reference_code'] }}</a>
-                    </td>
+                @php
+                    $renewalUrl = route('sales-support.renewals.show', $row['id']);
+                    $dealerStatus = $row['site']->isDealerClosed() ? 'Closed' : 'Active';
+                    $report = [
+                        'Reference' => $row['reference_code'],
+                        'Dealer Status' => $dealerStatus,
+                        'Dealer' => $row['operating_name'],
+                        'Company' => $row['legal_name'],
+                        'Accreditation Number' => $row['accreditation_number'],
+                        'Expiry Date' => $row['expires_on']->toDateString(),
+                        'Renewal Status' => $statuses[$row['status']],
+                        ...$row['progress'],
+                    ];
+                @endphp
+                <tr class="dd-clickable-row" data-row-href="{{ $renewalUrl }}" data-report-id="{{ $row['id'] }}" data-report-record="{{ json_encode($report) }}">
+                    <x-ui.dealer-report-select-row :id="$row['id']" :label="$row['operating_name'].' ('.($row['accreditation_number'] ?? $row['reference_code']).')'" />
+                    <x-ui.dealer-status-cell :status="$dealerStatus" />
                     <td data-label="Dealership &amp; Company">
                         <div class="dd-dealer-cell">
-                            <span class="dd-dealer-name">{{ $row['operating_name'] }}</span>
+                            <a class="dd-dealer-name hover:underline" href="{{ $renewalUrl }}">{{ $row['operating_name'] }}</a>
                             <span class="dd-dealer-company" title="{{ $row['legal_name'] }}">{{ $row['legal_name'] }}</span>
                         </div>
                     </td>

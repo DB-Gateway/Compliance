@@ -1,6 +1,6 @@
 @php
     $uploadErrors = $errors->getBag('uploadSupportingDocuments');
-    $canUpload = (bool) $site->company?->is_active;
+    $canUpload = (bool) $site->company?->is_active && ! $dealerClosed;
     $allUploaded = $supportingUploadedCount === $supportingTotalCount;
     $savedDocs = collect($supportingCorporateDocs)->mapWithKeys(fn (array $doc): array => [
         $doc['key'] => $doc['available'] ? [
@@ -32,7 +32,7 @@
 
         @unless ($canUpload)
             <p class="mb-3 text-sm text-[var(--ui-ink-muted)]">
-                {{ $site->company ? 'This company is archived.' : 'A company must be assigned before you can upload documents.' }}
+                {{ $dealerClosed ? 'Document uploads are paused while the dealer is closed.' : ($site->company ? 'This company is archived.' : 'A company must be assigned before you can upload documents.') }}
             </p>
         @endunless
 

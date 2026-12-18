@@ -3,8 +3,12 @@
 namespace App\Services;
 
 use App\Models\BrowserPushSubscription;
+use App\Models\DealerApplication;
+use App\Models\Site;
 use App\Models\User;
+use App\Notifications\LtoInventoryNotification;
 use App\Services\Dnd\DndFileRequestInbox;
+use App\Services\Dnd\DeferredDealerNotifications;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Minishlink\WebPush\Subscription;
@@ -55,10 +59,21 @@ class BrowserPush
                 ->where('account_status', User::STATUS_ACTIVE)->where('must_change_password', false))
             ->eachById(function (BrowserPushSubscription $device) use ($fileRequests, $client, &$sent, $oldest): void {
                 $user = $device->user;
-                $items = $user->unreadNotifications()
+                $items = DeferredDealerNotifications::excludePaused($user->unreadNotifications())
                     ->where('notifications.created_at', '>', $device->created_at)
                     ->where('notifications.created_at', '>=', $oldest)
                     ->when(! $fileRequests->canReceiveRequests($user), fn ($query) => $query->where('type', '!=', DndFileRequestInbox::TYPE))
+                    ->when(config('compliance.features.dealer_operational_status'), fn ($query) => $query->where(function ($query): void {
+                        $query->where('type', '!=', DndFileRequestInbox::TYPE)
+                            ->orWhereNotIn('data->dealer_application_id', DealerApplication::query()
+                                ->select('id')->whereHas('site', fn ($sites) => $sites->where('dealer_operational_status', 'closed')));
+                    }))
+                    ->when(config('compliance.features.dealer_operational_status'), fn ($query) => $query->where(function ($query): void {
+                        $query->where('type', '!=', LtoInventoryNotification::class)
+                            ->orWhere('data->request_response', true)
+                            ->orWhere('data->action_url', 'like', '%#section-unsold-units%')
+                            ->orWhereNotIn('data->site_id', Site::query()->select('id')->where('dealer_operational_status', 'closed'));
+                    }))
                     ->whereNotExists(fn ($deliveries) => $deliveries->selectRaw('1')->from('browser_push_deliveries')
                         ->where('subscription_id', $device->id)
                         ->whereColumn('notification_id', 'notifications.id')

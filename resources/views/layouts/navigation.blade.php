@@ -128,7 +128,7 @@
                 @if ($renewalsActive) aria-current="page" @endif
             >
                 <span class="gateway-menu-icon"><x-icons.clock /></span>
-                <span>Renewals</span>
+                <span>Permits Renewals</span>
             </a>
 
         @endif

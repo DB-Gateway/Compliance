@@ -34,7 +34,7 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertOk()
             ->assertSee('Sales Support Dashboard')
             ->assertDontSee('All Activity')
-            ->assertSeeInOrder(['LTO Application', 'Pending', 'Completed', 'LTO Renewal', 'Pending', 'Completed', 'Deadline Tracker', 'Expiring', 'Expired', 'Sent Requests', 'To Permits &amp; Licenses', 'To Inventory', 'Completed', 'Recent Activity'], false)
+            ->assertSeeInOrder(['LTO Application', 'Pending', 'Completed', 'LTO Renewal', 'Pending', 'Completed', 'Deadline Tracker', 'Expiring', 'Expired', 'Receive Documents', 'Pending', 'Completed', 'Recent Activity'], false)
             ->assertSee(route('sales-support.renewals.index', ['status' => 'expiring']))
             ->assertSee(route('sales-support.renewals.index', ['status' => 'expired']))
             ->assertSee('No LTO activity yet.')
@@ -378,7 +378,7 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertOk()
             ->assertSee('Business Permit CTC received')
             ->assertSee('Business Permit Receipt received')
-            ->assertSeeInOrder(['Sent Requests', $dealer->site->operating_name]);
+            ->assertSeeInOrder(['Receive Documents', $dealer->site->operating_name]);
         $this->get(route('sales-support.business-permits.file', [$dealer->site, 'ctc', 'preview' => 1]))->assertOk();
         $this->assertSame('Business Permit Receipt received', $activeSalesSupport->unreadNotifications()->sole()->data['title']);
     }
@@ -722,9 +722,9 @@ class SalesSupportWorkspaceTest extends TestCase
             'search' => 'cebu south', 'company' => 'legacy', 'stage' => 'application-form', 'status' => 'in-progress',
         ]))->assertOk()
             ->assertSeeInOrder([
-                'Reference',
+                'Dealer Status',
                 'Dealer &amp; Company',
-                'Document Request',
+                'Receive Documents',
                 'Last Updated',
                 'LTO Application Progress',
             ], false)
@@ -732,7 +732,7 @@ class SalesSupportWorkspaceTest extends TestCase
                 LtoDraftItem::REFERENCE,
                 'Gateway Motors Cebu South',
                 'Business Permit',
-                '2 files',
+                '0 files received',
                 'CTC Business Permit',
                 'Pending',
                 'Business Permit Receipt',
@@ -799,8 +799,10 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->get($pendingUrl)->assertOk()->assertViewHas('applications', fn ($rows) => $rows->isEmpty());
         $this->get($completedUrl)->assertOk()->assertSee(LtoDraftItem::REFERENCE);
         $this->get(route('sales-support.applications.index', ['dealer' => LtoDraftItem::REFERENCE, 'progress' => 'completed']))
-            ->assertOk()->assertSee('id="lto-filter-dealer"', false)
+            ->assertOk()->assertSee('id="lto-filter-receive-documents"', false)->assertSee('id="lto-filter-updated"', false)
             ->assertViewHas('applications', fn ($rows) => $rows->sole()['reference_code'] === LtoDraftItem::REFERENCE);
+        $this->get(route('sales-support.applications.index', ['updated' => 'custom', 'updated_from' => '2000-01-01', 'updated_to' => '2000-01-02']))
+            ->assertOk()->assertViewHas('applications', fn ($rows) => $rows->isEmpty());
         $this->get(route('sales-support.applications.index', ['search' => ['invalid'], 'status' => 'unknown']))
             ->assertOk()->assertSee(LtoDraftItem::REFERENCE);
 
@@ -894,7 +896,7 @@ class SalesSupportWorkspaceTest extends TestCase
                 'Not Started',
             ])
             ->assertDontSee('Create LTO Application')
-            ->assertDontSee('Business Permit for LTO (Sent)')
+            ->assertDontSee('Business Permit for LTO')
             ->assertDontSee('<th scope="col">Application</th>', false)
             ->assertSee('href="'.e($create).'">'.e($dealer->reference_code).'</a>', false);
 

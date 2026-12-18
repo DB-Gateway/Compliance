@@ -16,6 +16,7 @@ class DndSupportingDocumentNotification extends Notification
         private readonly array $documents,
         private readonly Company $company,
         private readonly DealerApplication $application,
+        private readonly bool $deferredForClosedDealer = false,
     ) {}
 
     public function via(object $notifiable): array
@@ -68,6 +69,7 @@ class DndSupportingDocumentNotification extends Notification
 
         return [
             'dealer_application_id' => $this->application->id,
+            ...($this->deferredForClosedDealer ? ['deferred_for_closed_dealer' => true] : []),
             'dealer_name' => $this->application->site?->operating_name,
             'document_ids' => array_column($this->documents, 'id'),
             'document_types' => $documentTypes,

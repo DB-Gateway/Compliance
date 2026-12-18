@@ -47,6 +47,7 @@ class LtoInventoryWorkflowTest extends TestCase
         $this->post($notify)->assertRedirect();
         $this->get(route('dashboard'))->assertViewHas('sentRequestCounts', ['permits' => 0, 'inventory' => 1, 'completed' => 0]);
         $this->get(route('dashboard', ['activity' => 'request_inventory']))->assertSee('Test Dealership');
+        $this->get(route('dashboard', ['activity' => 'request_pending']))->assertSee('Test Dealership');
         $this->assertSame(1, $inventory->notifications()->count());
         $this->assertSame(1, $teammate->notifications()->count());
         $this->actingAs($inventory)->getJson(route('notifications.count'))
@@ -141,10 +142,11 @@ class LtoInventoryWorkflowTest extends TestCase
         $this->assertSame($inventory->id, $accreditation->inventoryTask()->sole()->completed_by);
         $this->assertSame(1, $sales->notifications()->count());
         $this->actingAs($sales)->getJson(route('notifications.count'))
-            ->assertJsonPath('notifications.0.category', 'Sent Requests')
+            ->assertJsonPath('notifications.0.category', 'Receive Documents')
             ->assertJsonPath('notifications.0.title', 'Signed unsold-unit document received');
         $this->get(route('dashboard'))->assertViewHas('sentRequestCounts', ['permits' => 0, 'inventory' => 0, 'completed' => 1]);
         $this->get(route('dashboard', ['activity' => 'request_completed']))->assertSee('Test Dealership');
+        $this->get(route('dashboard', ['activity' => 'request_pending']))->assertDontSee('Test Dealership');
         $this->actingAs($sales)->get($salesPage)->assertOk()->assertDontSee('Waiting for document')->assertSee($salesFile)
             ->assertSee('data-document-read="'.route('notifications.item-read', $sales->unreadNotifications()->sole()->id).'"', false)
             ->assertSeeInOrder(['data-lifecycle-step="unsold-units"', 'pl-lifecycle-node is-completed', 'Completed', 'data-inventory-document', 'dd-repo-check', 'Signed Unsold-Unit Document', 'Completed'], false);
