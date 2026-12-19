@@ -4,6 +4,7 @@
     $activityUrl = fn (array $query = []) => route($dashboardRoute, array_filter($query, fn ($value) => $value !== '')).'#recent-activity';
 @endphp
 
+<div x-data="{ period: @js($activity['updated']), from: @js($activity['updated_from']), to: @js($activity['updated_to']), start: '', end: '', openRange() { this.start = this.from; this.end = this.to; this.$refs.range.showModal() } }">
 <x-ui.filter-toolbar :action="$activityUrl()" :reset-url="$activityUrl()" submit-label="Filter"
     aria-label="Activity filters" class="permits-dashboard-filters">
     <x-ui.filter-search id="activity-filter-search" label="" :value="$activity['search']" icon="search"
@@ -16,14 +17,21 @@
     <x-ui.filter-select id="activity-filter-type" name="activity" :label="null" all-label="All types"
         :options="['permits' => 'Permits', 'renewals' => 'Permits Renewals']" :value="$activity['filter'] === 'all' ? '' : $activity['filter']"
         :highlighted="$activity['filter'] !== 'all'" icon="filter" select-aria-label="Activity type" />
-    <div class="ui-field permits-dashboard-date">
-        <div class="relative">
-            <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[var(--ui-ink-subtle)]" aria-hidden="true"><x-icons.calendar width="15" height="15" /></span>
-            <x-ui.input id="activity-filter-date" name="date" type="date" aria-label="Activity date" title="Activity date" :value="$activity['date']"
-                :class="trim('!pl-9 '.($activity['date'] !== '' ? 'ui-filter-control-active' : ''))" />
-        </div>
+    <div class="relative min-w-0" @change="if ($event.target.value === 'custom') openRange(); else period = $event.target.value">
+        <x-ui.filter-select id="activity-filter-updated" name="updated" :label="null" all-label="Any time" :options="$activity['updated_options']" :value="$activity['updated']" :highlighted="$activity['updated'] !== ''" icon="calendar" select-aria-label="Last updated" />
+        <button type="button" x-cloak x-show="period === 'custom'" @click="openRange()" class="absolute right-0 top-0 text-xs font-semibold text-blue-700 underline">Edit</button>
     </div>
+    <input type="hidden" name="updated_from" :value="from" :disabled="period !== 'custom'">
+    <input type="hidden" name="updated_to" :value="to" :disabled="period !== 'custom'">
 </x-ui.filter-toolbar>
+<x-ui.dialog id="activity-updated-range" title="Last Updated" x-ref="range" @close="document.getElementById('activity-filter-updated').value = period">
+    <form id="activity-range-form" class="grid grid-cols-2 gap-4" @submit.prevent="from = start; to = end; period = 'custom'; $refs.range.close()">
+        <x-ui.field label="Start date" for="activity-range-start" required><x-ui.dnd-date-input id="activity-range-start" model="start" short-month required autofocus /></x-ui.field>
+        <x-ui.field label="End date" for="activity-range-end" required><x-ui.dnd-date-input id="activity-range-end" model="end" short-month required x-bind:min="start" /></x-ui.field>
+    </form>
+    <x-slot:footer><x-ui.button type="button" variant="secondary" @click="$refs.range.close()">Cancel</x-ui.button><x-ui.button type="submit" form="activity-range-form">Set range</x-ui.button></x-slot:footer>
+</x-ui.dialog>
+</div>
 
 <x-ui.table id="recent-activity" caption="Recent Activity" class="workflow-activity scroll-mt-16">
     <x-slot:toolbar>
@@ -33,7 +41,7 @@
                 <nav class="branch-filters" aria-label="Activity type">
                     @foreach ($types as $key => $label)
                         <a @class(['req-tab-btn', 'is-active' => $activity['filter'] === $key])
-                            href="{{ $activityUrl(['activity' => $key, 'search' => $activity['search'], 'region' => $activity['region'], 'company' => $activity['company'], 'date' => $activity['date']]) }}"
+                            href="{{ $activityUrl(['activity' => $key, 'search' => $activity['search'], 'region' => $activity['region'], 'company' => $activity['company'], 'updated' => $activity['updated'], 'updated_from' => $activity['updated_from'], 'updated_to' => $activity['updated_to']]) }}"
                             @if ($activity['filter'] === $key) aria-current="page" @endif>{{ $label }} ({{ $activity['counts'][$key] }})</a>
                     @endforeach
                 </nav>
@@ -45,6 +53,7 @@
         <tr>
             <th scope="col">Activity</th>
             <th scope="col">Type</th>
+            <th scope="col" class="branch-updated-column">Last Updated</th>
             <th scope="col" class="branch-progress-column">Activity Progress</th>
         </tr>
     </x-slot:head>
@@ -54,17 +63,23 @@
                 <div>
                     <a class="ui-table-ref" href="{{ $row['url'] }}">{{ $row['reference'] }}</a>
                     <p class="branch-subject">@if ($row['subject']){{ $row['subject'] }} · @endif{{ $row['site'] }}</p>
-                    <p class="branch-meta">
-                        @if ($row['region']){{ $row['region'] }} · @endif
-                        <time datetime="{{ $row['updated']->toAtomString() }}">{{ $row['updated']->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->format('F j, Y, g:i A') }}</time>
-                    </p>
+                    @if ($row['type'] === 'permits')
+                        <p class="branch-meta">{{ ucfirst($row['dealer_status']) }}</p>
+                    @endif
                 </div>
             </td>
             <td data-label="Type" class="branch-type">
-                <x-ui.badge :variant="$row['type'] === 'renewals' ? 'in-progress' : 'info'">{{ $types[$row['type']] }}</x-ui.badge>
+                <span class="branch-type-label">{{ $types[$row['type']] }}</span>
+            </td>
+            <td data-label="Last Updated" class="branch-updated-column">
+                @if ($row['updated'])
+                    <time class="branch-updated-time" datetime="{{ $row['updated']->toAtomString() }}">{{ $row['updated']->copy()->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->format('M j, Y, g:i A') }}</time>
+                @endif
             </td>
             <td data-label="Activity Progress" class="branch-progress-column">
-                <x-ui.branch-progress :progress="$row['progress']" label="Activity progress" :pending-is-current="$row['type'] === 'permits'" />
+                @if ($row['type'] === 'permits')
+                    <x-ui.branch-progress :progress="$row['progress']" label="Activity progress" />
+                @endif
             </td>
         </tr>
     @endforeach

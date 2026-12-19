@@ -50,7 +50,19 @@ class DndLeaseReminderTest extends TestCase
         $this->get(route('dnd.dealer-development.completed', $dealer))->assertOk()
             ->assertSee('data-dnd-expiry="2028-05-31"', false)
             ->assertSee('data-dnd-record="'.$dealer->id.'"', false);
-        $this->get($owner->notifications()->first()->data['action_url'])->assertOk()->assertSee('New lease duration');
+        $this->get($owner->notifications()->first()->data['action_url'])->assertOk()
+            ->assertSee('id="lease-renewal-decision"', false)
+            ->assertSee('Extension duration (months)');
+    }
+
+    public function test_owned_dealer_does_not_receive_a_lease_reminder(): void
+    {
+        $this->travelTo(Carbon::parse('2028-03-01 08:00', 'Asia/Manila'));
+        $owner = User::factory()->dnd()->create();
+        $dealer = $this->dealer($owner);
+        $dealer->site->forceFill(['property_tenure' => \App\Models\Site::TENURE_OWNED])->save();
+        $this->artisan('compliance:dispatch-lease-reminders')->assertSuccessful();
+        $this->assertSame(0, $owner->notifications()->count());
     }
 
     public function test_dnd_can_reach_older_unread_items_without_marking_them_read(): void

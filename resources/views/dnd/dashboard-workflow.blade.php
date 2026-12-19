@@ -49,7 +49,7 @@
 @endphp
 
 <div class="branch-dashboard workflow-dashboard">
-    <x-ui.dashboard-cards :columns="3" :aria-label="$isBirDashboard ? 'BIR workflow summary' : 'DND workflow summary'">
+    <x-ui.dashboard-cards :columns="$isBirDashboard ? 3 : 4" :aria-label="$isBirDashboard ? 'BIR workflow summary' : 'DND workflow summary'">
         <x-ui.dashboard-card title="Dealer Development" icon="building-2" tone="review"
             :href="$isBirDashboard ? $cardUrl('applications') : $dealerDevelopmentUrl()"
             :active="$isBirDashboard && $filter === 'applications'"
@@ -67,6 +67,7 @@
                     :value="$counts['expired']" :href="$cardUrl('expired')" :active="$filter === 'expired'" :small="true" />
             </x-ui.dashboard-card-stack>
         @else
+            <x-ui.dashboard-card title="Leases" icon="file-text" tone="review" :href="route('dnd.dealer-development.leases.index')" :substats="collect(['Upcoming', 'Active', 'Expiring', 'Expired'])->map(fn ($status) => ['label' => $status, 'count' => $leaseCounts[$status] ?? 0, 'href' => route('dnd.dealer-development.leases.index', ['status' => $status])])->all()" />
             <x-ui.dashboard-card title="Submit Documents" icon="send" tone="current"
                 :substats="$receivedSubstats" :href="$documentRequestUrl('incoming')" />
             <x-ui.dashboard-card title="Receive Documents" icon="download" tone="request"
@@ -74,21 +75,11 @@
         @endif
     </x-ui.dashboard-cards>
 
-    <form class="ui-queue-filters" method="GET" action="{{ route('dashboard') }}#recent-activity" aria-label="Activity filters">
-        <x-ui.input type="search" name="search" :value="$search" aria-label="Search activity" placeholder="Search reference or title" />
-        <x-ui.select name="region" aria-label="Region">
-            <option value="">All regions</option>
-            @foreach ($regions as $option)<option @selected($region === $option)>{{ $option }}</option>@endforeach
-        </x-ui.select>
-        <x-ui.select name="activity" aria-label="Activity type">
-            @foreach (['all' => 'All types', 'applications' => 'Dealer Application', 'renewals' => 'Renewal'] as $key => $label)
-                <option value="{{ $key }}" @selected($filter === $key)>{{ $label }}</option>
-            @endforeach
-            @isset($filterLabels[$filter])<option value="{{ $filter }}" selected>{{ $filterLabels[$filter] }}</option>@endisset
-        </x-ui.select>
-        <x-ui.button type="submit" variant="navy">Filter</x-ui.button>
-        <x-ui.button :href="$resetUrl" variant="secondary">Reset</x-ui.button>
-    </form>
+    <x-ui.filter-toolbar :action="route('dashboard').'#recent-activity'" :reset-url="$resetUrl" submit-label="Filter" aria-label="Activity filters" class="permits-dashboard-filters dnd-dashboard-filters">
+        <x-ui.filter-search id="dnd-activity-search" label="" :value="$search" icon="search" aria-label="Search activity" placeholder="Search reference or title" />
+        <x-ui.filter-select id="dnd-activity-region" name="region" :label="null" all-label="All regions" :options="collect($regions)->mapWithKeys(fn ($option) => [$option => $option])->all()" :value="$region" icon="map-pin" select-aria-label="Region" />
+        <x-ui.filter-select id="dnd-activity-type" name="activity" :label="null" all-label="All types" :options="['applications' => 'Dealer Application', 'renewals' => 'Renewal'] + (isset($filterLabels[$filter]) ? [$filter => $filterLabels[$filter]] : [])" :value="$filter === 'all' ? '' : $filter" icon="filter" select-aria-label="Activity type" />
+    </x-ui.filter-toolbar>
 
     <x-ui.table id="recent-activity" caption="Recent Activity" class="workflow-activity">
         <x-slot:toolbar>

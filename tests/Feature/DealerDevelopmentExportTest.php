@@ -62,5 +62,22 @@ class DealerDevelopmentExportTest extends TestCase
         } finally {
             unlink($path);
         }
+
+        $owned = DealerApplication::findOrFail($dealers['Active']);
+        $owned->site->update(['property_tenure' => Site::TENURE_OWNED]);
+        $response = $this->post($export, ['dealer_ids' => [$dealers['Active'], $dealers['Closed']]])->assertOk();
+        $path = tempnam(sys_get_temp_dir(), 'dealer-report-test-');
+        try {
+            file_put_contents($path, $response->getContent());
+            $zip = new ZipArchive;
+            $this->assertTrue($zip->open($path, ZipArchive::RDONLY));
+            $sheet = simplexml_load_string($zip->getFromName('xl/worksheets/sheet1.xml'));
+            $zip->close();
+            $headers = array_map('strval', $sheet->sheetData->row[0]->xpath('./*[local-name()="c"]/*[local-name()="is"]/*[local-name()="t"]') ?: []);
+            $this->assertContains('Site / Lease Details', $headers);
+            $this->assertCount(3, $sheet->sheetData->row);
+        } finally {
+            unlink($path);
+        }
     }
 }

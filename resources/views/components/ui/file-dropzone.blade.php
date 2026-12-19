@@ -136,6 +136,9 @@
                 <span class="dd-dropzone-filename" x-text="{{ $rowName }}" :title="{{ $rowName }}"></span>
             </span>
         @endif
+        @isset($beforeActions)
+            {{ $beforeActions }}
+        @endisset
         @if ($preview && $viewAction)
             <button type="button" class="dd-inline-action-link dd-document-view-action"
                 aria-label="View {{ $attachedTitle }}" title="View" @click="{{ $previewHandler }}">

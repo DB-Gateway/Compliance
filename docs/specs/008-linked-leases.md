@@ -8,6 +8,10 @@ Plan in review. Implementation was stopped at the user's request. Partial code a
 
 Let dealers at the same site share one lease, its documents, terms, and renewal. Keep each dealer's application, project, requests, permits, LTO work, and Active/Closed status independent.
 
+Lease Details includes an optional pre-termination date and an optional supporting document. Both require a recorded lease start and end date before entry. They belong to the shared lease, are available from the Leases and Dealer Development pages, and follow the existing shared-edit confirmation, document access, and term history rules. Recording the date does not itself terminate the lease or change its expiry.
+
+Renewing a lease requires a new signed lease contract and new start and end dates. The new end date must be later than both the new start date and the current expiry. Saving follows the existing shared lease revision checks and term-history workflow.
+
 Use SPEC-002 and DESIGN.md. Reuse the existing Lease Details form, controls, file previews, confirmation dialogs, and toasts.
 
 ## 3. First Delivery: Link an Existing Lease
@@ -65,6 +69,8 @@ Review the stopped partial implementation against these requirements before reta
 Verify with focused SQLite tests, an isolated MariaDB migration/retention check, and a desktop browser walkthrough with screenshots. Report actual results and unresolved failures. Stop for the user's review.
 
 ## 4. Later Deliveries
+
+The next delivery implements expiry restrictions and the DND lease directory and dashboard card. Lease statuses are Upcoming, Active, Expiring, and Expired. Expiring starts within 12 months. The directory displays Site Address, Dealer/s, Lease Term, Last Updated, Lease Status, and Lease Progress (Documents, Site Location, Lease Term), with search, dealer, status, progress, and update filters and five rows per page. Expired leases block project work while leaving lease correction and viewing available.
 
 | Delivery | Scope |
 | --- | --- |

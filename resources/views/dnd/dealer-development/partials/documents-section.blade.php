@@ -41,12 +41,6 @@
         </div>
     </x-slot:actions>
 
-    @if (!empty($overdueDepartments))
-        <p class="dd-deadline-note" data-state="expired" x-show="isNoticeOfAwardComplete && isBusinessPlanApproved" x-cloak>
-            Overdue document requests from {{ implode(' and ', $overdueDepartments) }}
-        </p>
-    @endif
-
     <div class="dd-parts-stack">
         <section @class(['dd-part dd-part-flat', 'dd-document-entry' => ! $readOnlyDnd]) aria-labelledby="part-a-business-plan">
             <div class="dd-part-head {{ $readOnlyDnd ? '' : 'sr-only' }}">

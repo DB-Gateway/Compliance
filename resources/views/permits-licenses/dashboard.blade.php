@@ -39,9 +39,9 @@
                     ['label' => 'Expiring Soon', 'count' => $metrics['expiring_total'] - $metrics['expired_total'], 'href' => route('permits-licenses.renewals.index', ['window' => 'expiring'])],
                     ['label' => 'Expired', 'count' => $metrics['expired_total'], 'href' => route('permits-licenses.renewals.index', ['window' => 'expired']), 'state' => 'danger'],
                 ]" />
-            <x-ui.dashboard-card title="Submit Documents" icon="download" tone="current"
+            <x-ui.dashboard-card title="Submit Documents" icon="send" tone="current"
                 :substats="$receivedSubstats" />
-            <x-ui.dashboard-card title="Receive Documents" icon="send" tone="request"
+            <x-ui.dashboard-card title="Receive Documents" icon="download" tone="request"
                 :substats="$sentSubstats" :href="$documentRequestUrl('sent')" />
         </x-ui.dashboard-cards>
 

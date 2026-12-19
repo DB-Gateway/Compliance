@@ -73,6 +73,7 @@ final class CompletedDealerDossier
             'dealerInfo' => [
                 'company_name' => $state['company_name'] ?: '—',
                 'dealer_name' => $state['dealer_name'] ?: '—',
+                'property_tenure' => $site->property_tenure === Site::TENURE_OWNED ? 'Owned' : 'Lease',
                 'facility_classification' => $state['facility_classification'] ?: '—',
                 'facility_type' => $state['facility_type'] ?: '—',
                 'facility_hub' => $state['facility_hub'],
@@ -93,6 +94,7 @@ final class CompletedDealerDossier
                 'dealer_badge_label' => "{$dealerApprovedCount} / {$dealerTotalCount} Approved",
             ],
             'lease' => [
+                'owned' => $site->property_tenure === Site::TENURE_OWNED,
                 'site_address' => $lease['site_address'] ?: '—',
                 'lot_area_label' => $this->formatLotArea($lease['lot_area'] ?? ''),
                 'city_region_label' => $this->formatCityRegion($lease['city'] ?? '', $lease['region'] ?? ''),
@@ -383,10 +385,12 @@ final class CompletedDealerDossier
         $lease = $application->site->lease;
 
         $items = [
-            ['title' => 'Lease Contract', 'file_id' => $lease?->lease_contract_file_id],
             ['title' => 'Tax Declaration', 'file_id' => $lease?->tax_declaration_file_id],
             ['title' => 'Real Property Tax Receipt', 'file_id' => $lease?->rpt_file_id],
         ];
+        if ($application->site->property_tenure !== Site::TENURE_OWNED) {
+            array_unshift($items, ['title' => 'Lease Contract', 'file_id' => $lease?->lease_contract_file_id]);
+        }
         if ($lease?->site_plan_file_id) {
             $items[] = ['title' => 'Site Plan', 'file_id' => $lease->site_plan_file_id];
         }

@@ -46,8 +46,11 @@ class GreenPrerequisiteEvaluator
         $dndFile = null;
         if ($permit === null && $site->isDndProposal() && isset(self::DND_FILE_RELATIONS[$key])) {
             $file = data_get($site, self::DND_FILE_RELATIONS[$key]);
-            if ($file && (int) $file->site_id === (int) $site->id
-                && str_starts_with($file->file_path, "dnd-sites/{$site->id}/")
+            $isSiteEvidence = $file && (int) $file->site_id === (int) $site->id
+                && str_starts_with($file->file_path, "dnd-sites/{$site->id}/");
+            $isLeaseEvidence = $file && in_array($key, [SitePermit::TYPE_LEASE_CONTRACT, SitePermit::TYPE_TAX_DECLARATION, SitePermit::TYPE_RPT_DOCUMENT], true)
+                && $site->lease && (int) $file->site_lease_id === (int) $site->lease->id;
+            if (($isSiteEvidence || $isLeaseEvidence)
                 && Storage::disk('local')->exists($file->file_path)) {
                 $dndFile = $file;
             }
@@ -105,6 +108,10 @@ class GreenPrerequisiteEvaluator
             $evaluated = $this->evaluateWithDndEvidence($site, $key, $decision, $permit, $today);
             $items[$key] = $evaluated;
 
+            if ($key === SitePermit::TYPE_LEASE_CONTRACT && $site->property_tenure === Site::TENURE_OWNED) {
+                continue;
+            }
+
             if ($evaluated['passes_gate']) {
                 $resolvedCount++;
             } else {
@@ -147,7 +154,7 @@ class GreenPrerequisiteEvaluator
             'ready_for_business_permit' => $blockingReasons === [],
             'blocking_count' => count($blockingReasons),
             'resolved_count' => $resolvedCount,
-            'total_count' => count(SitePermit::GREEN_PREREQUISITE_TYPES),
+            'total_count' => count(SitePermit::GREEN_PREREQUISITE_TYPES) - ($site->property_tenure === Site::TENURE_OWNED ? 1 : 0),
             'blocking_reasons' => $blockingReasons,
             'items' => $items,
             'dti_renewal' => $dtiRenewal,
@@ -341,6 +348,15 @@ class GreenPrerequisiteEvaluator
         $reminderMonths = $key === SitePermit::TYPE_PCO_DENR_ACCREDITATION ? 6 : 2;
 
         // 1. Auto-resolved N/A rules
+        if ($key === SitePermit::TYPE_LEASE_CONTRACT && $site->property_tenure === Site::TENURE_OWNED) {
+            return $this->makeItemResult($key, $label, $source, [
+                'applicability' => SitePrerequisiteDecision::NOT_APPLICABLE,
+                'is_auto_resolved' => true, 'can_decide' => false, 'can_mark_na' => false,
+                'not_applicable_reason' => 'The dealer owns the property.', 'status' => 'not_applicable',
+                'passes_gate' => true, 'blocking_reason' => '', 'permit' => $permit, 'decision' => $decision,
+                'requires_address_check' => false, 'expiring_soon' => false, 'reminder_months' => $reminderMonths,
+            ]);
+        }
         if ($key === SitePermit::TYPE_BUILDING_INSPECTION && $site->isGroundUpConstruction()) {
             return $this->makeItemResult($key, $label, $source, [
                 'applicability' => SitePrerequisiteDecision::NOT_APPLICABLE,

@@ -146,7 +146,10 @@ class AdminDashboardActivity
         $visibleRows = ($filter === 'all'
             ? $matchingFilters
             : $matchingFilters->where('category', $filter)->values()
-        )->take(self::MAX_VISIBLE_ROWS)->values();
+        )->values();
+        $visibleRows = \App\Support\WorkflowPagination::fromRows($request, $visibleRows, [
+            'search' => $search, 'activity' => $filter === 'all' ? '' : $filter, 'status' => $status, 'dealer' => $dealer,
+        ], 5)->fragment('recent-admin-activity');
 
         $typeOptions = array_diff_key(self::TYPES, ['all' => true]);
 
@@ -182,6 +185,9 @@ class AdminDashboardActivity
                     && $application->created_at->equalTo($application->updated_at);
                 $stageLabel = DealerApplication::LIFECYCLE_SECTIONS[$application->current_stage]
                     ?? Str::headline((string) ($application->current_stage ?: 'dealer-information'));
+                if ($application->current_stage === 'lease-details' && $site->property_tenure === 'owned') {
+                    $stageLabel = 'Site Details';
+                }
 
                 return [
                     'category' => 'dealer_development',

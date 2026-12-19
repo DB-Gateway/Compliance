@@ -28,6 +28,15 @@
                                 {{ $site->facility_classification }}{{ in_array($site->facility_classification, ['1S', '2S', '3S'], true) ? ' Dealership' : '' }}
                             </span>
                         @endif
+                        @if (config('compliance.features.dealer_operational_status'))
+                            <span @class(['dr-site-chip dd-dealer-status-chip', 'is-closed' => $dealerClosed])>
+                                @if ($dealerClosed)
+                                    <x-icons.lock-keyhole width="14" height="14" aria-hidden="true" /> Closed
+                                @else
+                                    <x-icons.circle-check width="14" height="14" aria-hidden="true" /> Active
+                                @endif
+                            </span>
+                        @endif
                     </div>
                 <nav aria-label="Dealership compliance sections" class="ml-auto flex flex-wrap items-center justify-end gap-2">
                     <a

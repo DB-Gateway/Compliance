@@ -681,7 +681,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSeeInOrder(['Additional Document 4', '007-A', 'Have you submitted all requirements to the distributor?']);
     }
 
-    public function test_only_outstanding_department_requests_past_the_response_window_are_overdue(): void
+    public function test_document_requests_do_not_become_overdue_with_time(): void
     {
         $dnd = User::factory()->dnd()->create();
         $saved = $this->actingAs($dnd)->postJson(route('dnd.dealer-development.store'),
@@ -708,9 +708,9 @@ class DealerDevelopmentCreateTest extends TestCase
             'data' => ['dealer_application_id' => $application->id, 'company_id' => $application->site->company_id,
                 'file_types' => array_keys(\App\Models\CorporateDocument::BIR_TYPES)],
         ]);
-        $this->get($saved->json('edit_url'))->assertOk()->assertViewHas('overdueDepartments', []);
+        $this->get($saved->json('edit_url'))->assertOk()->assertDontSee('Overdue document requests');
         $this->travel(config('compliance.sla.default_response_hours') + 1)->hours();
-        $this->get($saved->json('edit_url'))->assertOk()->assertViewHas('overdueDepartments', ['BIR']);
+        $this->get($saved->json('edit_url'))->assertOk()->assertDontSee('Overdue document requests')->assertViewMissing('overdueDepartments');
     }
 
     public function test_dealer_activity_is_admin_only_and_scoped_to_the_application(): void
@@ -1452,6 +1452,52 @@ class DealerDevelopmentCreateTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('lease_details_completed', false)
             ->assertJsonPath('next_section', 'project-plan-billing');
+    }
+
+    public function test_owned_dealer_saves_property_details_without_lease_contract_or_terms(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(User::factory()->dnd()->create());
+        $draft = $this->postJson(route('dnd.dealer-development.store'), $this->identityPayload($this->createCompany()) + [
+            'section' => 'dealer-information', 'submit_action' => 'draft', 'property_tenure' => 'owned',
+        ])->assertOk();
+        $application = DealerApplication::findOrFail($draft->json('dealer_application_id'));
+        $this->assertSame('owned', $application->site->property_tenure);
+        $this->postJson($draft->json('update_url'), ['section' => 'dealer-information', 'submit_action' => 'progress',
+            'property_tenure' => 'invalid'])->assertUnprocessable()->assertJsonValidationErrors('property_tenure');
+        $this->get($draft->json('edit_url'))->assertOk()->assertViewHas('formState', fn ($state) => $state['property_tenure'] === 'owned')
+            ->assertSee('>Site Details</span>', false);
+        $this->get(route('dnd.dealer-development.index'))->assertOk()->assertSee('Site Details');
+        $this->get(route('dashboard'))->assertOk()->assertSee('Site Details');
+
+        $this->post($draft->json('update_url'), [
+            'payload' => json_encode(['section' => 'lease-details', 'submit_action' => 'continue', 'lease' => [
+                'site_address' => '123 Owned Road', 'lot_area' => '500', 'city' => 'Lipa', 'region' => 'South Luzon',
+                'tax_declaration_file' => 'tax.pdf', 'rpt_file' => 'rpt.pdf',
+            ]]),
+            'files' => [
+                'tax_declaration_file_input' => UploadedFile::fake()->createWithContent('tax.pdf', "%PDF-1.4\ntax\n%%EOF"),
+                'rpt_file_input' => UploadedFile::fake()->createWithContent('rpt.pdf', "%PDF-1.4\nrpt\n%%EOF"),
+            ],
+        ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('lease_details_completed', true);
+        $site = $application->fresh()->site;
+        $this->get($draft->json('edit_url'))->assertOk()
+            ->assertViewHas('savedCompleteSections', fn ($sections) => in_array('lease-details', $sections, true));
+        $evaluation = app(\App\Services\PermitsLicenses\GreenPrerequisiteEvaluator::class)->evaluate($site);
+        $this->assertTrue($evaluation['items'][\App\Models\SitePermit::TYPE_LEASE_CONTRACT]['passes_gate']);
+        $this->assertSame('not_applicable', $evaluation['items'][\App\Models\SitePermit::TYPE_LEASE_CONTRACT]['status']);
+        $this->assertSame(11, $evaluation['total_count']);
+
+        $this->postJson($draft->json('update_url'), ['section' => 'dealer-information', 'submit_action' => 'progress',
+            'property_tenure' => 'leased'])->assertOk();
+        $site = $application->fresh()->site;
+        $this->assertSame('leased', $site->property_tenure);
+        $this->assertSame('missing', app(\App\Services\PermitsLicenses\GreenPrerequisiteEvaluator::class)
+            ->evaluate($site)['items'][\App\Models\SitePermit::TYPE_LEASE_CONTRACT]['status']);
+        $application->fresh()->update(['status' => 'completed']);
+        $this->postJson($draft->json('update_url'), ['section' => 'project-plan-billing', 'section_scope' => 'all',
+            'submit_action' => 'progress', 'property_tenure' => 'owned'])->assertOk();
+        $this->assertSame('owned', $application->fresh()->site->property_tenure);
     }
 
     public function test_project_plan_choices_preserve_legacy_inspection_and_approval_until_changed(): void

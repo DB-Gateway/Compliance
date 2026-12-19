@@ -32,6 +32,7 @@ class Site extends Model
     ];
 
     public const TENURE_LEASED = 'leased';
+    public const TENURE_OWNED = 'owned';
 
     public const FACILITY_TYPE_MAIN = 'main';
 
@@ -224,10 +225,10 @@ class Site extends Model
         return $this->hasMany(SiteFile::class)->orderByDesc('id');
     }
 
-    public function evidenceFiles(): Collection
+    public function evidenceFiles(?bool $hasLeaseFiles = null): Collection
     {
         $files = $this->files;
-        if (Schema::hasColumn('site_files', 'site_lease_id')) {
+        if ($hasLeaseFiles ?? Schema::hasColumn('site_files', 'site_lease_id')) {
             $files = $files->merge($this->lease?->files ?? collect());
         }
 

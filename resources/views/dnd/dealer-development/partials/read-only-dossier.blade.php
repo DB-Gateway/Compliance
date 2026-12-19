@@ -95,6 +95,10 @@
                             <dd>{{ $dealerInfo['dealer_name'] }}</dd>
                         </div>
                         <div class="dd-completed-dl-item">
+                            <dt>Operational Type</dt>
+                            <dd>{{ $dealerInfo['property_tenure'] }}</dd>
+                        </div>
+                        <div class="dd-completed-dl-item">
                             <dt>Facility Classification</dt>
                             <dd>{{ $dealerInfo['facility_classification'] }}</dd>
                         </div>
@@ -195,7 +199,7 @@
                         <span class="dd-completed-section-icon" aria-hidden="true">
                             <x-icons.map-pin width="20" height="20" />
                         </span>
-                        <h2 class="dd-completed-section-title">Lease Details</h2>
+                        <h2 class="dd-completed-section-title">{{ $lease['owned'] ? 'Site Details' : 'Lease Details' }}</h2>
                         <span class="dd-completed-badge dd-completed-badge-neutral dd-completed-badge-compact dd-completed-tabular">
                             {{ $lease['badge_label'] }}
                         </span>
@@ -220,6 +224,7 @@
                     </dl>
 
                     {{-- Lease Term (Exact Read-Only Mirror of Entry Form Layout) --}}
+                    @unless ($lease['owned'])
                     <section class="dd-part dd-completed-lease-term" aria-labelledby="completed-lease-term-heading">
                         <div class="dd-part-head">
                             <h3 id="completed-lease-term-heading" class="dd-part-title">Lease Term</h3>
@@ -356,6 +361,7 @@
 
                     @unless ($embeddedForPermits)
                         @include('dnd.dealer-development.partials.prior-lease-terms', ['priorLeaseTerms' => $lease['prior_terms']])
+                    @endunless
                     @endunless
 
                     {{-- Property & Site Files --}}

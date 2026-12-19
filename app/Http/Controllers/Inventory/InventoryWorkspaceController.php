@@ -44,7 +44,7 @@ class InventoryWorkspaceController extends Controller
             'workspaceEnabled' => $enabled,
             'filter' => $filter,
             'counts' => $counts,
-            'rows' => $filter === 'all' ? $rows : $rows->where('status', $filter),
+            'rows' => \App\Support\WorkflowPagination::fromRows($request, $filter === 'all' ? $rows : $rows->where('status', $filter), ['status' => $filter === 'all' ? '' : $filter], 5)->fragment('renewal-tasks'),
             'emptyMessage' => self::EMPTY_MESSAGES[$filter],
         ]);
     }

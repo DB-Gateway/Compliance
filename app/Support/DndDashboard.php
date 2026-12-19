@@ -95,6 +95,9 @@ final class DndDashboard
 
         $progress = [];
         foreach ($sections as $id => $label) {
+            if ($id === 'lease-details' && ($state['property_tenure'] ?? 'leased') === Site::TENURE_OWNED) {
+                $label = 'Site Details';
+            }
             $progress[$label] = match (true) {
                 $completedSections[$id] ?? false => 'Completed',
                 $started[$id] ?? false => 'Pending',
@@ -122,6 +125,13 @@ final class DndDashboard
         foreach ($entries as $entry) {
             $state = $entry['state'];
             $groups = $forDnd ? Arr::except(self::FILE_GROUPS, ['business']) : self::FILE_GROUPS;
+            if (($state['property_tenure'] ?? 'leased') === Site::TENURE_OWNED) {
+                foreach (['business', 'lease'] as $group) {
+                    if (isset($groups[$group])) {
+                        $groups[$group] = array_values(array_diff($groups[$group], ['lease.lease_contract_file']));
+                    }
+                }
+            }
             $groups['project'] = self::projectFiles($state);
             $missing = array_filter(array_unique(array_merge(...array_values($groups))), fn ($key) => blank(data_get($state, $key)));
             $updated = $entry['updated_iso'];
@@ -214,7 +224,7 @@ final class DndDashboard
             ]);
 
             $end = self::savedDate(data_get($state, 'lease.end_date'), $today);
-            if ($end && $today->gte($end->subMonthsNoOverflow(12))) {
+            if (($state['property_tenure'] ?? 'leased') !== 'owned' && $end && $today->gte($end->subMonthsNoOverflow(12))) {
                 $decision = data_get($state, 'lease.renewal_intent');
                 $renewal = $dealer + self::renewalRow([
                     'document' => 'Lease Contract', 'lease' => true, 'validity' => $end->toDateString(),

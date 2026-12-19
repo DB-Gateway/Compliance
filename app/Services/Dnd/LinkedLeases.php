@@ -20,13 +20,13 @@ final class LinkedLeases
         if (! $option || $option['revision'] !== $revision) {
             throw ValidationException::withMessages(['lease.existing_lease_id' => 'The selected lease changed or is no longer eligible. Refresh and select an available lease.']);
         }
-        return SiteLease::with(['leaseContractFile', 'taxDeclarationFile', 'rptFile', 'sitePlanFile'])->findOrFail($leaseId);
+        return SiteLease::with(['leaseContractFile', 'taxDeclarationFile', 'rptFile', 'sitePlanFile', 'preterminationFile'])->findOrFail($leaseId);
     }
 
     public function eligible(User $user, Site $target): array
     {
         return SiteLease::query()->with(['site.company', 'files', 'linkedSites.company', 'linkedSites.dealerApplication'])
-            ->whereHas('linkedSites.dealerApplication')
+            ->whereHas('linkedSites', fn ($q) => $q->where('property_tenure', '!=', Site::TENURE_OWNED)->whereHas('dealerApplication'))
             ->where('end_date', '>=', CarbonImmutable::today(config('compliance.sla.timezone'))->toDateString())
             ->whereNotNull('site_address')->where('site_address', '<>', '')
             ->whereNotNull('lot_area')->where('lot_area', '>', 0)
@@ -50,6 +50,8 @@ final class LinkedLeases
                 'monthly_rent' => (string) $lease->monthly_rent,
                 'annual_escalation' => (string) $lease->annual_escalation,
                 'escalation_start_date' => $lease->escalation_start_date?->toDateString(),
+                'pretermination_date' => $lease->pretermination_date?->toDateString(),
+                'pretermination_file' => $lease->preterminationFile?->original_file_name,
                 'lease_contract_file' => $lease->leaseContractFile?->original_file_name,
                 'tax_declaration_file' => $lease->taxDeclarationFile?->original_file_name,
                 'rpt_file' => $lease->rptFile?->original_file_name,
@@ -60,15 +62,18 @@ final class LinkedLeases
             ])->values()->all();
     }
 
-    public function link(Site $target, int $leaseId, string $revision, bool $addressVerified): SiteLease
+    public function link(Site $target, int $leaseId, string $revision, bool $addressVerified, bool $replacePending = false): SiteLease
     {
         $this->resolve(auth()->user(), $target, $leaseId, $revision, $addressVerified);
 
-        return DB::transaction(function () use ($target, $leaseId, $revision): SiteLease {
+        return DB::transaction(function () use ($target, $leaseId, $revision, $replacePending): SiteLease {
             $target = Site::query()->lockForUpdate()->findOrFail($target->id);
             $lease = SiteLease::query()->with('site')->lockForUpdate()->findOrFail($leaseId);
             if ($target->lease && (int) $target->lease->id !== $lease->id && $this->hasLeaseContent($target->lease)) {
-                throw ValidationException::withMessages(['lease.existing_lease_id' => 'This dealer already has a lease.']);
+                $previous = SiteLease::query()->lockForUpdate()->findOrFail($target->lease->id);
+                if (! $replacePending || $previous->linkedSites()->count() > 1 || $this->isCompleteLease($previous)) {
+                    throw ValidationException::withMessages(['lease.existing_lease_id' => 'This dealer already has a completed or shared lease.']);
+                }
             }
             if ($this->revision($lease) !== $revision || ! $this->eligibleLease($lease, $target)) {
                 throw ValidationException::withMessages(['lease.existing_lease_id' => 'The selected lease changed or is no longer eligible. Refresh and select an available lease.']);
@@ -89,7 +94,7 @@ final class LinkedLeases
     private function eligibleLease(SiteLease $lease, Site $target): bool
     {
         $files = [$lease->leaseContractFile, $lease->taxDeclarationFile, $lease->rptFile];
-        return $lease->linkedSites()->whereHas('dealerApplication')->exists()
+        return $lease->linkedSites()->where('property_tenure', '!=', Site::TENURE_OWNED)->whereHas('dealerApplication')->exists()
             && (float) $lease->lot_area > 0
             && $lease->end_date?->toDateString() > $lease->start_date?->toDateString()
             && $lease->end_date?->toDateString() >= CarbonImmutable::today(config('compliance.sla.timezone'))->toDateString()
@@ -100,7 +105,7 @@ final class LinkedLeases
 
     public function revision(SiteLease $lease): string
     {
-        return hash('sha256', json_encode([$lease->only([...SiteLease::TERM_FIELDS, 'site_address', 'lot_area', 'city', 'region', 'renewal_intent', 'renewal_duration_months', 'renewal_end_date', 'renewal_draft']), $lease->lease_contract_file_id, $lease->tax_declaration_file_id, $lease->rpt_file_id, $lease->site_plan_file_id]));
+        return hash('sha256', json_encode([$lease->only([...SiteLease::TERM_FIELDS, 'site_address', 'lot_area', 'city', 'region', 'renewal_intent', 'renewal_duration_months', 'renewal_end_date', 'renewal_draft']), $lease->lease_contract_file_id, $lease->tax_declaration_file_id, $lease->rpt_file_id, $lease->site_plan_file_id, $lease->pretermination_file_id]));
     }
 
     private function hasLeaseContent(SiteLease $lease): bool
@@ -108,5 +113,15 @@ final class LinkedLeases
         return collect(['site_address', 'lot_area', 'city', 'region', 'start_date', 'end_date', 'monthly_rent',
             'lease_contract_file_id', 'tax_declaration_file_id', 'rpt_file_id', 'site_plan_file_id'])
             ->contains(fn (string $field) => filled($lease->{$field}));
+    }
+
+    private function isCompleteLease(SiteLease $lease): bool
+    {
+        $files = [$lease->leaseContractFile, $lease->taxDeclarationFile, $lease->rptFile];
+        return filled($lease->site_address) && filled($lease->city)
+            && array_key_exists((string) $lease->region, DealerDevelopmentController::regionOptions())
+            && (float) $lease->lot_area > 0 && $lease->start_date && $lease->end_date
+            && $lease->end_date->gt($lease->start_date) && (float) $lease->monthly_rent > 0
+            && collect($files)->every(fn ($file) => $file && filled($file->file_path) && Storage::disk('local')->exists($file->file_path));
     }
 }

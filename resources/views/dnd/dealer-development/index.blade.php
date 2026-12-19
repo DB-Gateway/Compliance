@@ -279,6 +279,7 @@
                                     :completed="$entry['company_document_needs'] === []"
                                     receipt-status
                                     show-received-count
+                                    hide-received-suffix
                                     compact-received-count
                                     :href="DndDashboard::outgoingDocumentRequestUrl($entry)"
                                     :documents="$entry['company_documents']"

@@ -114,7 +114,8 @@ class SitePermitWorkspaceController extends Controller
         ]);
 
         $evaluation = $evaluator->evaluate($site);
-        $hiddenCount = collect($evaluation['items'])->where('is_auto_resolved', true)->where('status', 'not_applicable')->count();
+        $hiddenCount = collect($evaluation['items'])->filter(fn ($item, $key) => ! ($key === SitePermit::TYPE_LEASE_CONTRACT && $site->property_tenure === Site::TENURE_OWNED))
+            ->where('is_auto_resolved', true)->where('status', 'not_applicable')->count();
         $evaluation['resolved_count'] -= $hiddenCount;
         $evaluation['total_count'] -= $hiddenCount;
         $permitHistory = $site->permits->groupBy('permit_type');

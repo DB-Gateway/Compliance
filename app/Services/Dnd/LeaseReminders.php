@@ -23,23 +23,24 @@ final class LeaseReminders
         $leases = SiteLease::query()
             ->whereBetween('end_date', [$today->toDateString(), $today->addYearNoOverflow()->endOfMonth()->endOfDay()])
             ->where(fn (Builder $q) => $q->whereNull('renewal_intent')->orWhere('renewal_intent', '!=', 'end'))
-            ->whereHas($shared ? 'linkedSites.dealerApplication' : 'site.dealerApplication');
+            ->whereHas($shared ? 'linkedSites' : 'site', fn (Builder $q) => $q
+                ->where('property_tenure', '!=', 'owned')->whereHas('dealerApplication'));
 
         if ($reader?->isDnd()) {
-            $leases->whereHas($shared ? 'linkedSites' : 'site', fn (Builder $q) => $q->where('created_by', $reader->id));
+            $leases->whereHas($shared ? 'linkedSites' : 'site', fn (Builder $q) => $q->where('property_tenure', '!=', 'owned')->where('created_by', $reader->id));
         } elseif ($reader?->isSystemAdministrator()) {
-            $leases->whereDoesntHave($shared ? 'linkedSites.creator' : 'site.creator', fn (Builder $q) => $q
-                ->where('system_role', User::ROLE_DND)
-                ->where('account_status', User::STATUS_ACTIVE));
+            $leases->whereDoesntHave($shared ? 'linkedSites' : 'site', fn (Builder $q) => $q
+                ->where('property_tenure', '!=', 'owned')->whereHas('creator', fn (Builder $owner) => $owner
+                    ->where('system_role', User::ROLE_DND)->where('account_status', User::STATUS_ACTIVE)));
         }
 
         $count = 0;
         foreach ($leases->select('id')->lazyById() as $candidate) {
             $count += DB::transaction(function () use ($candidate, $today, $reader, $shared) {
                 $lease = SiteLease::with($shared ? ['linkedSites.creator', 'linkedSites.dealerApplication'] : ['site.creator', 'site.dealerApplication'])->lockForUpdate()->find($candidate->id);
-                $site = $shared ? $lease?->linkedSites->first(fn ($site) => $site->dealerApplication && (! $reader?->isDnd() || $site->created_by === $reader->id)) : $lease?->site;
+                $site = $shared ? $lease?->linkedSites->first(fn ($site) => $site->property_tenure !== 'owned' && $site->dealerApplication && (! $reader?->isDnd() || $site->created_by === $reader->id)) : $lease?->site;
                 $expiry = $lease?->end_date;
-                if (! $expiry || ! $site?->dealerApplication || $lease->renewal_intent === 'end' || $expiry->toDateString() < $today->toDateString()) {
+                if (! $expiry || ! $site?->dealerApplication || $site->property_tenure === 'owned' || $lease->renewal_intent === 'end' || $expiry->toDateString() < $today->toDateString()) {
                     return 0;
                 }
                 $months = $this->currentMilestone($expiry->toImmutable(), $today);

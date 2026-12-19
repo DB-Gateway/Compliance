@@ -20,6 +20,32 @@ class SitePermitsSplitViewTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_permit_header_shows_the_dealer_operational_status_beside_classification(): void
+    {
+        config(['compliance.features.dealer_operational_status' => true]);
+        $company = Company::create(['legal_name' => 'Status Display Company', 'legal_address' => 'Manila']);
+        $site = Site::create(['reference_code' => 'STATUS-001', 'company_id' => $company->id,
+            'operating_name' => 'Status Dealer', 'origin_type' => Site::ORIGIN_EXISTING_OPERATING,
+            'facility_type' => Site::FACILITY_TYPE_MAIN, 'facility_classification' => '3S']);
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        $url = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']);
+        $this->get($url)->assertOk()->assertSeeInOrder(['3S Dealership', 'dd-dealer-status-chip', 'Active'], false);
+        $site->forceFill(['dealer_operational_status' => Site::DEALER_STATUS_CLOSED])->save();
+        $this->get($url)->assertOk()->assertSeeInOrder(['3S Dealership', 'dd-dealer-status-chip is-closed', 'Closed'], false);
+    }
+
+    public function test_owned_site_omits_lease_contract_from_business_permit_prerequisites(): void
+    {
+        $company = Company::create(['legal_name' => 'Owned Property Company', 'legal_address' => 'Manila']);
+        $site = Site::create(['reference_code' => 'OWNED-001', 'company_id' => $company->id,
+            'operating_name' => 'Owned Dealer', 'origin_type' => Site::ORIGIN_EXISTING_OPERATING,
+            'facility_type' => Site::FACILITY_TYPE_MAIN, 'facility_classification' => '3S', 'property_tenure' => Site::TENURE_OWNED]);
+        $this->actingAs(User::factory()->permitsLicenses()->create())
+            ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']))
+            ->assertOk()->assertViewHas('businessPrerequisites', fn ($items) => ! collect($items)->contains('key', SitePermit::TYPE_LEASE_CONTRACT))
+            ->assertViewHas('evaluation', fn ($evaluation) => $evaluation['total_count'] === 11 && $evaluation['resolved_count'] >= 0);
+    }
+
     private function createDndSiteWithFiles(User $dnd, Company $company): array
     {
         $pdfBytes = "%PDF-1.4\nTest DND PDF\n%%EOF";

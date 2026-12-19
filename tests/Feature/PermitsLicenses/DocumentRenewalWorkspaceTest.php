@@ -116,19 +116,19 @@ class DocumentRenewalWorkspaceTest extends TestCase
         $date = now('Asia/Manila')->toDateString();
 
         $response = $this->get(route('permits-licenses.dashboard', [
-            'company' => $company->id, 'date' => $date, 'search' => $site->reference_code, 'region' => $site->region,
+            'company' => $company->id, 'updated' => 'custom', 'updated_from' => $date, 'updated_to' => $date, 'search' => $site->reference_code, 'region' => $site->region,
         ]));
         $response->assertOk()->assertViewHas('activity', fn ($activity) => $activity['rows']->isNotEmpty()
             && $activity['rows']->every(fn ($row) => $row['company_id'] === $company->id
                 && $row['updated']->copy()->timezone('Asia/Manila')->toDateString() === $date));
-        $response->assertSee('company='.$company->id)->assertSee('date='.$date)
-            ->assertSee('aria-label="Company"', false)->assertSee('aria-label="Activity date"', false);
+        $response->assertSee('company='.$company->id)->assertSee('updated_from='.$date)
+            ->assertSee('aria-label="Company"', false)->assertSee('aria-label="Last updated"', false);
 
         $otherCompany = Company::create(['legal_name' => 'No matching company', 'legal_address' => 'Manila']);
         $this->get(route('permits-licenses.dashboard', ['company' => $otherCompany->id, 'search' => $site->reference_code]))
             ->assertOk()->assertViewHas('activity', fn ($activity) => $activity['rows']->isEmpty());
 
-        $this->get(route('permits-licenses.dashboard', ['company' => $company->id, 'date' => '2000-01-01']))
+        $this->get(route('permits-licenses.dashboard', ['company' => $company->id, 'updated' => 'custom', 'updated_from' => '2000-01-01', 'updated_to' => '2000-01-01']))
             ->assertOk()->assertViewHas('activity', fn ($activity) => $activity['rows']->isEmpty());
     }
 

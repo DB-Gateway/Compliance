@@ -4,6 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\{Company, DealerApplication, Site, SiteFile, SiteLease, SiteProjectPlan, User};
 use App\Services\Dnd\LinkedLeases;
+use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
+use App\Models\SitePermit;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -32,6 +35,66 @@ class LinkedLeaseHttpReviewTest extends TestCase
             fn ($state) => $state['lease']['lease_contract_file'] === 'lease_contract_file.pdf'
                 && $state['lease']['monthly_rent'] === '50000');
         $this->assertSame(3, SiteFile::where('site_lease_id', $lease->id)->count());
+    }
+
+    public function test_pending_lease_requires_confirmation_before_switching_and_preserves_its_evidence(): void
+    {
+        [$user, , $target, $lease] = $this->fixture();
+        $pending = SiteLease::create(['site_id' => $target->site_id, 'site_address' => 'Pending address']);
+        $path = 'pending-contract.pdf';
+        Storage::disk('local')->put($path, '%PDF-1.4 pending');
+        $file = SiteFile::create(['site_id' => null, 'site_lease_id' => $pending->id, 'context' => 'lease_contract_file_input',
+            'original_file_name' => 'pending.pdf', 'file_path' => $path, 'mime_type' => 'application/pdf']);
+        $pending->update(['lease_contract_file_id' => $file->id]);
+        $payload = $this->selection($user, $target->fresh(), $lease);
+        $this->actingAs($user)->postJson(route('dnd.dealer-development.update', $target), $payload)->assertStatus(422);
+        $this->assertSame($pending->id, $target->fresh()->site->current_lease_id);
+
+        $payload['lease']['replace_pending_lease'] = true;
+        $this->postJson(route('dnd.dealer-development.update', $target), $payload)->assertOk();
+        $this->assertSame($lease->id, $target->fresh()->site->current_lease_id);
+        $this->assertSame($file->id, $pending->fresh()->lease_contract_file_id);
+        Storage::disk('local')->assertExists($path);
+    }
+
+    public function test_confirmation_does_not_replace_a_lease_shared_with_another_dealer(): void
+    {
+        [$user, $source, $target, $lease] = $this->fixture();
+        $pending = SiteLease::create(['site_id' => $target->site_id, 'site_address' => 'Shared pending address']);
+        $other = Site::create(['company_id' => $source->site->company_id, 'operating_name' => 'Other Dealer',
+            'reference_code' => 'HTTP-OTHER', 'origin_type' => Site::ORIGIN_DND_PROPOSAL]);
+        $other->update(['current_lease_id' => $pending->id]);
+        $payload = $this->selection($user, $target->fresh(), $lease);
+        $payload['lease']['replace_pending_lease'] = true;
+
+        $this->actingAs($user)->postJson(route('dnd.dealer-development.update', $target), $payload)->assertStatus(422);
+        $this->assertSame($pending->id, $target->fresh()->site->current_lease_id);
+        $this->assertSame($pending->id, $other->fresh()->current_lease_id);
+    }
+
+    public function test_shared_lease_evidence_is_available_only_to_sites_linked_to_its_owner(): void
+    {
+        [, $source, $target, $lease] = $this->fixture();
+        $target->site->update(['current_lease_id' => $lease->id]);
+        $evaluator = app(GreenPrerequisiteEvaluator::class);
+        $today = CarbonImmutable::today('Asia/Manila');
+
+        foreach ([$source, $target] as $dealer) {
+            $items = $evaluator->evaluateDndHandoff($dealer->fresh()->site, $today);
+            foreach ([SitePermit::TYPE_LEASE_CONTRACT, SitePermit::TYPE_TAX_DECLARATION, SitePermit::TYPE_RPT_DOCUMENT] as $key) {
+                $this->assertSame('valid', $items[$key]['status']);
+            }
+        }
+
+        Storage::disk('local')->delete($lease->rptFile->file_path);
+        $items = $evaluator->evaluateDndHandoff($target->fresh()->site, $today);
+        $this->assertSame('missing', $items[SitePermit::TYPE_RPT_DOCUMENT]['status']);
+
+        $foreignLease = SiteLease::create(['site_id' => $target->site_id]);
+        $lease->leaseContractFile->update(['site_lease_id' => $foreignLease->id]);
+        $items = $evaluator->evaluateDndHandoff($source->fresh()->site, $today);
+        $this->assertSame('missing', $items[SitePermit::TYPE_LEASE_CONTRACT]['status']);
+        $this->assertSame('valid', $items[SitePermit::TYPE_TAX_DECLARATION]['status']);
     }
 
     public function test_missing_confirmation_or_stale_selection_does_not_link(): void

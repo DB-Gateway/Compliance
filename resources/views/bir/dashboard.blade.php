@@ -71,6 +71,9 @@
                     @endif
                 </x-slot:empty>
             @endif
+            @if ($entries->hasPages())
+                <x-slot:pagination>{{ $entries->links() }}</x-slot:pagination>
+            @endif
         </x-ui.table>
     </div>
 </x-app-layout>

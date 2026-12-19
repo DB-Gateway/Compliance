@@ -265,6 +265,62 @@ test('Lease Details completes with primary property documents and lease terms', 
     assert.ok(entry.getStepChecklist('lease-details').every(item => item.completed));
 });
 
+test('owned properties require location and tax documents but not a lease contract or lease terms', () => {
+    const entry = newEntry(identifiedDealer);
+    entry.propertyTenure = 'owned';
+    Object.assign(entry.lease, {
+        tax_declaration_file: 'tax.pdf', rpt_file: 'rpt.pdf',
+        site_address: 'Main Street', lot_area: '500', city: 'Lipa', region: 'South Luzon',
+    });
+    assert.equal(entry.isLeaseDetailsComplete, true);
+    assert.equal(entry.validateLeaseDetails(), true);
+    assert.equal(entry.getStepChecklist('lease-details').some(item => item.label.includes('Lease Contract') || item.label.includes('Lease Start')), false);
+    entry.propertyTenure = 'leased';
+    assert.equal(entry.isLeaseDetailsComplete, false);
+});
+
+test('a selected existing lease remains pending until saved and can be reverted after confirmation', () => {
+    const entry = newEntry(identifiedDealer);
+    entry.editingSection = 'lease-details';
+    let opened = false;
+    entry.$refs = { newLeaseConfirmDialog: { showModal: () => { opened = true; } } };
+    entry.applyExistingLease({
+        id: '42', revision: 'revision', linked_dealers: [{ id: 1 }],
+        address: 'Main Street', lot_area: '500', city: 'Lipa', region: 'South Luzon',
+        start_date: '2026-12-01', end_date: '2027-11-30', monthly_rent: '12000',
+        lease_contract_file: 'lease.pdf', tax_declaration_file: 'tax.pdf', rpt_file: 'rpt.pdf',
+    });
+    assert.equal(entry.isLeaseDetailsComplete, true);
+    assert.equal(entry.isLeaseDetailsSavedComplete, false);
+    assert.equal(entry.getStepStatus('lease-details'), 'incomplete');
+    assert.equal(entry.autosaveChanges(), null);
+    entry.requestNewLease();
+    assert.equal(opened, true);
+    entry.restoreNewLease();
+    assert.equal(entry.lease.lease_source, 'new');
+    assert.equal(entry.lease.existing_lease_id, '');
+    assert.equal(entry.lease.site_address, '');
+});
+
+test('switching a populated new lease asks for confirmation before opening the picker', () => {
+    const entry = newEntry(identifiedDealer);
+    entry.editingSection = 'lease-details';
+    entry.lease.lease_contract_file = 'pending.pdf';
+    let confirmations = 0;
+    let pickers = 0;
+    entry.$refs = {
+        leaseSourceConfirmDialog: { showModal: () => confirmations++, close: () => {} },
+        leasePickerDialog: { showModal: () => pickers++ },
+    };
+    entry.openLeasePicker();
+    assert.equal(confirmations, 1);
+    assert.equal(pickers, 0);
+    entry.confirmLeaseSelection();
+    assert.equal(pickers, 1);
+    assert.equal(entry.replacePendingLeaseConfirmed, true);
+    assert.equal(entry.lease.lease_contract_file, 'pending.pdf');
+});
+
 test('canceling a section restores its saved values and file metadata', () => {
     const entry = newEntry(identifiedDealer);
     entry.dealerApplicationId = 7;

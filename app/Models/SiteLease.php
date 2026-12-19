@@ -23,7 +23,7 @@ class SiteLease extends Model
     }
 
     public const TERM_FIELDS = [
-        'lease_contract_file_id', 'start_date', 'end_date', 'monthly_rent', 'annual_escalation', 'escalation_start_date',
+        'lease_contract_file_id', 'start_date', 'end_date', 'monthly_rent', 'annual_escalation', 'escalation_start_date', 'pretermination_date',
     ];
 
     protected $fillable = [
@@ -32,6 +32,7 @@ class SiteLease extends Model
         'tax_declaration_file_id',
         'rpt_file_id',
         'site_plan_file_id',
+        'pretermination_file_id',
         'site_address',
         'lot_area',
         'city',
@@ -41,6 +42,7 @@ class SiteLease extends Model
         'monthly_rent',
         'annual_escalation',
         'escalation_start_date',
+        'pretermination_date',
         'renewal_intent',
         'renewal_duration_months',
         'renewal_end_date',
@@ -56,6 +58,7 @@ class SiteLease extends Model
             'monthly_rent' => 'decimal:2',
             'annual_escalation' => 'decimal:2',
             'escalation_start_date' => 'date',
+            'pretermination_date' => 'date',
             'renewal_end_date' => 'date',
             'renewal_draft' => 'array',
         ];
@@ -87,6 +90,7 @@ class SiteLease extends Model
             'start_date' => $this->start_date?->toDateString(),
             'end_date' => $this->end_date?->toDateString(),
             'escalation_start_date' => $this->escalation_start_date?->toDateString(),
+            'pretermination_date' => $this->pretermination_date?->toDateString(),
         ]);
     }
 
@@ -108,5 +112,10 @@ class SiteLease extends Model
     public function sitePlanFile(): BelongsTo
     {
         return $this->belongsTo(SiteFile::class, 'site_plan_file_id');
+    }
+
+    public function preterminationFile(): BelongsTo
+    {
+        return $this->belongsTo(SiteFile::class, 'pretermination_file_id');
     }
 }

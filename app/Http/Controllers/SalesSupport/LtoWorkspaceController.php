@@ -119,7 +119,7 @@ class LtoWorkspaceController extends Controller
             }),
             default => $activityRows->where('type', $filter),
         };
-        $pagination = WorkflowPagination::fromRows($request, $rows, $filter === 'all' ? [] : ['activity' => $filter])
+        $pagination = WorkflowPagination::fromRows($request, $rows, $filter === 'all' ? [] : ['activity' => $filter], 5)
             ->fragment('recent-activity');
         $page = $pagination->getCollection();
         $visibleApplications = $this->applicationProgress($page->where('type', 'applications')->keyBy('reference_code'), collect(LtoDraftItem::sections()));

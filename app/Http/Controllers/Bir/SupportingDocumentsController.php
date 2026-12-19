@@ -29,7 +29,7 @@ class SupportingDocumentsController extends Controller
             'total' => $requests->count(),
             'pending' => $requests->where('status', 'pending')->count(),
             'completed' => $requests->where('status', 'completed')->count(),
-            'entries' => $activity === 'all' ? $requests : $requests->where('status', $activity),
+            'entries' => \App\Support\WorkflowPagination::fromRows($request, $activity === 'all' ? $requests : $requests->where('status', $activity), ['activity' => $activity === 'all' ? '' : $activity], 5)->fragment('recent-activity'),
             'activity' => $activity,
         ]);
     }

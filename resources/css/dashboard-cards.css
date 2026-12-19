@@ -513,6 +513,8 @@
 .workflow-activity .branch-progress-state { min-width: 58px; padding: 2px 6px; border-radius: 20px; text-align: center; background: #edf2f7; color: #758ba7; font-size: 7.5px; }
 .workflow-activity .branch-progress-step.is-current i { border-color: #246bfd; }
 .workflow-activity .branch-progress-step.is-current .branch-progress-state { color: #246bfd; background: #e5efff; }
+.branch-progress .branch-progress-step.is-pending .branch-progress-label i { border-color: #d97706; }
+.branch-progress .branch-progress-step.is-pending .branch-progress-state { color: #9a4b00; background: #ffead8; }
 .workflow-activity .branch-progress-step.is-done i { background: #13ad5c; border-color: #13ad5c; }
 .workflow-activity .branch-progress-step.is-done .branch-progress-state { color: #0a9147; background: #e5f6ec; }
 .workflow-activity .branch-progress-column { width: 19%; text-align: right; }
@@ -524,7 +526,7 @@
 /* Dashboard activity filters: one compact desktop row, without a surrounding panel. */
 .permits-dashboard-filters {
     display: grid;
-    grid-template-columns: minmax(140px, 1.1fr) minmax(160px, 1.15fr) minmax(140px, 1fr) minmax(120px, .85fr) minmax(155px, 1fr) auto;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, .85fr) minmax(0, 1fr) auto;
     align-items: end;
     gap: 8px;
     overflow-x: auto;
@@ -532,3 +534,4 @@
 .permits-dashboard-filters > .ui-field { min-width: 0; }
 .permits-dashboard-filters :is(.ui-input, .ui-select) { width: 100%; min-width: 0; }
 .workflow-dashboard .permits-dashboard-filters { display: grid; }
+.workflow-dashboard .dnd-dashboard-filters { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) auto; }

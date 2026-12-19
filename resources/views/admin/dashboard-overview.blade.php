@@ -188,6 +188,9 @@
                     @endif
                 </x-slot:empty>
             @endif
+            @if ($activity['rows']->hasPages())
+                <x-slot:pagination>{{ $activity['rows']->links() }}</x-slot:pagination>
+            @endif
         </x-ui.table>
     </div>
 

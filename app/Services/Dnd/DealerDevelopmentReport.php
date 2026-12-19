@@ -13,7 +13,13 @@ class DealerDevelopmentReport
 {
     public function workbook(array $entries): string
     {
-        $rows = array_map(static fn (array $entry): array => [
+        $hasOwned = collect($entries)->contains(fn ($entry) => ($entry['state']['property_tenure'] ?? 'leased') === Site::TENURE_OWNED);
+        $hasLeased = collect($entries)->contains(fn ($entry) => ($entry['state']['property_tenure'] ?? 'leased') !== Site::TENURE_OWNED);
+        $propertyHeading = $hasOwned && $hasLeased ? 'Site / Lease Details' : ($hasOwned ? 'Site Details' : 'Lease Details');
+        $rows = array_map(static function (array $entry) use ($propertyHeading): array {
+            $progress = DndDashboard::dealerProgress($entry, DealerApplication::LIFECYCLE_SECTIONS);
+            $propertyStatus = $progress['Site Details'] ?? $progress['Lease Details'];
+            return [
             'Reference' => $entry['reference'],
             'Dealer' => $entry['dealer_name'],
             'Company' => $entry['company_name'],
@@ -22,8 +28,12 @@ class DealerDevelopmentReport
             'Files Awaited' => $entry['company_documents'] === [] ? '—' : count($entry['company_document_needs']),
             'Last Updated (Manila)' => $entry['updated_at'],
             'Updated By' => $entry['updated_by'],
-            ...DndDashboard::dealerProgress($entry, DealerApplication::LIFECYCLE_SECTIONS),
-        ], $entries);
+            'Dealer Information' => $progress['Dealer Information'],
+            'Dealer Documents' => $progress['Dealer Documents'],
+            $propertyHeading => $propertyStatus,
+            'Project Plan' => $progress['Project Plan'],
+            ];
+        }, $entries);
 
         $path = tempnam(sys_get_temp_dir(), 'dealer-report-');
         if ($path === false) {

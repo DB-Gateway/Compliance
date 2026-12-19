@@ -10,6 +10,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -48,6 +49,36 @@ class DndDashboardTest extends TestCase
                 iterator_to_array($xpath->query('.//a[contains(@class, "branch-substat")]/span', $card)),
             ));
         }
+    }
+
+    public function test_dashboard_evidence_queries_do_not_grow_per_dealer(): void
+    {
+        $this->actingAs(User::factory()->dnd()->create());
+        $company = Company::create(['legal_name' => 'Query Test Company', 'legal_address' => 'Manila']);
+        $this->saveDealer($company, 'Query Dealer 1', 'North Luzon');
+
+        $counting = false;
+        $queries = 0;
+        DB::listen(function () use (&$counting, &$queries): void {
+            if ($counting) {
+                $queries++;
+            }
+        });
+        $counting = true;
+        $this->get(route('dashboard'))->assertOk();
+        $counting = false;
+        $baseline = $queries;
+
+        foreach (range(2, 12) as $number) {
+            $this->saveDealer($company, "Query Dealer {$number}", 'North Luzon');
+        }
+        $queries = 0;
+        $counting = true;
+        $this->get(route('dashboard'))->assertOk()
+            ->assertViewHas('workflow', fn (array $workflow) => $workflow['counts']['applications'] === 12);
+        $counting = false;
+
+        $this->assertLessThanOrEqual($baseline + 4, $queries);
     }
 
     public function test_activity_uses_only_persisted_applications_and_their_lease_terms(): void
@@ -268,7 +299,7 @@ class DndDashboardTest extends TestCase
         }
         $this->get($directory)->assertOk()
             ->assertSeeInOrder(['data-label="Submit Documents"', 'To Permits &amp; Licenses -', '5 files',
-                'data-label="Receive Documents"', 'From Permits &amp; Licenses and BIR -', '1 file received'], false)
+                'data-label="Receive Documents"', 'From Permits &amp; Licenses and BIR -', '1 file'], false)
             ->assertSee(route('dnd.dealer-development.edit', [$north, 'section' => 'corporate-documents']).'#section-corporate-documents', false)
             ->assertDontSee('data-label="Completion"', false);
 
@@ -293,7 +324,7 @@ class DndDashboardTest extends TestCase
             ->assertViewHas('entries', fn ($entries) => $entries->pluck('dealer_name')->sort()->values()->all() === ['North Dealer', 'Sent Dealer']);
 
         $sentDirectory = $this->get(route('dnd.dealer-development.index', ['search' => 'Sent Dealer']))->assertOk()
-            ->assertSeeInOrder(['From Permits & Licenses and BIR -', '0 files received']);
+            ->assertSee('From Permits & Licenses and BIR')->assertDontSee('0 files');
         $markup = new \DOMDocument;
         $markup->loadHTML($sentDirectory->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $progress = new \DOMXPath($markup);
@@ -303,7 +334,7 @@ class DndDashboardTest extends TestCase
         $this->get(route('dashboard', ['activity' => 'vat_2303']))->assertOk()
             ->assertViewHas('workflow', fn (array $data) => $data['counts']['vat_2303'] === 3 && $data['rows']->count() === 3);
         $this->get($directory)->assertOk()
-            ->assertSeeInOrder(['To Permits & Licenses -', '5 files', 'From Permits & Licenses and BIR -', '0 files received']);
+            ->assertSeeInOrder(['To Permits & Licenses -', '5 files', 'From Permits & Licenses and BIR'])->assertDontSee('0 files');
     }
 
     public function test_directory_makes_the_sent_request_available_after_both_confirmed_uploads(): void
@@ -330,7 +361,7 @@ class DndDashboardTest extends TestCase
             'files' => ['noa_award_file_input' => UploadedFile::fake()->createWithContent('award.pdf', "%PDF-1.4\nAward\n%%EOF")],
         ], ['Accept' => 'application/json'])->assertOk();
         $this->get($directory)->assertOk()->assertSee($trigger, false)
-            ->assertSeeInOrder(['From Permits & Licenses and BIR -', '0 files received']);
+            ->assertSee('From Permits & Licenses and BIR')->assertDontSee('0 files');
 
         foreach (CorporateDocument::BIR_TYPES + CorporateDocument::SHARED_TYPES as $type => $label) {
             $path = "$type.pdf";
@@ -483,7 +514,7 @@ class DndDashboardTest extends TestCase
         $workflow = $this->get(route('dashboard', ['activity' => 'applications', 'page' => 2]))
             ->assertOk()->viewData('workflow');
         $this->assertSame(26, $workflow['counts']['applications']);
-        $this->assertCount(1, $workflow['rows']);
+        $this->assertCount(5, $workflow['rows']);
         $this->assertStringContainsString('activity=applications', $workflow['rows']->previousPageUrl());
     }
 

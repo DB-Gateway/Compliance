@@ -10,16 +10,16 @@
     :disclosure="$readOnlyDnd ? 'lease-details' : null"
     class="dd-section-anchor dd-section-panel"
     x-bind:class="sectionPanelClasses('lease-details')"
-    title="Lease Details"
     title-id="lease-details-heading"
 >
+    <x-slot:title><span x-text="propertyTenure === 'owned' ? 'Site Details' : 'Lease Details'">{{ ($formState['property_tenure'] ?? 'leased') === 'owned' ? 'Site Details' : 'Lease Details' }}</span></x-slot:title>
     <x-slot:icon>
         <x-icons.map-pin width="18" height="18" />
     </x-slot:icon>
 
     <x-slot:actions>
         <div @class(['pl-permit-panel-badges' => ! $readOnlyDnd])>
-            @include('dnd.dealer-development.partials.section-status', ['complete' => 'isLeaseDetailsComplete', 'started' => 'hasLeaseActivity'])
+            @include('dnd.dealer-development.partials.section-status', ['complete' => 'isLeaseDetailsSavedComplete', 'started' => 'hasLeaseActivity'])
         </div>
     </x-slot:actions>
 
@@ -46,12 +46,14 @@
             </div>
         @endif
         @if (! $readOnlyDnd)
-            <section class="dd-part" aria-label="Lease source">
-                <div x-show="lease.linked_dealers.length < 2" class="dd-lease-source-tabs" role="tablist" aria-label="Lease source">
-                    <button type="button" role="tab" :aria-selected="lease.lease_source !== 'existing'" :class="{ 'is-active': lease.lease_source !== 'existing' }" :disabled="sectionLocked" @click="restoreNewLease()">Create a new lease</button>
+            <section class="dd-part" aria-label="Lease source" x-show="propertyTenure !== 'owned'" x-cloak>
+                @unless ($leaseDirectoryView ?? false)
+                <div class="dd-lease-source-tabs" role="tablist" aria-label="Lease source">
+                    <button type="button" role="tab" :aria-selected="lease.lease_source !== 'existing'" :class="{ 'is-active': lease.lease_source !== 'existing' }" :disabled="sectionLocked" @click="requestNewLease()">Create a new lease</button>
                     <button type="button" role="tab" :aria-selected="lease.lease_source === 'existing'" :class="{ 'is-active': lease.lease_source === 'existing' }" :disabled="sectionLocked" @click="openLeasePicker()">Use an existing lease</button>
                 </div>
-                <div x-show="(lease.lease_source === 'existing' || lease.linked_dealers.length > 1) && !sharedLeaseEditing" x-cloak class="dd-shared-lease-question">
+                @endunless
+                <div x-show="!leaseDirectoryView && lease.lease_source !== 'existing' && lease.linked_dealers.length > 1 && !sharedLeaseEditing" x-cloak class="dd-shared-lease-question">
                     <x-ui.button type="button" variant="secondary" @click="requestSharedLeaseEdit()"><x-icons.pencil width="15" height="15" /> Edit Lease</x-ui.button>
                 </div>
                 <div x-show="sharedLeaseEditing" x-cloak class="dd-shared-lease-notice" role="status">
@@ -63,6 +65,13 @@
                     </span>
                 </div>
             </section>
+            <x-ui.dialog id="newLeaseConfirmDialog" x-ref="newLeaseConfirmDialog" title="Create a new lease?" size="sm">
+                <p>The selected lease will be removed from this unsaved change. You can enter a new lease instead. The existing lease and other linked dealers will not be changed.</p>
+                <x-slot:footer>
+                    <x-ui.button type="button" variant="secondary" @click="$refs.newLeaseConfirmDialog.close()">Cancel</x-ui.button>
+                    <x-ui.button type="button" @click="$refs.newLeaseConfirmDialog.close(); restoreNewLease()">Create New Lease</x-ui.button>
+                </x-slot:footer>
+            </x-ui.dialog>
             <x-ui.dialog id="sharedLeaseEditDialog" x-ref="sharedLeaseEditDialog" title="Edit shared lease?" size="sm">
                 <p>Changes to this lease and its documents will apply to every linked dealer. Continue to edit the shared lease?</p>
                 <x-slot:footer>
@@ -114,11 +123,11 @@
                     <x-ui.button type="button" x-bind:disabled="!leasePickerSelection || !leasePickerConfirmed" @click="confirmLeasePicker()">Confirm</x-ui.button>
                 </x-slot:footer>
             </x-ui.dialog>
-            <x-ui.dialog id="leaseSourceConfirmDialog" x-ref="leaseSourceConfirmDialog" title="Use the selected lease?" size="sm" @close="pendingLeaseSelection = null">
-                <p>Existing lease details and selected uploads will be replaced when you save. Your current input remains available until then.</p>
+            <x-ui.dialog id="leaseSourceConfirmDialog" x-ref="leaseSourceConfirmDialog" title="Switch to an existing lease?" size="sm">
+                <p>Your pending new lease details and selected files will be removed and replaced with the existing lease when you save. You can cancel the selection to keep your current work.</p>
                 <x-slot:footer>
                     <x-ui.button type="button" variant="secondary" @click="$refs.leaseSourceConfirmDialog.close()">Cancel</x-ui.button>
-                    <x-ui.button type="button" @click="confirmLeaseSelection()">Use Lease</x-ui.button>
+                    <x-ui.button type="button" @click="confirmLeaseSelection()">Continue</x-ui.button>
                 </x-slot:footer>
             </x-ui.dialog>
         @endif
@@ -151,6 +160,7 @@
                         'icon' => 'banknote',
                     ],
                 ] as $docCard)
+                    <div @if ($docCard['key'] === 'lease_contract_file') x-show="propertyTenure !== 'owned'" x-cloak @endif>
                     <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'leaseFieldsLocked'"
                         replaceable :document-style="! $readOnlyDnd" :view-action="! $readOnlyDnd"
                         class="dd-dealer-document-upload" download-icon-only download-when-locked
@@ -174,7 +184,11 @@
                                 <x-icons.banknote width="20" height="20" />
                             @endif
                         </x-slot:icon>
+                        @if ($docCard['key'] === 'lease_contract_file')
+                            <x-slot:beforeActions><button type="button" class="dd-inline-action-link" title="Lease contract history" aria-label="View lease contract history" aria-haspopup="dialog" aria-controls="leaseContractHistoryDialog" @click="document.getElementById('leaseContractHistoryDialog').showModal()"><x-icons.history width="16" height="16" /></button></x-slot:beforeActions>
+                        @endif
                     </x-ui.file-dropzone>
+                    </div>
                 @endforeach
             </div>
         </section>
@@ -310,7 +324,7 @@
         </section>
 
         {{-- Lease Term --}}
-        <section id="lease-renewal-decision" class="dd-part dd-section-anchor" aria-labelledby="lease-commercial-terms-heading" tabindex="-1">
+        <section id="lease-renewal-decision" class="dd-part dd-section-anchor" aria-labelledby="lease-commercial-terms-heading" tabindex="-1" x-show="propertyTenure !== 'owned'" x-cloak>
             <div class="dd-part-head">
                 <h3 id="lease-commercial-terms-heading" class="dd-part-title">Lease Term</h3>
 
@@ -388,6 +402,27 @@
                             x-text="leaseErrors.end_date"
                             x-cloak
                         ></p>
+                    </div>
+
+                    <div class="ui-field dd-lease-pretermination-date">
+                        <label for="lease_pretermination_date" class="ui-field-label">Pre-termination Date (optional)</label>
+                        <x-ui.dnd-date-input id="lease_pretermination_date" name="lease[pretermination_date]"
+                            :value="$formState['lease']['pretermination_date'] ?? ''" :disabled="$readOnlyDnd"
+                            x-bind:disabled="leaseFieldsLocked || !lease.start_date || !lease.end_date"
+                            model="lease.pretermination_date" x-on:input="onLeaseFieldChange('pretermination_date', lease.pretermination_date)"
+                            x-bind:aria-invalid="leaseErrors.pretermination_date ? 'true' : null" aria-describedby="lease_pretermination_date-error" />
+                        <p id="lease_pretermination_date-error" class="ui-field-error" role="alert" x-show="leaseErrors.pretermination_date" x-text="leaseErrors.pretermination_date" x-cloak></p>
+                    </div>
+                    <div class="ui-field">
+                        <span class="ui-field-label">Supporting Document (optional)</span>
+                        <x-ui.file-dropzone confirm-removal replaceable inline-icon-actions small-icon-actions
+                            :locked-when="$readOnlyDnd ? null : 'leaseFieldsLocked || !lease.start_date || !lease.end_date'"
+                            class="dd-project-upload dd-lease-pretermination-upload" download-icon-only download-when-locked
+                            id="lease_pretermination_file_input" title="Upload Pre-termination Document" upload-label="Upload File" preview-label="View" model="lease.pretermination_file"
+                            accept=".pdf,.png,.jpg,.jpeg" formats="PDF, PNG or JPEG" :full="false" :compact="true" :readonly="$readOnlyDnd"
+                            on-change="onLeaseFileSelected('pretermination_file', $event)" on-remove="clearLeaseFile('pretermination_file', 'lease_pretermination_file_input')">
+                            <x-slot:icon><x-icons.upload width="16" height="16" /></x-slot:icon>
+                        </x-ui.file-dropzone>
                     </div>
 
                     <div class="ui-field">
@@ -596,15 +631,36 @@
         </section>
     </div>
 
+    <x-ui.dialog id="leaseContractHistoryDialog" title="Lease Contract History" size="lg">
+        <div class="ui-table-wrap"><table class="ui-table"><thead><tr><th>Filename</th><th>Status</th><th>Expiry Date</th></tr></thead><tbody>
+            @forelse (collect($priorLeaseTerms ?? [])->filter(fn ($term) => collect($term['documents'])->contains('label', 'Lease Contract')) as $term)
+                @php $historyDocument = collect($term['documents'])->firstWhere('label', 'Lease Contract'); @endphp
+                    <tr><td>@if ($historyDocument['download_url'])<a class="dd-dealer-name hover:underline" href="{{ $historyDocument['download_url'] }}">{{ $historyDocument['file_name'] }}</a>@else{{ $historyDocument['file_name'] }}@endif</td>
+                        <td>{{ ! empty($term['end_date']) && $term['end_date'] < $todayDate ? 'Expired' : 'Previous' }}</td>
+                        <td>{{ ! empty($term['end_date']) ? \Carbon\CarbonImmutable::parse($term['end_date'])->format('M j, Y') : '—' }}</td></tr>
+            @empty
+                <tr><td colspan="3">No renewed lease contracts in history.</td></tr>
+            @endforelse
+        </tbody></table></div>
+        <x-slot:footer><x-ui.button type="button" variant="secondary" data-dialog-close>Close</x-ui.button></x-slot:footer>
+    </x-ui.dialog>
+
     @if (! $readOnlyDnd)
-        <x-ui.dialog id="leaseDecisionDialog" title="Lease decision" size="md" variant="info" x-ref="leaseDecisionDialog"
+        <x-ui.dialog id="leaseDecisionDialog" title="Lease decision" size="lg" variant="info" class="dd-lease-decision-dialog" x-ref="leaseDecisionDialog"
             x-on:cancel="if (isSubmitting) $event.preventDefault()">
             <x-slot:icon><x-icons.calendar width="19" height="19" /></x-slot:icon>
+            <x-slot:header><p class="dd-lease-decision-address" x-text="lease.site_address || 'Site address not recorded'"></p></x-slot:header>
             <div class="dd-lease-decision-fields">
                 <div class="dd-lease-decision-expiry">
-                    <span>Current lease ends</span>
-                    <strong :class="{ 'is-near-expiry': leaseRenewalNoticeMeta && todayDate >= leaseRenewalNoticeMeta.dueDateIso }"
-                        x-text="leaseRenewalNoticeMeta?.endDisplayDate"></strong>
+                    <div><span>Current lease ends</span><strong :class="{ 'is-near-expiry': leaseRenewalNoticeMeta && todayDate >= leaseRenewalNoticeMeta.dueDateIso }"
+                        x-text="leaseRenewalNoticeMeta?.endDisplayDate || '—'"></strong></div>
+                    <div><span>Remaining period</span><strong x-text="leaseDecisionRemaining"></strong></div>
+                </div>
+                <div class="dd-lease-decision-dealers">
+                    <span x-text="leaseDecisionDealerNames.length === 1 ? 'Dealer on this lease' : 'Dealers sharing this lease'"></span>
+                    <ul class="dd-lease-decision-dealer-list">
+                        <template x-for="(name, index) in leaseDecisionDealerNames" :key="index"><li x-text="name"></li></template>
+                    </ul>
                 </div>
                 <fieldset id="lease_renewal_intent" class="dd-lease-decision-options" tabindex="-1">
                     <legend class="ui-field-label">Choose a decision</legend>
@@ -615,7 +671,7 @@
                     ] as $value => [$label, $description])
                         <label class="dd-lease-decision-option">
                             <input type="radio" name="lease_decision" value="{{ $value }}" x-model="decisionDraft.intent"
-                                x-bind:disabled="isSubmitting" @change="decisionDraft.duration = ''; decisionDraft.endDate = ''; decisionDraft.error = ''">
+                                x-bind:disabled="isSubmitting" @change="decisionDraft.duration = ''; decisionDraft.startDate = ''; decisionDraft.endDate = ''; decisionDraft.contract = null; decisionDraft.error = ''; decisionDraft.confirmed = false; if ($refs.renewalContract) $refs.renewalContract.value = ''">
                             <span><strong>{{ $label }}</strong><small>{{ $description }}</small></span>
                         </label>
                     @endforeach
@@ -627,8 +683,19 @@
                         x-on:keydown.enter.prevent="saveLeaseDecision()" x-model="decisionDraft.duration" x-bind:disabled="isSubmitting" x-on:input="syncLeaseDecisionEndDate()"
                         x-bind:aria-invalid="decisionDraft.error ? 'true' : null" aria-describedby="lease-decision-error" />
                 </div>
+                <div class="ui-field" x-show="decisionDraft.intent === 'renew'" x-cloak>
+                    <label for="lease_renewal_contract" class="ui-field-label">New Lease Contract <span class="ui-field-required" aria-hidden="true">*</span></label>
+                    <x-ui.input id="lease_renewal_contract" x-ref="renewalContract" type="file" accept=".pdf,.png,.jpg,.jpeg"
+                        x-bind:disabled="isSubmitting" @change="decisionDraft.contract = $event.target.files[0] || null; decisionDraft.confirmed = false; decisionDraft.error = ''" aria-describedby="lease-decision-error" />
+                    <p class="ui-field-hint">PDF, PNG or JPEG, up to 10 MB.</p>
+                </div>
+                <div class="ui-field" x-show="decisionDraft.intent === 'renew'" x-cloak>
+                    <label for="lease_renewal_start_date" class="ui-field-label">New Lease Start Date <span class="ui-field-required" aria-hidden="true">*</span></label>
+                    <x-ui.dnd-date-input id="lease_renewal_start_date" model="decisionDraft.startDate" x-bind:disabled="isSubmitting"
+                        x-on:input="decisionDraft.confirmed = false; decisionDraft.error = ''" aria-describedby="lease-decision-error" />
+                </div>
                 <div class="ui-field" x-show="['renew', 'extend'].includes(decisionDraft.intent)" x-cloak>
-                    <label for="lease_renewal_end_date" class="ui-field-label">New lease end date</label>
+                    <label for="lease_renewal_end_date" class="ui-field-label">New lease end date <span class="ui-field-required" aria-hidden="true">*</span></label>
                     <x-ui.dnd-date-input id="lease_renewal_end_date" model="decisionDraft.endDate"
                         x-bind:disabled="isSubmitting" x-on:input="syncLeaseDecisionMonths()"
                         x-bind:aria-invalid="decisionDraft.error ? 'true' : null" aria-describedby="lease-decision-error" />
@@ -640,11 +707,15 @@
                     <strong>Warning:</strong> The lease will end on <strong x-text="leaseRenewalNoticeMeta?.endDisplayDate"></strong>.
                     Lease reminders will stop when this decision is saved.
                 </p>
+                <div class="ui-confirmation-row dd-lease-decision-confirmation">
+                    <input type="checkbox" id="lease-decision-confirmed" class="rounded border-slate-400" x-model="decisionDraft.confirmed" :disabled="isSubmitting || !decisionDraft.intent">
+                    <label for="lease-decision-confirmed">I understand this decision applies to <span x-text="leaseDecisionDealerNames.length === 1 ? 'the lease for' : 'the shared lease for'"></span> <strong x-text="leaseDecisionDealers"></strong>.</label>
+                </div>
                 <p id="lease-decision-error" role="alert" class="ui-field-error" x-show="decisionDraft.error" x-text="decisionDraft.error" x-cloak></p>
             </div>
             <x-slot:footer>
                 <x-ui.button type="button" variant="secondary" data-dialog-close x-bind:disabled="isSubmitting">Cancel</x-ui.button>
-                <x-ui.button type="button" x-on:click="saveLeaseDecision()" x-bind:disabled="isSubmitting || !decisionDraft.intent">Save decision</x-ui.button>
+                <x-ui.button type="button" x-on:click="saveLeaseDecision()" x-bind:disabled="isSubmitting || !decisionDraft.intent || !decisionDraft.confirmed">Save decision</x-ui.button>
             </x-slot:footer>
         </x-ui.dialog>
     @endif
@@ -707,6 +778,8 @@
             The current signed term stays active until the new end date and signed agreement are both saved.
         </p>
         @include('dnd.dealer-development.partials.prior-lease-terms', ['priorLeaseTerms' => $priorLeaseTerms ?? []])
-        @include('dnd.dealer-development.partials.section-actions', ['section' => 'lease-details'])
+        @unless ($leaseDirectoryView ?? false)
+            @include('dnd.dealer-development.partials.section-actions', ['section' => 'lease-details'])
+        @endunless
     @endunless
 </x-ui.panel>

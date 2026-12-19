@@ -76,6 +76,8 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->prefix('dnd/dealer-development')
         ->name('dnd.dealer-development.')
         ->group(function () {
+            Route::get('/leases', [DealerDevelopmentController::class, 'leases'])->name('leases.index');
+            Route::get('/leases/{siteLease}', [DealerDevelopmentController::class, 'showLease'])->whereNumber('siteLease')->name('leases.show');
             Route::get('/', [DealerDevelopmentController::class, 'index'])
                 ->name('index');
             Route::post('/export', [DealerDevelopmentController::class, 'exportReport'])

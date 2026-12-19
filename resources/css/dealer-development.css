@@ -1140,9 +1140,13 @@
         cursor: not-allowed;
     }
 
-    .dd-entries-table .dd-dealer-status-column {
-        width: 122px;
+    .dd-entries-table .ui-table .dd-dealer-status-column {
+        width: 70px;
+        padding-inline: 6px;
     }
+
+    .dd-entries-table th.dd-dealer-status-column svg { width: 12px; height: 12px; flex: none; }
+    .dd-entries-table td.dd-dealer-status-column .dd-directory-status-badge { padding-inline: 6px; }
 
     .dd-entries-table .dd-directory-status-badge {
         padding: 4px 10px;
@@ -3676,11 +3680,12 @@
 .dd-lease-decision-alert .ui-alert-content { flex: 1; }
 .dd-lease-decision-row { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
 .dd-lease-decision-row > div { flex: 1 1 14rem; }
+.dd-lease-decision-dialog { width: min(620px, calc(100% - 32px)); }
+.dd-lease-decision-address { margin: 4px 0 0; color: var(--ui-ink-muted); font-size: 12px; line-height: 1.4; }
 .dd-lease-decision-fields { display: grid; gap: 1rem; }
 .dd-lease-decision-expiry {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
     padding: 12px 14px;
     border: 1px solid var(--ui-divider);
@@ -3689,6 +3694,13 @@
     color: var(--ui-ink-muted);
     font-size: var(--ui-type-control);
 }
+.dd-lease-decision-expiry > div { display: grid; gap: 5px; min-width: 0; }
+.dd-lease-decision-expiry > div + div { border-left: 1px solid var(--ui-divider); padding-left: 14px; }
+.dd-lease-decision-dealers { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); color: var(--ui-ink-muted); font-size: var(--ui-type-control); }
+.dd-lease-decision-dealers strong { color: var(--ui-ink-strong); font-weight: 600; overflow-wrap: anywhere; }
+.dd-lease-decision-dealer-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 3px 0 0; padding: 0; list-style: none; }
+.dd-lease-decision-dealer-list li { padding: 4px 9px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface-subtle); color: var(--ui-ink-strong); font-weight: 600; overflow-wrap: anywhere; }
+.dd-lease-decision-confirmation { align-items: flex-start; font-size: var(--ui-type-control); line-height: 1.5; }
 .dd-lease-decision-expiry strong { color: var(--ui-ink-strong); font-weight: 600; }
 .dd-lease-decision-expiry strong.is-near-expiry { color: var(--ui-status-current); }
 .dd-lease-decision-warning {
@@ -3697,7 +3709,7 @@
     font-size: var(--ui-type-control);
     line-height: 1.5;
 }
-.dd-lease-decision-options { display: grid; gap: 8px; min-width: 0; padding: 0; border: 0; margin: 0; }
+.dd-lease-decision-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; min-width: 0; padding: 0; border: 0; margin: 0; }
 .dd-lease-decision-options legend { margin-bottom: 8px; }
 .dd-lease-decision-option {
     display: flex;
@@ -3709,6 +3721,7 @@
     background: var(--ui-surface);
     cursor: pointer;
 }
+.dd-lease-decision-option { min-width: 0; }
 .dd-lease-decision-option:has(input:checked) { border-color: var(--ui-cobalt-600); background: var(--ui-cobalt-soft); }
 .dd-lease-decision-option:focus-within { outline: 2px solid var(--ui-focus-outline); outline-offset: 2px; }
 .dd-lease-decision-option input { margin-top: 3px; accent-color: var(--ui-cobalt-600); }
@@ -5448,12 +5461,12 @@
 /* Dealer Development desktop typography and project documents. */
 .dd-dealer-form .dd-section-panel > .dossier-panel-header { border-bottom: 1px solid var(--ui-divider); border-radius: 0; }
 .dd-dealer-form .pl-dealer-overview .pl-dealer-reference { background: var(--ui-surface); color: var(--ui-ink-strong); border: 1px solid var(--ui-border); }
-.dd-dealer-form .pl-dealer-overview .dd-dealer-status-chip {
+.pl-dealer-overview .dd-dealer-status-chip {
     border-color: var(--ui-status-done-border);
     background: var(--ui-status-done-bg);
     color: var(--ui-status-done);
 }
-.dd-dealer-form .pl-dealer-overview .dd-dealer-status-chip.is-closed {
+.pl-dealer-overview .dd-dealer-status-chip.is-closed {
     border-color: var(--ui-border-strong);
     background: var(--ui-status-pending-bg);
     color: var(--ui-status-pending);
@@ -5734,6 +5747,39 @@
 .dd-lease-picker-pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; color: var(--ui-ink-muted); font-size: 12px; }
 .dd-lease-picker-pagination > div { display: flex; align-items: center; gap: 8px; }
 .dd-lease-picker-confirmation label { font-size: 14px; line-height: 1.5; }
+.dd-lease-directory .ui-table { table-layout: fixed; min-width: 760px; }
+.dd-lease-directory .ui-table th:nth-child(1) { width: 240px; }
+.dd-lease-directory .ui-table th:nth-child(3) { width: 212px; }
+.dd-lease-directory .ui-table th:nth-child(4) { width: 96px; }
+.dd-lease-directory .ui-table th:nth-child(5) { width: 152px; }
+.dd-lease-directory .dd-lease-directory-dealers { display: grid; gap: 3px; }
+.dd-lease-directory .dd-lease-directory-address { max-width: 240px; overflow-wrap: anywhere; }
+.dd-lease-directory .dd-lease-directory-term { display: grid; gap: 4px; font-size: 12px; }
+.dd-lease-directory .dd-lease-directory-term strong { color: var(--ui-ink-strong); font-weight: 500; }
+.dd-lease-directory .dd-lease-directory-term strong.dd-lease-validity-expiring { color: var(--ui-status-current-accent); }
+.dd-lease-directory .dd-lease-directory-term strong.dd-lease-validity-expired { color: var(--ui-crimson-600); }
+.dd-lease-directory .dd-directory-status-badge { padding: 4px 10px; font-size: 11px; font-weight: 500; line-height: 1.2; }
+.dd-lease-directory .dd-lease-directory-progress { text-align: right; }
+.dd-lease-directory .branch-progress { width: 120px; max-width: 100%; margin-left: auto; }
+.dd-lease-directory .branch-progress-step { gap: 3px; }
+.dd-lease-page-edit { width: 110px; min-height: 30px; height: 30px; }
+.dd-lease-linked-rail .dd-lease-rail-term { margin: 14px 0 12px; gap: 5px; padding: 12px 14px; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--ui-cobalt-soft); }
+.dd-lease-linked-rail .dd-lease-rail-caption { display: flex; align-items: center; gap: 6px; color: var(--ui-ink-muted); font-size: 12px; }
+.dd-lease-linked-rail .pl-lifecycle-head > .ui-btn { width: 100%; }
+.dd-lease-linked-rail .dd-lease-dealer-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; text-align: left; }
+.dd-lease-linked-rail .dd-lease-dealer-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dd-lease-linked-rail .dd-lease-dealer-heading .pl-lifecycle-step-title { min-width: 0; text-align: left; }
+.dd-lease-linked-rail .dd-lease-dealer-company { color: var(--ui-ink-muted); font-size: 12px; }
+.dd-lease-linked-rail .dd-lease-dealer-progress { margin-top: 8px; }
+.dd-lease-linked-rail .dd-lease-node-closed { background: #64748b; border-color: #e2e8f0; color: white; }
+.dd-dealer-form #lease-renewal-decision { --dd-pretermination-control-height: 38px; }
+.dd-dealer-form #lease-renewal-decision .dd-lease-pretermination-date .dd-date-input > .ui-input { box-sizing: border-box; height: var(--dd-pretermination-control-height); min-height: var(--dd-pretermination-control-height); }
+.dd-dealer-form #lease-renewal-decision .dd-lease-pretermination-upload :is(.dd-dropzone, .dd-attached-file) { box-sizing: border-box; width: 100%; height: var(--dd-pretermination-control-height); min-height: var(--dd-pretermination-control-height); padding: 0 8px; background: var(--ui-surface); }
+.dd-dealer-form #lease-renewal-decision .dd-lease-pretermination-upload label.dd-dropzone { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 6px; text-align: center; }
+.dd-dealer-form .dd-lease-pretermination-upload .dd-dropzone-icon { flex: 0 0 16px; width: 16px; height: 16px; }
+.dd-dealer-form .dd-lease-pretermination-upload .dd-dropzone-icon svg { width: 16px; height: 16px; }
+.dd-dealer-form #lease-renewal-decision .dd-lease-pretermination-upload label.dd-dropzone .dd-dropzone-title { position: static; width: auto; height: auto; margin: 0; font-weight: 400; white-space: nowrap; }
+.dd-dealer-form #lease-renewal-decision .dd-lease-pretermination-upload:has(#lease_pretermination_file_input:disabled) :is(label.dd-dropzone, .dd-attached-file) { background-color: var(--ui-surface-subtle); border-color: var(--ui-divider); cursor: default; box-shadow: none; }
 .dd-shared-lease-question { display: flex; justify-content: flex-end; }
 .dd-shared-lease-notice { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid #bfd4fb; border-radius: var(--ui-radius-md); background: var(--ui-cobalt-soft); color: var(--ui-cobalt-700); font-size: 13px; }
 .dd-shared-lease-notice svg { flex: 0 0 auto; }

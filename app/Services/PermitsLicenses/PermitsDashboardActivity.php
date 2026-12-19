@@ -21,10 +21,24 @@ class PermitsDashboardActivity
         $search = trim($request->string('search')->toString());
         $region = trim($request->string('region')->toString());
         $company = trim($request->string('company')->toString());
-        $date = trim($request->string('date')->toString());
-        if (! preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $parts) || ! checkdate((int) ($parts[2] ?? 0), (int) ($parts[3] ?? 0), (int) ($parts[1] ?? 0))) {
-            $date = '';
-        }
+        $period = $request->string('updated')->toString();
+        $periodOptions = ['today' => 'Today', 'yesterday' => 'Yesterday', '7d' => 'Last 7 days', '30d' => 'Last 30 days', 'month' => 'This month', 'last_month' => 'Last month', 'custom' => 'Custom range'];
+        if (! isset($periodOptions[$period])) $period = '';
+        $from = $request->string('updated_from')->toString();
+        $to = $request->string('updated_to')->toString();
+        if ($period === 'custom' && validator(['from' => $from, 'to' => $to], ['from' => 'required|date_format:Y-m-d', 'to' => 'required|date_format:Y-m-d|after_or_equal:from'])->fails()) $period = '';
+        if ($period !== 'custom') $from = $to = '';
+        $day = \Carbon\CarbonImmutable::instance($today)->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
+        [$start, $end] = match ($period) {
+            'today' => [$day, $day->addDay()],
+            'yesterday' => [$day->subDay(), $day],
+            '7d' => [$day->subDays(6), $day->addDay()],
+            '30d' => [$day->subDays(29), $day->addDay()],
+            'month' => [$day->startOfMonth(), $day->addMonthNoOverflow()->startOfMonth()],
+            'last_month' => [$day->subMonthNoOverflow()->startOfMonth(), $day->startOfMonth()],
+            'custom' => [\Carbon\CarbonImmutable::parse($from, $day->timezone), \Carbon\CarbonImmutable::parse($to, $day->timezone)->addDay()],
+            default => [null, null],
+        };
 
         $filter = $request->string('activity')->toString();
         if (! in_array($filter, ['permits', 'renewals'], true)) {
@@ -70,7 +84,7 @@ class PermitsDashboardActivity
             ->mapWithKeys(fn (array $row) => [$row['company_id'] => $row['company']])->all();
         $matching = $rows->filter(fn (array $row) => ($region === '' || $row['region'] === $region)
             && ($company === '' || (string) $row['company_id'] === $company)
-            && ($date === '' || $row['updated']?->copy()->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->toDateString() === $date)
+            && ($start === null || ($row['updated'] && $row['updated']->greaterThanOrEqualTo($start) && $row['updated']->lessThan($end)))
             && ($search === '' || Str::contains(
                 implode(' ', [$row['reference'], $row['site'], $row['company'], $row['subject']]),
                 $search,
@@ -83,9 +97,9 @@ class PermitsDashboardActivity
             'search' => $search,
             'region' => $region,
             'company' => $company,
-            'date' => $date,
+            'updated' => $period, 'updated_from' => $from, 'updated_to' => $to,
             'activity' => $filter === 'all' ? '' : $filter,
-        ])->fragment('recent-activity')->through(function (array $row) use ($evaluations, $today) {
+        ], 5)->fragment('recent-activity')->through(function (array $row) use ($evaluations, $today) {
             $site = $row['site_model'];
             $permit = $row['permit'];
             if ($row['type'] === 'permits') {
@@ -114,7 +128,7 @@ class PermitsDashboardActivity
             'regions' => $regions,
             'company' => $company,
             'companies' => $companies,
-            'date' => $date,
+            'updated' => $period, 'updated_from' => $from, 'updated_to' => $to, 'updated_options' => $periodOptions,
             'filter' => $filter,
         ];
     }
@@ -207,6 +221,6 @@ class PermitsDashboardActivity
 
     private function siteDetails(Site $site): array
     {
-        return ['site' => $site->operating_name, 'company_id' => $site->company_id, 'company' => $site->company?->legal_name, 'region' => $site->region];
+        return ['site' => $site->operating_name, 'company_id' => $site->company_id, 'company' => $site->company?->legal_name, 'region' => $site->region, 'dealer_status' => $site->dealer_operational_status ?? 'active'];
     }
 }

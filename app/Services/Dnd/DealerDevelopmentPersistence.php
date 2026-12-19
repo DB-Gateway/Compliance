@@ -34,6 +34,7 @@ final class DealerDevelopmentPersistence
         'tax_declaration_file' => 'tax_declaration_file_input',
         'rpt_file' => 'rpt_file_input',
         'site_plan_file' => 'lease_site_plan_input',
+        'pretermination_file' => 'lease_pretermination_file_input',
     ];
 
     /**
@@ -147,12 +148,13 @@ final class DealerDevelopmentPersistence
             $documents = [];
             foreach ([
                 'lease_contract_file_id' => 'Lease Contract', 'tax_declaration_file_id' => 'Tax Declaration',
-                'rpt_file_id' => 'Real Property Tax Receipt', 'site_plan_file_id' => 'Site Plan',
+                'rpt_file_id' => 'Real Property Tax Receipt', 'site_plan_file_id' => 'Site Plan', 'pretermination_file_id' => 'Pre-termination Document',
             ] as $key => $label) {
                 $file = $files->get($snapshot[$key] ?? null);
                 if ($file) {
                     $documents[] = [
                         'label' => $label,
+                        'file_name' => $file->original_file_name,
                         'download_url' => filled($file->file_path) && Storage::disk('local')->fileExists($file->file_path)
                             ? route('dnd.dealer-development.files.download', [$file, 'download' => 1]) : null,
                     ];
@@ -261,7 +263,7 @@ final class DealerDevelopmentPersistence
                 abort_unless($data['closed_lease_only'] ?? false, 403, 'This dealer is closed.');
                 if (($data['lease']['lease_source'] ?? 'new') === 'existing') {
                     app(LinkedLeases::class)->link($site, (int) $data['lease']['existing_lease_id'],
-                        (string) $data['lease']['lease_revision'], (bool) $data['lease']['address_verified']);
+                        (string) $data['lease']['lease_revision'], (bool) $data['lease']['address_verified'], filter_var($data['lease']['replace_pending_lease'] ?? false, FILTER_VALIDATE_BOOL));
                     $site->refresh();
                 }
                 $storedFiles = [];
@@ -302,7 +304,7 @@ final class DealerDevelopmentPersistence
             $status = $existing?->status === 'completed' && $data['requirements_complete'] ? 'completed' : 'incomplete';
             if ($site && ($data['section'] ?? 'lease-details') === 'lease-details' && ($data['lease']['lease_source'] ?? 'new') === 'existing') {
                 app(LinkedLeases::class)->link($site, (int) $data['lease']['existing_lease_id'],
-                    (string) $data['lease']['lease_revision'], (bool) $data['lease']['address_verified']);
+                    (string) $data['lease']['lease_revision'], (bool) $data['lease']['address_verified'], filter_var($data['lease']['replace_pending_lease'] ?? false, FILTER_VALIDATE_BOOL));
                 $site->refresh();
             }
             $existingLease = $site?->lease;
@@ -336,7 +338,7 @@ final class DealerDevelopmentPersistence
                 'company_id' => $company?->id,
                 'operating_name' => $data['dealer_name'],
                 'origin_type' => Site::ORIGIN_DND_PROPOSAL,
-                'property_tenure' => Site::TENURE_LEASED,
+                'property_tenure' => $data['property_tenure'] ?? $site?->property_tenure ?? Site::TENURE_LEASED,
                 'facility_type' => $this->mapFacilityType($data['facility_type']),
                 'facility_classification' => $classification,
                 'has_workshop' => $site?->facility_classification === $classification
@@ -650,6 +652,7 @@ final class DealerDevelopmentPersistence
             'monthly_rent' => $this->nullIfEmpty($state['monthly_rent']),
             'annual_escalation' => $this->nullIfEmpty($state['annual_escalation']),
             'escalation_start_date' => $this->nullIfEmpty($state['escalation_start_date']),
+            'pretermination_date' => $this->nullIfEmpty($state['pretermination_date'] ?? ''),
         ];
 
         $signedFileId = $current['lease_contract_file_id'] ?? null;
@@ -668,6 +671,7 @@ final class DealerDevelopmentPersistence
         $changesTerms = $current && ($candidate['start_date'] !== $current['start_date']
             || $candidate['end_date'] !== $current['end_date']
             || $candidate['escalation_start_date'] !== $current['escalation_start_date']
+            || $candidate['pretermination_date'] !== ($current['pretermination_date'] ?? null)
             || (float) $candidate['monthly_rent'] !== (float) $current['monthly_rent']
             || (float) $candidate['annual_escalation'] !== (float) $current['annual_escalation']);
         $newContract = $storedFileId ?? ($draft['lease_contract_file_id'] ?? null);
@@ -745,7 +749,7 @@ final class DealerDevelopmentPersistence
             array_values(array_intersect_key($pending ?? [], array_flip(['lease_contract_file_id', ...array_map(fn ($field) => $field.'_id', array_keys(self::LEASE_SUPPORTING_FILES))]))),
         ));
         foreach ($lease->priorTerms()->get(['terms']) as $priorTerm) {
-            foreach (['lease_contract_file_id', 'tax_declaration_file_id', 'rpt_file_id', 'site_plan_file_id'] as $field) {
+            foreach (['lease_contract_file_id', 'tax_declaration_file_id', 'rpt_file_id', 'site_plan_file_id', 'pretermination_file_id'] as $field) {
                 if (! empty($priorTerm->terms[$field])) $evidenceIds[] = $priorTerm->terms[$field];
             }
         }
@@ -814,6 +818,7 @@ final class DealerDevelopmentPersistence
             'tax_declaration_file' => $fileName($lease->tax_declaration_file_id),
             'rpt_file' => $fileName($lease->rpt_file_id),
             'site_plan_file' => $fileName($lease->site_plan_file_id),
+            'pretermination_file' => $fileName($lease->pretermination_file_id),
             'site_address' => (string) ($lease->site_address ?? ''),
             'lot_area' => $lease->lot_area !== null ? rtrim(rtrim((string) $lease->lot_area, '0'), '.') : '',
             'city' => (string) ($lease->city ?? ''),
@@ -823,11 +828,12 @@ final class DealerDevelopmentPersistence
             'monthly_rent' => $lease->monthly_rent !== null ? rtrim(rtrim((string) $lease->monthly_rent, '0'), '.') : '',
             'annual_escalation' => $lease->annual_escalation !== null ? rtrim(rtrim((string) $lease->annual_escalation, '0'), '.') : '',
             'escalation_start_date' => $lease->escalation_start_date?->toDateString() ?? '',
+            'pretermination_date' => $lease->pretermination_date?->toDateString() ?? '',
             'renewal_intent' => (string) ($lease->renewal_intent ?? ''),
             'renewal_duration_months' => (string) ($lease->renewal_duration_months ?? ''),
             'renewal_end_date' => $lease->renewal_end_date?->toDateString() ?? '',
         ] : []);
-        $linkedSites = $lease && Schema::hasColumn('sites', 'current_lease_id')
+        $linkedSites = ! $forListing && $lease && Schema::hasColumn('sites', 'current_lease_id')
             ? $lease->linkedSites()->with(['company', 'dealerApplication'])->get() : collect();
         $leaseState += [
             'lease_source' => 'new', 'existing_lease_id' => '', 'address_verified' => false,
@@ -839,9 +845,12 @@ final class DealerDevelopmentPersistence
                 'company' => $linkedSite->company?->legal_name,
             ])->values()->all(),
         ];
+        $requiredPropertyFiles = $lease ? [$lease->taxDeclarationFile, $lease->rptFile] : [];
+        if ($lease && $site->property_tenure !== Site::TENURE_OWNED) {
+            $requiredPropertyFiles[] = $lease->leaseContractFile;
+        }
         $leaseState['primary_documents_available'] = $lease !== null
-            && collect([$lease->leaseContractFile, $lease->taxDeclarationFile, $lease->rptFile])
-                ->every(fn ($file) => $file && filled($file->file_path) && Storage::disk('local')->exists($file->file_path));
+            && collect($requiredPropertyFiles)->every(fn ($file) => $file && filled($file->file_path) && Storage::disk('local')->exists($file->file_path));
 
         if ($includeRenewalDraft && $lease?->renewal_draft !== null) {
             foreach (array_diff(SiteLease::TERM_FIELDS, ['lease_contract_file_id']) as $field) {
@@ -917,6 +926,7 @@ final class DealerDevelopmentPersistence
             'dealer_name' => $site->operating_name,
             'company_id' => (string) $site->company_id,
             'company_name' => $company?->legal_name ?? '',
+            'property_tenure' => $site->property_tenure ?: Site::TENURE_LEASED,
             'facility_classification' => $this->unmapFacilityClassification($site->facility_classification),
             'facility_type' => $this->unmapFacilityType($site->facility_type),
             'facility_hub' => (string) $site->facility_hub,

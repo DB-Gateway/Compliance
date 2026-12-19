@@ -33,9 +33,9 @@
                     <div class="{{ $validityExpression ? 'pl-rail-validity-row' : 'contents' }}">
                         <a class="pl-lifecycle-card-trigger pl-lifecycle-step-title" href="#{{ $step['anchor'] }}"
                             :aria-current="activeStepId === '{{ $step['id'] }}' ? 'step' : null"
-                            @click.prevent="navigateToStep('{{ $step['id'] }}')">{{ $step['label'] }}</a>
+                            @click.prevent="navigateToStep('{{ $step['id'] }}')" @if ($step['id'] === 'lease-details') x-text="propertyTenure === 'owned' ? 'Site Details' : 'Lease Details'" @endif>{{ $step['id'] === 'lease-details' && ($formState['property_tenure'] ?? 'leased') === 'owned' ? 'Site Details' : $step['label'] }}</a>
                         @if ($validityExpression)
-                            <span class="pl-rail-validity font-semibold">Validity</span>
+                            <span class="pl-rail-validity font-semibold" @if ($step['id'] === 'lease-details') x-show="propertyTenure !== 'owned'" @endif>Validity</span>
                         @endif
                     </div>
                     <div class="{{ $validityExpression ? 'pl-rail-validity-row pl-rail-document' : 'contents' }}"
@@ -43,12 +43,12 @@
                         <span class="text-xs text-[var(--ui-ink-muted)]"
                             x-text="({ completed: 'Completed', incomplete: 'Pending', active: 'Pending', pending: 'Not Started' })[status]"></span>
                         @if ($validityExpression)
-                            <time class="pl-rail-validity font-medium tabular-nums" x-cloak x-show="validity.date"
+                            <time class="pl-rail-validity font-medium tabular-nums" x-cloak x-show="validity.date{{ $step['id'] === 'lease-details' ? " && propertyTenure !== 'owned'" : '' }}"
                                 :datetime="validity.date" :title="validity.date">
                                 <span class="sr-only" x-show="validity.state === 'expiring'">Expiring soon. </span>
                                 <span x-text="validity.label"></span>
                             </time>
-                            <span class="pl-rail-validity" x-show="!validity.date">
+                            <span class="pl-rail-validity" x-show="!validity.date{{ $step['id'] === 'lease-details' ? " && propertyTenure !== 'owned'" : '' }}">
                                 <span class="sr-only">No validity date</span><span aria-hidden="true">—</span>
                             </span>
                         @endif
