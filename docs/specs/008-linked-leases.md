@@ -8,7 +8,9 @@ Plan in review. Implementation was stopped at the user's request. Partial code a
 
 Let dealers at the same site share one lease, its documents, terms, and renewal. Keep each dealer's application, project, requests, permits, LTO work, and Active/Closed status independent.
 
-Lease Details includes an optional pre-termination date and an optional supporting document. Both require a recorded lease start and end date before entry. They belong to the shared lease, are available from the Leases and Dealer Development pages, and follow the existing shared-edit confirmation, document access, and term history rules. Recording the date does not itself terminate the lease or change its expiry.
+Lease Documents includes an optional pre-termination date and Pre-termination Document. Preserve the original signed dates. A valid pre-termination date after the start and on or before the signed end is the applicable end for the Lease Directory, expiry, notifications, selection and forecast. Show both original and pre-termination total and remaining periods. Stop the forecast at the applicable end inclusive, with the full escalation percentage even in a partial year.
+
+The Lease Directory shows the active dealers' facility hubs under the address and identifies the applicable term below the dates. Show the current monthly rate during the applicable term. Cumulative Lease Amount sums only completed billing months anchored to the lease start, at the rates in force during each month. Split a mid-month increase by covered days and round each portion to centavos. Exclude partial final months from this cumulative figure.
 
 Renewing a lease requires a new signed lease contract and new start and end dates. The new end date must be later than both the new start date and the current expiry. Saving follows the existing shared lease revision checks and term-history workflow.
 
@@ -22,7 +24,7 @@ Implement this delivery only, then stop for review.
 
 1. Open **Lease Details** when creating or editing a dealer.
 2. Choose **Lease Source**: **Create a new lease** (default) or **Use an existing lease**.
-3. Search eligible leases by dealer name, reference, or site address.
+3. List each eligible lease once with stacked active same-hub dealer names, Facility Hub, Site Address, and Validity. Search by dealer name, reference or site address. Filter by remaining validity within or beyond six calendar months. Checking a lease replaces the previous selection. Unchecking clears selection and confirmation.
 4. Select a lease and preview its address, signed dates, required documents, and linked dealers.
 5. Check **I verified that this lease covers this dealer's site address.**
 6. Use the existing **Save Changes** action.
@@ -32,10 +34,12 @@ Selection alone does not save. Cancel preserves the previously saved state. Conf
 
 ### Required behavior
 
-- Offer complete, unexpired leases visible under existing Dealer Development permissions. The source dealer may be Active or Closed, and its application may still be ongoing.
+- Offer complete, unexpired leases linked to at least one active leased dealer in the requesting dealer's saved facility hub. An ongoing dealer application qualifies if its lease is complete. Disable sharing for Standalone and unset hubs. Recheck eligibility on save.
 - Link to one lease record. Reuse its files and term history.
+- Select **Use an existing lease** for every dealer on a saved shared lease, including the original dealer. Keep the saved ownership and edit rules unchanged.
+- In Lease Overview, show active dealers first. Their Dealer Development rows open their applications and their names link directly to Lease Documents. Show closed dealers below them for reference only, with a lock, Closed badge, company, and progress. Neither the closed dealer name nor its progress row links to an application.
 - A completed shared lease satisfies the new dealer's Lease Details requirements.
-- Show linked dealers as links in Lease Details, including completed and closed dealer views.
+- Show only active dealer links in Lease Documents and the Leases table. Hide leases with no active dealer from the directory, its counts and the picker. Keep historical links, documents and shared-edit safeguards. When the original dealer closes, use a remaining eligible dealer for the picker and an active dealer for the directory.
 - Allow shared lease edits from any linked dealer. Confirm that changes affect every linked dealer before saving.
 - Reject stale saves and recheck permissions, address confirmation, lease completeness, and expiry on the server.
 - Saving unrelated dealer sections must not change the shared lease.
@@ -70,7 +74,7 @@ Verify with focused SQLite tests, an isolated MariaDB migration/retention check,
 
 ## 4. Later Deliveries
 
-The next delivery implements expiry restrictions and the DND lease directory and dashboard card. Lease statuses are Upcoming, Active, Expiring, and Expired. Expiring starts within 12 months. The directory displays Site Address, Dealer/s, Lease Term, Last Updated, Lease Status, and Lease Progress (Documents, Site Location, Lease Term), with search, dealer, status, progress, and update filters and five rows per page. Expired leases block project work while leaving lease correction and viewing available.
+The DND Lease Directory and dashboard show Active, Expiring, and Expired. Future-start leases count as Active immediately. Once a term starts, it is Expiring from six calendar months before the applicable end. Send the first DND reminder then and retain the three-month follow-up. Missing dates remain Not available. Expired leases block project work while leaving lease correction and viewing available.
 
 | Delivery | Scope |
 | --- | --- |
@@ -87,7 +91,7 @@ Each delivery requires a separate user instruction and ends at a review checkpoi
 - Require Lease Contract, Tax Declaration, RPT, and existing required site/term fields for completion. Preserve the existing Site Plan requirement treatment.
 - An incomplete lease blocks application completion. Preserve completed work and allow project updates; add no other completeness requirement.
 - An expired lease blocks all project work for shared and single-dealer leases. Viewing and lease correction/renewal remain available.
-- **Expiring** begins within 12 calendar months of expiry.
+- **Expiring** begins six calendar months before the applicable end date.
 - Renewal applies to every linked dealer and preserves prior signed terms.
 - Changing a dealer's lease preserves the old association. A separate new lease starts blank.
 - Closing or deleting one dealer preserves other dealers and the shared lease. Retain lease evidence/history even if the last linked dealer is deleted; no automatic lease purge is introduced.

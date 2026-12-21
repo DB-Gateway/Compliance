@@ -1,5 +1,5 @@
 import { printUploadedFile } from './print-uploaded-file.js';
-import { computeLeaseEscalationForecast, formatLeaseDuration, parseIsoDate } from './lease-escalation.js';
+import { computeLeaseEscalationForecast, formatLeaseDuration, leaseRemainingPeriod, parseIsoDate, preterminationPeriod } from './lease-escalation.js';
 
 export function registerDealerDevelopmentCompleted(Alpine) {
     Alpine.data('dealerDevelopmentCompleted', (config = {}) => ({
@@ -94,23 +94,7 @@ export function registerDealerDevelopmentCompleted(Alpine) {
         },
 
         get leaseRemainingPeriodMeta() {
-            const start = parseIsoDate(this.lease?.start_date);
-            const end = parseIsoDate(this.lease?.end_date);
-            if (!start || !end || end.utc <= start.utc) {
-                return { label: this.missingValue, tone: 'is-pending' };
-            }
-            const today = parseIsoDate(this.todayDate);
-            if (!today) {
-                return { label: this.missingValue, tone: 'is-pending' };
-            }
-            if (today.utc > end.utc) {
-                return { label: 'Expired', tone: 'is-expired' };
-            }
-            const anchor = today.utc < start.utc ? start : today;
-            return {
-                label: formatLeaseDuration(anchor, end),
-                tone: 'is-remaining',
-            };
+            return leaseRemainingPeriod(parseIsoDate(this.lease?.start_date), parseIsoDate(this.lease?.end_date), this.todayDate, this.missingValue);
         },
 
         get leaseRemainingPeriodLabel() {
@@ -119,6 +103,10 @@ export function registerDealerDevelopmentCompleted(Alpine) {
 
         get leaseRemainingPeriodTone() {
             return this.leaseRemainingPeriodMeta.tone;
+        },
+
+        get leasePreterminationPeriod() {
+            return preterminationPeriod(this.lease, this.todayDate);
         },
 
         get leaseEscalationForecast() {

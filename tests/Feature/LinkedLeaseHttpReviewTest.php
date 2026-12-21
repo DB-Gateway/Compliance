@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\{Company, DealerApplication, Site, SiteFile, SiteLease, SiteProjectPlan, User};
 use App\Services\Dnd\LinkedLeases;
+use App\Services\Dnd\LeaseDirectory;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use App\Models\SitePermit;
 use Carbon\CarbonImmutable;
@@ -33,8 +34,26 @@ class LinkedLeaseHttpReviewTest extends TestCase
         $this->assertSame('123 Shared Site', $target->fresh()->site->lease_reference_address);
         $this->get(route('dnd.dealer-development.edit', $target))->assertOk()->assertViewHas('formState',
             fn ($state) => $state['lease']['lease_contract_file'] === 'lease_contract_file.pdf'
-                && $state['lease']['monthly_rent'] === '50000');
+                && $state['lease']['monthly_rent'] === '50000'
+                && $state['lease']['uses_existing_lease'] === true
+                && count($state['lease']['linked_dealers']) === 2);
+        $this->get(route('dnd.dealer-development.edit', $source))->assertOk()->assertViewHas('formState',
+            fn ($state) => $state['lease']['uses_existing_lease'] === false);
         $this->assertSame(3, SiteFile::where('site_lease_id', $lease->id)->count());
+    }
+
+    public function test_lease_overview_progress_links_open_each_dealers_application(): void
+    {
+        [$user, $source, $target, $lease] = $this->fixture();
+        $target->site->update(['current_lease_id' => $lease->id]);
+        $target->update(['status' => 'completed']);
+
+        $response = $this->actingAs($user)->get(route('dnd.dealer-development.leases.show', $lease))->assertOk();
+        foreach (['edit' => $source, 'completed' => $target] as $destination => $dealer) {
+            $url = route('dnd.dealer-development.'.$destination, $dealer);
+            $response->assertSee('href="'.$url.'"', false)
+                ->assertSee('Dealer Development for '.$dealer->site->operating_name);
+        }
     }
 
     public function test_pending_lease_requires_confirmation_before_switching_and_preserves_its_evidence(): void
@@ -110,6 +129,37 @@ class LinkedLeaseHttpReviewTest extends TestCase
         $this->assertNotSame($lease->id, $target->fresh()->site->current_lease_id);
     }
 
+    public function test_directory_shows_applicable_rent_and_only_completed_billing_months(): void
+    {
+        [$user, $source, $target, $lease] = $this->fixture();
+        $lease->update(['start_date' => '2026-01-01', 'end_date' => '2030-12-31', 'pretermination_date' => '2027-03-15',
+            'monthly_rent' => 10000, 'annual_escalation' => 5, 'escalation_start_date' => '2027-01-01']);
+        $this->travelTo(CarbonImmutable::parse('2027-02-10 10:00', 'Asia/Manila'));
+        $this->actingAs($user)->get(route('dnd.dealer-development.leases.index'))->assertOk()
+            ->assertSee('Lease Directory')->assertSee('Bacoor hub')->assertSee('Mar 15, 2027')
+            ->assertSee('Pre-termination')->assertSee('₱10,500.00')->assertSee('₱130,500.00');
+        $this->travelTo(CarbonImmutable::parse('2027-04-10 10:00', 'Asia/Manila'));
+        $row = app(LeaseDirectory::class)->rows()->sole();
+        $this->assertNull($row['current_rent']);
+        $this->assertEquals(141000, $row['cumulative_rent']);
+        $this->assertSame([], app(LinkedLeases::class)->eligible($user, $target->site));
+    }
+
+    public function test_directory_prorates_a_mid_month_increase_only_after_that_month_finishes(): void
+    {
+        $lease = new SiteLease(['start_date' => '2026-01-01', 'end_date' => '2027-12-31',
+            'monthly_rent' => 3100, 'annual_escalation' => 10, 'escalation_start_date' => '2026-01-16']);
+        $amounts = fn ($date) => \App\Services\Dnd\LeaseRent::amounts($lease, CarbonImmutable::parse($date, 'Asia/Manila'));
+        $this->assertEquals(['current_rent' => null, 'cumulative_rent' => 0], $amounts('2025-12-31'));
+        $this->assertEquals(['current_rent' => 3100, 'cumulative_rent' => 0], $amounts('2026-01-15'));
+        $this->assertEquals(['current_rent' => 3410, 'cumulative_rent' => 0], $amounts('2026-01-16'));
+        $this->assertEquals(['current_rent' => 3410, 'cumulative_rent' => 3260], $amounts('2026-02-01'));
+        $this->assertEquals(['current_rent' => 3751, 'cumulative_rent' => 40770], $amounts('2027-01-01'));
+        $lease->fill(['start_date' => '2028-01-31', 'end_date' => '2028-03-30', 'annual_escalation' => null]);
+        $this->assertEquals(['current_rent' => 3100, 'cumulative_rent' => 3100], $amounts('2028-02-29'));
+        $this->assertEquals(['current_rent' => null, 'cumulative_rent' => 6200], $amounts('2028-03-31'));
+    }
+
     public function test_missing_physical_document_is_not_eligible(): void
     {
         [$user, , $target, $lease] = $this->fixture();
@@ -128,10 +178,98 @@ class LinkedLeaseHttpReviewTest extends TestCase
         $this->assertSame($lease->id, $target->fresh()->site->current_lease_id);
     }
 
-    public function test_closed_source_and_different_company_do_not_add_unapproved_visibility_restrictions(): void
+    public function test_only_active_dealers_in_the_saved_hub_can_supply_a_lease(): void
     {
         [$user, $source, $target, $lease] = $this->fixture();
+        $payload = $this->selection($user, $target, $lease);
+        $this->actingAs($user);
+        foreach (['Otis hub', 'Standalone', null] as $hub) {
+            $target->site->update(['facility_hub' => $hub]);
+            $this->getJson(route('dnd.dealer-development.leases.eligible', $target))->assertExactJson(['leases' => []]);
+            $this->postJson(route('dnd.dealer-development.update', $target), $payload)
+                ->assertJsonValidationErrors('lease.existing_lease_id');
+            $this->postJson(route('dnd.dealer-development.update', $target), $payload + ['facility_hub' => 'Bacoor hub'])
+                ->assertJsonValidationErrors('lease.existing_lease_id');
+        }
+        $target->site->update(['facility_hub' => 'Bacoor hub']);
         $source->site->forceFill(['dealer_operational_status' => Site::DEALER_STATUS_CLOSED])->save();
+        $this->getJson(route('dnd.dealer-development.leases.eligible', $target))->assertExactJson(['leases' => []]);
+        $this->postJson(route('dnd.dealer-development.update', $target), $payload)->assertJsonValidationErrors('lease.existing_lease_id');
+        $this->assertNull($target->site->fresh()->current_lease_id);
+        $this->assertTrue(app(LeaseDirectory::class)->rows()->isEmpty());
+        $this->assertSame([], app(LeaseDirectory::class)->statusCounts());
+        $this->assertSame($lease->id, $source->site->fresh()->current_lease_id);
+    }
+
+    public function test_standalone_is_not_a_shared_hub_and_incomplete_or_expired_terms_cannot_be_linked(): void
+    {
+        [$user, $source, $target, $lease] = $this->fixture();
+        $url = route('dnd.dealer-development.leases.eligible', $target);
+        $payload = $this->selection($user, $target, $lease);
+        $source->site->update(['facility_hub' => 'Standalone']);
+        $target->site->update(['facility_hub' => 'Standalone']);
+        $this->actingAs($user)->getJson($url)->assertExactJson(['leases' => []]);
+        $this->postJson(route('dnd.dealer-development.update', $target), $payload)
+            ->assertJsonValidationErrors('lease.existing_lease_id');
+
+        $source->site->update(['facility_hub' => 'Bacoor hub']);
+        $target->site->update(['facility_hub' => 'Bacoor hub']);
+        foreach ([['monthly_rent' => 0], ['monthly_rent' => 50000, 'end_date' => now()->subDay()]] as $changes) {
+            $lease->update($changes);
+            $payload['lease']['lease_revision'] = app(LinkedLeases::class)->revision($lease->fresh());
+            $this->getJson($url)->assertExactJson(['leases' => []]);
+            $this->postJson(route('dnd.dealer-development.update', $target), $payload)
+                ->assertJsonValidationErrors('lease.existing_lease_id');
+        }
+        $this->assertNull($target->site->fresh()->current_lease_id);
+    }
+
+    public function test_picker_groups_active_dealers_and_shows_the_hub_without_company_names(): void
+    {
+        [$user, $source, $target, $lease] = $this->fixture();
+        $other = Site::create(['company_id' => $source->site->company_id, 'operating_name' => 'Another Dealer',
+            'facility_hub' => 'Bacoor hub', 'current_lease_id' => $lease->id, 'reference_code' => 'HTTP-3',
+            'origin_type' => Site::ORIGIN_DND_PROPOSAL, 'created_by' => $user->id]);
+        DealerApplication::create(['site_id' => $other->id, 'reference_code' => 'HTTP-3',
+            'status' => 'incomplete', 'created_by' => $user->id]);
+        $this->actingAs($user)->getJson(route('dnd.dealer-development.leases.eligible', $target))
+            ->assertOk()->assertJsonCount(1, 'leases')->assertJsonMissingPath('leases.0.company')
+            ->assertJsonPath('leases.0.facility_hub', 'Bacoor hub')
+            ->assertJsonPath('leases.0.dealer', 'Another Dealer, Source Dealer')
+            ->assertJsonPath('leases.0.reference', 'HTTP-3, HTTP-1');
+        $this->get(route('dnd.dealer-development.edit', $target))->assertOk()
+            ->assertSee('x-show="isStandaloneFacility"', false)
+            ->assertDontSee('Shared with')
+            ->assertSeeInOrder(['Search eligible leases', 'Remaining validity', 'Dealer/s', 'Facility Hub', 'Site Address', 'Validity'])
+            ->assertDontSee('lease-filter-company')->assertDontSee('lease-filter-region')->assertDontSee('option.company');
+    }
+
+    public function test_picker_and_directory_follow_the_remaining_active_dealer_after_closure(): void
+    {
+        [$user, $source, $target, $lease] = $this->fixture();
+        $remaining = Site::create(['company_id' => $source->site->company_id, 'operating_name' => 'Remaining Dealer',
+            'facility_hub' => 'Otis hub', 'current_lease_id' => $lease->id, 'reference_code' => 'HTTP-3',
+            'origin_type' => Site::ORIGIN_DND_PROPOSAL, 'created_by' => $user->id]);
+        $application = DealerApplication::create(['site_id' => $remaining->id, 'reference_code' => 'HTTP-3',
+            'status' => 'incomplete', 'created_by' => $user->id]);
+        $url = route('dnd.dealer-development.leases.eligible', $target);
+        $this->actingAs($user)->getJson($url)->assertJsonCount(1, 'leases.0.linked_dealers')
+            ->assertJsonPath('leases.0.dealer', 'Source Dealer');
+        $source->site->forceFill(['dealer_operational_status' => Site::DEALER_STATUS_CLOSED])->save();
+        $this->getJson($url)->assertExactJson(['leases' => []]);
+        $remaining->update(['facility_hub' => 'Bacoor hub']);
+        $this->getJson($url)->assertJsonCount(1, 'leases')->assertJsonPath('leases.0.dealer', 'Remaining Dealer')
+            ->assertJsonPath('leases.0.reference', 'HTTP-3')->assertJsonCount(1, 'leases.0.linked_dealers');
+        $this->get(route('dnd.dealer-development.leases.index'))->assertOk()->assertSee('Remaining Dealer')->assertDontSee('Source Dealer');
+        $this->assertSame(['Active' => 1], app(LeaseDirectory::class)->statusCounts());
+        $this->get(route('dnd.dealer-development.leases.show', $lease))->assertOk()
+            ->assertViewHas('dealerApplicationId', $application->id)
+            ->assertSeeInOrder(['Lease Overview', 'Remaining Dealer', 'Source Dealer', 'Closed', 'Shared Lease Review', 'Dealer Development', 'Pending'])
+            ->assertSee('href="'.route('dnd.dealer-development.edit', $application).'"', false)
+            ->assertDontSee('href="'.route('dnd.dealer-development.edit', $source), false)
+            ->assertDontSee('Dealer Development for Source Dealer')
+            ->assertViewHas('formState', fn ($state) => $state['lease']['is_shared']
+                && array_column($state['lease']['linked_dealers'], 'name') === ['Remaining Dealer']);
         $company = Company::create(['legal_name' => 'Other Authorized Company', 'legal_address' => 'Other address']);
         $target->site->update(['company_id' => $company->id]);
         $payload = $this->selection($user, $target->fresh(), $lease);
@@ -201,8 +339,14 @@ class LinkedLeaseHttpReviewTest extends TestCase
     {
         [$user, $source, $target, $lease] = $this->fixture();
         $target->site->update(['current_lease_id' => $lease->id]);
-        Storage::disk('local')->delete($lease->rptFile->file_path);
+        $entries = $this->actingAs($user)->get(route('dnd.dealer-development.index'))->assertOk()->viewData('entries');
         foreach ([$source, $target] as $application) {
+            $this->assertTrue($entries->firstWhere('dealer_application_id', $application->id)['state']['lease']['primary_documents_available']);
+        }
+        Storage::disk('local')->delete($lease->rptFile->file_path);
+        $entries = $this->get(route('dnd.dealer-development.index'))->assertOk()->viewData('entries');
+        foreach ([$source, $target] as $application) {
+            $this->assertFalse($entries->firstWhere('dealer_application_id', $application->id)['state']['lease']['primary_documents_available']);
             $this->actingAs($user)->get(route('dnd.dealer-development.edit', $application))->assertOk()
                 ->assertViewHas('savedCompleteSections', fn ($sections) => ! in_array('lease-details', $sections, true));
         }
@@ -254,7 +398,7 @@ class LinkedLeaseHttpReviewTest extends TestCase
         $apps = [];
         foreach (['Source Dealer', 'Target Dealer'] as $index => $name) {
             $site = Site::create(['company_id' => $company->id, 'operating_name' => $name, 'reference_code' => 'HTTP-'.($index + 1),
-                'origin_type' => Site::ORIGIN_DND_PROPOSAL, 'created_by' => $user->id]);
+                'facility_hub' => 'Bacoor hub', 'origin_type' => Site::ORIGIN_DND_PROPOSAL, 'created_by' => $user->id]);
             $apps[] = DealerApplication::create(['site_id' => $site->id, 'reference_code' => $site->reference_code,
                 'status' => 'incomplete', 'created_by' => $user->id]);
             SiteProjectPlan::create(['site_id' => $site->id]);

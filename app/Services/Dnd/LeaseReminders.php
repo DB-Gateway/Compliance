@@ -21,7 +21,7 @@ final class LeaseReminders
         $today = CarbonImmutable::today(config('compliance.sla.timezone'));
         $shared = Schema::hasColumn('sites', 'current_lease_id');
         $leases = SiteLease::query()
-            ->whereBetween('end_date', [$today->toDateString(), $today->addYearNoOverflow()->endOfMonth()->endOfDay()])
+            ->whereBetween(DB::raw(SiteLease::APPLICABLE_END_SQL), [$today->toDateString(), SiteLease::noticeCutoff($today)->endOfDay()])
             ->where(fn (Builder $q) => $q->whereNull('renewal_intent')->orWhere('renewal_intent', '!=', 'end'))
             ->whereHas($shared ? 'linkedSites' : 'site', fn (Builder $q) => $q
                 ->where('property_tenure', '!=', 'owned')->whereHas('dealerApplication'));
@@ -38,8 +38,8 @@ final class LeaseReminders
         foreach ($leases->select('id')->lazyById() as $candidate) {
             $count += DB::transaction(function () use ($candidate, $today, $reader, $shared) {
                 $lease = SiteLease::with($shared ? ['linkedSites.creator', 'linkedSites.dealerApplication'] : ['site.creator', 'site.dealerApplication'])->lockForUpdate()->find($candidate->id);
-                $site = $shared ? $lease?->linkedSites->first(fn ($site) => $site->property_tenure !== 'owned' && $site->dealerApplication && (! $reader?->isDnd() || $site->created_by === $reader->id)) : $lease?->site;
-                $expiry = $lease?->end_date;
+                $site = $shared ? $lease?->linkedSites->sortBy(fn ($site) => $site->isDealerClosed())->first(fn ($site) => $site->property_tenure !== 'owned' && $site->dealerApplication && (! $reader?->isDnd() || $site->created_by === $reader->id)) : $lease?->site;
+                $expiry = $lease?->applicableEndDate();
                 if (! $expiry || ! $site?->dealerApplication || $site->property_tenure === 'owned' || $lease->renewal_intent === 'end' || $expiry->toDateString() < $today->toDateString()) {
                     return 0;
                 }
@@ -71,7 +71,7 @@ final class LeaseReminders
     private function currentMilestone(CarbonImmutable $expiry, CarbonImmutable $today): ?int
     {
         // A newly recorded lease or a missed run receives only the closest reached milestone.
-        foreach ([3, 6, 9, 12] as $months) {
+        foreach ([3, SiteLease::NOTICE_MONTHS] as $months) {
             if ($today->toDateString() >= $expiry->subMonthsNoOverflow($months)->toDateString()) {
                 return $months;
             }
@@ -82,7 +82,8 @@ final class LeaseReminders
 
     private function notify(User $recipient, SiteLease $lease, \App\Models\Site $site, int $months, bool $needsOwner): bool
     {
-        $date = $lease->end_date->toDateString();
+        $date = $lease->applicableEndDate()->toDateString();
+        $event = $lease->hasPretermination() ? 'lease pre-termination is scheduled for' : 'lease ends on';
         $id = Uuid::uuid5(Uuid::NAMESPACE_URL, "gw-cms/lease/{$lease->id}/{$date}/{$months}/{$recipient->id}");
         $action = $needsOwner ? 'Review DND ownership for this site.' : 'Review whether to renew, extend, or end the lease.';
         $notification = $recipient->notifications()->firstOrCreate(['id' => $id->toString()], [
@@ -92,7 +93,7 @@ final class LeaseReminders
                 'lease_end_date' => $date,
                 'dealer_name' => $site->operating_name,
                 'title' => "Lease reminder ({$months} months)",
-                'message' => "{$site->operating_name} lease ends on {$date}. {$action}",
+                'message' => "{$site->operating_name} {$event} {$date}. {$action}",
                 'severity' => 'warning',
                 'action_url' => route('dnd.dealer-development.edit', [
                     'dealerApplication' => $site->dealerApplication, 'section' => 'lease-details',

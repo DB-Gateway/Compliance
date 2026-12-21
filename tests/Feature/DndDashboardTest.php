@@ -6,7 +6,9 @@ use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\Site;
+use App\Models\SiteLease;
 use App\Models\User;
+use App\Services\Dnd\LeaseDirectory;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -81,6 +83,38 @@ class DndDashboardTest extends TestCase
         $this->assertLessThanOrEqual($baseline + 4, $queries);
     }
 
+    public function test_dashboard_lease_counts_match_directory_statuses(): void
+    {
+        $this->actingAs(User::factory()->dnd()->create());
+        $company = Company::create(['legal_name' => 'Lease Count Company', 'legal_address' => 'Manila']);
+        $dates = [
+            ['2025-01-01', '2026-11-27'],
+            ['2026-12-01', '2028-01-01'],
+            ['2026-12-01', '2027-01-01'],
+            ['2025-01-01', '2027-05-28'],
+            ['2025-01-01', '2027-05-29'],
+            [null, '2028-01-01'],
+        ];
+        $sharedLeaseId = null;
+        foreach ($dates as $index => [$start, $end]) {
+            $dealer = $this->saveDealer($company, 'Lease Count '.($index + 1), 'North Luzon');
+            $dealer->site->lease->update(['start_date' => $start, 'end_date' => $end]);
+            $sharedLeaseId ??= $dealer->site->lease->id;
+        }
+        $sharedDealer = $this->saveDealer($company, 'Lease Count Shared', 'North Luzon');
+        $sharedDealer->site->update(['current_lease_id' => $sharedLeaseId]);
+        SiteLease::create(['start_date' => '2025-01-01', 'end_date' => '2026-01-01']);
+
+        $directory = app(LeaseDirectory::class);
+        $expected = $directory->rows()->countBy('status')->all();
+        $this->assertEquals(['Expired' => 1, 'Expiring' => 1, 'Active' => 3, 'Not available' => 1], $expected);
+        $this->assertEquals($expected, $directory->statusCounts());
+        $this->assertEquals($expected, $this->get(route('dashboard'))->assertOk()->assertDontSee('Upcoming')->viewData('workflow')['leaseCounts']);
+        $this->get(route('dnd.dealer-development.leases.index', ['status' => 'Active']))
+            ->assertOk()->assertDontSee('Upcoming')->assertSee('Lease Count 2')->assertSee('Lease Count 3')
+            ->assertViewHas('rows', fn ($rows) => $rows->total() === 3);
+    }
+
     public function test_activity_uses_only_persisted_applications_and_their_lease_terms(): void
     {
         $this->actingAs(User::factory()->dnd()->create());
@@ -144,7 +178,7 @@ class DndDashboardTest extends TestCase
         $this->assertSame([
             'Dealer Information' => 'Pending',
             'Dealer Documents' => 'Not Started',
-            'Lease Details' => 'Pending',
+            'Lease Documents' => 'Pending',
             'Project Plan' => 'Pending',
         ], $application['progress']);
 
@@ -189,7 +223,7 @@ class DndDashboardTest extends TestCase
         ], ['Accept' => 'application/json'])->assertOk();
 
         $response = $this->get(route('dashboard', ['activity' => 'applications']))->assertOk();
-        $response->assertSeeInOrder(['Activity Progress', 'Dealer Information', 'Dealer Documents', 'Lease Details', 'Project Plan']);
+        $response->assertSeeInOrder(['Activity Progress', 'Dealer Information', 'Dealer Documents', 'Lease Documents', 'Project Plan']);
         $progress = $response->viewData('workflow')['rows']->sole()['progress'];
         $this->assertSame('Pending', $progress['Dealer Documents']);
         $this->assertArrayNotHasKey('Documents from Other Dept.', $progress);

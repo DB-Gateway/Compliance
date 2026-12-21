@@ -37,9 +37,12 @@ class LeaseEscalationForecastTest extends TestCase
                 'Starting Monthly Rent (PHP)',
                 'Annual Escalation (%)',
                 'Escalation Start Date',
-                'Calculated automatically',
+                'Lease Period – Original',
                 'Total Lease Term',
                 'Remaining Lease Period',
+                'Lease Period – Pre-termination',
+                'Total Lease Pre-Termination',
+                'Remaining Lease Pre-termination Period',
                 'Rent Escalation Forecast',
                 'Hide Table',
                 '>Year</th>',
@@ -103,11 +106,18 @@ class LeaseEscalationForecastTest extends TestCase
             'lease' => array_replace($baseLease, ['end_date' => '', 'escalation_start_date' => '2026-03-15']),
         ])->assertJsonValidationErrors('lease.escalation_start_date');
 
+        foreach (['2025-03-01', '2035-03-01'] as $invalid) {
+            $this->actingAs($dnd)->postJson(route('dnd.dealer-development.store'), $identity + [
+                'section' => 'lease-details', 'submit_action' => 'continue',
+                'lease' => $baseLease + ['pretermination_date' => $invalid],
+            ])->assertJsonValidationErrors('lease.pretermination_date');
+        }
+
         $saved = $this->actingAs($dnd)
             ->postJson(route('dnd.dealer-development.store'), $identity + [
                 'section' => 'lease-details',
                 'submit_action' => 'continue',
-                'lease' => $baseLease + ['escalation_start_date' => '2026-03-15'],
+                'lease' => $baseLease + ['escalation_start_date' => '2026-03-15', 'pretermination_date' => '2028-07-15'],
             ])
             ->assertOk();
 
@@ -119,6 +129,9 @@ class LeaseEscalationForecastTest extends TestCase
             ->get($saved->json('edit_url'))
             ->assertOk()
             ->assertSee('value="2026-03-15"', false)
+            ->assertSee('Pre-termination Document (optional)')
+            ->assertViewHas('formState', fn ($state) => $state['lease']['applicable_end_date'] === '2028-07-15'
+                && $state['lease']['end_date'] === '2035-02-28')
             ->assertViewHas('formState', fn ($state) => ($state['lease']['escalation_start_date'] ?? null) === '2026-03-15');
     }
 }

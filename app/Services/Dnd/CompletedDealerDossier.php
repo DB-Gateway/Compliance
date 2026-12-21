@@ -101,6 +101,9 @@ final class CompletedDealerDossier
                 'badge_label' => $this->buildLeaseBadgeLabel($leaseSchedule['term_short'], $leaseFileCount),
                 'start_date' => (string) ($lease['start_date'] ?? ''),
                 'end_date' => (string) ($lease['end_date'] ?? ''),
+                'pretermination_date' => (string) ($lease['pretermination_date'] ?? ''),
+                'pretermination_date_label' => $this->formatSingleDate((string) ($lease['pretermination_date'] ?? '')),
+                'applicable_end_date' => $lease['applicable_end_date'] ?? $lease['end_date'] ?? '',
                 'monthly_rent' => (string) ($lease['monthly_rent'] ?? ''),
                 'annual_escalation' => (string) ($lease['annual_escalation'] ?? ''),
                 'escalation_start_date' => (string) ($lease['escalation_start_date'] ?? ''),
@@ -580,7 +583,7 @@ final class CompletedDealerDossier
     private function buildRentSchedule(array $lease): array
     {
         $startStr = trim((string) ($lease['start_date'] ?? ''));
-        $endStr = trim((string) ($lease['end_date'] ?? ''));
+        $endStr = trim((string) ($lease['applicable_end_date'] ?? $lease['end_date'] ?? ''));
         $monthlyRent = is_numeric($lease['monthly_rent'] ?? null) ? (float) $lease['monthly_rent'] : 0.0;
         $rate = is_numeric($lease['annual_escalation'] ?? null) ? (float) $lease['annual_escalation'] : 0.0;
         $escStartStr = trim((string) ($lease['escalation_start_date'] ?? ''));
@@ -623,7 +626,7 @@ final class CompletedDealerDossier
         $rows = [];
         if ($monthlyRent > 0) {
             $escStart = $this->parseDate($escStartStr);
-            if ($escStart && ($escStart->lessThan($start) || $escStart->greaterThan($end))) {
+            if ($escStart && $escStart->lessThan($start)) {
                 $escStart = null;
             }
             // If escalation rate > 0 but no explicit escalation_start_date is recorded,

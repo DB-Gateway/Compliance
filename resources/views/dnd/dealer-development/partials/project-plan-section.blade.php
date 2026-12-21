@@ -30,7 +30,7 @@
         </div>
     </x-slot:actions>
 
-    <div class="ui-alert ui-alert-warning" role="status" x-show="propertyTenure !== 'owned' && lease.end_date && lease.end_date < todayDate" x-cloak>
+    <div class="ui-alert ui-alert-warning" role="status" x-show="propertyTenure !== 'owned' && applicableLeaseEndDate && applicableLeaseEndDate < todayDate" x-cloak>
         The lease has expired. Update or renew the lease before changing project work.
     </div>
 

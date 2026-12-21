@@ -39,7 +39,7 @@
         'pendingLeaseRenewal' => $pendingLeaseRenewal ?? false,
         'currentSignedTerm' => $currentSignedTerm ?? null,
         'initialFiles' => $initialFiles ?? [],
-        'eligibleLeases' => $eligibleLeases ?? [],
+        'eligibleLeasesUrl' => $dealerApplicationId ? route('dnd.dealer-development.leases.eligible', $dealerApplicationId) : null,
         'dealerReference' => $dealerReference,
         'dealerApplicationId' => $dealerApplicationId ?? null,
         'editUrl' => $dealerApplicationId ? route('dnd.dealer-development.edit', $dealerApplicationId) : null,
@@ -83,7 +83,7 @@
 
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header>
-        <h1 class="gateway-topbar-title dd-entry-title">{{ $leaseDirectoryView ? 'Leases' : 'Dealer Development' }}</h1>
+        <h1 class="gateway-topbar-title dd-entry-title">{{ $leaseDirectoryView ? 'Lease Directory' : 'Dealer Development' }}</h1>
     </x-slot:topbar-header>
 
     <div
@@ -121,7 +121,7 @@
                 </div>
                 <div class="ml-auto flex items-center gap-2">
                     @if ($leaseDirectoryView)
-                        <x-ui.button type="button" variant="secondary" size="md" class="dd-lease-page-edit" x-show="editingSection !== 'lease-details'" @click="lease.linked_dealers.length > 1 ? document.getElementById('sharedLeaseEditDialog').showModal() : requestSectionEdit('lease-details')"><x-icons.pencil width="15" height="15" /> Edit</x-ui.button>
+                        <x-ui.button type="button" variant="secondary" size="md" class="dd-lease-page-edit" x-show="editingSection !== 'lease-details'" @click="lease.is_shared ? requestSharedLeaseEdit() : requestSectionEdit('lease-details')"><x-icons.pencil width="15" height="15" /> Edit</x-ui.button>
                     @else
                     @if ($completedView)
                         <x-ui.button :href="route('dnd.dealer-development.edit', $dealerApplicationId)" variant="secondary" size="md" class="dd-completed-edit-button">
@@ -533,15 +533,17 @@
                                 <strong>{{ $leaseDirectoryRow['validity'] ?? '—' }}</strong>
                                 @if ($leaseDirectoryRow['start'] || $leaseDirectoryRow['end'])
                                     <span>{{ $leaseDirectoryRow['start']?->format('M j, Y') ?? '—' }} – {{ $leaseDirectoryRow['end']?->format('M j, Y') ?? '—' }}</span>
+                                    <span>{{ $leaseDirectoryRow['term_type'] }}</span>
                                 @endif
                         </div>
                         <x-ui.button type="button" variant="secondary" aria-haspopup="dialog" aria-controls="leaseDecisionDialog" @click="openLeaseDecision()" x-bind:disabled="isSubmitting || !lease.end_date">Review decision</x-ui.button>
                     </div>
                     <ul class="pl-lifecycle-list">
-                        @foreach ($leaseDirectoryRow['sites'] as $linkedSite)
+                        @foreach ($leaseOverviewSites as $linkedSite)
                             @php
-                                $linkedClosed = $linkedSite->dealer_operational_status === \App\Models\Site::DEALER_STATUS_CLOSED;
+                                $linkedClosed = $linkedSite->isDealerClosed();
                                 $dealerComplete = $linkedSite->dealerApplication->status === 'completed';
+                                $progressTag = $linkedClosed ? 'span' : 'a';
                             @endphp
                             <li class="pl-lifecycle-item">
                                 <span @class(['pl-lifecycle-node', 'is-completed' => ! $linkedClosed, 'dd-lease-node-closed' => $linkedClosed]) aria-hidden="true">
@@ -549,21 +551,30 @@
                                 </span>
                                 <div class="pl-lifecycle-card dd-lease-dealer-card">
                                     <div class="dd-lease-dealer-heading">
-                                        <a class="pl-lifecycle-step-title" href="{{ route('dnd.dealer-development.edit', ['dealerApplication' => $linkedSite->dealerApplication, 'section' => 'lease-details']) }}#section-lease-details">{{ $linkedSite->operating_name }}</a>
+                                        @if ($linkedClosed)
+                                            <span class="pl-lifecycle-step-title">{{ $linkedSite->operating_name }}</span>
+                                        @else
+                                            <a class="pl-lifecycle-step-title" href="{{ route('dnd.dealer-development.edit', ['dealerApplication' => $linkedSite->dealerApplication, 'section' => 'lease-details']) }}#section-lease-details">{{ $linkedSite->operating_name }}</a>
+                                        @endif
                                         <x-ui.badge :variant="$linkedClosed ? 'cancelled' : 'active'">{{ $linkedClosed ? 'Closed' : 'Active' }}</x-ui.badge>
                                     </div>
                                     <span class="dd-lease-dealer-company">{{ $linkedSite->company?->legal_name ?: 'Company not recorded' }}</span>
-                                    <div class="pl-checklist-row pl-rail-validity-row pl-rail-document dd-lease-dealer-progress">
-                                        <div class="pl-checklist-label">
+                                    <{{ $progressTag }} @class(['pl-checklist-row pl-rail-validity-row dd-lease-dealer-progress', 'pl-rail-document' => ! $linkedClosed])
+                                        @unless ($linkedClosed)
+                                            href="{{ route($dealerComplete ? 'dnd.dealer-development.completed' : 'dnd.dealer-development.edit', $linkedSite->dealerApplication) }}"
+                                            aria-label="Dealer Development for {{ $linkedSite->operating_name }}, {{ $dealerComplete ? 'Completed' : 'Pending' }}"
+                                        @endunless
+                                    >
+                                        <span class="pl-checklist-label">
                                             @if ($dealerComplete)
                                                 <span class="dd-repo-check" aria-hidden="true"><x-icons.circle-check width="13" height="13" /></span>
                                             @else
                                                 <span class="inline-grid w-4 shrink-0 place-items-center text-[var(--ui-status-current-accent)]" aria-hidden="true"><x-icons.clock width="13" height="13" /></span>
                                             @endif
                                             <span>Dealer Development</span>
-                                        </div>
+                                        </span>
                                         <span class="pl-rail-validity">{{ $dealerComplete ? 'Completed' : 'Pending' }}</span>
-                                    </div>
+                                    </{{ $progressTag }}>
                                 </div>
                             </li>
                         @endforeach

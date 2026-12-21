@@ -47,7 +47,7 @@
                 <span>Dealer Development</span>
             </a>
             <a class="gateway-menu-link {{ $leasesActive ? 'is-active' : '' }}" href="{{ route('dnd.dealer-development.leases.index') }}" @if ($leasesActive) aria-current="page" @endif>
-                <span class="gateway-menu-icon"><x-icons.file-text /></span><span>Leases</span>
+                <span class="gateway-menu-icon"><x-icons.file-text /></span><span>Lease Directory</span>
             </a>
         @endif
 

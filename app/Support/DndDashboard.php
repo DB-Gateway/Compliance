@@ -223,8 +223,8 @@ final class DndDashboard
                 'project_deadline' => $projectDeadline,
             ]);
 
-            $end = self::savedDate(data_get($state, 'lease.end_date'), $today);
-            if (($state['property_tenure'] ?? 'leased') !== 'owned' && $end && $today->gte($end->subMonthsNoOverflow(12))) {
+            $end = self::savedDate(data_get($state, 'lease.applicable_end_date') ?: data_get($state, 'lease.end_date'), $today);
+            if (($state['property_tenure'] ?? 'leased') !== 'owned' && $end && $today->gte($end->subMonthsNoOverflow(\App\Models\SiteLease::NOTICE_MONTHS))) {
                 $decision = data_get($state, 'lease.renewal_intent');
                 $renewal = $dealer + self::renewalRow([
                     'document' => 'Lease Contract', 'lease' => true, 'validity' => $end->toDateString(),
@@ -390,10 +390,10 @@ final class DndDashboard
     private static function renewalRow(array $renewal, CarbonImmutable $today): array
     {
         $end = CarbonImmutable::parse($renewal['validity'], $today->timezone)->startOfDay();
-        $window = $today->addMonthsNoOverflow($renewal['lease'] ? 12 : 2);
+        $window = $today->addMonthsNoOverflow(2);
         $status = match (true) {
             $end->lt($today) => 'Expired',
-            ($renewal['lease'] ? $today->gte($end->subMonthsNoOverflow(12)) : $end->lte($window)) => 'Expiring',
+            ($renewal['lease'] ? $today->gte($end->subMonthsNoOverflow(\App\Models\SiteLease::NOTICE_MONTHS)) : $end->lte($window)) => 'Expiring',
             default => 'Valid',
         };
         $stage = match ($renewal['progress']) {

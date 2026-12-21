@@ -15,10 +15,10 @@ class DealerDevelopmentReport
     {
         $hasOwned = collect($entries)->contains(fn ($entry) => ($entry['state']['property_tenure'] ?? 'leased') === Site::TENURE_OWNED);
         $hasLeased = collect($entries)->contains(fn ($entry) => ($entry['state']['property_tenure'] ?? 'leased') !== Site::TENURE_OWNED);
-        $propertyHeading = $hasOwned && $hasLeased ? 'Site / Lease Details' : ($hasOwned ? 'Site Details' : 'Lease Details');
+        $propertyHeading = $hasOwned && $hasLeased ? 'Site Details / Lease Documents' : ($hasOwned ? 'Site Details' : 'Lease Documents');
         $rows = array_map(static function (array $entry) use ($propertyHeading): array {
             $progress = DndDashboard::dealerProgress($entry, DealerApplication::LIFECYCLE_SECTIONS);
-            $propertyStatus = $progress['Site Details'] ?? $progress['Lease Details'];
+            $propertyStatus = $progress['Site Details'] ?? $progress['Lease Documents'];
             return [
             'Reference' => $entry['reference'],
             'Dealer' => $entry['dealer_name'],

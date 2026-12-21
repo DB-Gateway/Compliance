@@ -204,11 +204,24 @@ test('zero escalation does not split the row or display an increase', () => {
     ]);
 });
 
-test('first reminder is twelve calendar months before the inclusive end date', () => {
+test('pre-termination cuts off the forecast without reducing a partial year increase', () => {
+    const lease = { start_date: '2026-01-01', end_date: '2030-12-31', pretermination_date: '2027-03-15',
+        monthly_rent: '10000', annual_escalation: '5', escalation_start_date: '2027-01-01' };
+    const forecast = computeLeaseEscalationForecast(lease, '2027-03-02');
+    assert.equal(forecast.rows.length, 2);
+    assert.equal(forecast.rows[1].periodEndIso, '2027-03-15');
+    assert.equal(forecast.rows[1].monthlyRent, 10500);
+    assert.equal(forecast.rows[1].escalationRateLabel, '5%');
+    assert.equal(forecast.totalContractRent, 146080.65);
+    lease.pretermination_date = '2026-03-31';
+    assert.equal(computeLeaseEscalationForecast(lease).totalContractRent, 30000);
+});
+
+test('first reminder is six calendar months before the inclusive end date', () => {
     const notice = computeRenewalNotice('2025-03-01', '2035-02-28');
     assert.ok(notice);
-    assert.equal(notice.dueDateIso, '2034-02-28');
-    assert.equal(notice.dueMonthYear, 'February 2034');
+    assert.equal(notice.dueDateIso, '2034-08-28');
+    assert.equal(notice.dueMonthYear, 'August 2034');
 });
 
 test('a nine-month first increase uses the full 5% and compounds on the lease anniversary', () => {

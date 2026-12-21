@@ -80,16 +80,28 @@ test('lease statistics include residual days in editable and completed records',
         record.lease = { start_date: '2024-01-31', end_date: '2025-02-28' };
         record.todayDate = '2025-01-31';
         assert.equal(record.leaseAgreedTermLabel, '1 Year, 1 Month, 1 Day');
-        assert.equal(record.leaseRemainingPeriodLabel, '0 Years, 1 Month, 1 Day');
+        assert.equal(record.leaseRemainingPeriodLabel, '1 Month, 1 Day');
         record.todayDate = '2025-02-28';
-        assert.equal(record.leaseRemainingPeriodLabel, '0 Years, 0 Months, 1 Day');
+        assert.equal(record.leaseRemainingPeriodLabel, '1 Day');
         record.todayDate = '2025-03-01';
         assert.equal(record.leaseRemainingPeriodLabel, 'Expired');
         record.lease = { start_date: '2024-01-01', end_date: '2024-12-31' };
         record.todayDate = '2023-12-01';
-        assert.equal(record.leaseRemainingPeriodLabel, '1 Year, 0 Months, 0 Days');
+        assert.equal(record.leaseRemainingPeriodLabel, '1 Year, 0 Days');
         record.todayDate = '2024-02-28';
-        assert.equal(record.leaseRemainingPeriodLabel, '0 Years, 10 Months, 4 Days');
+        assert.equal(record.leaseRemainingPeriodLabel, '10 Months, 4 Days');
+        record.lease.pretermination_date = '2024-03-31';
+        assert.equal(record.leasePreterminationPeriod.total, '0 Years, 3 Months, 0 Days');
+        assert.equal(record.leasePreterminationPeriod.remaining, '1 Month, 4 Days');
+        assert.equal(record.leaseAgreedTermLabel, '1 Year, 0 Months, 0 Days');
+        record.todayDate = '2024-04-01';
+        assert.equal(record.leasePreterminationPeriod.remaining, 'Expired');
+        record.lease.pretermination_date = '';
+        assert.equal(record.leasePreterminationPeriod, null);
+        record.todayDate = '2024-06-29';
+        assert.equal(record.leaseRemainingPeriodTone, 'is-remaining');
+        record.todayDate = '2024-06-30';
+        assert.equal(record.leaseRemainingPeriodTone, 'is-warning');
     }
 });
 
@@ -279,6 +291,17 @@ test('owned properties require location and tax documents but not a lease contra
     assert.equal(entry.isLeaseDetailsComplete, false);
 });
 
+test('the original dealer also selects the existing lease tab when sharing a saved lease', () => {
+    const entry = newEntry(identifiedDealer);
+    assert.equal(entry.existingLeaseTabSelected, false);
+    entry.lease.is_shared = true;
+    assert.equal(entry.existingLeaseTabSelected, true);
+    assert.equal(entry.lease.lease_source, 'new');
+    entry.lease.is_shared = false;
+    entry.lease.uses_existing_lease = true;
+    assert.equal(entry.existingLeaseTabSelected, true);
+});
+
 test('a selected existing lease remains pending until saved and can be reverted after confirmation', () => {
     const entry = newEntry(identifiedDealer);
     entry.editingSection = 'lease-details';
@@ -291,19 +314,67 @@ test('a selected existing lease remains pending until saved and can be reverted 
         lease_contract_file: 'lease.pdf', tax_declaration_file: 'tax.pdf', rpt_file: 'rpt.pdf',
     });
     assert.equal(entry.isLeaseDetailsComplete, true);
+    assert.equal(entry.existingLeaseTabSelected, true);
     assert.equal(entry.isLeaseDetailsSavedComplete, false);
     assert.equal(entry.getStepStatus('lease-details'), 'incomplete');
     assert.equal(entry.autosaveChanges(), null);
     entry.requestNewLease();
     assert.equal(opened, true);
     entry.restoreNewLease();
+    assert.equal(entry.existingLeaseTabSelected, false);
     assert.equal(entry.lease.lease_source, 'new');
     assert.equal(entry.lease.existing_lease_id, '');
     assert.equal(entry.lease.site_address, '');
 });
 
-test('switching a populated new lease asks for confirmation before opening the picker', () => {
+test('the picker can uncheck a lease and never confirms a replacement without verification', () => {
     const entry = newEntry(identifiedDealer);
+    entry.toggleLeasePickerSelection({ id: '1' });
+    entry.leasePickerConfirmed = true;
+    entry.toggleLeasePickerSelection({ id: '2' });
+    assert.equal(entry.leasePickerSelection.id, '2');
+    assert.equal(entry.leasePickerConfirmed, false);
+    entry.toggleLeasePickerSelection({ id: '2' });
+    assert.equal(entry.leasePickerSelection, null);
+});
+
+test('lease picker combines dealer, reference or address search with remaining validity', () => {
+    const entry = newEntry(identifiedDealer, { todayDate: '2028-08-28' });
+    entry.eligibleLeases = [
+        { dealer: 'Alpha, Beta', reference: 'REF-1, REF-2', address: 'North Road', end_date: '2029-02-28' },
+        { dealer: 'Gamma', address: 'South Road', end_date: '2029-03-01' },
+    ];
+    for (const term of ['beta', 'REF-2', ' north ']) {
+        entry.leasePickerSearch = term;
+        assert.deepEqual(entry.filteredLeaseOptions.map(row => row.dealer), ['Alpha, Beta']);
+    }
+    entry.leasePickerTerm = 'valid';
+    assert.equal(entry.filteredLeaseOptions.length, 0);
+    entry.leasePickerSearch = 'Road';
+    assert.deepEqual(entry.filteredLeaseOptions.map(row => row.dealer), ['Gamma']);
+    entry.leasePickerTerm = 'expiring';
+    assert.deepEqual(entry.filteredLeaseOptions.map(row => row.dealer), ['Alpha, Beta']);
+});
+
+test('standalone, missing and unsaved hubs lock the existing lease option', () => {
+    for (const hub of ['Standalone', '', ' Standalone ']) {
+        const entry = newEntry({ ...identifiedDealer, facility_hub: hub }, { dealerApplicationId: 1 });
+        entry.editingSection = 'lease-details';
+        assert.equal(entry.isStandaloneFacility, hub.trim() === 'Standalone');
+        assert.equal(entry.canUseExistingLease, false);
+        entry.facilityHub = 'Otis hub';
+        assert.equal(entry.canUseExistingLease, false);
+        entry.openLeasePicker();
+    }
+});
+
+test('switching a populated new lease asks for confirmation before opening the picker', async t => {
+    const entry = newEntry({ ...identifiedDealer, facility_hub: 'Otis hub' }, { dealerApplicationId: 1, eligibleLeasesUrl: '/leases/eligible' });
+    let leases = [{ id: '12', dealer: 'Active dealer' }];
+    t.mock.method(globalThis, 'fetch', async url => {
+        assert.equal(url, '/leases/eligible');
+        return { ok: true, json: async () => ({ leases }) };
+    });
     entry.editingSection = 'lease-details';
     entry.lease.lease_contract_file = 'pending.pdf';
     let confirmations = 0;
@@ -315,8 +386,12 @@ test('switching a populated new lease asks for confirmation before opening the p
     entry.openLeasePicker();
     assert.equal(confirmations, 1);
     assert.equal(pickers, 0);
-    entry.confirmLeaseSelection();
+    await entry.confirmLeaseSelection();
     assert.equal(pickers, 1);
+    assert.equal(entry.eligibleLeases.length, 1);
+    leases = [];
+    await entry.showLeasePicker();
+    assert.equal(entry.eligibleLeases.length, 0);
     assert.equal(entry.replacePendingLeaseConfirmed, true);
     assert.equal(entry.lease.lease_contract_file, 'pending.pdf');
 });

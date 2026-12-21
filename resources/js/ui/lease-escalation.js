@@ -50,7 +50,7 @@ export function addMonthsUtc(dateObj, monthsToAdd) {
     };
 }
 
-export function formatLeaseDuration(start, endInclusive, { omitZeroYears = false } = {}) {
+export function formatLeaseDuration(start, endInclusive, { omitZeroYears = false, omitZeroMonths = false } = {}) {
     const end = dateObjFromUtc(endInclusive.utc + MS_PER_DAY);
     let wholeMonths = (end.year - start.year) * 12 + end.month - start.month;
     // Anchor each anniversary to the original day, even across a short February.
@@ -61,7 +61,7 @@ export function formatLeaseDuration(start, endInclusive, { omitZeroYears = false
     const unit = (count, name) => count + ' ' + name + (count === 1 ? '' : 's');
     return [
         ...(omitZeroYears && wholeMonths < 12 ? [] : [unit(Math.floor(wholeMonths / 12), 'Year')]),
-        unit(wholeMonths % 12, 'Month'),
+        ...(omitZeroMonths && wholeMonths % 12 === 0 ? [] : [unit(wholeMonths % 12, 'Month')]),
         unit(days, 'Day'),
     ].join(', ');
 }
@@ -115,7 +115,32 @@ export function formatMonthYearUtc(dateObj) {
     }).format(new Date(dateObj.utc));
 }
 
-export function computeRenewalNotice(startDateStr, endDateStr, noticeMonths = 12) {
+export function applicableLeaseEnd(lease) {
+    const date = lease?.pretermination_date;
+    return date && parseIsoDate(date) && lease.start_date && date > lease.start_date && date <= lease.end_date
+        ? date : lease?.end_date;
+}
+
+export function leaseRemainingPeriod(start, end, todayDate, missingLabel) {
+    const today = parseIsoDate(todayDate);
+    if (!start || !end || !today || end.utc <= start.utc) return { label: missingLabel, tone: 'is-pending' };
+    if (today.utc > end.utc) return { label: 'Expired', tone: 'is-expired' };
+    return {
+        label: formatLeaseDuration(today.utc < start.utc ? start : today, end, { omitZeroYears: true, omitZeroMonths: true }),
+        tone: today.utc >= addMonthsUtc(end, -6).utc ? 'is-warning' : 'is-remaining',
+    };
+}
+
+export function preterminationPeriod(lease, todayDate) {
+    if (!lease?.pretermination_date || applicableLeaseEnd(lease) !== lease.pretermination_date) return null;
+    const start = parseIsoDate(lease.start_date);
+    const end = parseIsoDate(lease.pretermination_date);
+    const { label, tone } = leaseRemainingPeriod(start, end, todayDate);
+    if (tone === 'is-pending') return null;
+    return { total: formatLeaseDuration(start, end), remaining: label, tone };
+}
+
+export function computeRenewalNotice(startDateStr, endDateStr, noticeMonths = 6) {
     const start = parseIsoDate(startDateStr);
     const end = parseIsoDate(endDateStr);
     if (!end || (start && end.utc <= start.utc)) {
@@ -153,12 +178,14 @@ export function computeLeaseEscalationForecast(lease, todayDateStr) {
     }
 
     const start = parseIsoDate(lease.start_date);
-    const end = parseIsoDate(lease.end_date);
+    const signedEnd = parseIsoDate(lease.end_date);
+    const endDate = applicableLeaseEnd(lease);
+    const end = parseIsoDate(endDate);
     const escStart = parseIsoDate(lease.escalation_start_date);
     const rentRaw = String(lease.monthly_rent ?? '').trim();
     const rateRaw = String(lease.annual_escalation ?? '').trim();
 
-    if (!start || !end || end.utc <= start.utc) {
+    if (!start || !signedEnd || !end || end.utc <= start.utc) {
         return empty;
     }
 
@@ -172,7 +199,7 @@ export function computeLeaseEscalationForecast(lease, todayDateStr) {
         return empty;
     }
 
-    if (!escStart || escStart.utc < start.utc || escStart.utc > end.utc) {
+    if (!escStart || escStart.utc < start.utc || escStart.utc > signedEnd.utc) {
         return empty;
     }
 
@@ -270,7 +297,7 @@ export function computeLeaseEscalationForecast(lease, todayDateStr) {
         yearCount: Math.ceil(monthIndex / 12),
         totalContractRent,
         totalContractRentLabel: formatPhpCurrency(totalContractRent, '₱'),
-        signature: `${lease.start_date}|${lease.end_date}|${baseRent}|${rate}|${lease.escalation_start_date}`,
+        signature: `${lease.start_date}|${endDate}|${baseRent}|${rate}|${lease.escalation_start_date}`,
         truncated: forecastLimitUtc < endExclusiveUtc,
     };
 }

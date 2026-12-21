@@ -13,6 +13,7 @@
         'lease' => [
             'start_date' => $lease['start_date'] ?? '',
             'end_date' => $lease['end_date'] ?? '',
+            'pretermination_date' => $lease['pretermination_date'] ?? '',
             'monthly_rent' => $lease['monthly_rent'] ?? '',
             'annual_escalation' => $lease['annual_escalation'] ?? '',
             'escalation_start_date' => $lease['escalation_start_date'] ?? '',
@@ -199,7 +200,7 @@
                         <span class="dd-completed-section-icon" aria-hidden="true">
                             <x-icons.map-pin width="20" height="20" />
                         </span>
-                        <h2 class="dd-completed-section-title">{{ $lease['owned'] ? 'Site Details' : 'Lease Details' }}</h2>
+                        <h2 class="dd-completed-section-title">{{ $lease['owned'] ? 'Site Details' : 'Lease Documents' }}</h2>
                         <span class="dd-completed-badge dd-completed-badge-neutral dd-completed-badge-compact dd-completed-tabular">
                             {{ $lease['badge_label'] }}
                         </span>
@@ -238,9 +239,15 @@
                                 </div>
 
                                 <div class="ui-field">
-                                    <span class="ui-field-label" data-dnd-expiry="{{ $lease['end_date'] }}">Lease End Date</span>
+                                    <span class="ui-field-label" data-dnd-expiry="{{ $lease['applicable_end_date'] ?? $lease['end_date'] }}">Lease End Date</span>
                                     <x-ui.readonly class="dd-completed-tabular">{{ $lease['end_date_label'] }}</x-ui.readonly>
                                 </div>
+                                @if (filled($lease['pretermination_date'] ?? null))
+                                    <div class="ui-field">
+                                        <span class="ui-field-label">Pre-termination Date</span>
+                                        <x-ui.readonly class="dd-completed-tabular">{{ $lease['pretermination_date_label'] }}</x-ui.readonly>
+                                    </div>
+                                @endif
 
                                 <div class="ui-field">
                                     <span class="ui-field-label">Starting Monthly Rent (PHP)</span>
@@ -259,7 +266,7 @@
                             </div>
 
                             <div class="dd-lease-results">
-                                <p class="dd-lease-results-label">Calculated automatically</p>
+                                <p class="dd-lease-results-label">Lease Period – Original</p>
                                 <div class="dd-lease-summary-grid" aria-live="polite">
                                     <div class="dd-lease-stat is-term">
                                         <div class="dd-lease-stat-copy">
@@ -284,6 +291,8 @@
                                         </span>
                                     </div>
                                 </div>
+
+                                @include('dnd.dealer-development.partials.pretermination-period')
 
                                 {{-- Rent Escalation Forecast Table (Exact 5 Columns) --}}
                                 <div

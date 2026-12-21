@@ -34,7 +34,7 @@ class DndLeaseReminderTest extends TestCase
         $other = User::factory()->dnd()->create();
         $dealer = $this->dealer($owner);
         $dealer->update(['status' => 'completed']);
-        foreach (['2027-05-30' => 0, '2027-05-31' => 1, '2027-08-31' => 2, '2027-11-30' => 3, '2028-02-29' => 4] as $date => $count) {
+        foreach (['2027-05-31' => 0, '2027-11-29' => 0, '2027-11-30' => 1, '2028-02-29' => 2] as $date => $count) {
             $this->travelTo(Carbon::parse($date.' 08:00', 'Asia/Manila'));
             $this->artisan('compliance:dispatch-lease-reminders')->assertSuccessful();
             $this->artisan('compliance:dispatch-lease-reminders')->assertSuccessful();
@@ -42,7 +42,7 @@ class DndLeaseReminderTest extends TestCase
         }
         $this->assertSame(0, $other->notifications()->count());
         $this->getJson(route('notifications.count', ['dnd_record' => $dealer->id]))
-            ->assertJsonCount(4, 'dnd_reads')
+            ->assertJsonCount(2, 'dnd_reads')
             ->assertJsonPath('dnd_reads.0.expiry', '2028-05-31');
         $this->actingAs($other)->getJson(route('notifications.count', ['dnd_record' => $dealer->id]))
             ->assertJsonCount(0, 'dnd_reads');
@@ -53,6 +53,24 @@ class DndLeaseReminderTest extends TestCase
         $this->get($owner->notifications()->first()->data['action_url'])->assertOk()
             ->assertSee('id="lease-renewal-decision"', false)
             ->assertSee('Extension duration (months)');
+    }
+
+    public function test_pretermination_controls_directory_and_reminders_without_changing_the_signed_end(): void
+    {
+        $owner = User::factory()->dnd()->create();
+        $dealer = $this->dealer($owner);
+        $lease = $dealer->site->lease;
+        $lease->update(['pretermination_date' => '2027-08-31']);
+        $directory = app(\App\Services\Dnd\LeaseDirectory::class);
+        foreach (['2027-02-27' => 'Active', '2027-02-28' => 'Expiring', '2027-03-01' => 'Expiring', '2027-09-01' => 'Expired'] as $day => $status) {
+            $this->travelTo(Carbon::parse($day.' 08:00', 'Asia/Manila'));
+            $this->assertSame([$status => 1], $directory->statusCounts());
+            $this->assertSame($status, $directory->rows()->sole()['status']);
+            app(LeaseReminders::class)->dispatch();
+            $this->assertSame($status === 'Active' ? 0 : 1, $owner->notifications()->count());
+        }
+        $this->assertSame('2027-08-31', $owner->notifications()->sole()->data['lease_end_date']);
+        $this->assertSame('2028-05-31', $lease->fresh()->end_date->toDateString());
     }
 
     public function test_owned_dealer_does_not_receive_a_lease_reminder(): void
@@ -133,7 +151,9 @@ class DndLeaseReminderTest extends TestCase
             $this->assertSame($intent, $lease->renewal_intent);
             $this->assertEquals(18, $lease->renewal_duration_months);
         }
+        $this->travelTo(Carbon::parse('2027-11-30 08:00', 'Asia/Manila'));
         $this->artisan('compliance:dispatch-lease-reminders')->assertSuccessful();
+        $this->assertSame(1, $owner->notifications()->count());
         $save(['renewal_intent' => 'end'])->assertOk();
         $this->assertDatabaseHas('site_leases', ['site_id' => $dealer->site_id, 'renewal_intent' => 'end', 'renewal_duration_months' => null]);
         $this->travelTo(Carbon::parse('2028-03-01 08:00', 'Asia/Manila'));

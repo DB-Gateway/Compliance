@@ -58,7 +58,7 @@
                 : $dealerSubstats" />
         @if ($isBirDashboard)
             <x-ui.dashboard-card title="Lacking Documents" icon="clipboard-list" tone="neutral"
-                :substats="$substats(['business' => 'For Business Permit', 'lease' => 'Lease Details', 'project' => 'Project Plan'])"
+                :substats="$substats(['business' => 'For Business Permit', 'lease' => 'Lease Documents', 'project' => 'Project Plan'])"
                 :href="$cardUrl('missing')" :active="$filter === 'missing'" />
             <x-ui.dashboard-card-stack>
                 <x-ui.dashboard-card title="Expiring Documents" icon="clock" tone="warning"
@@ -67,7 +67,7 @@
                     :value="$counts['expired']" :href="$cardUrl('expired')" :active="$filter === 'expired'" :small="true" />
             </x-ui.dashboard-card-stack>
         @else
-            <x-ui.dashboard-card title="Leases" icon="file-text" tone="review" :href="route('dnd.dealer-development.leases.index')" :substats="collect(['Upcoming', 'Active', 'Expiring', 'Expired'])->map(fn ($status) => ['label' => $status, 'count' => $leaseCounts[$status] ?? 0, 'href' => route('dnd.dealer-development.leases.index', ['status' => $status])])->all()" />
+            <x-ui.dashboard-card title="Lease Directory" icon="file-text" tone="review" :href="route('dnd.dealer-development.leases.index')" :substats="collect(\App\Services\Dnd\LeaseDirectory::STATUSES)->map(fn ($status) => ['label' => $status, 'count' => $leaseCounts[$status] ?? 0, 'href' => route('dnd.dealer-development.leases.index', ['status' => $status])])->all()" />
             <x-ui.dashboard-card title="Submit Documents" icon="send" tone="current"
                 :substats="$receivedSubstats" :href="$documentRequestUrl('incoming')" />
             <x-ui.dashboard-card title="Receive Documents" icon="download" tone="request"

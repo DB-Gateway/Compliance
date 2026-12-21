@@ -25,9 +25,15 @@ final class LinkedLeases
 
     public function eligible(User $user, Site $target): array
     {
-        return SiteLease::query()->with(['site.company', 'files', 'linkedSites.company', 'linkedSites.dealerApplication'])
-            ->whereHas('linkedSites', fn ($q) => $q->where('property_tenure', '!=', Site::TENURE_OWNED)->whereHas('dealerApplication'))
-            ->where('end_date', '>=', CarbonImmutable::today(config('compliance.sla.timezone'))->toDateString())
+        if (! $this->canShare($target)) {
+            return [];
+        }
+
+        return SiteLease::query()
+            ->withWhereHas('activeDealerSites', fn ($query) => $query->where($this->sourceCriteria($target))
+                ->with('dealerApplication')->orderBy('operating_name'))
+            ->with(['leaseContractFile', 'taxDeclarationFile', 'rptFile', 'sitePlanFile', 'preterminationFile'])
+            ->whereRaw(SiteLease::APPLICABLE_END_SQL.' >= ?', [CarbonImmutable::today(config('compliance.sla.timezone'))->toDateString()])
             ->whereNotNull('site_address')->where('site_address', '<>', '')
             ->whereNotNull('lot_area')->where('lot_area', '>', 0)
             ->whereNotNull('city')->where('city', '<>', '')
@@ -37,12 +43,12 @@ final class LinkedLeases
             ->whereHas('taxDeclarationFile', fn ($q) => $q->whereNotNull('file_path')->where('file_path', '<>', ''))
             ->whereHas('rptFile', fn ($q) => $q->whereNotNull('file_path')->where('file_path', '<>', ''))
             ->whereDoesntHave('linkedSites', fn ($q) => $q->whereKey($target->id))
-            ->get()->filter(fn (SiteLease $lease) => $this->eligibleLease($lease, $target))->map(fn (SiteLease $lease) => [
+            ->get()->filter(fn (SiteLease $lease) => $lease->activeDealerSites->isNotEmpty() && $this->isCompleteLease($lease))->map(fn (SiteLease $lease) => [
                 'id' => (string) $lease->id,
-                'dealer' => $lease->linkedSites->first()?->operating_name,
-                'reference' => $lease->linkedSites->first()?->reference_code,
-                'linked_dealers' => $lease->linkedSites->map(fn (Site $site) => ['id' => $site->id, 'name' => $site->operating_name, 'dealer_application_id' => $site->dealerApplication?->id])->values()->all(),
-                'company' => $lease->linkedSites->first()?->company?->legal_name,
+                'dealer' => $lease->activeDealerSites->implode('operating_name', ', '),
+                'reference' => $lease->activeDealerSites->implode('reference_code', ', '),
+                'facility_hub' => $lease->activeDealerSites->first()->facility_hub,
+                'linked_dealers' => $lease->activeDealerSites->map(fn (Site $site) => ['id' => $site->id, 'name' => $site->operating_name, 'dealer_application_id' => $site->dealerApplication?->id])->values()->all(),
                 'address' => $lease->site_address,
                 'city' => $lease->city,
                 'region' => $lease->region,
@@ -58,6 +64,7 @@ final class LinkedLeases
                 'site_plan_file' => $lease->sitePlanFile?->original_file_name,
                 'start_date' => $lease->start_date?->toDateString(),
                 'end_date' => $lease->end_date?->toDateString(),
+                'applicable_end_date' => $lease->applicableEndDate()->toDateString(),
                 'revision' => $this->revision($lease),
             ])->values()->all();
     }
@@ -75,7 +82,11 @@ final class LinkedLeases
                     throw ValidationException::withMessages(['lease.existing_lease_id' => 'This dealer already has a completed or shared lease.']);
                 }
             }
-            if ($this->revision($lease) !== $revision || ! $this->eligibleLease($lease, $target)) {
+            if ($this->revision($lease) !== $revision || ! $this->canShare($target)
+                || (int) $target->current_lease_id === $lease->id
+                || ! $lease->activeDealerSites()->where($this->sourceCriteria($target))->lockForUpdate()->first()
+                || ! $this->isCompleteLease($lease)
+                || $lease->applicableEndDate()->toDateString() < CarbonImmutable::today(config('compliance.sla.timezone'))->toDateString()) {
                 throw ValidationException::withMessages(['lease.existing_lease_id' => 'The selected lease changed or is no longer eligible. Refresh and select an available lease.']);
             }
             $target->forceFill(['current_lease_id' => $lease->id, 'lease_reference_address' => $lease->site_address,
@@ -91,16 +102,15 @@ final class LinkedLeases
         }, 3);
     }
 
-    private function eligibleLease(SiteLease $lease, Site $target): bool
+    private function canShare(Site $target): bool
     {
-        $files = [$lease->leaseContractFile, $lease->taxDeclarationFile, $lease->rptFile];
-        return $lease->linkedSites()->where('property_tenure', '!=', Site::TENURE_OWNED)->whereHas('dealerApplication')->exists()
-            && (float) $lease->lot_area > 0
-            && $lease->end_date?->toDateString() > $lease->start_date?->toDateString()
-            && $lease->end_date?->toDateString() >= CarbonImmutable::today(config('compliance.sla.timezone'))->toDateString()
-            && filled($lease->site_address) && filled($lease->city) && in_array($lease->region, DealerDevelopmentController::regionOptions(), true)
-            && $lease->start_date && (float) $lease->monthly_rent > 0
-            && collect($files)->every(fn ($file) => $file && filled($file->file_path) && Storage::disk('local')->exists($file->file_path));
+        return $target->isDealerActive() && $target->property_tenure === Site::TENURE_LEASED
+            && filled($target->facility_hub) && strcasecmp(trim($target->facility_hub), 'Standalone') !== 0;
+    }
+
+    private function sourceCriteria(Site $target): array
+    {
+        return ['facility_hub' => $target->facility_hub, 'property_tenure' => Site::TENURE_LEASED];
     }
 
     public function revision(SiteLease $lease): string

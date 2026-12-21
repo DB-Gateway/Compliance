@@ -15,7 +15,7 @@
         @foreach ($lifecycleSteps as $step)
             @php
                 $validityExpression = match ($step['id']) {
-                    'lease-details' => 'this.describeDateRangeValidity(this.lease.start_date, this.lease.end_date)',
+                    'lease-details' => 'this.describeDateRangeValidity(this.lease.start_date, this.applicableLeaseEndDate, false, 6)',
                     'project-plan-billing' => 'this.describeDateRangeValidity(this.projectPlan.start_date, this.projectPlan.actual_end_date, true)',
                     default => null,
                 };
@@ -33,7 +33,7 @@
                     <div class="{{ $validityExpression ? 'pl-rail-validity-row' : 'contents' }}">
                         <a class="pl-lifecycle-card-trigger pl-lifecycle-step-title" href="#{{ $step['anchor'] }}"
                             :aria-current="activeStepId === '{{ $step['id'] }}' ? 'step' : null"
-                            @click.prevent="navigateToStep('{{ $step['id'] }}')" @if ($step['id'] === 'lease-details') x-text="propertyTenure === 'owned' ? 'Site Details' : 'Lease Details'" @endif>{{ $step['id'] === 'lease-details' && ($formState['property_tenure'] ?? 'leased') === 'owned' ? 'Site Details' : $step['label'] }}</a>
+                            @click.prevent="navigateToStep('{{ $step['id'] }}')" @if ($step['id'] === 'lease-details') x-text="propertyTenure === 'owned' ? 'Site Details' : 'Lease Documents'" @endif>{{ $step['id'] === 'lease-details' && ($formState['property_tenure'] ?? 'leased') === 'owned' ? 'Site Details' : $step['label'] }}</a>
                         @if ($validityExpression)
                             <span class="pl-rail-validity font-semibold" @if ($step['id'] === 'lease-details') x-show="propertyTenure !== 'owned'" @endif>Validity</span>
                         @endif

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +12,29 @@ use Illuminate\Support\Facades\Schema;
 class SiteLease extends Model
 {
     use HasFactory;
+
+    public const NOTICE_MONTHS = 6;
+
+    public const APPLICABLE_END_SQL = '(CASE WHEN pretermination_date > start_date AND pretermination_date <= end_date THEN pretermination_date ELSE end_date END)';
+
+    public function hasPretermination(): bool
+    {
+        return $this->pretermination_date && $this->start_date && $this->end_date
+            && $this->pretermination_date->gt($this->start_date) && $this->pretermination_date->lte($this->end_date);
+    }
+
+    public function applicableEndDate(): ?CarbonImmutable
+    {
+        return ($this->hasPretermination() ? $this->pretermination_date : $this->end_date)?->toImmutable();
+    }
+
+    public static function noticeCutoff(CarbonImmutable $today): CarbonImmutable
+    {
+        // An August 31 expiry has a February 28/29 reminder.
+        $cutoff = $today->addMonthsNoOverflow(self::NOTICE_MONTHS);
+
+        return $today->isLastOfMonth() ? $cutoff->endOfMonth() : $cutoff;
+    }
 
     protected static function booted(): void
     {
@@ -72,6 +96,13 @@ class SiteLease extends Model
     public function linkedSites(): HasMany
     {
         return $this->hasMany(Site::class, 'current_lease_id');
+    }
+
+    public function activeDealerSites(): HasMany
+    {
+        return $this->linkedSites()
+            ->where('dealer_operational_status', Site::DEALER_STATUS_ACTIVE)
+            ->whereHas('dealerApplication');
     }
 
     public function files(): HasMany

@@ -856,7 +856,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSeeInOrder([
                 'Dealer Information',
                 'Dealer Documents',
-                'Lease Details',
+                'Lease Documents',
                 'Project Plan',
             ], false)
             ->assertSee('of 4 sections complete')

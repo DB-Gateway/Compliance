@@ -92,7 +92,7 @@ Lease-expiry and construction-deadline reminders use in-app notifications only f
 
 DND records each increase’s percentage and effective lease month. Count months from the lease start date and apply each percentage to the monthly rent immediately before that increase. Show the applicable rent over the lease term, including split-rate years. For a lease beginning 15 January 2026, month five of year two begins 15 May 2027. The example sheet’s 5% annual increase is illustrative.
 
-Send in-app reminders to the site owner 12, 9, 6 and 3 months before expiry. DND records Renew, Extend or End. An intention to renew or extend leaves reminders tied to the current term until the signed agreement and new end date are recorded. A signed renewal or extension creates a term on the same site and retains prior documents, dates, rates and increases. End keeps the term active through its end date and preserves the site and its history afterward.
+Send in-app reminders to the site owner 6 and 3 months before the applicable expiry (the pre-termination date if set, otherwise the original end date). DND records Renew, Extend or End. An intention to renew or extend leaves reminders tied to the current term until the signed agreement and new end date are recorded. A signed renewal or extension creates a term on the same site and retains prior documents, dates, rates and increases. End keeps the term active through its end date and preserves the site and its history afterward.
 
 ### Project Plan & Billing
 
