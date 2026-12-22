@@ -74,7 +74,7 @@ class DealerDevelopmentExportTest extends TestCase
             $sheet = simplexml_load_string($zip->getFromName('xl/worksheets/sheet1.xml'));
             $zip->close();
             $headers = array_map('strval', $sheet->sheetData->row[0]->xpath('./*[local-name()="c"]/*[local-name()="is"]/*[local-name()="t"]') ?: []);
-            $this->assertContains('Site / Lease Details', $headers);
+            $this->assertContains('Site Details / Lease Documents', $headers);
             $this->assertCount(3, $sheet->sheetData->row);
         } finally {
             unlink($path);

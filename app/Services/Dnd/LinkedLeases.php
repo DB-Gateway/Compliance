@@ -2,24 +2,40 @@
 
 namespace App\Services\Dnd;
 
+use App\Http\Controllers\Dnd\DealerDevelopmentController;
+use App\Models\AuditLog;
 use App\Models\Site;
 use App\Models\SiteLease;
 use App\Models\User;
-use App\Http\Controllers\Dnd\DealerDevelopmentController;
+use App\Services\AuditLogger;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 final class LinkedLeases
 {
+    public static function sharedDealerSummaries(Collection $sites): array
+    {
+        return $sites->filter(fn (Site $site) => $site->isDealerActive())
+            ->map(fn (Site $site) => [
+                'id' => $site->id,
+                'name' => $site->operating_name,
+                'dealer_application_id' => $site->dealerApplication?->id,
+            ])->values()->all();
+    }
+
     public function resolve(User $user, Site $target, int $leaseId, string $revision, bool $addressVerified): SiteLease
     {
-        if (! $addressVerified) throw ValidationException::withMessages(['lease.address_verified' => 'Confirm that this lease covers the dealer site.']);
+        if (! $addressVerified) {
+            throw ValidationException::withMessages(['lease.address_verified' => 'Confirm that this lease covers the dealer site.']);
+        }
         $option = collect($this->eligible($user, $target))->firstWhere('id', (string) $leaseId);
         if (! $option || $option['revision'] !== $revision) {
             throw ValidationException::withMessages(['lease.existing_lease_id' => 'The selected lease changed or is no longer eligible. Refresh and select an available lease.']);
         }
+
         return SiteLease::with(['leaseContractFile', 'taxDeclarationFile', 'rptFile', 'sitePlanFile', 'preterminationFile'])->findOrFail($leaseId);
     }
 
@@ -32,7 +48,7 @@ final class LinkedLeases
         return SiteLease::query()
             ->withWhereHas('activeDealerSites', fn ($query) => $query->where($this->sourceCriteria($target))
                 ->with('dealerApplication')->orderBy('operating_name'))
-            ->with(['leaseContractFile', 'taxDeclarationFile', 'rptFile', 'sitePlanFile', 'preterminationFile'])
+            ->with(['leaseContractFile', 'taxDeclarationFile', 'rptFile', 'sitePlanFile', 'preterminationFile', 'linkedSites.dealerApplication'])
             ->whereRaw(SiteLease::APPLICABLE_END_SQL.' >= ?', [CarbonImmutable::today(config('compliance.sla.timezone'))->toDateString()])
             ->whereNotNull('site_address')->where('site_address', '<>', '')
             ->whereNotNull('lot_area')->where('lot_area', '>', 0)
@@ -49,6 +65,7 @@ final class LinkedLeases
                 'reference' => $lease->activeDealerSites->implode('reference_code', ', '),
                 'facility_hub' => $lease->activeDealerSites->first()->facility_hub,
                 'linked_dealers' => $lease->activeDealerSites->map(fn (Site $site) => ['id' => $site->id, 'name' => $site->operating_name, 'dealer_application_id' => $site->dealerApplication?->id])->values()->all(),
+                'shared_lease_dealers' => self::sharedDealerSummaries($lease->linkedSites),
                 'address' => $lease->site_address,
                 'city' => $lease->city,
                 'region' => $lease->region,
@@ -92,8 +109,8 @@ final class LinkedLeases
             $target->forceFill(['current_lease_id' => $lease->id, 'lease_reference_address' => $lease->site_address,
                 'city' => $lease->city, 'region' => $lease->region])->save();
 
-            app(\App\Services\AuditLogger::class)->record(
-                action: 'lease.linked', module: \App\Models\AuditLog::MODULE_DEALER_DEVELOPMENT,
+            app(AuditLogger::class)->record(
+                action: 'lease.linked', module: AuditLog::MODULE_DEALER_DEVELOPMENT,
                 description: "Linked {$target->operating_name} to an existing lease after address verification.",
                 subject: $lease, newValues: ['site_id' => $target->id, 'lease_id' => $lease->id, 'address_verified' => true],
             );
@@ -128,10 +145,11 @@ final class LinkedLeases
     private function isCompleteLease(SiteLease $lease): bool
     {
         $files = [$lease->leaseContractFile, $lease->taxDeclarationFile, $lease->rptFile];
+
         return filled($lease->site_address) && filled($lease->city)
             && array_key_exists((string) $lease->region, DealerDevelopmentController::regionOptions())
             && (float) $lease->lot_area > 0 && $lease->start_date && $lease->end_date
             && $lease->end_date->gt($lease->start_date) && (float) $lease->monthly_rent > 0
-            && collect($files)->every(fn ($file) => $file && filled($file->file_path) && Storage::disk('local')->exists($file->file_path));
+            && collect($files)->every(fn ($file) => $file && filled($file->file_path) && Storage::disk('local')->fileExists($file->file_path));
     }
 }

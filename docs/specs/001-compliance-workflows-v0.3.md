@@ -4,6 +4,10 @@
 
 ## 1. Reading this specification
 
+All signed-in desktop workspaces keep the header and saved sidebar width stable on reload, navigation and history traversal. Show the thin navigation bar, respect reduced motion and retain native navigation and each account's existing form behavior. Guest screens and partial filter responses omit the workspace frame.
+
+Across accounts, dealer directories and dealer-based work queues show up to 10 matching rows per page. Dashboard activity lists retain their five-row pages. Company document folders show up to 25 files per page.
+
 The primary requirements source is `compliance workfile_2_organized.xlsx`. Sheet1 covers DND and distributor work (rows 2–16), leases (19–32), construction and billing (34–51), Permits & Licenses (54–77), Sales Support and Inventory (79–108), and future Operations and Brand Head work (110–118). Sheet3 illustrates contractor billings. The **lease escalation** sheet illustrates rent calculations. Both sample schedules are examples. The workbook’s green highlighting identifies business permit prerequisites.
 
 The user’s interview decisions resolve ambiguities in the workbook. Later corrections take precedence. Workbook details without an agreed operating rule are identified below. The two supplied blank LTO PDFs are the layout references for exported forms. All three source files are in the local Gateway Documents / Compliance System folder.
@@ -161,6 +165,14 @@ Sales Support enters and reviews the application details. GW-CMS fills the corre
 3. **Nonempty list:** Add the authorized person’s name and designation. Export a print-ready PDF with the site, company, vehicle identifiers and signature line. Changes to vehicles or signatory details after export require a fresh PDF. Inventory obtains the signature externally and uploads the signed form. That upload completes the task.
 4. **Empty list:** Export the same form with a no-unsold-vehicles declaration and collect the signature. Only the signed PDF upload completes the task.
 5. The signed PDF upload updates the checklist item for Sales Support, records the completing Inventory user and notifies the requesting Sales Support user in-app.
+
+### Desktop performance acceptance criteria
+
+- Authorized GET filters may request only their named result regions, including related counts and navigation. Preserve full-page navigation, authorization, validation, history, focus and cancellation of stale requests. Unsupported pages retain their full response.
+- Load styles and scripts for the current workspace. Keep shared controls consistent, avoid repeated CSS declarations and prefetch only static code for a likely next action on deliberate intent. Respect reduced data usage.
+- Defer offscreen Dealer Development lease and project controls and file preview dialog initialization until needed. Direct links, keyboard and checklist navigation, saving, validation, read tracking and selected files must continue to work. Mount each control once.
+- Reuse company lookups only within the current form, invalidating them on add, edit and removal. Never share records between sessions.
+- Coordinate periodic notification refreshes across visible tabs for the same login and record context. Preserve initial, manual and read updates, per-tab display and independent polling when coordination is unavailable.
 
 ## 6. Deferred scope and decisions
 

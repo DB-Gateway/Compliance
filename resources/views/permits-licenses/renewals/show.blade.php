@@ -244,7 +244,8 @@
                     enctype="multipart/form-data"
                     class="dr-renew-form"
                     x-data="{ fileName: '', submitting: false, expiryDate: @js(old('expiry_date', $renewal['default_new_expiry'])), formatDealerDate(value) { if (!value) return ''; const [year, month, day] = value.split('-').map(Number); return new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(year, month - 1, day)); } }"
-                    @submit="submitting = true"
+                    data-document-upload
+                    @upload-busy="submitting = $event.detail"
                 >
                     @csrf
                     @unless ($renewal['is_business_permit'])

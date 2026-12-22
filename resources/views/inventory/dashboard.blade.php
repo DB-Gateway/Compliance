@@ -51,7 +51,10 @@
                             <span class="dd-dealer-company">{{ $row['reference_code'] }} · {{ $row['legal_name'] }}</span>
                         </td>
                         <td>{{ $row['unit_count'] }} {{ Str::plural('vehicle', $row['unit_count']) }}</td>
-                        <td><x-ui.badge :variant="$row['status'] === 'completed' ? 'approved' : 'in-progress'" size="sm" dot>{{ ucfirst($row['status']) }}</x-ui.badge></td>
+                        <td>
+                            <x-ui.single-document-request :id="'inventory-request-'.$loop->index" recipient="Sales Support"
+                                document="Signed Unsold-Unit List" :status="$row['status']" :href="$taskUrl" />
+                        </td>
                     </tr>
                 @empty
                     <x-slot:empty>{{ $emptyMessage }}</x-slot:empty>

@@ -24,7 +24,7 @@
     <x-slot:footer>
         <x-ui.button type="button" variant="secondary" data-dialog-close x-bind:disabled="isSubmitting" autofocus>Cancel</x-ui.button>
         <x-ui.button type="submit" variant="danger" form="remove-dealer-document-form"
-            x-bind:disabled="isSubmitting || !selectedAdditionalDocumentIds.length">
+            x-bind:aria-busy="isSubmitting" x-bind:disabled="isSubmitting || !selectedAdditionalDocumentIds.length">
             <span x-text="isSubmitting ? 'Removing…' : 'Remove selected'">Remove selected</span>
         </x-ui.button>
     </x-slot:footer>

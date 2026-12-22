@@ -19,7 +19,7 @@
     <x-slot:footer>
         <x-ui.button type="button" variant="secondary" data-dialog-close x-bind:disabled="isSavingCompany">Cancel</x-ui.button>
         <x-ui.button type="button" variant="danger" x-bind:disabled="isSavingCompany || !companyRemovalIds.length"
-            x-on:click="removeCompanies()">
+            x-bind:aria-busy="isSavingCompany" x-on:click="removeCompanies()">
             Remove selected (<span x-text="companyRemovalIds.length"></span>)
         </x-ui.button>
     </x-slot:footer>

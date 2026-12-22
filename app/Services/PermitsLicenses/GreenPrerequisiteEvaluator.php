@@ -31,6 +31,12 @@ class GreenPrerequisiteEvaluator
     public function evaluateDndHandoff(Site $site, CarbonImmutable $today): array
     {
         $site->loadMissing(['currentPermits', 'prerequisiteDecisions', ...array_values(self::DND_FILE_RELATIONS)]);
+
+        return $this->evaluateLoadedDndHandoff($site, $today);
+    }
+
+    public function evaluateLoadedDndHandoff(Site $site, CarbonImmutable $today): array
+    {
         $permits = $site->currentPermits->keyBy('permit_type');
         $decisions = $site->prerequisiteDecisions->keyBy('prerequisite_key');
         $items = [];
@@ -51,7 +57,7 @@ class GreenPrerequisiteEvaluator
             $isLeaseEvidence = $file && in_array($key, [SitePermit::TYPE_LEASE_CONTRACT, SitePermit::TYPE_TAX_DECLARATION, SitePermit::TYPE_RPT_DOCUMENT], true)
                 && $site->lease && (int) $file->site_lease_id === (int) $site->lease->id;
             if (($isSiteEvidence || $isLeaseEvidence)
-                && Storage::disk('local')->exists($file->file_path)) {
+                && filled($file->file_path) && Storage::disk('local')->fileExists($file->file_path)) {
                 $dndFile = $file;
             }
         }
@@ -85,12 +91,19 @@ class GreenPrerequisiteEvaluator
             'prerequisiteDecisions.decider',
         ]);
 
-        $today = ($asOf ? CarbonImmutable::instance($asOf) : CarbonImmutable::now(config('compliance.sla.timezone', 'Asia/Manila')))->startOfDay();
-        $decisionsByKey = $site->prerequisiteDecisions->keyBy('prerequisite_key');
-        $permitsByType = $site->currentPermits->keyBy('permit_type');
         if ($site->isDndProposal()) {
             $site->loadMissing(array_values(self::DND_FILE_RELATIONS));
         }
+
+        $today = ($asOf ? CarbonImmutable::instance($asOf) : CarbonImmutable::now(config('compliance.sla.timezone', 'Asia/Manila')))->startOfDay();
+
+        return $this->evaluateLoaded($site, $today);
+    }
+
+    public function evaluateLoaded(Site $site, CarbonImmutable $today): array
+    {
+        $decisionsByKey = $site->prerequisiteDecisions->keyBy('prerequisite_key');
+        $permitsByType = $site->currentPermits->keyBy('permit_type');
 
         $items = [];
         $blockingReasons = [];
@@ -418,9 +431,10 @@ class GreenPrerequisiteEvaluator
 
         // 3. Evaluate required documents for validity, covered-site confirmation, and address verification.
         if ($permit === null) {
-            $expiry = $dndFile && $key === SitePermit::TYPE_LEASE_CONTRACT ? $site->lease->end_date?->toDateString() : null;
+            $expiry = $dndFile && $key === SitePermit::TYPE_LEASE_CONTRACT ? $site->lease->applicableEndDate()?->toDateString() : null;
             $expired = $expiry !== null && $expiry < $today->toDateString();
             $status = $dndFile ? ($expired ? 'expired' : 'valid') : 'missing';
+
             return $this->makeItemResult($key, $label, $source, [
                 'applicability' => SitePrerequisiteDecision::APPLICABLE,
                 'is_auto_resolved' => false,

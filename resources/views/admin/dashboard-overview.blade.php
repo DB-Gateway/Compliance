@@ -41,6 +41,7 @@
         </x-ui.dashboard-card-stack>
     </x-ui.dashboard-cards>
 
+    @fragment('filter-admin-activity')
     <div data-filter-region="admin-recent-activity" class="grid min-w-0 gap-4">
         <x-ui.panel>
             <x-ui.filter-toolbar
@@ -193,6 +194,7 @@
             @endif
         </x-ui.table>
     </div>
+    @endfragment
 
     <div class="flex flex-wrap items-center gap-3">
         <x-ui.button :href="route('admin.users.index')">Manage Users</x-ui.button>

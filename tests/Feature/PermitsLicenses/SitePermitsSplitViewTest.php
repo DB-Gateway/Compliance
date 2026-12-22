@@ -20,6 +20,25 @@ class SitePermitsSplitViewTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_document_progress_keeps_authorization_validation_and_the_success_destination(): void
+    {
+        Storage::fake('local');
+        $company = Company::create(['legal_name' => 'Progress Motors', 'legal_address' => 'Lipa']);
+        [, $site] = $this->createDndSiteWithFiles(User::factory()->dnd()->create(), $company);
+        $url = route('permits-licenses.sites.supporting-documents.store', $site);
+        $headers = ['X-Gateway-Upload' => 'progress', 'Accept' => 'application/json'];
+        $this->actingAs(User::factory()->inventory()->create())->post($url, [], $headers)->assertForbidden();
+        $this->actingAs(User::factory()->permitsLicenses()->create())->post($url, [], $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('files');
+        $this->post($url, [
+            'applicant_company_id' => $company->id,
+            'files' => [CorporateDocument::TYPE_GIS => UploadedFile::fake()->createWithContent('gis.pdf', "%PDF-1.4\nGIS\n%%EOF")],
+        ], $headers)->assertOk()->assertSessionHas('success')->assertJsonPath(
+            'redirect_url', route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents'])
+        );
+        $this->assertDatabaseCount('corporate_documents', 1);
+    }
+
     public function test_permit_header_shows_the_dealer_operational_status_beside_classification(): void
     {
         config(['compliance.features.dealer_operational_status' => true]);
@@ -155,8 +174,8 @@ class SitePermitsSplitViewTest extends TestCase
         $checklist = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']).'#rail-doc-tax_declaration';
 
         $response = $this->actingAs($permits)->get($directory)->assertOk()
-            ->assertSeeInOrder(['Submit Documents', 'Receive Documents', 'To DND -', '3 files', 'From DND -', '1 file'])
-            ->assertDontSee('To Sales Support -')
+            ->assertSeeInOrder(['Submit Documents', 'Receive Documents', '3 Pending', 'To DND', '2 Pending', 'From DND'])
+            ->assertDontSee('>To Sales Support</p>', false)
             ->assertSee($upload, false)
             ->assertSee($checklist, false)
             ->assertDontSee('data-label="Completion"', false)
@@ -177,7 +196,7 @@ class SitePermitsSplitViewTest extends TestCase
         $this->assertSame(1.0, $xpath->evaluate('count(.//div[@popover="auto" and @data-permit-request-preview])', $receivedCell));
         $this->assertSame(1.0, $xpath->evaluate('count(.//div[@popover="auto" and @data-permit-request-preview])', $cell));
         $this->assertSame(1.0, $xpath->evaluate('count(.//li[contains(., "Lease Contract") and contains(., "Complete")])', $cell));
-        $this->assertSame(1.0, $xpath->evaluate('count(.//li[contains(., "Tax Declaration") and contains(., "Pending")])', $cell));
+        $this->assertSame(2.0, $xpath->evaluate('count(.//li[contains(., "Pending")])', $cell));
 
         $dashboard = route('permits-licenses.dashboard');
         $received = route('permits-licenses.dealer-compliance.index', ['document_request' => 'received']);
@@ -211,7 +230,7 @@ class SitePermitsSplitViewTest extends TestCase
             'files' => [CorporateDocument::TYPE_GIS => UploadedFile::fake()->createWithContent('gis.pdf', $pdfBytes)],
         ])->assertSessionHasNoErrors();
         $this->get($directory)->assertOk()
-            ->assertSeeInOrder(['To DND -', '2 files', 'From DND -', '1 file']);
+            ->assertSeeInOrder(['2 Pending', 'To DND', '2 Pending', 'From DND']);
 
         $dealer->update(['other_docs_dispatched' => 'yes']);
         $this->get($dashboard)->assertOk()
@@ -222,7 +241,7 @@ class SitePermitsSplitViewTest extends TestCase
         $this->get($sent)->assertOk()->assertSee($site->operating_name);
         $this->get($directory)->assertOk()
             ->assertDontSee('0 files')
-            ->assertSeeInOrder(['From DND -', '1 file']);
+            ->assertSeeInOrder(['2 Pending', 'From DND']);
 
         $this->actingAs($dnd)->post(route('dnd.dealer-development.update', $dealer), [
             'submit_action' => 'draft',
@@ -236,7 +255,7 @@ class SitePermitsSplitViewTest extends TestCase
         ])->assertSessionHasNoErrors()->assertRedirect();
         $this->actingAs($permits)->get($directory)->assertOk()
             ->assertDontSee('0 files')
-            ->assertSeeInOrder(['From DND -', '2 files']);
+            ->assertSeeInOrder(['1 Pending', 'From DND']);
 
         $this->post(route('permits-licenses.sites.supporting-documents.store', $site), [
             'applicant_company_id' => $site->company_id,
@@ -247,7 +266,7 @@ class SitePermitsSplitViewTest extends TestCase
         ])->assertSessionHasNoErrors();
         $this->get($dashboard)->assertViewHas('completedDocumentRequestCounts', ['received' => 1, 'sent' => 0]);
         $this->get(route('permits-licenses.dealer-compliance.index', ['document_request' => 'received_completed']))
-            ->assertOk()->assertSee($site->operating_name)->assertSee('<span>All files sent</span>', false)->assertDontSee('0 files');
+            ->assertOk()->assertSee($site->operating_name)->assertSee('<span>Completed</span>', false)->assertDontSee('0 files');
         $this->actingAs($dnd)->get(route('dashboard'))->assertViewHas('workflow', fn ($data) => $data['counts']['sent_requests_completed'] === 1);
         $this->get(route('dnd.dealer-development.index', ['document_request' => 'outgoing_completed']))
             ->assertOk()->assertSee($site->operating_name);
@@ -257,7 +276,8 @@ class SitePermitsSplitViewTest extends TestCase
         ])->assertSessionHasNoErrors();
         $this->actingAs($dnd)->get(route('dashboard'))->assertViewHas('workflow', fn ($data) => $data['counts']['sent_requests_completed'] === 2);
         $this->get(route('dnd.dealer-development.index', ['document_request' => 'outgoing_completed']))
-            ->assertOk()->assertSee($site->operating_name)->assertSee('From Permits &amp; Licenses and BIR', false);
+            ->assertOk()->assertSee($site->operating_name)
+            ->assertSeeInOrder(['<span>Completed</span>', 'From Permits &amp; Licenses', 'From BIR'], false);
         $statement = $company->currentCorporateDocuments()->where('document_type', CorporateDocument::TYPE_FINANCIAL_STATEMENT)->sole();
         Storage::disk('local')->delete($statement->file_path);
         $this->get(route('dashboard'))->assertViewHas('workflow', fn ($data) => $data['counts']['sent_requests_completed'] === 1);
@@ -408,13 +428,15 @@ class SitePermitsSplitViewTest extends TestCase
 
         [$application, $site, $pdfBytes] = $this->createDndSiteWithFiles($dnd, $company);
 
-        $leaseFile = $site->files()->where('context', 'lease_contract_file_input')->firstOrFail();
+        $leaseFile = $site->lease->files()->where('context', 'lease_contract_file_input')->firstOrFail();
         $this->actingAs($permits)
             ->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']))
             ->assertOk()
             ->assertSee('<span>DND Documents</span>', false)
             ->assertSee('Permits')
-            ->assertSee('Dealer development Documents')
+            ->assertSee('id="required-dnd-documents-title"', false)
+            ->assertSee('dd-document-upload-action')
+            ->assertSeeInOrder(['Upload only documents related to', $site->operating_name, 'and its registered company,', $company->legal_name, 'Upload Selected Documents'], false)
             ->assertSee('id="supporting-other-docs-upload"', false)
             ->assertDontSee('Dealer Information')
             ->assertDontSee('Dealer Documents')
@@ -423,7 +445,6 @@ class SitePermitsSplitViewTest extends TestCase
             ->assertSee('Pending')
             ->assertDontSee('lipa-lease.pdf')
             ->assertDontSee('lipa-taxdec.pdf')
-            ->assertSee('Upload only documents for Gateway South Luzon Motors Corp.')
             ->assertDontSee('Dealer Development Requirements')
             ->assertDontSee('Part D. Other Documents')
             ->assertDontSee('dealerDevelopmentEntry(', false)
@@ -764,7 +785,6 @@ class SitePermitsSplitViewTest extends TestCase
             'document_request' => 'sent',
         ]))->assertOk()
             ->assertViewHas('rows', fn ($rows) => $rows->pluck('site.id')->all() === [$site->id]);
-
 
         // The upload return URL keeps the full page visible, renders the mint uploaded strip, and syncs the right lifecycle rail.
         $this->actingAs($permits)

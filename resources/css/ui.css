@@ -53,6 +53,35 @@
 
 /* GW-CMS Standardized <x-ui.*> Component Styles */
 @layer components {
+    .dd-date-input {
+        position: relative;
+        min-width: 0;
+    }
+
+    .dd-date-input-display {
+        position: absolute;
+        inset: 0 2.125rem 0 0.75rem;
+        display: flex;
+        align-items: center;
+        font-size: var(--ui-type-caption);
+        line-height: 1.2;
+        color: var(--ui-ink);
+        pointer-events: none;
+    }
+
+    .dd-date-input:not(:focus-within):has(.dd-date-input-display:not([x-cloak])) > input {
+        color: transparent;
+    }
+
+    /* Browser autofill can override the transparent native date text and overlap the formatted date. */
+    .dd-date-input:not(:focus-within):has(.dd-date-input-display:not([x-cloak])) > input:-webkit-autofill {
+        -webkit-text-fill-color: transparent;
+    }
+
+    .dd-date-input:focus-within .dd-date-input-display {
+        display: none;
+    }
+
     /* 1. Buttons (<x-ui.button>) */
     .ui-btn {
         display: inline-flex;

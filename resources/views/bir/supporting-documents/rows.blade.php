@@ -2,9 +2,9 @@
     <tr>
         <th scope="col">Reference</th>
         <th scope="col">Dealer &amp; Company</th>
+        <th scope="col">Status</th>
         <th scope="col">Document</th>
         <th scope="col">Last Updated</th>
-        <th scope="col">Status</th>
     </tr>
 </x-slot:head>
 
@@ -19,6 +19,15 @@
                 <span class="dd-dealer-name">{{ $entry['dealer_name'] }}</span>
                 <span class="dd-dealer-company" title="{{ $entry['company_name'] }}">{{ $entry['company_name'] ?: 'Company not yet selected' }}</span>
             </div>
+        </td>
+
+        <td data-label="Status">
+            @if ($entry['status'] === 'not_started')
+                <x-ui.badge variant="neutral" size="sm" dot>Not Started</x-ui.badge>
+            @else
+                <x-ui.single-document-request :id="'bir-request-'.$loop->index" recipient="DND"
+                    :document="$documentLabel" :status="$entry['status']" :href="$entry['edit_url']" />
+            @endif
         </td>
 
         <td data-label="Document">
@@ -37,11 +46,6 @@
                     <small>{{ $entry['updated_by'] }}</small>
                 @endif
             </div>
-        </td>
-        <td data-label="Status">
-            <x-ui.badge :variant="$statusBadgeVariant[$entry['status']]" size="sm" :dot="true">
-                {{ $statusOptions[$entry['status']] }}
-            </x-ui.badge>
         </td>
     </tr>
 @endforeach

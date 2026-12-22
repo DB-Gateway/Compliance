@@ -49,7 +49,7 @@ class CorporateDocumentsTest extends TestCase
         $this->assertStringStartsWith('compliance-evidence/corporate-documents/', $v1->file_path);
         Storage::disk('local')->assertExists($v1->file_path);
 
-        // Upload v2 GIS -> supersedes v1 while retaining v1 file
+        // Keep the version metadata and retire the superseded file.
         $this->actingAs($permitsUser)
             ->post(route('permits-licenses.corporate-documents.store'), [
                 'company_id' => $company->id,
@@ -75,7 +75,7 @@ class CorporateDocumentsTest extends TestCase
             'subject_id' => $v2->id,
         ]);
 
-        // DND can download both v1 and v2 corporate docs, but cannot upload
+        Storage::disk('local')->assertMissing($v1->file_path);
         $dnd = User::factory()->dnd()->create();
 
         $folders = $this->actingAs($dnd)->get(route('permits-licenses.company-documents.index'))
@@ -95,8 +95,7 @@ class CorporateDocumentsTest extends TestCase
 
         $this->actingAs($dnd)
             ->get(route('corporate-documents.download', $v1))
-            ->assertOk()
-            ->assertHeader('X-Content-Type-Options', 'nosniff');
+            ->assertNotFound();
 
         $this->actingAs($dnd)
             ->get(route('corporate-documents.download', $v2))

@@ -1,8 +1,16 @@
 @php
+    use App\Models\CorporateDocument;
     use App\Support\DndDashboard;
     use Illuminate\Support\Str;
 
     $filterQuery = array_filter($filters, fn ($value) => $value !== '');
+    $dashboardRequestColumn = match ($filters['document_request']) {
+        'incoming', 'incoming_completed' => 'submit_documents',
+        'outgoing', 'outgoing_completed' => 'receive_documents',
+        default => null,
+    };
+    $dashboardRequestCue = $dashboardRequestColumn && $filters[$dashboardRequestColumn] !== ''
+        ? 'dd-dashboard-request-'.$filters[$dashboardRequestColumn] : '';
     $showDealerStatus = $dealerStatusOptions !== [];
     $canDelete = auth()->user()->isSystemAdministrator();
     $dealerSelection = $entries->where('is_session_draft', false)->mapWithKeys(fn ($entry) => [
@@ -32,21 +40,11 @@
             </x-ui.alert>
         @endif
 
+        @fragment('filter-dealers')
         <div data-filter-region="dealer-development-list" class="grid min-w-0 gap-4">
             {{-- Filter Panel --}}
             <x-ui.panel>
-            <div x-data="{
-                period: @js($filters['updated']), from: @js($filters['updated_from']), to: @js($filters['updated_to']),
-                start: '', end: '',
-                formatDealerDate(value, month = 'long') {
-                    return value ? new Date(value + 'T00:00:00').toLocaleDateString('en-US', { month, day: 'numeric', year: 'numeric' }) : ''
-                },
-                openRange() {
-                    this.start = this.from
-                    this.end = this.to
-                    this.$refs.range.showModal()
-                }
-            }">
+            <div x-data="directoryRange(@js($filters['updated']), @js($filters['updated_from']), @js($filters['updated_to']))">
                 <x-ui.filter-toolbar
                     :action="route('dnd.dealer-development.index')"
                     :reset-url="route('dnd.dealer-development.index')"
@@ -179,7 +177,7 @@
                                 <x-ui.button type="button" variant="soft-danger" size="sm" x-cloak x-show="selected.length"
                                     @click="confirmDeletion(selected)">Delete selected (<span x-text="selected.length"></span>)</x-ui.button>
                             @endif
-                            <x-ui.button :href="route('dnd.dealer-development.create')" variant="primary" size="sm">
+                            <x-ui.button :href="route('dnd.dealer-development.create')" x-prefetch-dealer variant="primary" size="sm">
                                 <x-slot:icon><x-icons.plus width="14" height="14" /></x-slot:icon>
                                 <span>Create New Dealer</span>
                             </x-ui.button>
@@ -251,15 +249,11 @@
                                 @endif
                             </div>
                         </td>
-                        <td data-label="Submit Documents" @class(['dd-request-highlight-'.$filters['submit_documents'] => $filters['submit_documents'] !== ''])>
+                        <td data-label="Submit Documents" @class([$dashboardRequestCue => $dashboardRequestColumn === 'submit_documents'])>
                             @if ($entry['business_permit_documents'] !== [])
                                 <x-ui.document-request-preview
                                     :id="'permit-request-'.$entry['id']"
-                                    completion-text="All files sent"
-                                    :label="'To Permits & Licenses'"
-                                    :count="count($entry['business_permit_document_needs'])"
-                                    variant="in-progress"
-                                    :completed="DndDashboard::requestCompleted($entry, 'received')"
+                                    label="To Permits & Licenses"
                                     :documents="array_map(fn ($item) => $item + ['url' => DndDashboard::businessPermitDocumentUrl($entry, $item['key'])], $entry['business_permit_documents'])"
                                     empty-message="No applicable Business Permit documents."
                                 />
@@ -269,20 +263,17 @@
                         </td>
 
                         <td data-label="Receive Documents"
-                            @class(['max-sm:flex-col max-sm:!items-stretch max-sm:!text-left max-sm:before:!basis-auto', 'dd-request-highlight-'.$filters['receive_documents'] => $filters['receive_documents'] !== ''])>
+                            @class(['max-sm:flex-col max-sm:!items-stretch max-sm:!text-left max-sm:before:!basis-auto', $dashboardRequestCue => $dashboardRequestColumn === 'receive_documents'])>
                             @if ($entry['company_documents'] !== [])
                                 <x-ui.document-request-preview
                                     :id="'outgoing-request-'.$entry['id']"
-                                    :label="'From Permits & Licenses and BIR'"
-                                    :count="count($entry['company_document_needs'])"
-                                    variant="in-progress"
-                                    :completed="$entry['company_document_needs'] === []"
-                                    receipt-status
-                                    show-received-count
-                                    hide-received-suffix
-                                    compact-received-count
+                                    label="Receive Documents"
                                     :href="DndDashboard::outgoingDocumentRequestUrl($entry)"
                                     :documents="$entry['company_documents']"
+                                    :document-groups="[
+                                        'From Permits & Licenses' => array_intersect_key($entry['company_documents'], CorporateDocument::SHARED_TYPES),
+                                        'From BIR' => array_intersect_key($entry['company_documents'], CorporateDocument::BIR_TYPES),
+                                    ]"
                                     empty-message="No applicable Dealer Development documents."
                                 />
                             @else
@@ -356,5 +347,6 @@
             @endif
             </div>
         </div>
+        @endfragment
     </div>
 </x-app-layout>

@@ -551,35 +551,6 @@
         min-height: 44px;
     }
 
-    .dd-date-input {
-        position: relative;
-        min-width: 0;
-    }
-
-    .dd-date-input-display {
-        position: absolute;
-        inset: 0 2.125rem 0 0.75rem;
-        display: flex;
-        align-items: center;
-        font-size: var(--ui-type-caption);
-        line-height: 1.2;
-        color: var(--ui-ink);
-        pointer-events: none;
-    }
-
-    .dd-date-input:not(:focus-within):has(.dd-date-input-display:not([x-cloak])) > input {
-        color: transparent;
-    }
-
-    /* Browser autofill can override the transparent native date text and overlap the formatted date. */
-    .dd-date-input:not(:focus-within):has(.dd-date-input-display:not([x-cloak])) > input:-webkit-autofill {
-        -webkit-text-fill-color: transparent;
-    }
-
-    .dd-date-input:focus-within .dd-date-input-display {
-        display: none;
-    }
-
     #cancelEntryDialog .dd-exit-close {
         width: 44px;
         height: 44px;
@@ -4485,14 +4456,6 @@
     }
 
     /* Data & File Tables */
-    .dd-completed-table-wrap {
-        width: 100%;
-        overflow-x: auto;
-        border-radius: 8px;
-        border: 1px solid #e1e2ea;
-        background: #ffffff;
-    }
-
     .dd-completed-table {
         width: 100%;
         border-collapse: collapse;
@@ -5378,7 +5341,7 @@
     font-size: var(--ui-type-caption);
     color: var(--ui-ink-muted);
 }
-.dd-dealer-form :is(#section-documents, #section-lease-details, #section-project-plan-billing) .dd-document-style :is(.dd-inline-action-link, .dd-dropzone-remove) {
+:is(.dd-dealer-form :is(#section-documents, #section-lease-details, #section-project-plan-billing), .bir-financial-statement) .dd-document-style :is(.dd-inline-action-link, .dd-dropzone-remove) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -5388,10 +5351,10 @@
     border-radius: 8px;
     color: var(--ui-cobalt-600);
 }
-.dd-dealer-form :is(#section-documents, #section-lease-details, #section-project-plan-billing) .dd-document-style .dd-document-view-action { color: var(--ui-status-done); }
-.dd-dealer-form :is(#section-documents, #section-lease-details, #section-project-plan-billing) .dd-document-style .dd-dropzone-remove { color: var(--ui-crimson-500); }
-.dd-dealer-form :is(#section-documents, #section-lease-details, #section-project-plan-billing) .dd-document-style :is(.dd-inline-action-link, .dd-dropzone-remove):hover { background: color-mix(in srgb, currentColor 12%, transparent); }
-.dd-dealer-form :is(#section-documents, #section-lease-details, #section-project-plan-billing) .dd-document-style :is(.dd-inline-action-link, .dd-dropzone-remove) svg { width: 20px; height: 20px; stroke-width: 2.4; }
+:is(.dd-dealer-form :is(#section-documents, #section-lease-details, #section-project-plan-billing), .bir-financial-statement) .dd-document-style .dd-document-view-action { color: var(--ui-status-done); }
+:is(.dd-dealer-form :is(#section-documents, #section-lease-details, #section-project-plan-billing), .bir-financial-statement) .dd-document-style .dd-dropzone-remove { color: var(--ui-crimson-500); }
+:is(.dd-dealer-form :is(#section-documents, #section-lease-details, #section-project-plan-billing), .bir-financial-statement) .dd-document-style :is(.dd-inline-action-link, .dd-dropzone-remove):hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+:is(.dd-dealer-form :is(#section-documents, #section-lease-details, #section-project-plan-billing), .bir-financial-statement) .dd-document-style :is(.dd-inline-action-link, .dd-dropzone-remove) svg { width: 20px; height: 20px; stroke-width: 2.4; }
 .dd-dealer-form #section-lease-details .dd-lease-doc-grid { grid-template-columns: 1fr; }
 .dd-dealer-form :is(#section-dealer-information, #section-lease-details) :is(input, select, textarea) { font-weight: 500; }
 .dd-dealer-form #section-documents .dd-company-document-preview .dd-dropzone-title { font-weight: 700; }
@@ -5402,8 +5365,6 @@
 
 /* Compact document rows in the editable dealer workspace. */
 .dd-dealer-form #section-documents > .ui-panel-body > .dd-parts-stack { gap: 16px; }
-.dd-dealer-form #section-documents .dd-company-document-list { gap: 8px; }
-.dd-dealer-form :is(#section-documents, #section-lease-details, #section-project-plan-billing) .dd-document-entry :is(.dd-dropzone, .dd-attached-file) { min-height: 58px; padding: 8px 12px; }
 .dd-dealer-form :is(#section-documents, #section-lease-details, #section-project-plan-billing) .dd-document-entry .dd-dropzone-icon { width: 34px; height: 34px; }
 .dd-dealer-form #section-documents .dd-document-entry .dd-dropzone-file-trigger { grid-template-columns: 34px minmax(0, 1fr); gap: 2px 10px; }
 .dd-dealer-form #section-documents .dd-document-entry .dd-dropzone-sub { line-height: 1.3; }
@@ -5520,7 +5481,7 @@
     background: var(--ui-surface);
 }
 .dd-dealer-form .dd-document-empty .dd-dropzone-title { font-weight: 600; }
-.dd-dealer-form .dd-document-empty .dd-document-upload-action {
+:is(.dd-dealer-form, .pl-supporting-docs) .dd-document-empty .dd-document-upload-action {
     grid-area: action;
     display: inline-flex;
     align-items: center;
@@ -5535,7 +5496,7 @@
     font-weight: 400;
     white-space: nowrap;
 }
-.dd-dealer-form .dd-document-upload-action svg { color: var(--ui-crimson-500); }
+:is(.dd-dealer-form, .pl-supporting-docs) .dd-document-upload-action svg { color: var(--ui-crimson-500); }
 .dd-dealer-form .dd-document-empty:hover:not(:focus-within) { background: var(--ui-surface-subtle); border-color: var(--ui-input-hover-border); box-shadow: none; }
 .dd-dealer-form #section-project-plan-billing :is(.dd-bid-upload, .dd-project-upload) :is(.dd-dropzone, .dd-attached-file) { background: var(--ui-surface); }
 .dd-dealer-form #section-project-plan-billing :is(.dd-bid-upload, .dd-project-upload) .dd-dropzone:hover:not(:focus-within) { background: color-mix(in srgb, var(--ui-crimson-soft) 40%, var(--ui-surface)); box-shadow: none; }
@@ -5752,20 +5713,27 @@
 .dd-lease-picker-pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; color: var(--ui-ink-muted); font-size: 12px; }
 .dd-lease-picker-pagination > div { display: flex; align-items: center; gap: 8px; }
 .dd-lease-picker-confirmation label { font-size: 14px; line-height: 1.5; }
+.dd-lease-directory { container: lease-directory / inline-size; }
 .dd-lease-directory .ui-table { table-layout: fixed; min-width: 0; width: 100%; }
 .dd-lease-directory .ui-table :is(th, td) { padding-inline: clamp(5px, .7vw, 12px); white-space: normal; overflow-wrap: anywhere; }
-.dd-lease-directory .ui-table th:nth-child(1) { width: 14%; }
-.dd-lease-directory .ui-table th:nth-child(3) { width: 19%; }
-.dd-lease-directory .ui-table th:nth-child(4),
-.dd-lease-directory .ui-table th:nth-child(5) { width: 13%; text-align: right; }
-.dd-lease-directory .ui-table th:nth-child(6) { width: 10%; }
+.dd-lease-directory .ui-table .dd-lease-dealer-column { width: 14%; }
+.dd-lease-directory .ui-table .dd-lease-term-column { width: 16.25%; }
+.dd-lease-directory .ui-table .dd-lease-amount-column { width: 10.5%; text-align: right; }
+.dd-lease-directory .ui-table th.dd-lease-status-column { width: 9%; }
+.dd-lease-directory .ui-table .dd-lease-status-column { text-align: center; }
+@container lease-directory (min-width: 1200px) {
+    .dd-lease-directory .ui-table .dd-lease-dealer-column { width: auto; }
+    .dd-lease-directory .ui-table .dd-lease-address-column { width: 340px; }
+    .dd-lease-directory .ui-table .dd-lease-term-column { width: 200px; }
+    .dd-lease-directory .ui-table .dd-lease-amount-column { width: 120px; }
+    .dd-lease-directory .ui-table th.dd-lease-status-column { width: 94px; }
+}
 .dd-lease-directory .ui-table th:nth-child(7) { width: 144px; }
 .dd-lease-directory .dd-lease-amount { font-variant-numeric: tabular-nums; text-align: right; font-size: 12px; }
 .dd-lease-directory .dd-lease-directory-detail { display: block; color: var(--ui-ink-muted); font-size: 12px; }
 .dd-lease-directory .dd-lease-directory-address .dd-lease-directory-detail { margin-top: 4px; }
 .dd-lease-directory .dd-dealer-name { white-space: normal; overflow-wrap: anywhere; }
 .dd-lease-directory .dd-lease-directory-dealers { display: grid; gap: 3px; }
-.dd-lease-directory .dd-lease-directory-address { max-width: 240px; overflow-wrap: anywhere; }
 .dd-lease-directory .dd-lease-directory-term { display: grid; gap: 4px; font-size: 12px; }
 .dd-lease-directory .dd-lease-directory-term strong { color: var(--ui-ink-strong); font-weight: 500; }
 .dd-lease-directory .dd-lease-directory-term strong.dd-lease-validity-expiring { color: var(--ui-status-current-accent); }
@@ -5774,7 +5742,6 @@
 .dd-lease-directory .dd-lease-directory-progress { text-align: right; }
 .dd-lease-directory .branch-progress { width: 120px; max-width: 100%; margin-left: auto; }
 .dd-lease-directory .branch-progress-step { gap: 3px; }
-.dd-lease-page-edit { width: 110px; min-height: 30px; height: 30px; }
 .dd-lease-linked-rail .dd-lease-rail-term { margin: 14px 0 12px; gap: 5px; padding: 12px 14px; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--ui-cobalt-soft); }
 .dd-lease-linked-rail .dd-lease-rail-caption { display: flex; align-items: center; gap: 6px; color: var(--ui-ink-muted); font-size: 12px; }
 .dd-lease-linked-rail .pl-lifecycle-head > .ui-btn { width: 100%; }
@@ -5797,17 +5764,24 @@
 .dd-shared-lease-question { display: flex; justify-content: flex-end; }
 .dd-shared-lease-notice { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid #bfd4fb; border-radius: var(--ui-radius-md); background: var(--ui-cobalt-soft); color: var(--ui-cobalt-700); font-size: 13px; }
 .dd-shared-lease-notice svg { flex: 0 0 auto; }
-.dd-shared-lease-notice[role="status"] a { margin-left: 6px; }
 .dd-shared-lease-summary {
+    align-items: center;
     background: var(--ui-canvas);
     border-color: var(--ui-border);
     color: var(--ui-ink);
     padding: 10px 14px;
 }
+.dd-shared-lease-content {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.dd-shared-lease-content > strong { white-space: nowrap; }
 .dd-shared-lease-dealers {
     display: flex;
     gap: 6px;
-    margin: 4px 0 0;
+    margin: 0;
     white-space: nowrap;
     padding: 0;
     list-style: none;
@@ -5843,30 +5817,61 @@ a.dd-lease-dealer:focus-visible { outline: 2px solid var(--ui-focus-outline); ou
     text-overflow: ellipsis;
 }
 
-.dd-request-highlight-pending .ui-badge-in-progress {
+@media (prefers-reduced-motion: no-preference) {
+    :is(.dd-dashboard-request-pending > .ui-badge-in-progress, .dd-dashboard-request-completed > .ui-badge-resolved) {
+        position: relative;
+        animation: dd-dashboard-request-rise 650ms ease-out;
+    }
+
+    :is(.dd-dashboard-request-pending > .ui-badge-in-progress, .dd-dashboard-request-completed > .ui-badge-resolved)::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        box-shadow: 0 2px 5px color-mix(in srgb, var(--ui-ink) 16%, transparent);
+        opacity: 0;
+        animation: dd-dashboard-request-shadow 650ms ease-out;
+    }
+
+    @keyframes dd-dashboard-request-rise {
+        0%, 100% { transform: translateY(0); }
+        20%, 40% { transform: translateY(-1px); }
+    }
+
+    @keyframes dd-dashboard-request-shadow {
+        0%, 100% { opacity: 0; }
+        20%, 40% { opacity: 1; }
+    }
+}
+
+.dd-request-highlight-pending > .ui-badge-in-progress {
     --dd-highlight-color: var(--ui-status-current-accent);
 }
 
-.dd-request-highlight-completed .ui-badge-resolved {
+.dd-request-highlight-completed > .ui-badge-resolved {
     --dd-highlight-color: var(--ui-status-done);
 }
 
-.dd-request-highlight-pending .ui-badge-in-progress,
-.dd-request-highlight-completed .ui-badge-resolved {
-    border-color: color-mix(in srgb, var(--dd-highlight-color) 55%, transparent);
+.dd-request-highlight-pending > .ui-badge-in-progress,
+.dd-request-highlight-completed > .ui-badge-resolved {
+    border-color: color-mix(in srgb, var(--dd-highlight-color) 60%, transparent);
+    box-shadow: 0 3px 8px color-mix(in srgb, var(--dd-highlight-color) 24%, transparent);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .dd-request-highlight-pending .ui-badge-in-progress,
-    .dd-request-highlight-completed .ui-badge-resolved {
-        animation: dd-request-highlight 600ms cubic-bezier(0.2, 0, 0.38, 0.9) 1s backwards;
+    .dd-request-highlight-pending > .ui-badge-in-progress,
+    .dd-request-highlight-completed > .ui-badge-resolved {
+        animation: dd-request-lift 1100ms ease-out;
     }
 
-    @keyframes dd-request-highlight {
-        from {
-            box-shadow:
-                0 0 0 3px color-mix(in srgb, var(--dd-highlight-color) 16%, transparent),
-                0 2px 5px color-mix(in srgb, var(--dd-highlight-color) 18%, transparent);
+    @keyframes dd-request-lift {
+        from, 35% {
+            transform: translateY(-2px);
+        }
+
+        to {
+            transform: translateY(0);
         }
     }
 }
@@ -5901,7 +5906,7 @@ a.dd-lease-dealer:focus-visible { outline: 2px solid var(--ui-focus-outline); ou
     min-width: 104px;
 }
 
-.dd-dealer-form .dd-editing-actions {
+.dd-dealer-form .dd-sticky-section-actions {
     position: sticky;
     bottom: 0;
     z-index: 4;

@@ -24,13 +24,13 @@
         <div @class(['pl-permit-panel-badges' => ! $readOnlyDnd])>
             @unless ($readOnlyDnd || $dealerClosed)
                 <button type="button" class="dd-inline-action-link" x-ref="addAdditionalDocumentButton" aria-haspopup="dialog" aria-controls="addDealerDocumentDialog" x-show="!readOnlyDnd"
-                    x-bind:disabled="isSubmitting && !autosaveRequest" @click="openAdditionalDocumentDialog()">
+                    x-bind:disabled="isSubmitting" @click="openAdditionalDocumentDialog()">
                     <x-icons.plus width="13" height="13" />
                     Add Document
                 </button>
                 @if ($isSystemAdministrator ?? false)
                     <button type="button" class="dd-inline-action-link dd-remove-facility-option" aria-haspopup="dialog" aria-controls="removeDealerDocumentDialog" x-show="!readOnlyDnd"
-                        disabled x-bind:disabled="(isSubmitting && !autosaveRequest) || !additionalDocumentRemovalUrl || !documents.additional_documents.length"
+                        disabled x-bind:disabled="isSubmitting || !additionalDocumentRemovalUrl || !documents.additional_documents.length"
                         @click="openAdditionalDocumentRemovalDialog()">
                         <x-icons.circle-minus width="13" height="13" />
                         Remove Document
@@ -97,7 +97,7 @@
                     <div class="ui-confirmation-row bg-transparent border-0">
                         <input type="checkbox" id="bp_confirmed" class="rounded border-slate-400" data-dd-document-confirmation
                             aria-labelledby="bp-confirmation-text"
-                            :checked="isBusinessPlanApproved" :disabled="sectionLocked || !documents.business_plan.final_plan_file"
+                            :checked="isBusinessPlanApproved" :disabled="sectionLocked || !hasBusinessPlanFile"
                             @change="requestDocumentConfirmationChange('business_plan', $event)">
                         <span id="bp-confirmation-text">I confirm that the Business Plan for <strong x-text="dealerName.trim() || 'this dealer'">{{ $confirmationDealerName }}</strong> is final and approved.</span>
                     </div>
@@ -166,7 +166,7 @@
                     <div class="ui-confirmation-row bg-transparent border-0">
                         <input type="checkbox" id="noa_confirmed" class="rounded border-slate-400" data-dd-document-confirmation
                             aria-labelledby="noa-confirmation-text"
-                            :checked="isNoticeOfAwardComplete" :disabled="sectionLocked || !isNoticeOfAwardUnlocked || !documents.notice_of_award.award_file"
+                            :checked="isNoticeOfAwardComplete" :disabled="sectionLocked || !isNoticeOfAwardUnlocked || !hasNoticeOfAwardFile"
                             @change="requestDocumentConfirmationChange('notice_of_award', $event)">
                         <span id="noa-confirmation-text">I confirm receipt of the signed Notice of Award for <strong x-text="dealerName.trim() || 'this dealer'">{{ $confirmationDealerName }}</strong>.</span>
                     </div>
@@ -245,6 +245,9 @@
                     @include('dnd.dealer-development.partials.corporate-dispatch')
                 </fieldset>
             </section>
+        @endif
+        @if (($completedView ?? false) && $dispatchWithoutVersions)
+            <p class="text-sm">No document versions were recorded for this dispatch.</p>
         @endif
 
         <section @class(['dd-part dd-part-flat', 'dd-document-entry' => ! $readOnlyDnd]) aria-labelledby="part-e-dealer-agreement">

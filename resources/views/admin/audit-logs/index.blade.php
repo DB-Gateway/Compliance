@@ -121,11 +121,13 @@
                         Clear audit logs
                     </x-ui.button>
                 @endif
+                @fragment('filter-audit-export')
                 <div data-filter-region="audit-export">
                     <x-ui.export-button :href="route('admin.audit-logs.export', $exportQuery)" size="md" class="audit-touch-btn" download>
                         Export CSV
                     </x-ui.export-button>
                 </div>
+                @endfragment
             </x-slot:actions>
         </x-ui.page-header>
 
@@ -135,6 +137,7 @@
             <x-ui.toast variant="info" :title="session('audit_cleanup_notice')" />
         @endif
 
+        @fragment('filter-audit-logs')
         <div data-filter-region="audit-logs" class="grid min-w-0 gap-4">
             <x-ui.dashboard-cards :columns="4" aria-label="Audit log summary">
                 <x-ui.dashboard-card
@@ -432,6 +435,7 @@
 
             <script type="application/json" id="audit-events-data">@json($eventPayloads)</script>
         </div>
+        @endfragment
     </div>
 
     @if ($hasCreatedAt)

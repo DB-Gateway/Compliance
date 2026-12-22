@@ -36,10 +36,10 @@ For workflows without a page, search `routes/console.php` for the Artisan comman
 Start with a single lookup. Use the label search for fields and the workflow map for routes and account access. For an impact question about a known PHP symbol, group Graphify's caller locations by file using PowerShell 7:
 
 ```powershell
-pwsh -NoProfile -File .\tools\graphify-callers.ps1 'app/Services/Dnd/CompletedDealerDossier.php::.siteFileMeta()'
+pwsh -NoProfile -File .\tools\graphify-callers.ps1 'app/Services/Dnd/CompletedDealerDossier.php::.siteFileMeta()' -Depth 1
 ```
 
-Use `-Depth` to change how far the search follows callers. Verify relevant callers in source and tests before editing. If the graph is stale, refresh it before tracing:
+Use `-Depth 1` for direct callers. Increase the depth when the task needs upstream callers. Open only the relevant source and test locations. For a narrow lookup in a known file, use a scoped `rg` search. Use targeted source search to check coverage when an impact question depends on finding every caller, especially for Laravel container-resolved calls. If the graph is stale, refresh it before tracing:
 
 ```powershell
 $graphify = '.\storage\app\private\codex-tools\graphify\bin\graphify.exe'
@@ -47,7 +47,9 @@ $env:GRAPHIFY_BACKEND = 'none'
 & $graphify update .
 ```
 
-For the first build, run `& $graphify extract . --code-only`. The generated index is in `graphify-out/`. If Graphify is unavailable or an important call is missing from the graph, use targeted source search.
+For the first build, run `& $graphify extract . --code-only`. The generated index is in `graphify-out/`. If Graphify is unavailable or an important call is missing from the graph, use targeted source search. See the [Graphify benchmark](graphify-benchmark.md) for output size, latency, and caller coverage in GW-CMS.
+
+For a cheaper first lookup, prefer the terse CLI commands `def`, `callers`, `callees`, `tests`, and `outline`. They print file and line only. Do not load `graph.json` or `GRAPH_REPORT.md` into the chat. The combined lookup, skill, and reply rules are in the [token-saving workflow](token-saving.md). Windows PowerShell can run the grouped caller helper when `pwsh` is absent.
 
 ## Stack & Runtime
 

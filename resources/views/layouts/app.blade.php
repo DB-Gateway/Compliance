@@ -1,3 +1,13 @@
+@php
+    // The slot has already rendered through the normal route and its authorization checks.
+    if (request()->isMethod('GET') && request()->header('X-Gateway-Filter') === 'regions') {
+        $regions = array_filter($__env->getFragments(), fn ($name) => str_starts_with($name, 'filter-'), ARRAY_FILTER_USE_KEY);
+        if ($regions) {
+            echo implode("\n", $regions);
+            return;
+        }
+    }
+@endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 
@@ -11,7 +21,61 @@
     <link rel="icon" type="image/png" href="{{ asset('images/gateway-favicon-dark.png') }}" media="(prefers-color-scheme: light)">
     <link rel="icon" type="image/png" href="{{ asset('images/gateway-favicon-light.png') }}" media="(prefers-color-scheme: dark)">
 
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @php
+        $assets = ['resources/css/app.css'];
+        // Detailed workspaces share the dealer evidence controls and the Permits split view.
+        $workspace = request()->routeIs('permits-licenses.*', 'sales-support.*', 'inventory.tasks.show', 'bir.*', 'dnd.*')
+            && ! request()->routeIs('dnd.dealer-development.index', 'dnd.dealer-development.leases.index');
+        if ($workspace || request()->routeIs('dnd.*', 'inventory.*') || (request()->routeIs('dashboard') && auth()->user()->isInventory())) {
+            $assets[] = 'resources/css/dealer.css';
+        }
+        if ($workspace) {
+            $assets[] = 'resources/css/workspace.css';
+        }
+        if (request()->routeIs('inventory.tasks.show')) {
+            $assets[] = 'resources/css/inventory-worksheet.css';
+        }
+    @endphp
+    {{-- Avoid painting a partial shell when a parser-blocking script waits for CSS. --}}
+    <link rel="expect" href="#gateway-frame-ready" blocking="render">
+    {{-- Match shell.css before the external styles and sidebar controls are ready. --}}
+    <script data-gateway-frame>
+        try {
+            if (!matchMedia('(max-width: 640px)').matches &&
+                localStorage.getItem('gateway-cms-sidebar-collapsed') === 'true') {
+                document.documentElement.classList.add('gateway-start-collapsed');
+                const observer = new MutationObserver(() => {
+                    const shell = document.getElementById('gatewayShell');
+                    if (!shell) return;
+                    shell.classList.add('is-collapsed');
+                    observer.disconnect();
+                });
+                observer.observe(document.documentElement, { childList: true, subtree: true });
+            }
+        } catch {}
+    </script>
+    <style>
+        html {
+            --gateway-rail: 258px;
+            scrollbar-gutter: stable;
+            background: linear-gradient(#07152a 66px, transparent 66px),
+                linear-gradient(to right, #07152a var(--gateway-rail), #f5f6f8 var(--gateway-rail));
+        }
+        html.gateway-start-collapsed { --gateway-rail: 76px; }
+        body:not(:has(.gateway-sidebar)) { background: transparent; }
+        /* Leave the previous frame opaque underneath the incoming page. */
+        @@view-transition { navigation: auto; }
+        ::view-transition-group(root), ::view-transition-old(root) { animation: none; }
+        ::view-transition-new(root) {
+            mix-blend-mode: normal;
+            animation: gateway-arrive 110ms ease-out both;
+        }
+        @@keyframes gateway-arrive { from { opacity: 0; } to { opacity: 1; } }
+        @@media (prefers-reduced-motion: reduce) {
+            ::view-transition-new(root) { animation: none; }
+        }
+    </style>
+    @vite([...$assets, 'resources/css/utilities.css', 'resources/js/app.js'])
 </head>
 
 <body>
@@ -19,6 +83,14 @@
         $user = auth()->user();
         $userRoleLabel = $user->role_display_name;
     @endphp
+
+    @if (request()->routeIs('dnd.*', 'permits-licenses.*') || ($user->isDnd() || $user->isPermitsLicenses()) && request()->routeIs('dashboard'))
+        <x-ui.workspace-feedback />
+    @else
+        <div id="gw-navigation" class="gw-feedback" data-navigating>
+            <div class="gw-navigation-track" aria-hidden="true"></div>
+        </div>
+    @endif
 
     <div class="gateway-shell" id="gatewayShell">
         @include('layouts.navigation')
@@ -51,10 +123,16 @@
             </header>
 
             <div class="gateway-page">
+                @if (session('logout_notice'))
+                    <x-ui.toast variant="warning" title="You are still signed in" :duration="10000">
+                        This tab was using an older session. Select Log Out again to sign out of {{ $user->name }}’s account.
+                    </x-ui.toast>
+                @endif
                 @if (\App\Services\BrowserPush::configured())
                     @include('layouts.desktop-notifications', ['isNotificationSettings' => request()->routeIs('notifications.index')])
                 @endif
                 {{ $slot }}
+                <span id="gateway-frame-ready" hidden></span>
             </div>
         </main>
     </div>

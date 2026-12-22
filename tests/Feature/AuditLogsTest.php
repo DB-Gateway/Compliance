@@ -11,6 +11,7 @@ use App\Models\DealerApplication;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -67,7 +68,7 @@ class AuditLogsTest extends TestCase
 
     public function test_admin_reviews_and_clears_only_dated_logs_before_the_manila_cutoff(): void
     {
-        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-11 09:30:00', 'Asia/Manila'));
+        $this->travelTo(Carbon::parse('2026-12-11 09:30:00', 'Asia/Manila'));
         $admin = User::factory()->admin()->create();
         $event = fn (?string $at, string $action = 'user_updated') => DB::table('audit_logs')->insertGetId([
             'action' => $action, 'module' => 'System', 'created_at' => $at,
@@ -409,9 +410,15 @@ class AuditLogsTest extends TestCase
             'payload' => json_encode([
                 'submit_action' => 'progress',
                 'section' => 'documents',
-                'documents' => ['business_plan' => ['status' => 'approved']],
+                'documents' => [
+                    'business_plan' => ['status' => 'approved'],
+                    'notice_of_award' => ['status' => 'signed_and_notarized'],
+                ],
             ], JSON_THROW_ON_ERROR),
-            'files' => ['bp_final_file_input' => UploadedFile::fake()->createWithContent('plan.pdf', "%PDF-1.4\nPlan\n%%EOF")],
+            'files' => [
+                'bp_final_file_input' => UploadedFile::fake()->createWithContent('plan.pdf', "%PDF-1.4\nPlan\n%%EOF"),
+                'noa_award_file_input' => UploadedFile::fake()->createWithContent('award.pdf', "%PDF-1.4\nAward\n%%EOF"),
+            ],
         ], ['Accept' => 'application/json'])->assertOk();
 
         // Sales Support: LTO requirement save logs with canonical module & IP

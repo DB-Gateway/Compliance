@@ -30,7 +30,7 @@ test('lease extension months and dates synchronize using calendar month annivers
     assert.equal(entry.decisionDraft.endDate, '2028-03-15');
 });
 
-test('a second bidder clears the single award and requires comparison before award', () => {
+test('a second bidder requires comparison before a new contractor can be awarded', () => {
     const entry = newEntry();
     const [first] = entry.projectPlan.contractors;
     Object.assign(first, { name: 'First', inspection_report_file: 'site.pdf', proposal_file: 'bid.pdf' });
@@ -38,12 +38,16 @@ test('a second bidder clears the single award and requires comparison before awa
     entry.onContractorAwardChange(0);
     assert.equal(first.awarded, 'yes');
     entry.addContractor();
-    assert.equal(first.awarded, 'no');
+    assert.equal(first.awarded, 'yes');
     assert.equal(entry.canAwardContractor(first), false);
     assert.equal(entry.canUploadBidComparison, false);
-    Object.assign(entry.projectPlan.contractors[1], { ...first, name: 'Second' });
+    const second = entry.projectPlan.contractors[1];
+    Object.assign(second, { name: 'Second', inspection_report_file: 'site-2.pdf', proposal_file: 'bid-2.pdf' });
     assert.equal(entry.canUploadBidComparison, true);
     assert.equal(entry.canAwardContractor(first), false);
+    assert.match(entry.biddingPrerequisite('award', 1), /Upload the Bid Comparison Report/);
+    entry.onContractorAwardChange(1);
+    assert.equal(second.awarded, 'no');
     entry.projectPlan.bid_comparison_file = 'report.pdf';
     assert.equal(entry.canAwardContractor(first), true);
     entry.onContractorAwardChange(0);
@@ -145,9 +149,107 @@ function newEntry(initial = {}, options = {}) {
     });
 }
 
+test('jumping to the project mounts prior controls and returning keeps them mounted', () => {
+    const entry = newEntry();
+    entry.mountSection('dealer-information');
+    assert.deepEqual(entry.mountedSections, {});
+    entry.mountSection('project-plan-billing');
+    entry.mountSection('documents');
+    assert.deepEqual(entry.mountedSections, { 'lease-details': true, 'project-plan-billing': true });
+});
+
+test('company lookup is local to a form and follows edits, additions and removals', () => {
+    const entry = newEntry({}, { companies: [{ id: 7, name: 'North' }] });
+    entry.companyQuery = 'NORTH';
+    assert.equal(entry.companyByName('north').id, 7);
+    assert.equal(entry.filteredCompanies.length, 1);
+    entry.companies = [{ id: 7, name: 'West' }, { id: 8, name: 'South' }];
+    assert.equal(entry.companyByName('north'), undefined);
+    assert.equal(entry.companyByName('south').id, 8);
+    entry.companies = [];
+    assert.equal(entry.companyByName('south'), undefined);
+    assert.equal(newEntry().companyByName('west'), undefined);
+});
+
+const confirmedAward = {
+    ...identifiedDealer,
+    documents: {
+        business_plan: { status: 'approved', final_plan_file: 'plan.pdf' },
+        notice_of_award: { status: 'signed_and_notarized', award_file: 'award.pdf' },
+    },
+};
+const savedAwardFile = { bp_final_file_input: { available: true }, noa_award_file_input: { available: true } };
+
+test('missing saved plan or award files keep Documents incomplete and remaining uploads locked', () => {
+    const entry = newEntry(confirmedAward, {
+        initialFiles: {
+            bp_final_file_input: { name: 'plan.pdf', available: false },
+            noa_award_file_input: { name: 'award.pdf', available: true },
+        },
+    });
+    entry.documents.secretary_certificate = { notarization_status: 'notarized', notarized_file: 'certificate.pdf' };
+    entry.documents.dealer_agreement = { status: 'executed', executed_file: 'agreement.pdf' };
+    entry.documents.other_documents = { dispatched: 'yes', dispatched_date: '' };
+    entry.companyId = '1';
+    entry.companyDocumentsByCompany = {
+        1: [
+            { type: 'financial_statement', available: true },
+            { type: 'vat_2303', available: true },
+            { type: 'sec_registration', available: true },
+            { type: 'gis', available: true },
+        ],
+    };
+
+    assert.equal(entry.documents.business_plan.final_plan_file, 'plan.pdf');
+    assert.equal(entry.isBusinessPlanApproved, false);
+    assert.equal(entry.isNoticeOfAwardUnlocked, false);
+    assert.equal(entry.areRemainingDocumentsUnlocked, false);
+    assert.equal(entry.isDocumentsComplete, false);
+    assert.equal(entry.getStepChecklist('documents').find(item => item.label === 'Business Plan')?.completed, false);
+
+    entry.uploadedFileRegistry.bp_final_file_input.available = true;
+    entry.uploadedFileRegistry.noa_award_file_input.available = false;
+    assert.equal(entry.documents.notice_of_award.award_file, 'award.pdf');
+    assert.equal(entry.isBusinessPlanApproved, true);
+    assert.equal(entry.isNoticeOfAwardComplete, false);
+    assert.equal(entry.areRemainingDocumentsUnlocked, false);
+    assert.equal(entry.isDocumentsComplete, false);
+
+    entry.uploadedFileRegistry.noa_award_file_input = {
+        name: 'replacement-award.pdf',
+        file: new File(['award'], 'replacement-award.pdf', { type: 'application/pdf' }),
+    };
+    entry.documents.notice_of_award.award_file = 'replacement-award.pdf';
+    assert.equal(entry.isNoticeOfAwardComplete, true);
+    assert.equal(entry.areRemainingDocumentsUnlocked, true);
+});
+
+test('lease and project editing require a real Notice of Award and its checkbox', () => {
+    const entry = newEntry(identifiedDealer);
+    const sections = ['lease-details', 'project-plan-billing'];
+    const assertLocked = expected => sections.forEach(section => assert.equal(entry.isSectionLocked(section), expected));
+    assertLocked(true);
+    entry.documents.notice_of_award.award_file = 'award.pdf';
+    entry.uploadedFileRegistry.noa_award_file_input = { available: true };
+    assertLocked(true);
+    entry.documents.notice_of_award.status = 'signed_and_notarized';
+    assertLocked(true);
+    entry.documents.business_plan = { status: 'approved', final_plan_file: 'plan.pdf' };
+    entry.uploadedFileRegistry.bp_final_file_input = { available: false };
+    assertLocked(true);
+    entry.uploadedFileRegistry.bp_final_file_input.available = true;
+    assertLocked(false);
+    entry.documents.business_plan.status = '';
+    assertLocked(true);
+    entry.documents.business_plan.status = 'approved';
+    assertLocked(false);
+    entry.uploadedFileRegistry.noa_award_file_input.available = false;
+    assertLocked(true);
+});
+
 test('completed dealer view locks every section while the edit page remains editable', () => {
     const view = newEntry(identifiedDealer, { readOnlyDnd: true, isCompletedEntry: true });
-    const edit = newEntry(identifiedDealer, { isCompletedEntry: true });
+    const edit = newEntry(confirmedAward, { isCompletedEntry: true, initialFiles: savedAwardFile });
     for (const section of ['dealer-information', 'documents', 'lease-details', 'project-plan-billing']) {
         assert.equal(view.isSectionLocked(section), true);
         assert.equal(edit.isSectionLocked(section), false);
@@ -155,7 +257,7 @@ test('completed dealer view locks every section while the edit page remains edit
 });
 
 test('closed dealer locks dealer work but allows lease edits', () => {
-    const entry = newEntry(identifiedDealer, { dealerClosed: true, isCompletedEntry: true });
+    const entry = newEntry(confirmedAward, { dealerClosed: true, isCompletedEntry: true, initialFiles: savedAwardFile });
     for (const section of ['dealer-information', 'documents', 'project-plan-billing']) {
         assert.equal(entry.isSectionLocked(section), true);
     }
@@ -236,9 +338,11 @@ test('started bidding requires both files for every contractor and exactly one a
     const entry = newEntry(identifiedDealer);
     assert.deepEqual(entry.biddingIssues, {});
 
+    const [first] = entry.projectPlan.contractors;
+    Object.assign(first, { name: 'First contractor', inspection_report_file: 'first-report.pdf', proposal_file: 'first-proposal.pdf' });
     entry.addContractor();
-    const [first, second] = entry.projectPlan.contractors;
-    Object.assign(first, { name: 'First contractor', inspection_report_file: 'first-report.pdf' });
+    first.proposal_file = '';
+    const second = entry.projectPlan.contractors[1];
     Object.assign(second, { name: 'Second contractor', proposal_file: 'second-proposal.pdf' });
     assert.deepEqual(Object.keys(entry.biddingIssues), [
         'pp_contractor_proposal_0', 'pp_contractor_inspection_1', 'pp_contractor_award_0',
@@ -302,8 +406,32 @@ test('the original dealer also selects the existing lease tab when sharing a sav
     assert.equal(entry.existingLeaseTabSelected, true);
 });
 
+test('a new lease for a linked dealer stays unsaved and can be canceled', () => {
+    const entry = newEntry(confirmedAward, { initialFiles: { ...savedAwardFile } });
+    Object.assign(entry.lease, { is_shared: true, site_address: 'Shared address', lease_revision: 'shared-revision' });
+    const attachment = { name: 'shared.pdf' };
+    entry.uploadedFileRegistry.lease_contract_file_input = attachment;
+    entry.beginSectionEdit('lease-details');
+    let confirmationOpened = false;
+    entry.$refs = { newLeaseConfirmDialog: { showModal: () => { confirmationOpened = true; } } };
+    entry.requestNewLease();
+    assert.equal(confirmationOpened, true);
+    assert.equal(entry.lease.site_address, 'Shared address');
+
+    entry.restoreNewLease();
+    assert.equal(entry.lease.site_address, '');
+    assert.equal(entry.lease.replace_shared_lease, true);
+    assert.equal(entry.lease.lease_revision, 'shared-revision');
+    assert.equal(entry.uploadedFileRegistry.lease_contract_file_input, undefined);
+
+    entry.cancelSectionEdit();
+    assert.equal(entry.lease.is_shared, true);
+    assert.equal(entry.lease.site_address, 'Shared address');
+    assert.equal(entry.uploadedFileRegistry.lease_contract_file_input, attachment);
+});
+
 test('a selected existing lease remains pending until saved and can be reverted after confirmation', () => {
-    const entry = newEntry(identifiedDealer);
+    const entry = newEntry(confirmedAward, { initialFiles: { ...savedAwardFile } });
     entry.editingSection = 'lease-details';
     let opened = false;
     entry.$refs = { newLeaseConfirmDialog: { showModal: () => { opened = true; } } };
@@ -317,7 +445,6 @@ test('a selected existing lease remains pending until saved and can be reverted 
     assert.equal(entry.existingLeaseTabSelected, true);
     assert.equal(entry.isLeaseDetailsSavedComplete, false);
     assert.equal(entry.getStepStatus('lease-details'), 'incomplete');
-    assert.equal(entry.autosaveChanges(), null);
     entry.requestNewLease();
     assert.equal(opened, true);
     entry.restoreNewLease();
@@ -368,8 +495,26 @@ test('standalone, missing and unsaved hubs lock the existing lease option', () =
     }
 });
 
+test('an eligible dealer can open an existing lease with no replacement flag', async t => {
+    const entry = newEntry({ ...confirmedAward, facility_hub: 'Otis hub' }, {
+        dealerApplicationId: 1, eligibleLeasesUrl: '/leases/eligible', initialFiles: savedAwardFile,
+    });
+    t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => ({ leases: [{ id: '12' }] }) }));
+    let opened = false;
+    entry.$refs = { leasePickerDialog: { showModal: () => { opened = true; } } };
+
+    assert.equal(entry.lease.replace_shared_lease, undefined);
+    assert.equal(entry.isLeasePickerDisabled, false);
+    await entry.openLeasePicker();
+    assert.equal(opened, true);
+    entry.lease.replace_shared_lease = true;
+    assert.equal(entry.isLeasePickerDisabled, true);
+});
+
 test('switching a populated new lease asks for confirmation before opening the picker', async t => {
-    const entry = newEntry({ ...identifiedDealer, facility_hub: 'Otis hub' }, { dealerApplicationId: 1, eligibleLeasesUrl: '/leases/eligible' });
+    const entry = newEntry({ ...confirmedAward, facility_hub: 'Otis hub' }, {
+        dealerApplicationId: 1, eligibleLeasesUrl: '/leases/eligible', initialFiles: savedAwardFile,
+    });
     let leases = [{ id: '12', dealer: 'Active dealer' }];
     t.mock.method(globalThis, 'fetch', async url => {
         assert.equal(url, '/leases/eligible');
@@ -416,7 +561,7 @@ test('canceling a section restores its saved values and file metadata', () => {
 });
 
 test('other panels unlock only after entering a dealer name and selecting a company', async () => {
-    const entry = newEntry(identifiedDealer);
+    const entry = newEntry(confirmedAward, { initialFiles: { ...savedAwardFile } });
     const otherSections = ['documents', 'lease-details', 'project-plan-billing'];
     entry.dealerName = '   ';
     assert.equal(entry.isSectionLocked('dealer-information'), false);
@@ -453,33 +598,82 @@ test('the dealer identity alert appears after a blocked edit, without starting t
     assert.equal(entry.editingSection, null);
 });
 
-test('changing panels automatically saves partial progress and opens the next editor', async context => {
-    const entry = newEntry(identifiedDealer);
-    entry.storeUrl = '/dealer';
+test('field edits stay in the active section until its Save button is used', async context => {
+    const entry = newEntry(identifiedDealer, { dealerApplicationId: 123 });
+    entry.steps = [{ id: 'dealer-information', label: 'Dealer Information' }, { id: 'documents', label: 'Dealer Documents' }];
     entry.beginSectionEdit('dealer-information');
     entry.dealerName = 'Gateway Manila';
+    entry.remarks = 'Follow up on the site visit.';
     entry.isDirty = true;
-    const fetch = context.mock.method(globalThis, 'fetch', async (_url, options) => {
-        const submitted = JSON.parse(options.body.get('payload'));
-        assert.equal(submitted.submit_action, 'progress');
-        assert.equal(submitted.section, 'dealer-information');
-        assert.equal(submitted.dealer_name, 'Gateway Manila');
-        return Response.json({ ok: true, dealer_application_id: 7, ready_to_complete: true });
+    context.after(() => entry.destroy());
+    const fetch = context.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+        const payload = JSON.parse(body.get('payload'));
+        assert.equal(payload.section_scope, 'dealer-information');
+        assert.equal(payload.dealer_name, 'Gateway Manila');
+        assert.equal(payload.remarks, 'Follow up on the site visit.');
+        assert.equal(payload.documents, undefined);
+        return Response.json({ ok: true });
     });
-    await entry.requestSectionEdit('lease-details');
+
+    const field = { closest: () => null, matches: selector => selector.startsWith('input:not') };
+    await entry.activateUnfinishedSection('dealer-information', {
+        type: 'focusin', target: field, relatedTarget: { matches: () => true },
+    });
+    await entry.navigateToStep('documents');
+    assert.equal(entry.toasts.length, 0);
+
+    await entry.activateUnfinishedSection('documents', { type: 'pointerdown', target: field });
+    assert.equal(entry.toasts.length, 1);
+    assert.equal(entry.toasts[0].tone, 'info');
+    assert.match(entry.toasts[0].message, /Save or discard your changes in Dealer Information/);
+    await entry.requestSectionEdit('documents');
+    assert.equal(entry.toasts.length, 1);
+    assert.equal(fetch.mock.callCount(), 0);
+    assert.equal(entry.editingSection, 'dealer-information');
+    assert.equal(entry.isDirty, true);
+    assert.equal(entry.remarks, 'Follow up on the site visit.');
+
+    assert.equal(await entry.saveEditingSection('documents'), undefined);
+    assert.equal(fetch.mock.callCount(), 0);
+    assert.equal(await entry.saveEditingSection('dealer-information'), true);
     assert.equal(fetch.mock.callCount(), 1);
-    assert.equal(entry.editingSection, 'lease-details');
     assert.equal(entry.isDirty, false);
+    await entry.requestSectionEdit('documents');
+    assert.equal(entry.editingSection, 'documents');
 });
 
-test('automatic saves are shared and a failure leaves the edits available to retry', async context => {
+test('adding a document row stages its fields until Dealer Documents is saved', async context => {
+    const entry = newEntry(identifiedDealer, { dealerApplicationId: 123, additionalDocumentRemovalUrl: '/documents' });
+    entry.$refs = { additionalDocumentDialog: { close() {} } };
+    entry.beginSectionEdit('documents');
+    entry.newAdditionalDocument = { name: 'Inspection clearance', has_validity: true, has_document_number: false };
+    context.mock.method(entry, 'showToast', () => {});
+    const fetch = context.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+        const payload = JSON.parse(body.get('payload'));
+        assert.equal(payload.section_scope, 'documents');
+        assert.equal(payload.documents.additional_documents[0].name, 'Inspection clearance');
+        assert.equal(payload.documents.additional_documents[0].validity, '2027-01-01');
+        return Response.json({ ok: true });
+    });
+
+    await entry.addAdditionalDocument();
+    entry.documents.additional_documents[0].validity = '2027-01-01';
+    await entry.openAdditionalDocumentRemovalDialog();
+    assert.equal(fetch.mock.callCount(), 0);
+    assert.equal(entry.isDirty, true);
+
+    assert.equal(await entry.saveEditingSection('documents'), true);
+    assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('a failed section save leaves the edits available to retry', async context => {
     const entry = newEntry(identifiedDealer);
     entry.beginSectionEdit('dealer-information');
     entry.dealerName = 'Unsaved';
     entry.isDirty = true;
     context.mock.method(entry, 'showToast', () => {});
     const fetch = context.mock.method(globalThis, 'fetch', async () => Response.json({ ok: false }, { status: 500 }));
-    await Promise.all([entry.requestSectionEdit('documents'), entry.requestSectionEdit('lease-details')]);
+    await entry.saveEditingSection('dealer-information');
     assert.equal(fetch.mock.callCount(), 1);
     assert.equal(entry.editingSection, 'dealer-information');
     assert.equal(entry.dealerName, 'Unsaved');
@@ -491,7 +685,7 @@ test('leaving waits for a successful save and a failed save retains edits', asyn
     const actions = [];
     entry.isDirty = true;
     entry.$refs = { cancelEntryDialog: { open: false, showModal() { this.open = true; }, close() { this.open = false; } } };
-    const save = context.mock.method(entry, 'autosaveChanges', async () => false);
+    const save = context.mock.method(entry, 'saveChangesBeforeExit', async () => false);
     entry.requestPageExit(() => actions.push('left'));
     assert.equal(entry.$refs.cancelEntryDialog.open, true);
 
@@ -508,11 +702,15 @@ test('leaving waits for a successful save and a failed save retains edits', asyn
 });
 
 test('clicking another page from a dirty completed entry opens the existing modal and can save before leaving', async context => {
-    const entry = newEntry({ ...identifiedDealer, status: 'completed' });
+    const entry = newEntry({ ...identifiedDealer, status: 'completed' }, { initialFiles: { ...savedAwardFile } });
+    Object.assign(entry.documents, structuredClone(confirmedAward.documents));
     entry.isCompletedEntry = true;
     entry.isDirty = true;
     entry.storeUrl = '/dnd/dealer-development/7';
     entry.remarks = 'Updated completed dealer';
+    const file = new File(['plan'], 'Replacement Plan.pdf');
+    entry.registerUploadedFile('bp_final_file_input', file);
+    context.after(() => entry.revokeUploadedFile('bp_final_file_input'));
     const dialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; } };
     entry.$refs = { cancelEntryDialog: dialog };
     const location = new URL('http://localhost/dnd/dealer-development/7/edit');
@@ -527,6 +725,7 @@ test('clicking another page from a dirty completed entry opens the existing moda
         const payload = JSON.parse(options.body.get('payload'));
         assert.equal(payload.submit_action, 'progress');
         assert.equal(payload.remarks, 'Updated completed dealer');
+        assert.equal(options.body.get('files[bp_final_file_input]'), file);
         return Response.json({ ok: true, status: 'completed' });
     });
 
@@ -546,7 +745,7 @@ test('cancel stays on the dealer page and leaving without saving makes no save r
     const actions = [];
     entry.isDirty = true;
     entry.$refs = { cancelEntryDialog: { open: false, showModal() { this.open = true; }, close() { this.open = false; } } };
-    const save = context.mock.method(entry, 'autosaveChanges', () => null);
+    const save = context.mock.method(entry, 'saveChangesBeforeExit', () => null);
     entry.requestPageExit(() => actions.push('left'));
     entry.cancelPageExit();
     assert.equal(entry.$refs.cancelEntryDialog.open, false);
@@ -569,7 +768,6 @@ test('a new dealer with missing identity uses an alert for save and a dialog for
     const fetch = context.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true }));
     const leave = context.mock.fn();
 
-    assert.equal(entry.autosaveChanges(), null);
     assert.equal(dialog.open, false);
     await entry.saveEditingSection('dealer-information');
     assert.equal(dialog.open, false);
@@ -595,7 +793,7 @@ test('a new dealer with missing identity uses an alert for save and a dialog for
 });
 
 test('only saved complete panels require Edit when opening a dealer', () => {
-    const entry = newEntry(identifiedDealer);
+    const entry = newEntry(confirmedAward, { initialFiles: { ...savedAwardFile } });
     entry.dealerApplicationId = 7;
     entry.savedCompleteSections = ['dealer-information'];
     entry.editingSection = null;
@@ -608,13 +806,13 @@ test('only saved complete panels require Edit when opening a dealer', () => {
     assert.equal(entry.isSectionLocked('documents'), true);
 });
 
-test('dispatch uses the Dealer Documents editor and saves when leaving the panel', async context => {
+test('dispatch stays pending when leaving the Dealer Documents panel', async context => {
     const entry = newEntry(identifiedDealer);
     entry.steps = [{ id: 'documents' }, { id: 'lease-details' }];
     entry.savedCompleteSections = ['documents'];
     const radio = { closest: () => null, matches: () => true };
     context.mock.method(entry, 'restoreEditingFocus', () => {});
-    const autosave = context.mock.method(entry, 'autosaveChanges', () => {});
+    const fetch = context.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true }));
 
     assert.equal(entry.isSectionLocked('documents'), true);
     entry.beginSectionEdit('documents');
@@ -622,10 +820,13 @@ test('dispatch uses the Dealer Documents editor and saves when leaving the panel
     assert.equal(entry.editingSection, 'documents');
     assert.equal(entry.isSectionLocked('documents'), false);
 
-    await entry.navigateToStep('documents');
-    assert.equal(autosave.mock.callCount(), 0);
+    entry.documents.other_documents.dispatched = 'yes';
+    entry.isDirty = true;
     await entry.navigateToStep('lease-details');
-    assert.equal(autosave.mock.callCount(), 1);
+    assert.equal(fetch.mock.callCount(), 0);
+    assert.equal(entry.editingSection, 'documents');
+    assert.equal(entry.documents.other_documents.dispatched, 'yes');
+    assert.equal(entry.isDirty, true);
 });
 
 test('a saved dealer with no statements starts with a blank SOA 1', () => {
@@ -775,8 +976,103 @@ test('SOA totals and contract balances account for a partial payment', () => {
     assert.deepEqual(entry.soaTotals, { billed: 800, paid: 50.01, outstanding: 749.99, unbilled: 200, remaining: 949.99 });
 });
 
+test('a project exceeding the server upload count stays editable and never sends a partial request', async t => {
+    const entry = newEntry(identifiedDealer, { dealerApplicationId: 123, initialFiles: { ...savedAwardFile }, maxFileUploads: 20 });
+    Object.assign(entry.documents, structuredClone(confirmedAward.documents));
+    entry.beginSectionEdit('project-plan-billing');
+    entry.isDirty = true;
+    for (let index = 0; index < 21; index++) {
+        entry.uploadedFileRegistry['pp_soa_statement_' + index] = { file: new File(['pdf'], 'statement.pdf') };
+    }
+    const toast = t.mock.method(entry, 'showToast', () => {});
+    const network = t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true }));
+    assert.equal(await entry.saveEditingSection('project-plan-billing'), false);
+    assert.equal(network.mock.callCount(), 0);
+    assert.match(toast.mock.calls[0].arguments[1], /21.*20/);
+    assert.equal(entry.isDirty, true);
+    assert.equal(entry.isSubmitting, false);
+    delete entry.uploadedFileRegistry.pp_soa_statement_20;
+    assert.equal(await entry.saveEditingSection('project-plan-billing'), true);
+    assert.equal(network.mock.calls[0].arguments[1].headers['X-Upload-Count'], '20');
+});
+
+test('Project Plan saves the selected bytes even if the original file changes before saving', async t => {
+    const entry = newEntry(identifiedDealer, { dealerApplicationId: 123, initialFiles: { ...savedAwardFile } });
+    Object.assign(entry.documents, structuredClone(confirmedAward.documents));
+    entry.beginSectionEdit('project-plan-billing');
+    const id = 'pp_discipline_mechanical_file';
+    const file = new File(['original'], 'plan.pdf', { type: 'application/pdf', lastModified: 123 });
+    const fetchObjectUrl = globalThis.fetch;
+    const read = t.mock.method(file, 'arrayBuffer', async () => new TextEncoder().encode('original').buffer);
+    entry.onDisciplineFileSelected('mechanical', { target: { id, files: [file] } });
+    t.after(() => entry.revokeUploadedFile(id));
+    assert.equal(read.mock.callCount(), 1);
+    read.mock.mockImplementation(async () => { throw new Error('Source changed'); });
+    t.mock.method(entry, 'showToast', () => {});
+    const network = t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true }));
+    assert.equal(await entry.saveEditingSection('project-plan-billing'), true);
+    const submitted = network.mock.calls[0].arguments[1].body.get('files[' + id + ']');
+    assert.notEqual(submitted, file);
+    assert.equal(submitted.name, file.name);
+    assert.equal(submitted.type, file.type);
+    assert.equal(submitted.lastModified, file.lastModified);
+    assert.equal(await submitted.text(), 'original');
+    assert.equal(await (await fetchObjectUrl(entry.uploadedFileRegistry[id].url)).text(), 'original');
+});
+
+test('unreadable project files prevent a partial save and allow replacement without losing edits', async t => {
+    const entry = newEntry(identifiedDealer, { dealerApplicationId: 123, initialFiles: { ...savedAwardFile } });
+    Object.assign(entry.documents, structuredClone(confirmedAward.documents));
+    entry.beginSectionEdit('project-plan-billing');
+    const id = 'pp_discipline_mechanical_file';
+    const file = new File(['plan'], 'unavailable.pdf');
+    t.mock.method(file, 'arrayBuffer', async () => { throw new Error('Not readable'); });
+    entry.onDisciplineFileSelected('mechanical', { target: { id, files: [file] } });
+    t.after(() => entry.revokeUploadedFile(id));
+    const toast = t.mock.method(entry, 'showToast', () => {});
+    const network = t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true }));
+    assert.equal(await entry.saveEditingSection('project-plan-billing'), false);
+    assert.equal(network.mock.callCount(), 0);
+    assert.match(toast.mock.calls[0].arguments[1], /unavailable\.pdf/);
+    assert.equal(entry.isDirty, true);
+    assert.equal(entry.isSubmitting, false);
+    entry.onDisciplineFileSelected('mechanical', { target: { id, files: [new File(['new'], 'replacement.pdf')] } });
+    assert.equal(await entry.saveEditingSection('project-plan-billing'), true);
+    assert.equal(network.mock.callCount(), 1);
+    assert.equal(network.mock.calls[0].arguments[1].body.get('files[' + id + ']').name, 'replacement.pdf');
+});
+
+test('an interrupted save shows one warning and the next response clears it', async t => {
+    const entry = newEntry(identifiedDealer, { dealerApplicationId: 123 });
+    entry.beginSectionEdit('dealer-information');
+    entry.isDirty = true;
+    const message = {};
+    const box = { hidden: true, querySelector: () => message, classList: { toggle() {} } };
+    const note = { querySelector: () => ({}), classList: { remove() {} }, remove() {} };
+    const previous = globalThis.document;
+    globalThis.document = {
+        querySelector: selector => selector === '.gw-connection' ? box : {},
+        getElementById: () => ({ content: { firstElementChild: { cloneNode: () => note } } }),
+        body: { append() {} },
+    };
+    t.after(() => { globalThis.document = previous; });
+    const toast = t.mock.method(entry, 'showToast', () => {});
+    const network = t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Interrupted'); });
+    assert.equal(await entry.saveEditingSection('dealer-information'), false);
+    assert.equal(network.mock.callCount(), 1);
+    assert.equal(box.hidden, false);
+    assert.match(message.textContent, /Save not confirmed/);
+    assert.equal(toast.mock.callCount(), 0);
+    network.mock.mockImplementation(async () => Response.json({ ok: true }));
+    assert.equal(await entry.saveEditingSection('dealer-information'), true);
+    assert.equal(box.hidden, true);
+    assert.equal(toast.mock.calls[0].arguments[0], 'Section Saved');
+});
+
 test('Gateway Paid cannot exceed its SOA amount or be included in payment totals', async (context) => {
-    const entry = newEntry(identifiedDealer);
+    const entry = newEntry(identifiedDealer, { dealerApplicationId: 123, initialFiles: { ...savedAwardFile } });
+    Object.assign(entry.documents, structuredClone(confirmedAward.documents));
+    entry.$nextTick = () => {};
     const row = entry.projectPlan.soas[0];
     row.amount = '100.25';
     row.paid = '100.25';
@@ -791,19 +1087,21 @@ test('Gateway Paid cannot exceed its SOA amount or be included in payment totals
     assert.equal(entry.soaTotals.outstanding, null);
 
     const fetch = context.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true }));
-    assert.equal(await entry.submitSection('autosave', 'project-plan-billing'), false);
+    assert.equal(await entry.submitSection('continue', 'project-plan-billing'), false);
     assert.equal(fetch.mock.callCount(), 0);
     assert.equal(row.paid, '100.25');
 });
 
 test('only building permits require a validity date', async (context) => {
-    const entry = newEntry(identifiedDealer);
+    const entry = newEntry(identifiedDealer, { dealerApplicationId: 123, initialFiles: { ...savedAwardFile } });
+    Object.assign(entry.documents, structuredClone(confirmedAward.documents));
+    entry.$nextTick = () => {};
     const fetch = context.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true }));
     assert.equal(entry.validateProjectPermits(true), true);
 
     entry.projectPlan.occupancy_permit_number = 'OP-42';
     assert.deepEqual(Object.keys(entry.projectPermitErrors()), ['occupancy_permit_file']);
-    assert.equal(await entry.submitSection('autosave', 'project-plan-billing'), false);
+    assert.equal(await entry.submitSection('continue', 'project-plan-billing'), false);
     assert.equal(fetch.mock.callCount(), 0);
 
     entry.projectPlan.occupancy_permit_file = 'occupancy.pdf';
@@ -814,7 +1112,9 @@ test('only building permits require a validity date', async (context) => {
 });
 
 test('SOA saves require complete rows and a total within the awarded cost', async (context) => {
-    const entry = newEntry(identifiedDealer);
+    const entry = newEntry(identifiedDealer, { dealerApplicationId: 123, initialFiles: { ...savedAwardFile } });
+    Object.assign(entry.documents, structuredClone(confirmedAward.documents));
+    entry.$nextTick = () => {};
     const first = entry.projectPlan.soas[0];
     const fetch = context.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true }));
     assert.equal(entry.validateSoas(true), true);
@@ -822,7 +1122,7 @@ test('SOA saves require complete rows and a total within the awarded cost', asyn
 
     assert.deepEqual(entry.soaRowIssues.map(issue => issue.field), ['date', 'statement', 'voucher', 'paid']);
     assert.match(entry.soaBillingError, /Enter the awarded Total Project Cost/);
-    assert.equal(await entry.submitSection('autosave', 'project-plan-billing'), false);
+    assert.equal(await entry.submitSection('continue', 'project-plan-billing'), false);
     assert.equal(fetch.mock.callCount(), 0);
 
     Object.assign(first, { date: '2026-12-10', paid: '0.00', statement: 'soa1.pdf', voucher: 'cv1.pdf' });
@@ -832,7 +1132,7 @@ test('SOA saves require complete rows and a total within the awarded cost', asyn
     Object.assign(second, { date: '2026-12-11', amount: '50.00', paid: '0.00', statement: 'soa2.pdf', voucher: 'cv2.pdf' });
     assert.match(entry.soaBillingError, /cannot exceed/);
     assert.equal(entry.soaTotals.unbilled, null);
-    assert.equal(await entry.submitSection('autosave', 'project-plan-billing'), false);
+    assert.equal(await entry.submitSection('continue', 'project-plan-billing'), false);
     assert.equal(fetch.mock.callCount(), 0);
 
     second.amount = '49.99';
@@ -875,6 +1175,25 @@ test('final retention SOA appears after the certificate and non-retention billin
     assert.equal(entry.projectPlan.soas.length, 2);
     assert.equal(entry.soaTotals.remaining, 0);
     assert.equal(entry.remainingProjectPlanMilestones.includes('Pay the remaining project balance.'), false);
+});
+
+test('uploading the completion certificate clears an obsolete retention limit and creates the final SOA', (context) => {
+    const entry = newEntry();
+    Object.assign(entry.projectPlan.contractors[0], { awarded: 'yes', total_contract_cost: '1000' });
+    entry.projectPlan.retention_percentage = '10';
+    Object.assign(entry.projectPlan.soas[0], { date: '2026-12-17', amount: '900', paid: '900', statement: 's.pdf', voucher: 'v.pdf' });
+    entry.projectPlanErrors.soas = 'Total SOA Amount cannot exceed ₱900.00 until the Certificate of Completion is uploaded.';
+    entry.soaLimitAttempt = { add: true };
+    Object.defineProperty(entry, 'canUploadCompletionCertificate', { value: true });
+    context.mock.method(entry, 'registerUploadedFile', () => {});
+    entry.onProjectPlanFileSelected('certificate_of_completion_file', { target: { id: 'pp_certificate_of_completion_input', files: [{ name: 'coc.pdf' }] } });
+    assert.equal(entry.projectPlanErrors.soas, '');
+    assert.equal(entry.soaLimitAlert, '');
+    const final = entry.projectPlan.soas[1];
+    assert.equal(final.amount, '100.00');
+    Object.assign(final, { date: '2026-12-18', paid: '100', statement: 'final.pdf', voucher: 'final-cv.pdf' });
+    assert.equal(entry.soaBillingError, '');
+    assert.equal(entry.soaTotals.remaining, 0);
 });
 
 test('Gateway Paid restores the last valid value and clears its limit feedback', (context) => {
@@ -997,8 +1316,39 @@ test('Save and Continue confirms saved progress without closing or navigating aw
     assert.deepEqual(entry.showToast.mock.calls[0].arguments, ['Section Saved', 'Documents saved.', 'success']);
 });
 
-test('lease autosave submits only lease changes and advances only the lease revision', async (context) => {
-    const entry = newEntry(identifiedDealer);
+test('clicking another field keeps the selected file staged until Save Changes', async (context) => {
+    const entry = newEntry(identifiedDealer, { dealerApplicationId: 123 });
+    entry.beginSectionEdit('documents');
+    const input = { id: 'bp_final_file_input', files: [new File(['plan'], 'Business Plan.pdf')] };
+    entry.onDocumentFileSelected('business_plan', 'final_plan_file', { target: input });
+    context.after(() => entry.revokeUploadedFile(input.id));
+    context.mock.method(entry, 'restoreEditingFocus', () => {});
+    context.mock.method(entry, 'showToast', () => {});
+    const fetch = context.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+        assert.equal(body.get('files[bp_final_file_input]').name, 'Business Plan.pdf');
+        return Response.json({ ok: true, files: { bp_final_file_input: { name: 'Business Plan.pdf' } } });
+    });
+
+    const field = { closest: () => null, matches: selector => selector.startsWith('input:not') };
+    await entry.activateUnfinishedSection('documents', {
+        type: 'focusin', target: field, relatedTarget: { matches: () => true },
+    });
+    await entry.requestSectionEdit('dealer-information');
+    assert.equal(fetch.mock.callCount(), 0);
+    assert.equal(entry.editingSection, 'documents');
+    assert.equal(entry.isDirty, true);
+    assert.equal(entry.uploadedFileRegistry[input.id].file, input.files[0]);
+
+    assert.equal(await entry.saveEditingSection('documents'), true);
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.equal(entry.uploadedFileRegistry[input.id].name, 'Business Plan.pdf');
+    assert.equal(entry.uploadedFileRegistry[input.id].file, undefined);
+});
+
+test('saving lease details submits only lease changes and advances only the lease revision', async (context) => {
+    const entry = newEntry(identifiedDealer, { initialFiles: { ...savedAwardFile } });
+    Object.assign(entry.documents, structuredClone(confirmedAward.documents));
+    context.mock.method(entry, 'showToast', () => {});
     entry.dealerApplicationId = 123;
     entry.sectionRevisions = { 'dealer-information': 'old-identity', 'lease-details': 'old-lease' };
     entry.lease.site_address = 'Saved lease address';
@@ -1022,14 +1372,35 @@ test('lease autosave submits only lease changes and advances only the lease revi
         });
     });
 
-    assert.equal(await entry.submitSection('autosave', 'lease-details'), true);
+    assert.equal(await entry.submitSection('continue', 'lease-details'), true);
     assert.deepEqual(entry.sectionRevisions, { 'dealer-information': 'old-identity', 'lease-details': 'new-lease' });
     assert.equal(entry.uploadedFileRegistry.bp_final_file_input.file.name, 'plan.pdf');
     assert.deepEqual(entry.projectPlan.contractors, []);
 });
 
+test('completed dealer saves keep remarks and lease edits while an expired lease locks the project', async context => {
+    const entry = newEntry(identifiedDealer, {
+        dealerApplicationId: 123, isCompletedEntry: true, todayDate: '2026-12-23', initialFiles: { ...savedAwardFile },
+    });
+    Object.assign(entry.documents, structuredClone(confirmedAward.documents));
+    Object.assign(entry.lease, { start_date: '2025-01-01', end_date: '2026-12-22', site_address: 'Updated site' });
+    entry.remarks = 'Review lease';
+    entry.isDirty = true;
+    let submitted;
+    context.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+        submitted = JSON.parse(body.get('payload'));
+        return Response.json({ ok: true, status: 'completed' });
+    });
+    await entry.saveCompletedEntryChanges();
+    assert.equal(submitted.section_scope, 'all');
+    assert.equal(submitted.project_plan, undefined);
+    assert.equal(submitted.lease.site_address, 'Updated site');
+    assert.equal(submitted.remarks, 'Review lease');
+});
+
 test('a completed dealer lease decision submits only the decision and the record revision', async (context) => {
-    const entry = newEntry(identifiedDealer, { readOnlyDnd: true, isCompletedEntry: true });
+    const entry = newEntry(identifiedDealer, { readOnlyDnd: true, isCompletedEntry: true, initialFiles: { ...savedAwardFile } });
+    Object.assign(entry.documents, structuredClone(confirmedAward.documents));
     entry.dealerApplicationId = 123;
     entry.sectionRevisions = { all: 'record-revision' };
     entry.lease.site_address = 'Existing site';
@@ -1062,7 +1433,8 @@ test('a draft conflict leaves local edits and the original section revision avai
     context.mock.method(entry, 'showToast', () => {});
     context.mock.method(globalThis, 'fetch', async () => Response.json({ message: 'This entry changed.' }, { status: 409 }));
 
-    assert.equal(await entry.submitSection('autosave', 'dealer-information'), false);
+    entry.$nextTick = () => {};
+    assert.equal(await entry.saveEditingSection('dealer-information'), false);
     assert.equal(entry.remarks, 'Keep my unsaved remarks.');
     assert.equal(entry.sectionRevisions['dealer-information'], 'original-revision');
     assert.equal(entry.editingSection, 'dealer-information');
@@ -1237,6 +1609,9 @@ test('certificate upload unlocks after the required Project Plan fields are comp
     assert.equal(entry.canUploadCompletionCertificate, false);
     assert.equal(entry.validateProjectPlan(), true);
 
+    assert.equal(entry.canSetProjectTurnoverDate, false);
+    entry.confirmOcularInspection(true, 'completed');
+    assert.equal(entry.isOcularInspectionCompleted, false);
     Object.assign(entry.projectPlan, { start_date: '2026-11-01', actual_end_date: '2026-11-20', turnover_date: '2026-11-24' });
     assert.equal(entry.canUploadCompletionCertificate, false);
     entry.setPunchListResolved(true);
@@ -1261,6 +1636,14 @@ test('certificate upload unlocks after the required Project Plan fields are comp
         inspection_report_file: 'bid-ocular.pdf',
         proposal_file: 'bid.pdf',
     });
+    assert.equal(entry.canSetProjectTurnoverDate, true);
+    assert.equal(entry.canResolvePunchList, false);
+    assert.equal(entry.projectPlan.punch_list_resolved, false);
+    Object.assign(entry.projectPlan.soas[0], {
+        date: '2026-11-20', amount: '1000', paid: '0', statement: 'soa.pdf', voucher: 'cv.pdf',
+    });
+    assert.equal(entry.canResolvePunchList, true);
+    entry.setPunchListResolved(true);
     assert.equal(entry.canUploadCompletionCertificate, true);
     for (const field of ['building_permit_file', 'occupancy_permit_file', 'ocular_inspection_report_file', 'final_architectural_plan_file']) {
         const saved = entry.projectPlan[field];
@@ -1297,6 +1680,7 @@ test('certificate upload unlocks after the required Project Plan fields are comp
 
 test('removing a bidder moves pending and saved file previews with the remaining bidder', () => {
     const entry = newEntry();
+    Object.assign(entry.projectPlan.contractors[0], { name: 'A', proposal_file: 'A.pdf', inspection_report_file: 'inspection-A.pdf' });
     entry.addContractor();
     entry.uploadedFileRegistry.pp_contractor_proposal_0 = { name: 'A.pdf' };
     const pending = new File(['bid B'], 'B.pdf', { type: 'application/pdf' });
@@ -1556,15 +1940,18 @@ test('document unlock and saved request toasts stack and can be dismissed indepe
         assert.equal(globalThis.fetch.mock.callCount(), 0);
         entry.dismissToast(entry.toasts[0].id);
 
-        entry.documents.notice_of_award.award_file = 'Notice of Award.pdf';
+        const input = { id: 'noa_award_file_input', files: [new File(['award'], 'Notice of Award.pdf')] };
+        entry.onDocumentFileSelected('notice_of_award', 'award_file', { target: input });
+        context.after(() => entry.revokeUploadedFile(input.id));
         entry.confirmDocument('notice_of_award', true);
         assert.deepEqual(entry.toasts.map(toast => toast.title), ['Remaining uploads unlocked']);
-        assert.equal(await entry.autosaveRequest, true);
-        assert.deepEqual(entry.toasts.map(toast => toast.title), ['Remaining uploads unlocked', 'Document requests sent']);
+        assert.equal(globalThis.fetch.mock.callCount(), 0);
+        assert.equal(await entry.saveEditingSection('documents'), true);
+        assert.deepEqual(entry.toasts.map(toast => toast.title), ['Remaining uploads unlocked', 'Document requests sent', 'Section Saved']);
         assert.match(entry.toasts[1].message, /BIR and Permits & Licenses/);
 
         entry.dismissToast(entry.toasts[0].id);
-        assert.deepEqual(entry.toasts.map(toast => toast.title), ['Document requests sent']);
+        assert.deepEqual(entry.toasts.map(toast => toast.title), ['Document requests sent', 'Section Saved']);
     } finally {
         entry.toasts?.forEach(toast => clearTimeout(toast.timer));
     }
@@ -1643,13 +2030,17 @@ test('company address follows the selected company and clears with the selection
     assert.equal(entry.selectedCompanyAddress, '');
 });
 
-test('project duration counts the end date and caps remaining time before the start', () => {
+test('planned duration includes the end date and elapsed duration starts at zero', () => {
     const entry = newEntry();
     entry.todayDate = '2026-12-01';
     Object.assign(entry.projectPlan, { start_date: '2026-12-02', actual_end_date: '2026-12-02' });
     assert.equal(entry.projectDuration.total, '0 Months, 1 Day');
-    assert.equal(entry.projectDuration.remaining, entry.projectDuration.total);
+    assert.equal(entry.projectDuration.elapsed, '0 Days');
+    entry.todayDate = '2026-12-02';
+    assert.equal(entry.projectDuration.elapsed, '0 Days');
+    assert.notEqual(entry.projectDuration.tone, 'is-expired');
     entry.todayDate = '2026-12-03';
+    assert.equal(entry.projectDuration.elapsed, '0 Days');
     assert.equal(entry.projectDuration.tone, 'is-expired');
 });
 
@@ -1658,10 +2049,47 @@ test('project cards omit zero years independently', () => {
     entry.todayDate = '2026-12-17';
     Object.assign(entry.projectPlan, { start_date: '2026-12-01', actual_end_date: '2027-05-31' });
     assert.equal(entry.projectDuration.total, '6 Months, 0 Days');
-    assert.equal(entry.projectDuration.remaining, '5 Months, 15 Days');
+    assert.equal(entry.projectDuration.elapsed, '0 Months, 16 Days');
     entry.projectPlan.start_date = '2026-06-01';
     assert.equal(entry.projectDuration.total, '1 Year, 0 Months, 0 Days');
-    assert.equal(entry.projectDuration.remaining, '5 Months, 15 Days');
+    assert.equal(entry.projectDuration.elapsed, '6 Months, 16 Days');
+});
+
+test('elapsed duration freezes in red after the deadline and switches to actual completion', () => {
+    const entry = newEntry();
+    entry.todayDate = '2027-01-08';
+    Object.assign(entry.projectPlan, { start_date: '2026-12-01', actual_end_date: '2027-01-08' });
+    assert.equal(entry.projectDuration.label, 'Actual Project Duration');
+    assert.equal(entry.projectDuration.elapsed, '1 Month, 7 Days');
+    assert.notEqual(entry.projectDuration.tone, 'is-expired');
+    entry.todayDate = '2027-01-10';
+    assert.equal(entry.projectDuration.elapsed, '1 Month, 7 Days');
+    assert.equal(entry.projectDuration.tone, 'is-expired');
+    entry.projectPlan.certificate_of_completion_file = 'coc.pdf';
+    entry.uploadedFileRegistry.pp_certificate_of_completion_input = { name: 'coc.pdf', uploaded_at_datetime: '2027-01-10T04:00:00Z' };
+    Object.defineProperty(entry, 'isProjectPlanComplete', { value: true });
+    assert.equal(entry.projectDuration.label, 'Actual Project Completion');
+    assert.equal(entry.projectDuration.elapsed, '1 Month, 10 Days');
+    assert.equal(entry.projectDuration.tone, 'is-remaining');
+    entry.uploadedFileRegistry.pp_certificate_of_completion_input.uploaded_at_datetime = '2026-12-20T04:00:00Z';
+    assert.equal(entry.projectDuration.elapsed, '0 Months, 20 Days');
+    entry.uploadedFileRegistry.pp_certificate_of_completion_input.isObjectUrl = true;
+    assert.equal(entry.projectDuration.elapsed, '—');
+});
+
+test('elapsed duration uses the revised target when the project end date is missing', () => {
+    const entry = newEntry();
+    entry.todayDate = '2027-01-10';
+    assert.equal(entry.projectDuration, null);
+    Object.assign(entry.projectPlan, {
+        start_date: '2027-01-01', target_completion_date: '2027-01-05', revised_target_date: '2027-01-10',
+    });
+    assert.equal(entry.projectDuration.total, '—');
+    assert.equal(entry.projectDuration.elapsed, '0 Months, 9 Days');
+    assert.notEqual(entry.projectDuration.tone, 'is-expired');
+    entry.todayDate = '2027-01-11';
+    assert.equal(entry.projectDuration.elapsed, '0 Months, 9 Days');
+    assert.equal(entry.projectDuration.tone, 'is-expired');
 });
 
 test('locked project amounts use grouping and omit whole percentage decimals', () => {

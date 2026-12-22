@@ -36,6 +36,8 @@ class RecordBusinessPermitRequest extends IssueBusinessPermitRequest
             'printed_expiry_date' => ['nullable', 'date', Rule::when($this->filled('issued_date'), 'after_or_equal:issued_date')],
         ];
         if ($this->boolean('save_progress')) {
+            $rules['remove_files'] = ['sometimes', 'array', 'max:3'];
+            $rules['remove_files.*'] = ['string', 'distinct', Rule::in(['permit', 'receipt', 'ctc'])];
             $rules['issued_id'] = ['nullable', 'integer', 'prohibits:draft_id'];
             $rules['draft_id'] = ['nullable', 'integer'];
             $rules['issued_permit_number'] = ['nullable', 'string', 'max:120'];

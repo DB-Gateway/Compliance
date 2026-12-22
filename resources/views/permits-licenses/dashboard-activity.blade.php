@@ -4,7 +4,7 @@
     $activityUrl = fn (array $query = []) => route($dashboardRoute, array_filter($query, fn ($value) => $value !== '')).'#recent-activity';
 @endphp
 
-<div x-data="{ period: @js($activity['updated']), from: @js($activity['updated_from']), to: @js($activity['updated_to']), start: '', end: '', openRange() { this.start = this.from; this.end = this.to; this.$refs.range.showModal() } }">
+<div x-data="directoryRange(@js($activity['updated']), @js($activity['updated_from']), @js($activity['updated_to']))">
 <x-ui.filter-toolbar :action="$activityUrl()" :reset-url="$activityUrl()" submit-label="Filter"
     aria-label="Activity filters" class="permits-dashboard-filters">
     <x-ui.filter-search id="activity-filter-search" label="" :value="$activity['search']" icon="search"

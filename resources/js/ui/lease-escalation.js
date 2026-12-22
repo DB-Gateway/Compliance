@@ -50,8 +50,8 @@ export function addMonthsUtc(dateObj, monthsToAdd) {
     };
 }
 
-export function formatLeaseDuration(start, endInclusive, { omitZeroYears = false, omitZeroMonths = false } = {}) {
-    const end = dateObjFromUtc(endInclusive.utc + MS_PER_DAY);
+export function formatLeaseDuration(start, endDate, { omitZeroYears = false, omitZeroMonths = false, inclusiveEnd = true } = {}) {
+    const end = inclusiveEnd ? dateObjFromUtc(endDate.utc + MS_PER_DAY) : endDate;
     let wholeMonths = (end.year - start.year) * 12 + end.month - start.month;
     // Anchor each anniversary to the original day, even across a short February.
     if (addMonthsUtc(start, wholeMonths).utc > end.utc) {

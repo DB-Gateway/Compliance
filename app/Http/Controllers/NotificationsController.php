@@ -60,10 +60,14 @@ class NotificationsController extends Controller
         $recent = $this->formattedNotifications((clone $inbox)->latest()->limit(10)->get());
 
         $unread = $inbox->whereNull('read_at')->count();
+        $knownVersion = $request->query('dnd_read_version');
+        $reads = DndNotificationReads::snapshot($user, (string) $request->string('dnd_record'),
+            is_string($knownVersion) ? $knownVersion : null);
 
         return response()->json([
             'unread' => $unread,
-            'dnd_reads' => DndNotificationReads::forPage($user, (string) $request->string('dnd_record')),
+            'dnd_reads' => $reads['reads'],
+            'dnd_read_version' => $reads['version'],
             'notifications' => $recent,
             'unread_notifications' => $recent->where('is_unread', true)->values(),
         ]);

@@ -543,7 +543,7 @@ final class CompletedDealerDossier
     private function siteFileMeta(?SiteFile $file, string $label, string $fallbackName = ''): ?array
     {
         if ($file !== null) {
-            $available = filled($file->file_path) && Storage::disk('local')->exists($file->file_path);
+            $available = filled($file->file_path) && Storage::disk('local')->fileExists($file->file_path);
 
             return [
                 'label' => $label,

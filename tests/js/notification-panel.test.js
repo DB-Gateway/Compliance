@@ -7,12 +7,12 @@ const template = readFileSync(new URL('../../resources/views/layouts/notificatio
 const script = template.split('<script>')[1].split('</script>')[0]
     .replace(/@json\(route\('([^']+)'\)\)/g, '"$1"');
 
-function openPage(login, storage, unreadIds) {
+function openPage(login, storage, unreadIds, browser = {}) {
     const elements = new Map();
     const handlers = {};
     const element = () => ({
         hidden: true, dataset: {}, style: {},
-        addEventListener() {}, setAttribute() {}, replaceChildren() {}, append() {}, focus() {},
+        addEventListener() {}, setAttribute() {}, removeAttribute() {}, replaceChildren() {}, append() {}, focus() {},
     });
     let poll;
     const document = {
@@ -26,12 +26,15 @@ function openPage(login, storage, unreadIds) {
     };
     document.getElementById('gw-notifications').dataset.sessionKey = login;
     vm.runInNewContext(script, {
-        document, AbortController,
-        window: { setInterval(callback) { poll = callback; } },
+        document, AbortController, setTimeout, clearTimeout,
+        window: { ...browser, setInterval(callback) { poll = callback; } },
         sessionStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
-        fetch: async () => ({ ok: true, json: async () => ({
-            unread: unreadIds.length, notifications: unreadIds.map(id => ({ id, is_unread: true })),
-        }) }),
+        fetch: async () => {
+            browser.onRequest?.();
+            return { ok: true, json: async () => ({
+                unread: unreadIds.length, notifications: unreadIds.map(id => ({ id, is_unread: true })),
+            }) };
+        },
     });
     handlers.DOMContentLoaded();
     return {
@@ -42,6 +45,37 @@ function openPage(login, storage, unreadIds) {
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('periodic refresh shares new arrivals within a login, but never across logins', async () => {
+    const channels = [];
+    let requests = 0;
+    const browser = {
+        onRequest() { requests++; },
+        BroadcastChannel: class {
+            constructor(name) { this.name = name; channels.push(this); }
+            postMessage(data) {
+                for (const peer of channels) {
+                    if (peer !== this && peer.name === this.name) peer.onmessage({ data });
+                }
+            }
+        },
+        navigator: { locks: { request: async (_name, _options, task) => task({}) } },
+    };
+    const ids = [];
+    const first = openPage('one', new Map(), ids, browser);
+    const second = openPage('one', new Map(), ids, browser);
+    const other = openPage('two', new Map(), [], browser);
+    await settle();
+    assert.equal(requests, 3);
+    ids.push('arrival');
+    first.refresh();
+    await settle();
+    second.refresh();
+    await settle();
+    assert.equal(requests, 4);
+    assert.equal(second.panel.hidden, false);
+    assert.equal(other.panel.hidden, true);
+});
 
 test('unread notifications open on login and on arrival, once per tab and login', async () => {
     const storage = new Map();

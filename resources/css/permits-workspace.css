@@ -521,8 +521,20 @@
         font-weight: 400;
     }
 
-    #supporting-other-docs-upload .dd-dealer-document-upload .dd-dropzone .dd-dropzone-title {
-        color: var(--ui-crimson-600);
+    #supporting-other-docs-upload .dd-replaceable-upload .dd-document-empty {
+        grid-template-areas: "icon title action" "icon hint action";
+        grid-template-columns: 34px minmax(0, 1fr) auto;
+        background: var(--ui-surface);
+        border-color: var(--ui-input-border);
+    }
+
+    #supporting-other-docs-upload .dd-replaceable-upload .dd-document-empty:hover:not(:focus-within) {
+        background: var(--ui-surface-subtle);
+        border-color: var(--ui-input-hover-border);
+    }
+
+    #supporting-other-docs-upload .dd-document-empty .dd-dropzone-title {
+        color: var(--ui-ink-strong);
         font-weight: 600;
     }
 
@@ -681,6 +693,14 @@
         flex-direction: row;
         justify-content: center;
     }
+
+    .pl-dti-stars { display: flex; align-items: center; gap: 2px; min-height: 44px; }
+    .pl-dti-star { display: inline-flex; align-items: center; justify-content: center; width: 25px; height: 32px; color: var(--ui-ink-muted); cursor: pointer; }
+    .pl-dti-star svg { width: 21px; height: 21px; fill: transparent; stroke: currentColor; stroke-width: 1.5; }
+    .pl-dti-star.is-selected { color: #d69200; }
+    .pl-dti-star.is-selected svg { fill: currentColor; }
+    .pl-dti-star:has(input:focus-visible) { outline: 2px solid var(--ui-focus-outline); outline-offset: 1px; border-radius: 4px; }
+    .pl-dti-stars[aria-disabled="true"] .pl-dti-star { cursor: default; }
 
     .pl-site-permits-workspace .pl-permit-file-field .dd-dropzone-icon {
         flex: 0 0 16px;

@@ -18,10 +18,11 @@
     </x-slot:topbar-header>
 
     <div class="dd-index-page">
+        @fragment('filter-permits')
         <div data-filter-region="permits-directory" class="grid min-w-0 gap-4">
             {{-- Filter Panel --}}
             <x-ui.panel footer-class="ui-panel-footer-compact">
-                <div x-data="{ period: @js($filters['updated']), from: @js($filters['updated_from']), to: @js($filters['updated_to']), start: '', end: '', formatDealerDate(value, month = 'long') { return value ? new Date(value + 'T00:00:00').toLocaleDateString('en-US', { month, day: 'numeric', year: 'numeric' }) : '' }, openRange() { this.start = this.from; this.end = this.to; this.$refs.range.showModal() } }">
+                <div x-data="directoryRange(@js($filters['updated']), @js($filters['updated_from']), @js($filters['updated_to']))">
                 <x-ui.filter-toolbar
                     :action="route('permits-licenses.dealer-compliance.index')"
                     :reset-url="route('permits-licenses.dealer-compliance.index')"
@@ -176,11 +177,7 @@
                                     @if ($received['documents'] !== [])
                                         <x-ui.document-request-preview
                                             :id="'permits-received-request-'.$site->id"
-                                            completion-text="All files sent"
                                             label="To DND"
-                                            :count="$received['count']"
-                                            variant="in-progress"
-                                            :completed="\App\Services\PermitsLicenses\PermitDocumentRequests::completed($row['documentRequests'], ['received'])"
                                             :href="route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']).'#supporting-other-docs-upload'"
                                             :documents="$received['documents']"
                                             empty-message="No applicable Dealer Development documents."
@@ -189,11 +186,7 @@
                                     @if ($ltoReceived['documents'] !== [])
                                         <x-ui.document-request-preview
                                             :id="'permits-lto-request-'.$site->id"
-                                            completion-text="All files sent"
                                             label="To Sales Support"
-                                            :count="$ltoReceived['count']"
-                                            variant="in-progress"
-                                            :completed="\App\Services\PermitsLicenses\PermitDocumentRequests::completed($row['documentRequests'], ['lto_received'])"
                                             :documents="$ltoReceived['documents']"
                                             empty-message="No applicable Business Permit for LTO documents."
                                         />
@@ -208,13 +201,7 @@
                             @if ($sent['documents'] !== [])
                                 <x-ui.document-request-preview
                                     :id="'permits-sent-request-'.$site->id"
-                                    completion-text="All files received"
-                                    show-received-count
-                                    hide-received-suffix
                                     label="From DND"
-                                    :count="$sent['count']"
-                                    variant="in-progress"
-                                    :completed="\App\Services\PermitsLicenses\PermitDocumentRequests::completed($row['documentRequests'], ['sent'])"
                                     :documents="array_map(fn ($item) => $item + ['url' => route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']).'#rail-doc-'.$item['key']], $sent['documents'])"
                                     empty-message="No applicable Business Permit documents."
                                 />
@@ -258,6 +245,7 @@
                 @endif
             </x-ui.table>
         </div>
+        @endfragment
     </div>
     @include('permits-licenses.sites.partials.onboard-site-dialog')
 </x-app-layout>

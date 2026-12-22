@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\Site;
+use App\Models\SiteLease;
 use App\Models\SitePermit;
 use App\Models\User;
 use App\Services\Dnd\CompletedDealerDossier;
@@ -29,7 +30,7 @@ class DealerDevelopmentCompletedTest extends TestCase
             'origin_type' => Site::ORIGIN_DND_PROPOSAL,
             'lease_reference_address' => 'Outdated permit address',
         ]);
-        $site->lease()->create(['site_address' => '45 Complete Site Road, Manila']);
+        SiteLease::create(['site_id' => $site->id, 'site_address' => '45 Complete Site Road, Manila']);
         $application = DealerApplication::create([
             'reference_code' => $site->reference_code,
             'site_id' => $site->id,
@@ -247,7 +248,47 @@ class DealerDevelopmentCompletedTest extends TestCase
             ->assertViewHas('folders', fn (array $folders) => empty($folders[0]['dealer_folders']));
         $this->get($dealerFolderUrl)->assertNotFound();
 
-        $this->actingAs($dnd)->postJson(route('dnd.dealer-development.complete', $application))->assertOk();
+        $completionUrl = route('dnd.dealer-development.complete', $application);
+        $application->refresh();
+        $plan = $application->site->projectPlan;
+        $attachments = [
+            $application->sec_cert_file_id,
+            $application->da_file_id,
+            $plan->ocular_inspection_report_file_id,
+            $plan->final_architectural_plan_file_id,
+        ];
+        $this->actingAs($dnd);
+        foreach ($attachments as $fileId) {
+            $file = $application->site->files()->findOrFail($fileId);
+            $disk = Storage::disk('local');
+            $contents = $disk->get($file->file_path);
+            $disk->delete($file->file_path);
+
+            $this->postJson($completionUrl)->assertUnprocessable()->assertJsonValidationErrors('completion');
+            $this->assertNotSame('completed', $application->fresh()->status);
+
+            $disk->put($file->file_path, $contents);
+        }
+
+        $authorizationId = $application->sec_cert_file_id;
+        $authorization = $application->site->files()->findOrFail($authorizationId);
+        $contents = Storage::disk('local')->get($authorization->file_path);
+        Storage::disk('local')->delete($authorization->file_path);
+        $this->postJson(route('dnd.dealer-development.update', $application), [
+            'section' => 'dealer-information',
+            'submit_action' => 'draft',
+            'remarks' => 'Follow up on authorization evidence.',
+        ])->assertOk()
+            ->assertJsonPath('ready_to_complete', false)
+            ->assertJsonPath('documents_completed', false);
+        $this->assertSame($authorizationId, $application->fresh()->sec_cert_file_id);
+        Storage::disk('local')->put($authorization->file_path, $contents);
+
+        $application->update(['sec_cert_file_id' => $application->da_file_id]);
+        $this->postJson($completionUrl)->assertUnprocessable()->assertJsonValidationErrors('completion');
+        $application->update(['sec_cert_file_id' => $authorizationId]);
+
+        $this->postJson($completionUrl)->assertOk();
 
         $response = $this->get(route('dnd.dealer-development.completed', $application))
             ->assertOk();
@@ -258,7 +299,7 @@ class DealerDevelopmentCompletedTest extends TestCase
             ->assertSee('Gateway Fairview Motors (Quezon City)')
             ->assertSee('Gateway Fairview Motors Corp.')
             ->assertSee(route('dnd.dealer-development.edit', $application))
-            ->assertSee('Dispatched Document Versions')
+            ->assertDontSee('Dispatched Document Versions')
             ->assertSee('id="uploadedFilePreviewDialog"', false)
             ->assertDontSee('Export PDF');
 
@@ -296,7 +337,7 @@ class DealerDevelopmentCompletedTest extends TestCase
         $this->get($dealerFolderUrl)->assertOk()
             ->assertSee('Gateway Fairview Motors (Quezon City)')
             ->assertSee('aria-label="Grid view"', false)->assertSee('aria-label="List view"', false)
-            ->assertSeeInOrder(['Dealer Information', 'Documents', 'Lease Details', 'Project Plan &amp; Billing'], false);
+            ->assertSeeInOrder(['Dealer Information', 'Documents', 'Lease Documents', 'Project Plan &amp; Billing'], false);
 
         $documents = $this->get(route('permits-licenses.company-documents.dealer', $folderParams + ['section' => 'documents']))
             ->assertOk()->assertSee('Final_Business_Plan_Fairview.pdf')->assertSee('financial_statement_2026.pdf')

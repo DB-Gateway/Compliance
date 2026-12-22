@@ -49,7 +49,9 @@
         </x-slot:actions>
     </x-ui.page-header>
 
+    @fragment('filter-users-nav')
     @include('admin.users.section-nav', ['active' => 'users'])
+    @endfragment
 
     @if (session('success'))
         <x-ui.toast id="users-success-toast" :title="session('success')" />
@@ -103,6 +105,7 @@
                 'inactive' => ['circle-minus', 'neutral'],
             ];
         @endphp
+        @fragment('filter-users-summary')
         <x-ui.dashboard-cards aria-label="Account status summary" data-filter-region="users-status-summary">
             <x-ui.dashboard-card title="All users" icon="users" tone="info" :value="number_format($statusCounts->sum())"
                 :href="route('admin.users.index', $statusScope)" :active="! isset($filters['status'])" small />
@@ -113,7 +116,9 @@
                     :active="($filters['status'] ?? null) === $status" small />
             @endforeach
         </x-ui.dashboard-cards>
+        @endfragment
 
+        @fragment('filter-users-results')
         <x-ui.table caption="User accounts" data-filter-region="users-results">
             <x-slot:toolbar>
                 <x-ui.filter-toolbar :action="route('admin.users.index')" :reset-url="route('admin.users.index')"
@@ -216,6 +221,7 @@
                 <x-slot:pagination>{{ $users->links() }}</x-slot:pagination>
             @endif
         </x-ui.table>
+        @endfragment
     </div>
 
     <x-ui.dialog id="createUserModal" title="Create User" :open="$createErrors->any()" class="user-drawer">

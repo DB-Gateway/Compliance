@@ -8,6 +8,7 @@ use App\Models\Branch;
 use App\Models\Brand;
 use App\Models\Company;
 use App\Models\DealerApplication;
+use App\Models\DndDocumentFolder;
 use App\Models\LtoAccreditation;
 use App\Models\LtoDraftItem;
 use App\Models\SitePermit;
@@ -221,6 +222,13 @@ class AdminManagementTest extends TestCase
             'files' => [['path' => $standalonePath], ['path' => $sharedLtoPath]],
         ]);
         Storage::disk('local')->put('dnd-sites/1/proposal.pdf', 'proposal');
+        $directoryUpload = 'dnd-storage/directory-upload.pdf';
+        Storage::disk('local')->put($directoryUpload, 'directory upload');
+        DB::table('dnd_storage_items')->insert([
+            ['id' => 1, 'scope' => 'root', 'parent_id' => 0, 'kind' => 'folder', 'title' => 'Uploads', 'name_key' => 'uploads', 'path' => null],
+            ['id' => 2, 'scope' => 'root', 'parent_id' => 1, 'kind' => 'upload', 'title' => 'Directory Upload', 'name_key' => 'directory upload', 'path' => $directoryUpload],
+        ]);
+        $directoryAlias = DndDocumentFolder::create(['company_id' => $company->id, 'name' => 'Company Archive']);
         $permitPath = 'compliance-evidence/site-permits/test/permit.pdf';
         $sharedPath = 'compliance-evidence/samples/shared.pdf';
         Storage::disk('local')->put($sharedPath, 'shared evidence');
@@ -318,6 +326,9 @@ class AdminManagementTest extends TestCase
         $this->assertSame(! $clearedDocuments, Storage::disk('local')->exists($path));
         $this->assertSame(! $clearedPermits, Storage::disk('local')->exists($permitPath));
         $this->assertSame(! $clearedDnd, Storage::disk('local')->exists('dnd-sites/1/proposal.pdf'));
+        $this->assertDatabaseCount('dnd_storage_items', $clearedDnd ? 0 : 2);
+        $this->assertSame(! $clearedDnd, $disk->exists($directoryUpload));
+        $this->assertModelExists($directoryAlias);
         $this->assertSame(! ($clearedPermits && $clearedDocuments), Storage::disk('local')->exists($sharedPath));
         $this->assertSame(! $clearedLegacyFiles, Storage::disk('public')->exists('compliance-attachments/sample.txt'));
         Storage::disk('public')->assertExists('profile-photos/sample.txt');

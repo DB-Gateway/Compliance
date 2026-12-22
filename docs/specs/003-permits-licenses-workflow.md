@@ -3,6 +3,13 @@
 ## Status
 Approved — Implementing
 
+## Desktop loading and save feedback
+
+- Follow the DND desktop feedback patterns for navigation, delayed skeletons, quiet background refresh, reduced motion, offline recovery and slow saves.
+- Use a spinner on the active action and progress beside each selected document. Site and Business Permit saves measure real bytes in the existing grouped request, then wait for server confirmation. Keep sibling forms, grouped DENR order and validation intact. Native form submissions show indeterminate transfer activity when byte counts are unavailable.
+- Prevent duplicate submission and automatic replay. Preserve user input if an asynchronous response cannot be confirmed, including on lost connectivity, and distinguish validation errors from connection errors.
+- On supporting documents, corporate files and renewals, a request for upload progress may receive the existing redirect destination as JSON after a successful save. Keep normal browser redirects and flash messages, validation, authorization and audit records unchanged.
+
 ## Summary
 Introduces the **Permits & Licenses** team account role (`permits_licenses`), removes public self-registration in favor of System Administrator and code-seeded provisioning per [001-compliance-workflows-v0.3.md](001-compliance-workflows-v0.3.md) §2, establishes the shared `companies` and `sites` relational foundation, and implements the database-backed Permits & Licenses compliance module (§3e–g, §4):
 
@@ -165,7 +172,7 @@ Site permit renewals compare the version shown on the form with the current vers
 
 The site permit card and Renewals share the expiry rule for replacing a currently valid document. A site permit card save applies to the version displayed when the card was loaded. If another save replaces that version, staff reload the card and review the current file and fields before saving again.
 
-The Permits directory, Renewals queue, and Dashboard Recent Activity display 25 matching rows per page. Pagination preserves active filters and existing ordering. Dashboard summary and activity counts still represent their full result sets.
+The Permits directory and Renewals queue display 10 matching rows per page. Dashboard Recent Activity displays 5. Pagination preserves active filters and existing ordering. Dashboard summary and activity counts still represent their full result sets.
 
 The Renew Document form omits the printed address. A renewal submitted without one records the address check as `not_applicable`. If an existing client supplies a printed address for a site-location permit, the normal address comparison still applies.
 

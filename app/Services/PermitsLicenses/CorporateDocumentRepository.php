@@ -9,6 +9,7 @@ use App\Models\Site;
 use App\Models\User;
 use App\Notifications\DndSupportingDocumentNotification;
 use App\Services\Dnd\DndFileRequestInbox;
+use App\Services\Dnd\SavedUploadCleanup;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -69,6 +70,34 @@ class CorporateDocumentRepository
 
             throw $exception;
         }
+    }
+
+    public function removeFinancialStatement(Site $site, int $expectedCompanyId, int $expectedDocumentId, Request $request): void
+    {
+        DB::transaction(function () use ($site, $expectedCompanyId, $expectedDocumentId, $request): void {
+            $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+            abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
+            if ((int) $site->company_id !== $expectedCompanyId) {
+                throw ValidationException::withMessages([
+                    'applicant_company_id' => 'The applicant company changed. Reload the dealer before removing its statement.',
+                ])->errorBag('removeSupportingDocument');
+            }
+
+            $company = Company::query()->lockForUpdate()->findOrFail($expectedCompanyId);
+            abort_unless($company->is_active, 403, 'Archived companies are read-only.');
+            $current = $company->currentApplicantDocuments($site)->get(CorporateDocument::TYPE_FINANCIAL_STATEMENT);
+            if ($current?->id !== $expectedDocumentId) {
+                throw ValidationException::withMessages([
+                    'document_id' => 'The current Financial Statement changed. Review it before removing it.',
+                ])->errorBag('removeSupportingDocument');
+            }
+
+            $previous = $current->only(['company_id', 'site_id', 'version_number', 'is_current', 'file_sha256']);
+            $current->update(['is_current' => false, 'current_key' => null]);
+            $this->audit->log($request, $current, 'corporate_document_removed',
+                'Removed the current Financial Statement.', $previous, ['is_current' => false]);
+            DB::afterCommit(fn () => rescue(fn () => $this->fileRequests->refreshForCompany($company->id, $current->site_id)));
+        });
     }
 
     private function storeDocument(Company $company, UploadedFile $file, array $data, Request $request, array &$writtenPaths, ?Site $site = null): CorporateDocument
@@ -136,7 +165,8 @@ class CorporateDocumentRepository
             'current_key' => $currentKey,
             'uploaded_by' => $request->user()?->id,
         ]);
-        CorporateDocument::whereKey($previous->modelKeys())->update(['superseded_by_id' => $document->id]);
+        CorporateDocument::whereKey($previous->modelKeys())->update(['superseded_by_id' => $document->id, 'file_path' => '']);
+        SavedUploadCleanup::afterCommit($previous->pluck('file_path')->all());
         $this->audit->log($request, $document, 'corporate_document_uploaded', "Filed {$name} for {$company->legal_name}.",
             $previous->first()?->only(['id', 'version_number', 'file_sha256']),
             $document->only(['company_id', 'site_id', 'document_type', 'version_number', 'stored_file_name', 'original_file_name', 'file_sha256']));
@@ -179,8 +209,7 @@ class CorporateDocumentRepository
                 }
 
                 $current = $company->currentApplicantDocuments($application->site);
-                $effective = array_values(array_filter($documents, fn (CorporateDocument $document) =>
-                    $current->get($document->document_type)?->is($document)));
+                $effective = array_values(array_filter($documents, fn (CorporateDocument $document) => $current->get($document->document_type)?->is($document)));
                 if ($effective !== []) {
                     $closed = config('compliance.features.dealer_operational_status') && $application->site->isDealerClosed();
                     if ($closed || ! $activeNotified) {

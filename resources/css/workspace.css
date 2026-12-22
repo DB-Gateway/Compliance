@@ -1,0 +1,41 @@
+@import './permits-licenses-prototype.css';
+@import './document-renewal.css';
+@import './permits-workspace.css';
+
+@tailwind components;
+
+#storage-upload .dd-replaceable-upload label.dd-dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 18px;
+    text-align: center;
+}
+
+#storage-upload .dd-dropzone .dd-dropzone-sub {
+    width: 100%;
+    text-align: center;
+}
+
+#storage-upload .dd-dropzone .dd-dropzone-icon {
+    margin-bottom: 3px;
+    color: var(--ui-ink-strong);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+}
+
+/* LTO evidence rows use the same dimensions as dealer uploads. */
+.pl-lto-workspace .dd-replaceable-upload label.dd-document-empty {
+    grid-template-areas: "icon title action" "icon hint action";
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    gap: 2px 10px;
+}
+.pl-permit-page .pl-lto-workspace :is(#section-documents-ids, #section-secretary-certificate, #section-photos, #section-lto-accreditation, #section-application-form, #section-renewal-form) .dd-replaceable-upload :is(.dd-document-empty, .dd-document-style) .dd-dropzone-title {
+    color: var(--ui-ink-strong);
+    font-weight: 600;
+}
+.pl-permit-page .pl-lto-workspace :is(#section-documents-ids, #section-secretary-certificate, #section-photos, #section-lto-accreditation, #section-application-form, #section-renewal-form) .dd-replaceable-upload .dd-document-style .dd-dropzone-remove {
+    color: var(--ui-crimson-500);
+}

@@ -420,6 +420,13 @@ class SitePermitWorkspaceController extends Controller
                     'uploaded_by' => $request->user()->id,
                 ]);
 
+                if ($storedNewFile && $prior) {
+                    // Metadata-only edits can have several versions sharing one upload.
+                    $paths = $previousCurrent->pluck('file_path')->all();
+                    $site->permits()->where('permit_type', $permitType)->whereIn('file_path', $paths)
+                        ->update(['file_path' => '']);
+                    \App\Services\Dnd\SavedUploadCleanup::afterCommit($paths);
+                }
                 foreach ($previousCurrent as $old) {
                     $old->update([
                         'is_current' => false,

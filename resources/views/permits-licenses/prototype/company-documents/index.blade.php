@@ -11,7 +11,7 @@
         'referenceDate' => now('Asia/Manila')->toDateString(),
         'initialFilters' => $initialFilters,
         'filesUrl' => $isLinkedDirectory && $isCompanyFolder ? $folders[0]['folder_url'] : null,
-        'filesPerPage' => \App\Support\WorkflowPagination::ROWS_PER_PAGE,
+        'filesPerPage' => \App\Support\WorkflowPagination::FILES_PER_PAGE,
     ];
 @endphp
 
@@ -281,6 +281,10 @@
                         {{-- Listed License Team Documents (Badges appear strictly per permit / document / file) --}}
                         <div :aria-busy="filesLoading" aria-labelledby="company-folder-files">
                             <h2 id="company-folder-files" class="pl-fm-section-label" tabindex="-1">Documents</h2>
+                            <x-ui.loading-rows x-show="filesLoading && visibleFiles.length === 0" />
+                            <span x-cloak x-show="filesLoading && visibleFiles.length > 0" class="gw-refresh">
+                                <span class="gw-spinner" aria-hidden="true"></span>Refreshing documents…
+                            </span>
 
                             {{-- List View Table --}}
                             <template x-if="viewMode === 'list' && visibleFiles.length > 0">

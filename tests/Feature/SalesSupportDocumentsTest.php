@@ -71,6 +71,9 @@ class SalesSupportDocumentsTest extends TestCase
         $site = $this->site($company, 'LTO dealership');
         $unrelated = $this->site($company, 'Unrelated dealership');
         $dealer = DealerApplication::create(['reference_code' => $site->reference_code, 'site_id' => $site->id]);
+        $award = $site->files()->create(['context' => 'noa_award_file_input', 'original_file_name' => 'award.pdf', 'file_path' => 'test/award.pdf']);
+        Storage::disk('local')->put($award->file_path, 'award');
+        $dealer->update(['noa_status' => 'signed_and_notarized', 'noa_file_id' => $award->id]);
         $accreditation = LtoAccreditation::create(['site_id' => $site->id, 'expires_on' => today()->addDays(90)]);
         $renewalReference = LtoDraftItem::renewalReference($site->reference_code);
         $this->draftFile($user, $dealer->reference_code, 'signed-form', 'signed-application.pdf');

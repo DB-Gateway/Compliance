@@ -2,13 +2,22 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Company, DealerApplication, Site, SiteFile, SiteLease, SiteProjectPlan, User};
-use App\Services\Dnd\LinkedLeases;
-use App\Services\Dnd\LeaseDirectory;
-use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
+use App\Models\Company;
+use App\Models\DealerApplication;
+use App\Models\Site;
+use App\Models\SiteFile;
+use App\Models\SiteLease;
 use App\Models\SitePermit;
+use App\Models\SiteProjectPlan;
+use App\Models\User;
+use App\Services\Dnd\DocumentDirectory;
+use App\Services\Dnd\LeaseDirectory;
+use App\Services\Dnd\LeaseRent;
+use App\Services\Dnd\LinkedLeases;
+use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -129,6 +138,18 @@ class LinkedLeaseHttpReviewTest extends TestCase
         $this->assertNotSame($lease->id, $target->fresh()->site->current_lease_id);
     }
 
+    public function test_directory_distinguishes_missing_address_from_site_progress(): void
+    {
+        [$user, , , $lease] = $this->fixture();
+        $lease->update(['site_address' => null, 'city' => null, 'region' => null, 'lot_area' => null]);
+        $url = route('dnd.dealer-development.leases.index');
+        $this->actingAs($user)->get($url)->assertOk()
+            ->assertSeeInOrder(['Site address not recorded', 'Bacoor hub', 'Site Location', 'Not Started']);
+        $lease->update(['city' => 'Bacoor']);
+        $this->get($url)->assertOk()->assertDontSee('Site address not recorded')
+            ->assertSeeInOrder(['Bacoor', 'Bacoor hub', 'Site Location', 'Pending']);
+    }
+
     public function test_directory_shows_applicable_rent_and_only_completed_billing_months(): void
     {
         [$user, $source, $target, $lease] = $this->fixture();
@@ -149,7 +170,7 @@ class LinkedLeaseHttpReviewTest extends TestCase
     {
         $lease = new SiteLease(['start_date' => '2026-01-01', 'end_date' => '2027-12-31',
             'monthly_rent' => 3100, 'annual_escalation' => 10, 'escalation_start_date' => '2026-01-16']);
-        $amounts = fn ($date) => \App\Services\Dnd\LeaseRent::amounts($lease, CarbonImmutable::parse($date, 'Asia/Manila'));
+        $amounts = fn ($date) => LeaseRent::amounts($lease, CarbonImmutable::parse($date, 'Asia/Manila'));
         $this->assertEquals(['current_rent' => null, 'cumulative_rent' => 0], $amounts('2025-12-31'));
         $this->assertEquals(['current_rent' => 3100, 'cumulative_rent' => 0], $amounts('2026-01-15'));
         $this->assertEquals(['current_rent' => 3410, 'cumulative_rent' => 0], $amounts('2026-01-16'));
@@ -259,7 +280,9 @@ class LinkedLeaseHttpReviewTest extends TestCase
         $this->getJson($url)->assertExactJson(['leases' => []]);
         $remaining->update(['facility_hub' => 'Bacoor hub']);
         $this->getJson($url)->assertJsonCount(1, 'leases')->assertJsonPath('leases.0.dealer', 'Remaining Dealer')
-            ->assertJsonPath('leases.0.reference', 'HTTP-3')->assertJsonCount(1, 'leases.0.linked_dealers');
+            ->assertJsonPath('leases.0.reference', 'HTTP-3')->assertJsonCount(1, 'leases.0.linked_dealers')
+            ->assertJsonCount(1, 'leases.0.shared_lease_dealers')
+            ->assertJsonPath('leases.0.shared_lease_dealers.0.name', 'Remaining Dealer');
         $this->get(route('dnd.dealer-development.leases.index'))->assertOk()->assertSee('Remaining Dealer')->assertDontSee('Source Dealer');
         $this->assertSame(['Active' => 1], app(LeaseDirectory::class)->statusCounts());
         $this->get(route('dnd.dealer-development.leases.show', $lease))->assertOk()
@@ -269,7 +292,8 @@ class LinkedLeaseHttpReviewTest extends TestCase
             ->assertDontSee('href="'.route('dnd.dealer-development.edit', $source), false)
             ->assertDontSee('Dealer Development for Source Dealer')
             ->assertViewHas('formState', fn ($state) => $state['lease']['is_shared']
-                && array_column($state['lease']['linked_dealers'], 'name') === ['Remaining Dealer']);
+                && array_column($state['lease']['linked_dealers'], 'name') === ['Remaining Dealer']
+                && array_column($state['lease']['shared_lease_dealers'], 'name') === ['Remaining Dealer']);
         $company = Company::create(['legal_name' => 'Other Authorized Company', 'legal_address' => 'Other address']);
         $target->site->update(['company_id' => $company->id]);
         $payload = $this->selection($user, $target->fresh(), $lease);
@@ -306,6 +330,123 @@ class LinkedLeaseHttpReviewTest extends TestCase
         $this->assertSame('55000.00', $source->fresh()->site->lease->monthly_rent);
         $this->assertSame('Changed Shared Address', $source->fresh()->site->lease_reference_address);
         $this->assertSame('Changed Shared Address', $target->fresh()->site->lease_reference_address);
+    }
+
+    public function test_replacing_and_removing_shared_lease_upload_updates_both_directories(): void
+    {
+        [$user, $source, $target, $lease] = $this->fixture();
+        $target->site->update(['current_lease_id' => $lease->id]);
+        $directory = app(DocumentDirectory::class);
+        $url = route('dnd.dealer-development.update', $target);
+        $old = $lease->taxDeclarationFile;
+        $disk = Storage::disk('local');
+        $payload = fn () => ['section' => 'lease-details', 'submit_action' => 'progress', 'lease' => [
+            'shared_lease_confirmed' => true,
+            'lease_revision' => app(LinkedLeases::class)->revision($lease->refresh()),
+        ]];
+        $this->actingAs($user)->post($url, [
+            'payload' => json_encode($payload()),
+            'files' => ['tax_declaration_file_input' => UploadedFile::fake()
+                ->createWithContent('replacement-tax.pdf', "%PDF-1.4\nDocument\n%%EOF")],
+        ], ['Accept' => 'application/json'])->assertOk();
+        $new = $lease->refresh()->taxDeclarationFile;
+        $disk->assertMissing($old->file_path);
+        $disk->assertExists($new->file_path);
+        foreach ([$source, $target] as $dealer) {
+            $names = $directory->files($dealer->fresh())->pluck('file_name');
+            $this->assertContains('replacement-tax.pdf', $names);
+            $this->assertNotContains($old->original_file_name, $names);
+        }
+
+        $remove = $payload();
+        $remove['lease']['tax_declaration_file'] = '';
+        $this->postJson($url, $remove)->assertOk();
+        $this->assertNull($lease->refresh()->tax_declaration_file_id);
+        $disk->assertMissing($new->file_path);
+        foreach ([$source, $target] as $dealer) {
+            $this->assertNotContains('replacement-tax.pdf', $directory->files($dealer->fresh())->pluck('file_name'));
+        }
+    }
+
+    public function test_replacing_and_removing_project_upload_cleans_storage_and_directory(): void
+    {
+        [$user, $dealer] = $this->fixture();
+        $directory = app(DocumentDirectory::class);
+        $plan = $dealer->site->projectPlan;
+        $url = route('dnd.dealer-development.update', $dealer);
+        $payload = ['section' => 'project-plan-billing', 'submit_action' => 'progress'];
+        $upload = fn (string $name) => $this->post($url, [
+            'payload' => json_encode($payload),
+            'files' => ['pp_ocular_inspection_report_input' => UploadedFile::fake()
+                ->createWithContent($name, "%PDF-1.4\nDocument\n%%EOF")],
+        ], ['Accept' => 'application/json'])->assertOk();
+        $this->actingAs($user);
+        $upload('old-ocular.pdf');
+        $old = $plan->refresh()->ocularInspectionReportFile;
+        $upload('new-ocular.pdf');
+        $current = $plan->refresh()->ocularInspectionReportFile;
+        Storage::disk('local')->assertMissing($old->file_path);
+        $names = $directory->files($dealer->fresh())->pluck('file_name');
+        $this->assertContains('new-ocular.pdf', $names);
+        $this->assertNotContains('old-ocular.pdf', $names);
+
+        $this->postJson($url, $payload + ['project_plan' => ['ocular_inspection_report_file' => '']])->assertOk();
+        $this->assertNull($plan->refresh()->ocular_inspection_report_file_id);
+        Storage::disk('local')->assertMissing($current->file_path);
+        $this->assertNotContains('new-ocular.pdf', $directory->files($dealer->fresh())->pluck('file_name'));
+    }
+
+    public function test_removed_file_used_by_a_submitted_checklist_is_hidden_from_the_directory(): void
+    {
+        [$user, $dealer, , $lease] = $this->fixture();
+        $old = $lease->taxDeclarationFile;
+        $application = $dealer->site->businessPermitApplications()->create([
+            'application_reference' => 'BP-SNAPSHOT-1', 'permit_year' => now()->year, 'status' => 'submitted',
+        ]);
+        $application->submissions()->create([
+            'submission_number' => 1,
+            'submitted_at' => now(),
+            'checklist_snapshot' => ['items' => [SitePermit::TYPE_TAX_DECLARATION => ['dnd_file' => [
+                'id' => $old->id, 'file_path' => $old->file_path,
+            ]]]],
+        ]);
+
+        $this->actingAs($user)->postJson(route('dnd.dealer-development.update', $dealer), [
+            'section' => 'lease-details', 'submit_action' => 'progress',
+            'lease' => ['tax_declaration_file' => ''],
+        ])->assertOk();
+
+        $this->assertNull($lease->refresh()->tax_declaration_file_id);
+        $this->assertModelExists($old);
+        Storage::disk('local')->assertExists($old->file_path);
+        $names = app(DocumentDirectory::class)->files($dealer->fresh())->pluck('file_name');
+        $this->assertNotContains($old->original_file_name, $names);
+    }
+
+    public function test_explicit_save_replaces_only_the_selected_dealers_shared_lease(): void
+    {
+        [$user, $source, $target, $lease] = $this->fixture();
+        $target->site->update(['current_lease_id' => $lease->id]);
+        $url = route('dnd.dealer-development.update', $source);
+        $payload = ['section' => 'lease-details', 'submit_action' => 'progress', 'lease' => [
+            'lease_source' => 'new', 'replace_shared_lease' => true,
+            'lease_revision' => app(LinkedLeases::class)->revision($lease),
+            'site_address' => 'Separate Address', 'city' => $lease->city, 'region' => $lease->region,
+            'lot_area' => '100', 'start_date' => '2026-12-01', 'end_date' => '2030-12-01', 'monthly_rent' => '60000',
+        ]];
+        $this->actingAs($user)->postJson($url, $payload)->assertJsonValidationErrors('lease.lease_source');
+        $this->assertEquals($lease->id, $source->fresh()->site->current_lease_id);
+
+        $payload['submit_action'] = 'continue';
+        $this->postJson($url, $payload)->assertOk()->assertJsonPath('lease_after_save.is_shared', false);
+        $newLease = $source->fresh()->site->lease;
+        $this->assertNotSame($lease->id, $newLease->id);
+        $this->assertSame('Separate Address', $newLease->site_address);
+        $this->assertNull($newLease->lease_contract_file_id);
+        $remainingLease = $target->fresh()->site->lease;
+        $this->assertSame($lease->id, $remainingLease->id);
+        $this->assertSame($lease->site_address, $remainingLease->site_address);
+        $this->assertSame($lease->lease_contract_file_id, $remainingLease->lease_contract_file_id);
     }
 
     public function test_stale_shared_edit_cannot_overwrite_a_newer_lease(): void
@@ -385,6 +526,7 @@ class LinkedLeaseHttpReviewTest extends TestCase
         $options = app(LinkedLeases::class)->eligible($user, $target->site);
         $option = collect($options)->firstWhere('id', (string) $lease->id);
         $this->assertNotNull($option, 'Fixture lease should be eligible.');
+
         return ['section' => 'lease-details', 'submit_action' => 'progress', 'lease' => [
             'lease_source' => 'existing', 'existing_lease_id' => (string) $lease->id,
             'address_verified' => true, 'lease_revision' => $option['revision'],
@@ -399,8 +541,19 @@ class LinkedLeaseHttpReviewTest extends TestCase
         foreach (['Source Dealer', 'Target Dealer'] as $index => $name) {
             $site = Site::create(['company_id' => $company->id, 'operating_name' => $name, 'reference_code' => 'HTTP-'.($index + 1),
                 'facility_hub' => 'Bacoor hub', 'origin_type' => Site::ORIGIN_DND_PROPOSAL, 'created_by' => $user->id]);
+            $awardPath = 'dnd-sites/'.$site->id.'/award.pdf';
+            Storage::disk('local')->put($awardPath, '%PDF-1.4 test');
+            $award = $site->files()->create([
+                'context' => 'noa_award_file_input', 'original_file_name' => 'award.pdf', 'file_path' => $awardPath,
+            ]);
+            $planPath = 'dnd-sites/'.$site->id.'/plan.pdf';
+            Storage::disk('local')->put($planPath, '%PDF-1.4 plan');
+            $plan = $site->files()->create([
+                'context' => 'bp_final_file_input', 'original_file_name' => 'plan.pdf', 'file_path' => $planPath,
+            ]);
             $apps[] = DealerApplication::create(['site_id' => $site->id, 'reference_code' => $site->reference_code,
-                'status' => 'incomplete', 'created_by' => $user->id]);
+                'bp_status' => 'approved', 'bp_file_id' => $plan->id,
+                'status' => 'incomplete', 'created_by' => $user->id, 'noa_status' => 'signed_and_notarized', 'noa_file_id' => $award->id]);
             SiteProjectPlan::create(['site_id' => $site->id]);
         }
         $lease = SiteLease::create(['site_id' => $apps[0]->site_id, 'site_address' => '123 Shared Site', 'city' => 'Cebu',
@@ -414,6 +567,7 @@ class LinkedLeaseHttpReviewTest extends TestCase
                 'original_file_name' => $field.'.pdf', 'file_path' => $path, 'mime_type' => 'application/pdf']);
             $lease->update([$field.'_id' => $file->id]);
         }
+
         return [$user, $apps[0]->fresh(), $apps[1]->fresh(), $lease->fresh()];
     }
 }

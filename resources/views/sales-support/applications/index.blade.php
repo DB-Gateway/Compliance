@@ -24,9 +24,10 @@
                 No dealerships are available to start an LTO application.
             </x-ui.toast>
         @endif
+        @fragment('filter-lto')
         <div data-filter-region="lto-applications" class="grid min-w-0 gap-4">
             <x-ui.panel footer-class="ui-panel-footer-compact">
-                <div x-data="{ period: @js($filters['updated']), from: @js($filters['updated_from']), to: @js($filters['updated_to']), start: '', end: '', formatDealerDate(value, month = 'long') { return value ? new Date(value + 'T00:00:00').toLocaleDateString('en-US', { month, day: 'numeric', year: 'numeric' }) : '' }, openRange() { this.start = this.from; this.end = this.to; this.$refs.range.showModal() } }">
+                <div x-data="directoryRange(@js($filters['updated']), @js($filters['updated_from']), @js($filters['updated_to']))">
                 <x-ui.filter-toolbar :action="$indexUrl" :reset-url="$indexUrl" class="dd-directory-filters"
                     submit-label="Apply" aria-label="Filter LTO applications">
                     <x-ui.sort-inputs :sort="$sort" />
@@ -142,12 +143,7 @@
                                 <div class="flex flex-col items-start gap-1">
                                     <x-ui.document-request-preview
                                         :id="'lto-business-permit-request-'.Str::slug($application['reference_code'])"
-                                        completion-text="All files received"
-                                    show-received-count
                                         :label="$application['has_lto_permit_request'] ? 'Business Permit for LTO' : 'Business Permit'"
-                                        :count="$application['document_request']['count']"
-                                        variant="in-progress"
-                                        :completed="$application['has_lto_permit_request'] && $application['document_request']['count'] === 0"
                                         :documents="$application['document_request']['documents']"
                                         empty-message="No applicable Business Permit documents."
                                     />
@@ -188,5 +184,6 @@
                 @endif
             </x-ui.table>
         </div>
+        @endfragment
     </div>
 </x-app-layout>

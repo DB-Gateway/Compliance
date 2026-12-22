@@ -19,7 +19,7 @@
 <x-ui.document-reads section="supporting" :record="$site->dealerApplication?->id" />
 <div class="pl-permits-main">
     <x-ui.panel id="supporting-other-docs-upload" variant="dossier" class="pl-supporting-docs scroll-mt-4"
-        title="Dealer development Documents" title-id="required-dnd-documents-title"
+        title="DND documents" title-id="required-dnd-documents-title"
         aria-labelledby="required-dnd-documents-title" data-upload-state="{{ $allUploaded ? 'completed' : 'incomplete' }}">
         <x-slot:icon><x-icons.file-text width="18" height="18" /></x-slot:icon>
         <x-slot:actions>
@@ -40,6 +40,7 @@
             method="POST"
             action="{{ route('permits-licenses.sites.supporting-documents.store', $site) }}"
             enctype="multipart/form-data"
+            data-document-upload
             class="grid gap-4"
             x-data="{
                 saved: @js($savedDocs),
@@ -83,21 +84,26 @@
                         $previewTitle = $document['label'].($site->company?->legal_name ? ' — '.$site->company->legal_name : '');
                     @endphp
                     <li class="dd-part dd-part-flat dd-document-entry min-w-0">
+                        @unless ($canUpload)
                         <div class="dd-part-head">
                             <h3 class="dd-part-title">{{ $document['label'] }}</h3>
                             <x-ui.badge :variant="$document['available'] ? 'resolved' : 'pending'" size="sm">
                                 {{ $document['available'] ? 'On File' : 'Pending' }}
                             </x-ui.badge>
                         </div>
+                        @endunless
 
                         <x-ui.file-dropzone
                             replaceable
+                            :document-style="$canUpload"
+                            :view-action="$canUpload"
+                            download-icon-only
                             class="dd-dealer-document-upload"
                             :id="$inputId"
                             :name="'files['.$document['key'].']'"
                             :title="$document['label']"
-                            upload-label="Upload File"
                             :model="'files['.$key.']'"
+                            :document-uploaded-expression="'files['.$key.']'"
                             accept=".pdf,.jpg,.jpeg,.png"
                             formats="PDF, JPG or PNG up to 10 MB"
                             :full="false"
@@ -110,6 +116,12 @@
                             :on-remove="'onFileRemove('.$key.', '.$input.')'"
                         >
                             <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
+                            @if ($canUpload)
+                                <x-slot:document-status>
+                                    <x-ui.badge :variant="$document['available'] ? 'resolved' : 'pending'" size="sm" class="ml-2"
+                                        x-show="!picked[{{ $key }}]">{{ $document['available'] ? 'On File' : 'Pending' }}</x-ui.badge>
+                                </x-slot:document-status>
+                            @endif
                         </x-ui.file-dropzone>
                     </li>
                 @endforeach
@@ -118,7 +130,8 @@
             @if ($canUpload)
                 <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ui-divider)] pt-3">
                     <p class="text-left text-xs text-[var(--ui-ink-muted)]">
-                        Upload only documents for {{ $site->company->legal_name }}
+                        Upload only documents related to <strong class="text-[var(--ui-ink-strong)]">{{ $site->operating_name }}</strong>
+                        and its registered company, <strong class="text-[var(--ui-ink-strong)]">{{ $site->company->legal_name }}</strong>.
                     </p>
                     <x-ui.button type="submit" variant="primary" size="sm" disabled x-bind:disabled="!hasPicked">
                         <x-slot:icon><x-icons.upload width="14" height="14" /></x-slot:icon>

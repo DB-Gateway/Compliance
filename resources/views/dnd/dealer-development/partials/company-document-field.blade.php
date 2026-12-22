@@ -1,7 +1,11 @@
 @php($companyDocumentPreview = isset($companyDocument) ? 'openFileGroup(doc.title, doc.files)' : 'openCorporateDocPreview(doc)')
 
 <section class="dd-part dd-part-flat dd-document-entry"
-    @isset($companyDocument) x-data="{ doc: @js($companyDocument) }" @endisset
+    @isset($companyDocument)
+        x-data="{ doc: @js($companyDocument) }"
+    @else
+        x-show="!companyDocumentsLoading || Boolean(companyDocumentsByCompany[companyId])"
+    @endisset
     :aria-labelledby="'company-document-' + doc.type">
     <div class="dd-part-head {{ isset($companyDocument) ? '' : 'sr-only' }}">
         <h3 class="dd-part-title" :id="'company-document-' + doc.type" x-text="doc.title">{{ $companyDocument['title'] ?? '' }}</h3>

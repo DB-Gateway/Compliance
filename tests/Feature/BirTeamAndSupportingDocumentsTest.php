@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
+use App\Models\SiteLease;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Database\Seeders\BirUserSeeder;
@@ -60,7 +61,9 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->assertSee('BIR Compliance Dashboard')
             ->assertSee('aria-label="All Activity"', false)
             ->assertDontSee('Lacking Documents')
-            ->assertSee('Received Requests')->assertSee('From DND')
+            ->assertSeeInOrder(['aria-label="Submit Documents"', 'Pending documents', 'Completed documents', 'aria-label="All Activity"'], false)
+            ->assertSee(route('bir.supporting-documents.index', ['status' => 'pending']))
+            ->assertSee(route('bir.supporting-documents.index', ['status' => 'completed']))
             ->assertSee('View All Activity')
             ->assertSeeInOrder(['>Activity</th>', '>Type</th>', '>Activity Progress</th>'], false)
             ->assertSee('<span>BIR Documents</span>', false)
@@ -82,12 +85,8 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             'facility_classification' => '3S (Sales, Service, Spare Parts)',
             'facility_type' => 'Main Dealership',
             'facility_hub' => 'Standalone',
-            'section' => 'lease-details',
+            'section' => 'dealer-information',
             'submit_action' => 'draft',
-            'lease' => [
-                'end_date' => '2026-11-28',
-                'region' => 'NCR District 1',
-            ],
         ])->assertOk();
 
         $application = DealerApplication::latest('id')->firstOrFail();
@@ -117,7 +116,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         $pdfBytes = "%PDF-1.4\nBIR Sync File\n%%EOF";
         $payload = json_encode([
             'submit_action' => 'draft',
-            'section' => 'lease-details',
+            'section' => 'dealer-information',
             'company_id' => (string) $companyA->id,
             'company_name' => $companyA->legal_name,
             'dealer_name' => 'Gateway Cebu North',
@@ -125,17 +124,10 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             'facility_classification' => '3S (Sales, Service, Spare Parts)',
             'facility_type' => 'Main Dealership',
             'facility_hub' => 'Standalone',
-            'lease' => [
-                'lease_contract_file' => 'cebu-lease.pdf',
-                'region' => 'Visayas',
-            ],
         ], JSON_THROW_ON_ERROR);
 
         $this->actingAs($dnd)->post(route('dnd.dealer-development.store'), [
             'payload' => $payload,
-            'files' => [
-                'lease_contract_file_input' => UploadedFile::fake()->createWithContent('cebu-lease.pdf', $pdfBytes),
-            ],
         ])->assertRedirect();
 
         $this->actingAs($dnd)->postJson(route('dnd.dealer-development.store'), [
@@ -151,6 +143,14 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         ])->assertOk();
 
         $cebuApp = DealerApplication::whereHas('site', fn ($q) => $q->where('operating_name', 'Gateway Cebu North'))->firstOrFail();
+        SiteLease::create(['site_id' => $cebuApp->site_id, 'region' => 'Visayas']);
+        Storage::disk('local')->put('test/cebu-lease.pdf', $pdfBytes);
+        $cebuApp->site->files()->create([
+            'context' => 'lease_contract_file_input',
+            'file_path' => 'test/cebu-lease.pdf',
+            'original_file_name' => 'cebu-lease.pdf',
+            'mime_type' => 'application/pdf',
+        ]);
 
         $this->actingAs($bir)
             ->get(route('bir.supporting-documents.index'))
@@ -158,9 +158,9 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->assertSeeInOrder([
                 '<th scope="col">Reference</th>',
                 '<th scope="col">Dealer &amp; Company</th>',
+                '<th scope="col">Status</th>',
                 '<th scope="col">Document</th>',
                 '<th scope="col">Last Updated</th>',
-                '<th scope="col">Status</th>',
             ], false)
             ->assertSee('Gateway Cebu North')
             ->assertSee('Alpha Motors Corp.')
@@ -306,6 +306,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->get(route('bir.supporting-documents.index', ['status' => 'pending']))
             ->assertOk()
             ->assertSee('Gateway BGC Flagship')
+            ->assertSee('<span>1 Pending</span>', false)
             ->assertViewHas('entries', fn ($entries) => $entries->sole()['status'] === 'pending');
 
         $this->actingAs($bir)
@@ -362,6 +363,9 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ])
             ->assertSessionHasNoErrors()
             ->assertRedirect(route('bir.supporting-documents.show', $application));
+        $this->get(route('bir.supporting-documents.show', $application))->assertOk()
+            ->assertSee('data-toast-variant="success"', false)
+            ->assertSee('Uploaded Financial Statement (v1)');
 
         $document = CorporateDocument::where('company_id', $company->id)
             ->where('document_type', CorporateDocument::TYPE_FINANCIAL_STATEMENT)
@@ -395,8 +399,11 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->assertViewHas('lackingSupportingDocKeys', [])
             ->assertSee('On File · v1')
             ->assertSee($document->downloadName())
+            ->assertSee('aria-label="View Financial Statement"', false)
             ->assertSee('aria-label="Download Financial Statement"', false)
             ->assertSee('aria-label="Replace Financial Statement"', false)
+            ->assertSee('aria-label="Remove file for Financial Statement"', false)
+            ->assertSee('data-bir-statement-edit', false)
             ->assertSee('data-upload-state="completed"', false);
 
         // BIR can preview/download the uploaded Financial Statement
@@ -413,13 +420,47 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->assertViewHas('companyDocumentsByCompany', fn (array $map): bool => count($map[$company->id] ?? []) === 1
                 && ($map[$company->id][0]['title'] ?? '') === 'Financial Statement');
 
+        $this->actingAs($bir)->post(route('bir.supporting-documents.store', $application), [
+            'applicant_company_id' => $application->site->company_id,
+            'files' => ['financial_statement' => UploadedFile::fake()->createWithContent('fs-v2.pdf', $pdfBytes)],
+        ])->assertSessionHasNoErrors();
+        Storage::disk('local')->assertMissing($document->file_path);
+        $this->get(route('corporate-documents.download', $document))->assertNotFound();
+
+        $current = $company->currentApplicantDocuments($application->site->fresh())
+            ->get(CorporateDocument::TYPE_FINANCIAL_STATEMENT);
+        $remove = route('bir.supporting-documents.destroy', $application);
+        $removeData = ['document_id' => $current->id, 'applicant_company_id' => $company->id, 'confirm' => '1'];
+        $this->actingAs($permits)->delete($remove, $removeData)->assertForbidden();
+        $this->actingAs($bir)->delete($remove, array_merge($removeData, ['confirm' => '0']))
+            ->assertSessionHasErrors('confirm', null, 'removeSupportingDocument');
+        $this->delete($remove, array_merge($removeData, ['document_id' => $document->id]))
+            ->assertSessionHasErrors('document_id', null, 'removeSupportingDocument');
+        $this->assertTrue($current->fresh()->is_current);
+        $this->delete($remove, $removeData)->assertRedirect(route('bir.supporting-documents.show', $application));
+        $this->assertFalse($current->fresh()->is_current);
+        Storage::disk('local')->assertExists($current->file_path);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'corporate_document_removed', 'subject_id' => $current->id]);
+
+        $this->get(route('bir.supporting-documents.show', $application))->assertOk()
+            ->assertViewHas('savedFile', null)
+            ->assertViewHas('lackingSupportingDocKeys', [CorporateDocument::TYPE_FINANCIAL_STATEMENT])
+            ->assertSee('Financial Statement removed');
+        $this->post(route('bir.supporting-documents.store', $application), [
+            'applicant_company_id' => $company->id,
+            'files' => ['financial_statement' => UploadedFile::fake()->createWithContent('fs-v3.pdf', $pdfBytes)],
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('corporate_documents', ['company_id' => $company->id, 'version_number' => 3, 'is_current' => true]);
+
         // Archived company is read-only
         $company->update(['is_active' => false]);
         $this->actingAs($bir)
             ->get(route('bir.supporting-documents.show', $application))
             ->assertOk()
             ->assertSee('aria-label="Download Financial Statement"', false)
+            ->assertDontSee('data-bir-statement-edit', false)
             ->assertDontSee('name="files[financial_statement]"', false);
+        $this->delete($remove, $removeData)->assertForbidden();
 
         $this->actingAs($bir)
             ->post(route('bir.supporting-documents.store', $application), [

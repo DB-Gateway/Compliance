@@ -339,7 +339,7 @@ class DndSupportingDocumentNotificationsTest extends TestCase
         $feed = route('notifications.count');
         $item = $this->actingAs($permits)->getJson($feed)->assertOk()->assertJsonPath('unread', 1)
             ->assertJsonPath('notifications.0.title', '3 documents requested by DND')
-            ->assertJsonPath('notifications.0.category', 'Received Requests')
+            ->assertJsonPath('notifications.0.category', 'Submit Documents')
             ->assertJsonCount(1, 'notifications')->assertJsonPath('notifications.0.action_url', $url)
             ->json('notifications.0');
         foreach (CorporateDocument::SHARED_TYPES as $label) {

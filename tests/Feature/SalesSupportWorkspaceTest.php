@@ -15,6 +15,7 @@ use Database\Seeders\SalesSupportUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -118,7 +119,7 @@ class SalesSupportWorkspaceTest extends TestCase
 
     public function test_application_draft_validates_persists_and_protects_attachments(): void
     {
-        \Illuminate\Support\Facades\Storage::fake('local');
+        Storage::fake('local');
         $owner = User::factory()->create(['system_role' => 'sales_support']);
         $dealer = $this->dealerWithBusinessPlan();
         $dealer->site->lease()->create(['site_address' => 'Cebu City']);
@@ -127,7 +128,7 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->postJson($confirmationUrl, [
             'version' => 0,
             'fields' => ['account-number' => 'ABC-123'],
-            'attachments' => [\Illuminate\Http\UploadedFile::fake()->create('proof.pdf', 4, 'application/pdf')],
+            'attachments' => [UploadedFile::fake()->create('proof.pdf', 4, 'application/pdf')],
         ])->assertUnprocessable();
         $this->postJson($confirmationUrl, [
             'version' => 0,
@@ -157,7 +158,7 @@ class SalesSupportWorkspaceTest extends TestCase
             'fields' => $fields,
             'signed_and_notarized' => true,
             'manual_override' => true,
-            'attachments' => [\Illuminate\Http\UploadedFile::fake()->create('form.pdf', 4, 'application/pdf')],
+            'attachments' => [UploadedFile::fake()->create('form.pdf', 4, 'application/pdf')],
         ])->assertOk()->assertJsonPath('version', 1);
         $file = $response->json('files.0.url');
         $this->get($file)->assertOk()->assertDownload('form.pdf');
@@ -204,8 +205,7 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertOk()->assertJsonPath('version', 3)->assertJsonPath('files', []);
         $disk->assertMissing($paths[1]);
         $this->get(route('sales-support.applications.index'))->assertOk()
-            ->assertViewHas('applications', fn ($rows) =>
-                $rows[$dealer->reference_code]['progress']['Photos'] === 'Not Started');
+            ->assertViewHas('applications', fn ($rows) => $rows[$dealer->reference_code]['progress']['Photos'] === 'Not Started');
         $this->postJson($url, ['version' => 3])->assertUnprocessable()->assertJsonValidationErrors('attachments');
         $this->postJson($url, ['version' => 3, 'attachments' => [UploadedFile::fake()->image('new.jpg')]])
             ->assertOk()->assertJsonPath('version', 4);
@@ -731,8 +731,8 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertSeeInOrder([
                 LtoDraftItem::REFERENCE,
                 'Gateway Motors Cebu South',
+                '2 Pending',
                 'Business Permit',
-                '0 files received',
                 'CTC Business Permit',
                 'Pending',
                 'Business Permit Receipt',
@@ -755,8 +755,8 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->get(route('sales-support.applications.index'))
             ->assertOk()
             ->assertSeeInOrder([
+                '1 Pending',
                 'Business Permit',
-                '1 file',
                 'CTC Business Permit',
                 'Complete',
                 'Business Permit Receipt',
@@ -828,11 +828,7 @@ class SalesSupportWorkspaceTest extends TestCase
             'submit_action' => 'draft',
         ])->assertOk();
         $dealer = DealerApplication::sole();
-        $this->postJson(route('dnd.dealer-development.update', $dealer), [
-            'submit_action' => 'progress',
-            'section' => 'lease-details',
-            'lease' => ['site_address' => 'Cebu LTO Integration Address'],
-        ])->assertOk();
+
         $list = route('sales-support.applications.index');
         $create = route('sales-support.applications.create', ['dealer' => $dealer->reference_code]);
         $save = route('sales-support.applications.save', ['item' => 'invoice', 'dealer' => $dealer->reference_code]);
@@ -884,6 +880,11 @@ class SalesSupportWorkspaceTest extends TestCase
             'section' => 'documents',
             'documents' => ['notice_of_award' => ['status' => 'signed_and_notarized']],
         ])->assertOk();
+        $this->postJson(route('dnd.dealer-development.update', $dealer), [
+            'submit_action' => 'progress',
+            'section' => 'lease-details',
+            'lease' => ['site_address' => 'Cebu LTO Integration Address'],
+        ])->assertOk();
 
         $this->actingAs($sales)->get(route('sales-support.applications.index', ['status' => 'not-started']))
             ->assertOk()
@@ -898,7 +899,7 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertDontSee('Create LTO Application')
             ->assertDontSee('Business Permit for LTO')
             ->assertDontSee('<th scope="col">Application</th>', false)
-            ->assertSee('href="'.e($create).'">'.e($dealer->reference_code).'</a>', false);
+            ->assertSee('href="'.e($create).'">'.e($dealer->site->operating_name).'</a>', false);
 
         foreach (['issued', 'ctc', 'receipt'] as $file) {
             Storage::disk('local')->put("compliance-evidence/permits/{$file}.pdf", "%PDF-1.4\n{$file}\n%%EOF");
@@ -929,7 +930,7 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->get($create)->assertOk()->assertSee('Gateway LTO Integration Dealer')->assertSee('Cebu LTO Integration Address');
         $reopened = $this->postJson($save, $payload())->assertOk();
         $this->get($list)->assertSee($dealer->reference_code)
-            ->assertSee('href="'.e($create).'">'.e($dealer->reference_code).'</a>', false)
+            ->assertSee('href="'.e($create).'">'.e($dealer->site->operating_name).'</a>', false)
             ->assertViewHas('applications', fn ($applications) => $applications->count() === 1);
         $this->get(route('sales-support.applications.index', ['status' => 'not-started']))
             ->assertViewHas('applications', fn ($rows) => $rows->isEmpty());
@@ -987,7 +988,7 @@ class SalesSupportWorkspaceTest extends TestCase
         foreach (range(1, 26) as $index) {
             $dealer = $this->dealerWithBusinessPlan();
             $references[] = $dealer->reference_code;
-            \Illuminate\Support\Facades\DB::table('dealer_applications')->where('id', $dealer->id)
+            DB::table('dealer_applications')->where('id', $dealer->id)
                 ->update(['updated_at' => now()->startOfDay()->addMinutes($index)]);
         }
 
@@ -1000,10 +1001,10 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertSee($url(['sort' => 'asc', 'page' => 2]))
             ->assertViewHas('applications', fn ($rows) => $rows->keys()->first() === $references[0]);
         $this->get($url(['sort' => 'asc', 'page' => 2]))->assertOk()
-            ->assertViewHas('applications', fn ($rows) => $rows->keys()->all() === [$references[25]]);
+            ->assertViewHas('applications', fn ($rows) => $rows->keys()->all() === array_slice($references, 10, 10));
         $this->get($url(['sort' => 'invalid']))->assertOk()->assertSee('aria-sort="descending"', false)
             ->assertViewHas('applications', fn ($rows) => $rows->keys()->first() === $references[25]);
-        foreach (['reference', 'dealer', 'requests', 'updated', 'progress'] as $column) {
+        foreach (['dealer_status', 'dealer', 'requests', 'updated', 'progress'] as $column) {
             $this->get($url(['sort_by' => $column, 'sort' => 'asc']))->assertOk()->assertSee('aria-sort="ascending"', false)
                 ->assertViewHas('pagination', fn ($page) => str_contains($page->nextPageUrl(), 'sort_by='.$column));
         }
@@ -1031,22 +1032,22 @@ class SalesSupportWorkspaceTest extends TestCase
         foreach ($cases as [$route, $filters, $key]) {
             $fragment = $route === 'dashboard' ? '#recent-activity' : '';
             $this->get(route($route, $filters))->assertOk()
-                ->assertViewHas($key, fn ($rows) => $rows->count() === 25)
+                ->assertViewHas($key, fn ($rows) => $rows->count() === ($route === 'dashboard' ? 5 : 10))
                 ->assertViewHas('pagination', fn ($page) => $page->total() === 26)
                 ->assertSee(route($route, $filters + ['page' => 2]).$fragment);
             $this->get(route($route, $filters + ['page' => 100]))->assertOk()
-                ->assertViewHas($key, fn ($rows) => $rows->count() === 1)
-                ->assertViewHas('pagination', fn ($page) => $page->currentPage() === 2);
+                ->assertViewHas($key, fn ($rows) => $rows->count() === ($route === 'dashboard' ? 1 : 6))
+                ->assertViewHas('pagination', fn ($page) => $page->currentPage() === ($route === 'dashboard' ? 6 : 3));
         }
     }
 
     public function test_showroom_saves_multiple_images_and_rejects_documents(): void
     {
-        \Illuminate\Support\Facades\Storage::fake('local');
+        Storage::fake('local');
         $this->actingAs(User::factory()->create(['system_role' => 'sales_support']));
         $dealer = $this->dealerWithBusinessPlan();
         $url = route('sales-support.applications.save', ['item' => 'showroom', 'dealer' => $dealer->reference_code]);
-        $files = \Illuminate\Http\UploadedFile::fake();
+        $files = UploadedFile::fake();
         $this->postJson($url, ['version' => 0, 'attachments' => [$files->create('bad.pdf', 4, 'application/pdf')]])
             ->assertUnprocessable();
         $this->postJson($url, ['version' => 0, 'attachments' => [
@@ -1056,12 +1057,12 @@ class SalesSupportWorkspaceTest extends TestCase
 
     public function test_missing_lto_attachment_returns_not_found_for_its_owner(): void
     {
-        $disk = \Illuminate\Support\Facades\Storage::fake('local');
+        $disk = Storage::fake('local');
         $this->actingAs(User::factory()->create(['system_role' => 'sales_support']));
         $dealer = $this->dealerWithBusinessPlan();
         $saved = $this->postJson(route('sales-support.applications.save', ['item' => 'invoice', 'dealer' => $dealer->reference_code]), [
             'version' => 0,
-            'attachments' => [\Illuminate\Http\UploadedFile::fake()->create('invoice.pdf', 4, 'application/pdf')],
+            'attachments' => [UploadedFile::fake()->create('invoice.pdf', 4, 'application/pdf')],
         ])->assertOk();
         $draft = LtoDraftItem::query()->sole();
         $disk->delete($draft->files[0]['path']);

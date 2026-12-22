@@ -1,6 +1,7 @@
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header><h1 class="gateway-topbar-title">Lease Directory</h1></x-slot:topbar-header>
-    <div class="dd-index-page grid min-w-0 gap-4" style="grid-template-columns:minmax(0,1fr)">
+    @fragment('filter-leases')
+    <div data-filter-region="leases" class="dd-index-page grid min-w-0 gap-4" style="grid-template-columns:minmax(0,1fr)">
         <x-ui.panel>
             <x-ui.filter-toolbar :action="route('dnd.dealer-development.leases.index')" :reset-url="route('dnd.dealer-development.leases.index')" submit-label="Apply" aria-label="Filter leases">
                 <x-ui.filter-search id="lease-search" label="Address or dealer" :value="$filters['search']" icon="search" placeholder="Search" />
@@ -22,9 +23,13 @@
             </x-slot:toolbar>
             <x-slot:head>
                 <tr>
-                    <th>Dealer/s</th><th>Site Address</th><th>Lease Term</th>
-                    <th>Current Monthly Lease</th><th>Cumulative Lease Amount</th>
-                    <th>Lease Status</th><th>Lease Progress</th>
+                    <th class="dd-lease-dealer-column">Dealer/s</th>
+                    <th class="dd-lease-address-column">Site Address</th>
+                    <th class="dd-lease-term-column">Lease Term</th>
+                    <th class="dd-lease-amount-column">Current Monthly Lease</th>
+                    <th class="dd-lease-amount-column">Cumulative Lease Amount</th>
+                    <th class="dd-lease-status-column">Lease Status</th>
+                    <th>Lease Progress</th>
                 </tr>
             </x-slot:head>
             @foreach ($rows as $row)
@@ -42,7 +47,7 @@
                     </div></td>
                     <td data-label="Current Monthly Lease" class="dd-lease-amount">{{ $row['current_rent'] !== null ? '₱'.number_format($row['current_rent'], 2) : '—' }}</td>
                     <td data-label="Cumulative Lease Amount" class="dd-lease-amount">{{ $row['cumulative_rent'] !== null ? '₱'.number_format($row['cumulative_rent'], 2) : '—' }}</td>
-                    <td data-label="Lease Status">
+                    <td data-label="Lease Status" class="dd-lease-status-column">
                         @if ($row['status'] === 'Not available')
                             —
                         @else
@@ -60,4 +65,5 @@
             @endif
         </x-ui.table>
     </div>
+    @endfragment
 </x-app-layout>

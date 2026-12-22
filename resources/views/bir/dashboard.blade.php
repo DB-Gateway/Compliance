@@ -8,15 +8,23 @@
         $statusOptions = ['pending' => 'Pending', 'completed' => 'Completed'];
         $activityTabs = ['all' => 'All', ...$statusOptions];
         $activityCounts = ['all' => $total, 'pending' => $pending, 'completed' => $completed];
+        $documentsUrl = route('bir.supporting-documents.index');
+        $documentSubstats = collect($statusOptions)->map(fn ($label, $status) => [
+            'label' => $label,
+            'count' => $activityCounts[$status],
+            'state' => $status,
+            'click_menu' => true,
+            'children' => [[
+                'label' => $label.' documents',
+                'href' => route('bir.supporting-documents.index', ['status' => $status]),
+            ]],
+        ])->values()->all();
     @endphp
 
     <div class="branch-dashboard workflow-dashboard">
         <x-ui.dashboard-cards :columns="2" aria-label="BIR workflow summary">
-            <x-ui.dashboard-card title="Received Requests" :href="$url('pending')" :active="$activity === 'pending'"
-                :substats="[
-                    ['label' => 'From DND', 'count' => $pending, 'state' => 'pending', 'href' => $url('pending')],
-                    ['label' => 'Completed', 'count' => $completed, 'state' => 'completed', 'href' => $url('completed')],
-                ]" />
+            <x-ui.dashboard-card title="Submit Documents" icon="send" tone="current"
+                :href="$documentsUrl" :substats="$documentSubstats" />
             <x-ui.dashboard-card title="All Activity" icon="file-text" tone="review" :value="$total"
                 :href="$url('all')" :active="$activity === 'all'" />
         </x-ui.dashboard-cards>

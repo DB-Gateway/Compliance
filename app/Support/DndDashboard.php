@@ -2,9 +2,11 @@
 
 namespace App\Support;
 
+use App\Http\Controllers\Dnd\DealerDevelopmentController;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\Site;
+use App\Models\SiteLease;
 use App\Models\SitePermit;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
@@ -83,7 +85,9 @@ final class DndDashboard
                 || $documents['dealer_agreement']['status'] !== 'pending'
                 || filled($documents['dealer_agreement']['executed_file'])
                 || ($entry['has_company_documents'] ?? false),
-            'lease-details' => array_any(Arr::except($state['lease'], ['site_plan_file']), $hasValue),
+            'lease-details' => array_any(array_intersect_key(
+                $state['lease'], Arr::except(DealerDevelopmentController::defaultLeaseState(), ['site_plan_file'])
+            ), $hasValue),
             'project-plan-billing' => array_any(Arr::except($plan, ['contractors', 'disciplines', 'gateway_acceptance_status', 'soas']), $hasValue)
                 || array_any($plan['soas'] ?? [], static fn (array $row) => array_any(Arr::only($row, ['date', 'amount', 'paid', 'voucher', 'statement']), $hasValue))
                 || ($plan['gateway_acceptance_status'] ?? null) === 'accepted'
@@ -224,7 +228,7 @@ final class DndDashboard
             ]);
 
             $end = self::savedDate(data_get($state, 'lease.applicable_end_date') ?: data_get($state, 'lease.end_date'), $today);
-            if (($state['property_tenure'] ?? 'leased') !== 'owned' && $end && $today->gte($end->subMonthsNoOverflow(\App\Models\SiteLease::NOTICE_MONTHS))) {
+            if (($state['property_tenure'] ?? 'leased') !== 'owned' && $end && $today->gte($end->subMonthsNoOverflow(SiteLease::NOTICE_MONTHS))) {
                 $decision = data_get($state, 'lease.renewal_intent');
                 $renewal = $dealer + self::renewalRow([
                     'document' => 'Lease Contract', 'lease' => true, 'validity' => $end->toDateString(),
@@ -235,9 +239,17 @@ final class DndDashboard
                         ? ['End at expiry' => true]
                         : ['Signed renewal agreement' => false, 'New lease end date' => false],
                 ], $today);
+                $leaseUrl = $forDnd && isset($entry['lease_id']) && $dealer['dealer_status'] === Site::DEALER_STATUS_ACTIVE
+                    ? route('dnd.dealer-development.leases.show', $entry['lease_id'])
+                    : null;
+                if ($leaseUrl !== null) {
+                    $renewal['url'] = $leaseUrl;
+                }
                 if ($forDnd && $decision !== 'end') {
                     $renewal['tags'] = [...$renewal['tags'], 'attention', 'lease_end'];
-                    $renewal['lease_end_url'] = self::sectionUrl($entry, 'lease-details', 'lease-renewal-decision');
+                    $renewal['lease_end_url'] = $leaseUrl !== null
+                        ? $leaseUrl.'#lease-renewal-decision'
+                        : self::sectionUrl($entry, 'lease-details', 'lease-renewal-decision');
                     if (in_array($filter, ['attention', 'lease_end'], true)) {
                         $renewal['url'] = $renewal['lease_end_url'];
                     }
@@ -393,7 +405,7 @@ final class DndDashboard
         $window = $today->addMonthsNoOverflow(2);
         $status = match (true) {
             $end->lt($today) => 'Expired',
-            ($renewal['lease'] ? $today->gte($end->subMonthsNoOverflow(\App\Models\SiteLease::NOTICE_MONTHS)) : $end->lte($window)) => 'Expiring',
+            ($renewal['lease'] ? $today->gte($end->subMonthsNoOverflow(SiteLease::NOTICE_MONTHS)) : $end->lte($window)) => 'Expiring',
             default => 'Valid',
         };
         $stage = match ($renewal['progress']) {

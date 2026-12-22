@@ -13,6 +13,7 @@ use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -24,7 +25,7 @@ class DatabaseResetService
     public const OPTIONS = [
         'dnd' => [
             'label' => 'Dealer Development (DND)',
-            'description' => 'Applications, leases, projects and uploads. Linked LTO drafts require selecting LTO.',
+            'description' => 'Applications, shared leases and their history, projects, workflow uploads, and Documents Directory storage folders and files. Linked LTO drafts require selecting LTO.',
         ],
         'permits' => [
             'label' => 'Permits & Licenses',
@@ -56,11 +57,11 @@ class DatabaseResetService
 
     private const STORAGE_DIRECTORIES = [
         'public' => ['compliance-attachments'],
-        'local' => ['compliance-records', 'compliance-exports', 'compliance-evidence', 'dnd-sites', 'sales-support/lto'],
+        'local' => ['compliance-records', 'compliance-exports', 'compliance-evidence', 'dnd-sites', 'dnd-storage', 'sales-support/lto'],
     ];
 
     private const CATEGORY_DIRECTORIES = [
-        'dnd' => ['local' => ['dnd-sites']],
+        'dnd' => ['local' => ['dnd-sites', 'dnd-storage']],
         'lto' => ['local' => ['sales-support/lto', 'compliance-evidence/lto-renewals']],
         'inventory' => ['local' => ['compliance-evidence/lto-inventory']],
         'permits' => ['local' => [
@@ -96,6 +97,7 @@ class DatabaseResetService
                         DB::table('sites')->orderBy('id')->lockForUpdate()->pluck('id');
                     }
                     if (isset($selected['dnd'])) {
+                        DB::table('dnd_storage_items')->orderBy('id')->lockForUpdate()->pluck('id');
                         $references = DB::table('dealer_applications')->orderBy('id')->lockForUpdate()->pluck('reference_code');
                         if (! isset($selected['lto']) && DB::table('lto_draft_items')->whereIn('reference', $references)
                             ->where('reference', '!=', LtoDraftItem::REFERENCE)->lockForUpdate()->first()) {
@@ -126,6 +128,7 @@ class DatabaseResetService
                         DB::table('corporate_documents')->delete();
                     }
                     if (isset($selected['dnd'])) {
+                        DB::table('dnd_storage_items')->delete();
                         DB::table('dealer_applications')->delete();
                         DB::table('site_leases')->delete();
                         DB::table('site_project_plans')->delete();
@@ -184,6 +187,9 @@ class DatabaseResetService
         $sites = DB::table('sites');
         if (! isset($selected['dnd'], $selected['permits'])) {
             $sites->where('origin_type', isset($selected['dnd']) ? Site::ORIGIN_DND_PROPOSAL : Site::ORIGIN_EXISTING_OPERATING);
+        }
+        if (Schema::hasColumn('sites', 'current_lease_id')) {
+            $sites->whereNull('current_lease_id');
         }
         // A site is the shared parent of these records. Never cascade into another workspace.
         foreach (['dealer_applications', 'site_leases', 'site_project_plans', 'site_files', 'site_permits',
@@ -250,6 +256,7 @@ class DatabaseResetService
 
         if (in_array('dnd', $categories, true)) {
             array_push($files, ...DB::table('site_files')->pluck('file_path')->all());
+            array_push($files, ...DB::table('dnd_storage_items')->whereNotNull('path')->pluck('path')->all());
         }
         if (in_array('permits', $categories, true)) {
             array_push($files, ...DB::table('site_permits')->pluck('file_path')->all());
@@ -300,7 +307,7 @@ class DatabaseResetService
             foreach ($paths as $index => $path) {
                 // Older pending manifests can include evidence that now belongs to retained records.
                 if (! $operational && $disk === 'local' && is_string($path)
-                    && Str::startsWith($path, ['compliance-evidence/', 'dnd-sites/', 'sales-support/lto/'])) {
+                    && Str::startsWith($path, ['compliance-evidence/', 'dnd-sites/', 'dnd-storage/', 'sales-support/lto/'])) {
                     unset($files[$disk][$index]);
 
                     continue;

@@ -4,11 +4,16 @@ namespace Tests\Feature;
 
 use App\Models\Company;
 use App\Models\DealerApplication;
+use App\Models\Site;
 use App\Models\SiteLease;
 use App\Models\User;
+use App\Services\Dnd\LeaseDirectory;
 use App\Services\Dnd\LeaseReminders;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class DndLeaseReminderTest extends TestCase
@@ -17,10 +22,19 @@ class DndLeaseReminderTest extends TestCase
 
     private function dealer(User $owner): DealerApplication
     {
+        Storage::fake('local');
         config(['compliance.features.dnd_lease_reminders' => true]);
         $company = Company::create(['legal_name' => 'Lease Company', 'legal_address' => 'Manila']);
         $this->actingAs($owner)->postJson(route('dnd.dealer-development.store'), [
             'section' => 'lease-details', 'submit_action' => 'draft',
+            'documents' => [
+                'business_plan' => ['status' => 'approved'],
+                'notice_of_award' => ['status' => 'signed_and_notarized'],
+            ],
+            'files' => [
+                'bp_final_file_input' => UploadedFile::fake()->create('plan.pdf', 1, 'application/pdf'),
+                'noa_award_file_input' => UploadedFile::fake()->create('award.pdf', 1, 'application/pdf'),
+            ],
             'company_id' => (string) $company->id, 'company_name' => $company->legal_name, 'dealer_name' => 'Test Dealer',
             'lease' => ['start_date' => '2024-01-01', 'end_date' => '2028-05-31'],
         ])->assertOk();
@@ -61,7 +75,7 @@ class DndLeaseReminderTest extends TestCase
         $dealer = $this->dealer($owner);
         $lease = $dealer->site->lease;
         $lease->update(['pretermination_date' => '2027-08-31']);
-        $directory = app(\App\Services\Dnd\LeaseDirectory::class);
+        $directory = app(LeaseDirectory::class);
         foreach (['2027-02-27' => 'Active', '2027-02-28' => 'Expiring', '2027-03-01' => 'Expiring', '2027-09-01' => 'Expired'] as $day => $status) {
             $this->travelTo(Carbon::parse($day.' 08:00', 'Asia/Manila'));
             $this->assertSame([$status => 1], $directory->statusCounts());
@@ -78,7 +92,7 @@ class DndLeaseReminderTest extends TestCase
         $this->travelTo(Carbon::parse('2028-03-01 08:00', 'Asia/Manila'));
         $owner = User::factory()->dnd()->create();
         $dealer = $this->dealer($owner);
-        $dealer->site->forceFill(['property_tenure' => \App\Models\Site::TENURE_OWNED])->save();
+        $dealer->site->forceFill(['property_tenure' => Site::TENURE_OWNED])->save();
         $this->artisan('compliance:dispatch-lease-reminders')->assertSuccessful();
         $this->assertSame(0, $owner->notifications()->count());
     }
@@ -88,7 +102,7 @@ class DndLeaseReminderTest extends TestCase
         $owner = User::factory()->dnd()->create();
         foreach (range(1, 51) as $number) {
             $owner->notifications()->create([
-                'id' => (string) \Illuminate\Support\Str::uuid(),
+                'id' => (string) Str::uuid(),
                 'type' => 'dnd_lease_expiry',
                 'data' => ['title' => "Lease milestone {$number}", 'dealer_name' => 'Dealer'],
                 'created_at' => now()->subMinutes($number),
@@ -178,7 +192,7 @@ class DndLeaseReminderTest extends TestCase
             'section_scope' => 'all',
             'section_revision' => $revision,
             'lease' => ['renewal_intent' => 'extend', 'renewal_duration_months' => '18'],
-        ])->assertOk()->assertJsonPath('status', 'completed');
+        ])->assertOk()->assertJsonPath('status', 'incomplete');
 
         $this->assertSame('Retain this note', $dealer->fresh()->remarks);
         $this->assertSame('2028-05-31', $dealer->site->lease()->firstOrFail()->end_date->toDateString());
@@ -187,7 +201,7 @@ class DndLeaseReminderTest extends TestCase
             'renewal_intent' => 'extend',
             'renewal_duration_months' => 18,
         ]);
-        $this->assertSame('completed', $dealer->fresh()->status);
+        $this->assertSame('incomplete', $dealer->fresh()->status);
     }
 
     public function test_lease_decision_saves_exact_end_dates_and_checks_matching_months(): void

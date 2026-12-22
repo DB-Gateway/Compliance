@@ -19,8 +19,10 @@
         $lifecycleSteps[] = array_replace($step, ['label' => $label]);
     }
     $alpineConfig = [
+        'maxFileUploads' => (int) ini_get('max_file_uploads'),
         'isNewEntry' => $isNewEntry,
         'leaseDirectoryView' => $leaseDirectoryView,
+        'leaseOverview' => $leaseDirectoryView ? \Illuminate\Support\Arr::only($leaseDirectoryRow, ['validity', 'range', 'term_type']) : null,
         'recordIsCompleted' => ($formState['status'] ?? 'incomplete') === 'completed' && $dealerApplicationId !== null,
         'dealerActivity' => $dealerActivity ?? [],
         'readOnlyDnd' => $completedView,
@@ -115,14 +117,12 @@
                             @endif
                         </span>
                     @endif
-                    <span class="dr-site-chip" aria-label="Operational Type"
+                    <span class="dr-site-chip" aria-label="Facility Ownership"
                         x-text="propertyTenure === 'owned' ? 'Owned' : 'Lease'">{{ ($formState['property_tenure'] ?? 'leased') === 'owned' ? 'Owned' : 'Lease' }}</span>
                     @endif
                 </div>
                 <div class="ml-auto flex items-center gap-2">
-                    @if ($leaseDirectoryView)
-                        <x-ui.button type="button" variant="secondary" size="md" class="dd-lease-page-edit" x-show="editingSection !== 'lease-details'" @click="lease.is_shared ? requestSharedLeaseEdit() : requestSectionEdit('lease-details')"><x-icons.pencil width="15" height="15" /> Edit</x-ui.button>
-                    @else
+                    @unless ($leaseDirectoryView)
                     @if ($completedView)
                         <x-ui.button :href="route('dnd.dealer-development.edit', $dealerApplicationId)" variant="secondary" size="md" class="dd-completed-edit-button">
                             <x-slot:icon><x-icons.pencil width="15" height="15" /></x-slot:icon>
@@ -130,12 +130,12 @@
                         </x-ui.button>
                     @else
                     <span class="text-xs text-[var(--ui-ink-muted)]" role="status" x-cloak
-                        x-text="autosaveRequest ? 'Saving changes…' : (savedAt && !isDirty ? 'Saved' : '')"></span>
+                        x-text="isSubmitting ? 'Saving changes…' : (savedAt && !isDirty ? 'Saved' : '')"></span>
                     @endif
                     <x-ui.button type="button" size="sm" x-cloak
                         x-show="canCompleteSavedEntry" x-bind:disabled="isSubmitting"
                         aria-haspopup="dialog" @click="openCompletionDialog()">Complete Dealer</x-ui.button>
-                    @endif
+                    @endunless
                 </div>
             </div>
             @if ($completedView || filled($formState['company_name']) || filled($formState['lease']['site_address'] ?? null) || ($leaseDirectoryView && filled($formState['lease']['region'] ?? null)))
@@ -178,7 +178,7 @@
                 method="POST"
                 action="{{ $storeUrl ?? route('dnd.dealer-development.store') }}"
                 novalidate
-                @submit.prevent="saveEditingSection('dealer-information')"
+                @submit.prevent
             >
                 @csrf
                 <input type="hidden" name="company_id" :value="companyId" value="{{ $formState['company_id'] }}">
@@ -248,7 +248,7 @@
                                         @click="openAddCompanyModal()"
                                     >
                                         <x-icons.plus width="13" height="13" />
-                                        <span>Register New Company</span>
+                                        <span>Add</span>
                                     </button>
                                     @if ($isSystemAdministrator)
                                         <button type="button" class="dd-inline-action-link dd-remove-facility-option" data-company-edit
@@ -444,7 +444,7 @@
                         </div>
 
                         <div class="ui-field">
-                            <label for="property_tenure" class="ui-field-label">Operational Type</label>
+                            <label for="property_tenure" class="ui-field-label">Facility Ownership</label>
                             <x-ui.select id="property_tenure" name="property_tenure" x-model="propertyTenure" x-on:change="onFieldChange('property_tenure', propertyTenure)">
                                 <option value="leased">Lease</option>
                                 <option value="owned">Owned</option>
@@ -530,13 +530,14 @@
                         <h2 class="pl-lifecycle-title">Lease Overview</h2>
                         <div class="ui-field dd-lease-rail-term">
                                 <span class="dd-lease-rail-caption"><x-icons.calendar width="15" height="15" /> Remaining lease period</span>
-                                <strong>{{ $leaseDirectoryRow['validity'] ?? '—' }}</strong>
-                                @if ($leaseDirectoryRow['start'] || $leaseDirectoryRow['end'])
-                                    <span>{{ $leaseDirectoryRow['start']?->format('M j, Y') ?? '—' }} – {{ $leaseDirectoryRow['end']?->format('M j, Y') ?? '—' }}</span>
-                                    <span>{{ $leaseDirectoryRow['term_type'] }}</span>
-                                @endif
+                                <strong x-text="leaseOverview.validity || '—'">{{ $leaseDirectoryRow['validity'] ?? '—' }}</strong>
+                                <span x-show="leaseOverview.range" x-text="leaseOverview.range"></span>
+                                <span x-show="leaseOverview.range" x-text="leaseOverview.term_type"></span>
                         </div>
-                        <x-ui.button type="button" variant="secondary" aria-haspopup="dialog" aria-controls="leaseDecisionDialog" @click="openLeaseDecision()" x-bind:disabled="isSubmitting || !lease.end_date">Review decision</x-ui.button>
+                        <x-ui.button type="button" variant="secondary" aria-haspopup="dialog" aria-controls="leaseDecisionDialog" @click="openLeaseDecision()" x-bind:disabled="isSubmitting || !lease.end_date || requiresNoticeOfAward('lease-details')">Review decision</x-ui.button>
+                        <x-ui.button type="button" variant="secondary" x-cloak
+                            x-show="editingSection !== 'lease-details'" x-bind:disabled="isSubmitting || requiresNoticeOfAward('lease-details')"
+                            @click="lease.is_shared ? requestSharedLeaseEdit() : requestSectionEdit('lease-details')">Edit</x-ui.button>
                     </div>
                     <ul class="pl-lifecycle-list">
                         @foreach ($leaseOverviewSites as $linkedSite)
@@ -581,7 +582,7 @@
                     </ul>
                     <div class="dd-rail-actions mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--ui-divider)] pt-4" x-show="editingSection === 'lease-details'" x-cloak>
                         <x-ui.button type="button" size="sm" variant="secondary" x-bind:disabled="isSubmitting" @click="requestDiscardSection()">Cancel</x-ui.button>
-                        <x-ui.button type="button" size="sm" x-bind:disabled="isSubmitting || !isDirty" @click="saveEditingSection('lease-details')">Save Changes</x-ui.button>
+                        <x-ui.button type="button" size="sm" data-save-section="lease-details" x-bind:disabled="isSubmitting || !isDirty" @click="saveEditingSection('lease-details')">Save Changes</x-ui.button>
                     </div>
                 </aside>
             @else
@@ -589,7 +590,9 @@
             @endif
         </div>
 
-        <x-ui.file-preview-dialog />
+        <template x-if="previewMounted">
+            <x-ui.file-preview-dialog />
+        </template>
         @include('dnd.dealer-development.partials.additional-document-dialog')
         <x-ui.dialog id="dealerActionDialog" x-ref="dealerActionDialog" size="sm" variant="danger"
             aria-labelledby="dealerActionDialog-title" aria-describedby="dealerActionDialog-description"
@@ -611,7 +614,7 @@
                     x-text="pendingDocumentUnconfirmation === 'business_plan' ? 'Remove Business Plan confirmation?' : 'Remove Notice of Award confirmation?'"></h2>
             </x-slot:header>
             <p id="documentConfirmationDialog-description" class="m-0 text-[var(--ui-ink-muted)]">
-                <span x-text="pendingDocumentUnconfirmation === 'business_plan' ? 'The Notice of Award and remaining document steps will be locked.' : 'The remaining document steps will be locked.'"></span>
+                <span x-text="pendingDocumentUnconfirmation === 'business_plan' ? 'The Notice of Award and remaining document steps will be locked.' : 'The remaining document steps, Lease Documents, and Project Plan will be locked.'"></span>
                 When you save, outstanding document requests to BIR and Permits &amp; Licenses may be cleared. Are you sure you want to remove this confirmation?
             </p>
             <x-slot:footer>
@@ -644,7 +647,7 @@
 
                 <x-slot:footer>
                     <x-ui.button type="button" variant="secondary" data-dialog-close x-bind:disabled="isSubmitting" autofocus>Cancel</x-ui.button>
-                    <x-ui.button type="button" @click="confirmCompletion()" x-bind:disabled="isSubmitting">Save and Complete</x-ui.button>
+                    <x-ui.button type="button" data-save-dialog @click="confirmCompletion()" x-bind:disabled="isSubmitting">Save and Complete</x-ui.button>
                 </x-slot:footer>
             </x-ui.dialog>
         @endunless
@@ -714,7 +717,7 @@
                     <x-ui.button type="button" variant="secondary" x-on:click="closeAddCompanyModal()">
                         Cancel
                     </x-ui.button>
-                    <x-ui.button type="submit" variant="primary" x-bind:disabled="isSavingCompany">
+                    <x-ui.button type="submit" variant="primary" x-bind:aria-busy="isSavingCompany" x-bind:disabled="isSavingCompany">
                         <x-slot:icon><x-icons.plus width="15" height="15" /></x-slot:icon>
                         <span x-text="isSavingCompany ? 'Registering...' : 'Register Company'">Register Company</span>
                     </x-ui.button>
@@ -760,7 +763,7 @@
                 <x-ui.button type="button" x-show="isNewDealerMissingIdentity"
                     @click="keepEditingDealerIdentity()">Keep Editing</x-ui.button>
                 <x-ui.button type="button" x-show="!isNewDealerMissingIdentity"
-                    x-bind:disabled="savingBeforeExit || (isSubmitting && !autosaveRequest)" @click="confirmPageExit(true)">
+                    data-save-dialog x-bind:disabled="savingBeforeExit || isSubmitting" @click="confirmPageExit(true)">
                     <span x-text="savingBeforeExit ? 'Saving…' : 'Save Changes'">Save Changes</span>
                 </x-ui.button>
             </x-slot:footer>

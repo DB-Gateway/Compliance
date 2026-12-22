@@ -1,8 +1,8 @@
 <?php
 
 use App\Http\Controllers\Admin\AdministrationController;
-use App\Http\Controllers\Admin\AuditLogCleanupController;
 use App\Http\Controllers\Admin\AreaBranchController;
+use App\Http\Controllers\Admin\AuditLogCleanupController;
 use App\Http\Controllers\Admin\UserManagementController;
 use App\Http\Controllers\Auth\ChangePasswordController;
 use App\Http\Controllers\Bir\SupportingDocumentsController as BirSupportingDocumentsController;
@@ -10,6 +10,10 @@ use App\Http\Controllers\BrowserPushController;
 use App\Http\Controllers\ComplianceShellController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Dnd\DealerDevelopmentController;
+use App\Http\Controllers\Dnd\DealerOperationalStatusController;
+use App\Http\Controllers\Dnd\DocumentEvidenceController;
+use App\Http\Controllers\Dnd\DocumentsController as DndDocumentsController;
+use App\Http\Controllers\Dnd\StorageController as DndStorageController;
 use App\Http\Controllers\Inventory\InventoryWorkspaceController;
 use App\Http\Controllers\NotificationsController;
 use App\Http\Controllers\PermitsLicenses\BusinessPermitController;
@@ -19,7 +23,11 @@ use App\Http\Controllers\PermitsLicenses\DocumentRenewalController;
 use App\Http\Controllers\PermitsLicenses\SitePermitWorkspaceController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SalesSupport\DocumentsController as SalesSupportDocumentsController;
+use App\Http\Controllers\SalesSupport\LtoRepresentativePresetController;
 use App\Http\Controllers\SalesSupport\LtoWorkspaceController;
+use App\Http\Middleware\BlockClosedDealerPermitChanges;
+use App\Http\Middleware\BlockClosedDealerRequestChanges;
+use App\Http\Middleware\DocumentUploadResponse;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -72,6 +80,29 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
     |--------------------------------------------------------------------------
     */
 
+    Route::post('/dnd/documents/companies', [DealerDevelopmentController::class, 'storeCompany'])
+        ->middleware('role:dnd,system_admin')
+        ->name('dnd.documents.companies.store');
+
+    Route::post('/dnd/documents/storage/{company?}/{dealerApplication?}', [DndStorageController::class, 'store'])
+        ->middleware('role:dnd,system_admin')->whereNumber(['company', 'dealerApplication'])->name('dnd.storage.store');
+    Route::patch('/dnd/documents/storage/items/{item}', [DndStorageController::class, 'rename'])
+        ->middleware('role:dnd,system_admin')->whereNumber('item')->name('dnd.storage.rename');
+    Route::delete('/dnd/documents/storage/items/{item}', [DndStorageController::class, 'destroy'])
+        ->middleware('role:dnd,system_admin')->whereNumber('item')->name('dnd.storage.destroy');
+    Route::patch('/dnd/documents/storage/items/{item}/file', [DndStorageController::class, 'replace'])
+        ->middleware('role:dnd,system_admin')->whereNumber('item')->name('dnd.storage.replace');
+    Route::get('/dnd/documents/storage/files/{item}', [DndStorageController::class, 'file'])
+        ->middleware('role:dnd,system_admin')->whereNumber('item')->name('dnd.storage.file');
+
+    Route::match(['patch', 'delete'], '/dnd/documents/evidence/{dealerApplication}/{file}', DocumentEvidenceController::class)
+        ->middleware('role:dnd,system_admin')->whereNumber(['dealerApplication', 'file'])->name('dnd.documents.evidence');
+    Route::get('/dnd/documents/{company?}/{dealerApplication?}/{year?}', DndDocumentsController::class)
+        ->middleware('role:dnd,system_admin')
+        ->whereNumber(['company', 'dealerApplication'])
+        ->where('year', '[0-9]{4}')
+        ->name('dnd.documents.index');
+
     Route::middleware('role:dnd,system_admin')
         ->prefix('dnd/dealer-development')
         ->name('dnd.dealer-development.')
@@ -103,7 +134,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->whereNumber('dealerApplication')
                 ->name('complete');
 
-            Route::post('/{dealerApplication}/dealer-status', [\App\Http\Controllers\Dnd\DealerOperationalStatusController::class, 'update'])
+            Route::post('/{dealerApplication}/dealer-status', [DealerOperationalStatusController::class, 'update'])
                 ->middleware('feature:dealer_operational_status')->whereNumber('dealerApplication')->name('dealer-status.update');
 
             Route::post('/', [DealerDevelopmentController::class, 'store'])
@@ -142,7 +173,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
     |--------------------------------------------------------------------------
     */
 
-    Route::middleware(['role:bir,system_admin', \App\Http\Middleware\BlockClosedDealerRequestChanges::class])
+    Route::middleware(['role:bir,system_admin', BlockClosedDealerRequestChanges::class])
         ->prefix('bir')
         ->name('bir.')
         ->group(function () {
@@ -156,6 +187,10 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
             Route::post('/supporting-documents/{dealerApplication}', [BirSupportingDocumentsController::class, 'storeSupportingDocument'])
                 ->whereNumber('dealerApplication')
                 ->name('supporting-documents.store');
+
+            Route::delete('/supporting-documents/{dealerApplication}', [BirSupportingDocumentsController::class, 'destroySupportingDocument'])
+                ->whereNumber('dealerApplication')
+                ->name('supporting-documents.destroy');
 
             Route::get('/supporting-documents/{dealerApplication}/files/{siteFile}/download', [BirSupportingDocumentsController::class, 'downloadFile'])
                 ->whereNumber(['dealerApplication', 'siteFile'])
@@ -194,7 +229,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('sites.business-permits.download');
         });
 
-    Route::middleware(['feature:permits_licenses', 'role:permits_licenses,system_admin', \App\Http\Middleware\BlockClosedDealerPermitChanges::class])
+    Route::middleware(['feature:permits_licenses', 'role:permits_licenses,system_admin', BlockClosedDealerPermitChanges::class])
         ->prefix('permits-licenses')
         ->name('permits-licenses.')
         ->group(function () {
@@ -202,6 +237,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('dashboard');
 
             Route::post('/company-documents/{company}', [CorporateDocumentController::class, 'store'])->middleware('role:system_admin')->whereNumber('company')
+                ->middleware(DocumentUploadResponse::class)
                 ->name('company-documents.store');
 
             Route::get('/dealer-compliance', fn () => redirect()->route('permits-licenses.dealer-compliance.index', request()->query()));
@@ -219,6 +255,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('renewals.document.show');
 
             Route::post('/renewals/sites/{site}/{documentType}', [DocumentRenewalController::class, 'store'])
+                ->middleware(DocumentUploadResponse::class)
                 ->name('renewals.document.store');
 
             Route::get('/renewals/sites/{site}/{documentType}/file', [DocumentRenewalController::class, 'file'])
@@ -231,6 +268,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('corporate-documents.companies.store');
 
             Route::post('/corporate-documents', [CorporateDocumentController::class, 'store'])
+                ->middleware(DocumentUploadResponse::class)
                 ->name('corporate-documents.store');
 
             Route::get('/sites', [DealerComplianceDirectoryController::class, 'redirectLegacyIndex'])
@@ -252,6 +290,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('sites.permits.store');
 
             Route::post('/sites/{site}/supporting-documents', [SitePermitWorkspaceController::class, 'storeSupportingDocuments'])
+                ->middleware(DocumentUploadResponse::class)
                 ->name('sites.supporting-documents.store');
 
             Route::get('/sites/{site}/files/{siteFile}/download', [SitePermitWorkspaceController::class, 'downloadSiteFile'])
@@ -303,8 +342,8 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('applications.index');
             Route::get('/lto-application/create', [LtoWorkspaceController::class, 'createApplication'])
                 ->name('applications.create');
-            Route::get('/lto-representative-presets', [\App\Http\Controllers\SalesSupport\LtoRepresentativePresetController::class, 'index'])->name('representative-presets.index');
-            Route::post('/lto-representative-presets', [\App\Http\Controllers\SalesSupport\LtoRepresentativePresetController::class, 'store'])->name('representative-presets.store');
+            Route::get('/lto-representative-presets', [LtoRepresentativePresetController::class, 'index'])->name('representative-presets.index');
+            Route::post('/lto-representative-presets', [LtoRepresentativePresetController::class, 'store'])->name('representative-presets.store');
             Route::post('/lto-application/printable-form', [LtoWorkspaceController::class, 'printableForm'])
                 ->name('applications.printable-form');
             Route::post('/lto-application/items/{item}', [LtoWorkspaceController::class, 'save'])
@@ -333,7 +372,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->whereNumber('site')->whereIn('fileType', ['ctc', 'receipt'])->name('business-permits.file');
         });
 
-    Route::middleware(['feature:inventory', 'role:inventory', \App\Http\Middleware\BlockClosedDealerRequestChanges::class])
+    Route::middleware(['feature:inventory', 'role:inventory', BlockClosedDealerRequestChanges::class])
         ->prefix('inventory')
         ->name('inventory.')
         ->group(function () {

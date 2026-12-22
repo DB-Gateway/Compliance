@@ -317,6 +317,11 @@ class BusinessPermitController extends Controller
                 }
 
                 $submittedId = $data['issued_id'] ?? $data['draft_id'] ?? null;
+                $removed = $data['remove_files'] ?? [];
+                if ($removed && ! $submittedId) {
+                    throw ValidationException::withMessages(['business_permit' => 'Reload the saved permit before removing files.'])
+                        ->errorBag('recordBusinessPermit')->redirectTo($destination);
+                }
                 if (($submittedId !== null && (int) $submittedId !== $existing?->id)
                     || ($existing && ! $request->boolean('save_progress'))) {
                     throw ValidationException::withMessages(['business_permit' => 'Save changes through the current Business Permit form.'])
@@ -344,6 +349,8 @@ class BusinessPermitController extends Controller
                 if ($request->hasFile('permit_file')) {
                     $permit = $storage->store($request->file('permit_file'), $directory);
                     $storedPaths[] = $permit['file_path'];
+                } elseif (in_array('permit', $removed, true)) {
+                    $permit = ['file_path' => null, 'original_file_name' => null, 'file_sha256' => null];
                 }
                 $attributes = [
                     'permit_year' => $year,
@@ -364,6 +371,13 @@ class BusinessPermitController extends Controller
                         $attributes[$kind.'_file_path'] = $attachment['file_path'];
                         $attributes[$kind.'_original_file_name'] = $attachment['original_file_name'];
                         $attributes[$kind.'_recorded_at'] = now();
+                    } elseif (in_array($kind, $removed, true)) {
+                        $attributes[$kind.'_file_path'] = $attributes[$kind.'_original_file_name'] = $attributes[$kind.'_recorded_at'] = null;
+                        if ($kind === 'receipt') {
+                            $attributes['receipt_number'] = null;
+                        } else {
+                            $attributes['ctc_status'] = BusinessPermitApplication::CTC_PENDING;
+                        }
                     }
                 }
                 if ($data['ctc_status'] === BusinessPermitApplication::CTC_PENDING) {
@@ -373,7 +387,7 @@ class BusinessPermitController extends Controller
                 $application->fill($attributes);
                 foreach ($previousPaths as $key => $path) {
                     if ($path && $path !== $application->{$key}) {
-                        DB::afterCommit(fn () => $storage->deleteStored($path));
+                        \App\Services\Dnd\SavedUploadCleanup::afterCommit([$path]);
                     }
                 }
                 if ($request->boolean('save_progress') && (! $application->issued_permit_number || ! $application->permit_file_path
@@ -509,7 +523,9 @@ class BusinessPermitController extends Controller
         DB::transaction(function () use ($request, $site, $application, $data, $storedFile, $audit): void {
             $site = Site::query()->lockForUpdate()->findOrFail($site->id);
             abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
+            $application->refresh();
             $oldValues = $application->only(['receipt_number', 'receipt_file_path']);
+            \App\Services\Dnd\SavedUploadCleanup::afterCommit([$application->receipt_file_path]);
 
             $application->update([
                 'receipt_number' => trim($data['receipt_number']),
@@ -573,6 +589,7 @@ class BusinessPermitController extends Controller
         DB::transaction(function () use ($request, $site, $application, $data, $storedFile, $audit): void {
             $site = Site::query()->lockForUpdate()->findOrFail($site->id);
             abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
+            $application->refresh();
             $oldValues = $application->only(['ctc_status', 'ctc_file_path']);
 
             $attributes = [
@@ -590,6 +607,10 @@ class BusinessPermitController extends Controller
             }
 
             $application->update($attributes);
+
+            if ($application->wasChanged('ctc_file_path')) {
+                \App\Services\Dnd\SavedUploadCleanup::afterCommit([$oldValues['ctc_file_path']]);
+            }
 
             $audit->log(
                 $request,

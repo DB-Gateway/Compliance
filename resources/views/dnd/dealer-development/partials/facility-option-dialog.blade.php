@@ -33,7 +33,7 @@
 
     <x-slot:footer>
         <x-ui.button type="button" variant="secondary" data-dialog-close x-bind:disabled="isSavingFacilityOption">Cancel</x-ui.button>
-        <x-ui.button type="submit" form="facility-option-form" x-bind:disabled="isSavingFacilityOption">
+        <x-ui.button type="submit" form="facility-option-form" x-bind:aria-busy="isSavingFacilityOption" x-bind:disabled="isSavingFacilityOption">
             <span x-text="isSavingFacilityOption ? 'Adding…' : 'Add'">Add</span>
         </x-ui.button>
     </x-slot:footer>

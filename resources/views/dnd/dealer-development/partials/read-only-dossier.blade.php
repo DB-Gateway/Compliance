@@ -96,7 +96,7 @@
                             <dd>{{ $dealerInfo['dealer_name'] }}</dd>
                         </div>
                         <div class="dd-completed-dl-item">
-                            <dt>Operational Type</dt>
+                            <dt>Facility Ownership</dt>
                             <dd>{{ $dealerInfo['property_tenure'] }}</dd>
                         </div>
                         <div class="dd-completed-dl-item">

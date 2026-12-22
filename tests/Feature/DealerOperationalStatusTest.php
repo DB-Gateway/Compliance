@@ -2,16 +2,37 @@
 
 namespace Tests\Feature;
 
+use App\Models\BusinessPermitApplication;
 use App\Models\Company;
+use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\LtoAccreditation;
 use App\Models\LtoDraftItem;
 use App\Models\LtoInventoryTask;
 use App\Models\Site;
+use App\Models\SiteFile;
+use App\Models\SiteLease;
+use App\Models\SitePermit;
 use App\Models\User;
+use App\Notifications\DndSupportingDocumentNotification;
+use App\Notifications\PermitExpiryReminderNotification;
 use App\Services\Dnd\DndFileRequestInbox;
+use App\Services\Dnd\LeaseReminders;
+use App\Services\PermitsLicenses\CorporateDocumentRepository;
+use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
+use App\Services\PermitsLicenses\PermitDocumentRequests;
+use App\Services\PermitsLicenses\PermitReminderDispatcher;
+use App\Services\SalesSupport\LtoBusinessPermitDocuments;
+use App\Services\SalesSupport\LtoExpiryReminders;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class DealerOperationalStatusTest extends TestCase
@@ -204,11 +225,20 @@ class DealerOperationalStatusTest extends TestCase
 
     public function test_closed_dealer_lease_save_does_not_change_dealer_information(): void
     {
+        Storage::fake('local');
         $company = Company::create(['legal_name' => 'Lease Only Company', 'legal_address' => 'Manila']);
         $this->actingAs(User::factory()->dnd()->create());
         $created = $this->postJson(route('dnd.dealer-development.store'), [
             'company_id' => (string) $company->id, 'company_name' => $company->legal_name,
             'dealer_name' => 'Lease Only Dealer', 'section' => 'lease-details', 'submit_action' => 'draft',
+            'documents' => [
+                'business_plan' => ['status' => 'approved'],
+                'notice_of_award' => ['status' => 'signed_and_notarized'],
+            ],
+            'files' => [
+                'bp_final_file_input' => UploadedFile::fake()->create('plan.pdf', 1, 'application/pdf'),
+                'noa_award_file_input' => UploadedFile::fake()->create('award.pdf', 1, 'application/pdf'),
+            ],
             'lease' => ['site_address' => 'Original Site'],
         ])->assertOk();
         $dealer = DealerApplication::sole();
@@ -301,7 +331,7 @@ class DealerOperationalStatusTest extends TestCase
     {
         config(['compliance.features.dealer_operational_status' => true, 'compliance.features.workflow_notifications' => true,
             'compliance.features.permits_licenses' => true, 'compliance.features.dnd_lease_reminders' => true]);
-        $this->travelTo(\Illuminate\Support\Carbon::parse('2028-03-01 08:00', 'Asia/Manila'));
+        $this->travelTo(Carbon::parse('2028-03-01 08:00', 'Asia/Manila'));
         $owner = User::factory()->dnd()->create();
         $permits = User::factory()->permitsLicenses()->create();
         $company = Company::create(['legal_name' => 'Reminder Company', 'legal_address' => 'Manila']);
@@ -310,22 +340,22 @@ class DealerOperationalStatusTest extends TestCase
         $site->dealer_operational_status = Site::DEALER_STATUS_CLOSED;
         $site->save();
         DealerApplication::create(['reference_code' => 'DD-REMINDER-001', 'site_id' => $site->id]);
-        \App\Models\SiteLease::create(['site_id' => $site->id, 'end_date' => '2028-05-31']);
-        \App\Models\SitePermit::create(['site_id' => $site->id, 'permit_type' => \App\Models\SitePermit::TYPE_BFP_FSIC,
+        SiteLease::create(['site_id' => $site->id, 'end_date' => '2028-05-31']);
+        SitePermit::create(['site_id' => $site->id, 'permit_type' => SitePermit::TYPE_BFP_FSIC,
             'version_number' => 1, 'is_current' => true, 'expiry_date' => '2028-04-01',
-            'file_path' => 'permit.pdf', 'original_file_name' => 'permit.pdf', 'file_sha256' => hash('sha256', 'permit'), 'address_check_status' => \App\Models\SitePermit::ADDRESS_MATCHED]);
+            'file_path' => 'permit.pdf', 'original_file_name' => 'permit.pdf', 'file_sha256' => hash('sha256', 'permit'), 'address_check_status' => SitePermit::ADDRESS_MATCHED]);
 
-        $this->assertSame(1, app(\App\Services\Dnd\LeaseReminders::class)->dispatch($owner));
-        app(\App\Services\PermitsLicenses\PermitReminderDispatcher::class)->dispatch(\Carbon\CarbonImmutable::parse('2028-03-01', 'Asia/Manila'));
+        $this->assertSame(1, app(LeaseReminders::class)->dispatch($owner));
+        app(PermitReminderDispatcher::class)->dispatch(CarbonImmutable::parse('2028-03-01', 'Asia/Manila'));
         $this->assertTrue($owner->notifications()->where('type', 'dnd_lease_expiry')->exists());
-        $this->assertTrue($permits->notifications()->where('type', \App\Notifications\PermitExpiryReminderNotification::class)->exists());
+        $this->assertTrue($permits->notifications()->where('type', PermitExpiryReminderNotification::class)->exists());
     }
 
     public function test_lto_expiry_reminders_include_closed_and_active_dealers_once_per_term(): void
     {
         config(['compliance.features.dealer_operational_status' => true, 'compliance.features.sales_support' => true,
             'compliance.features.workflow_notifications' => true]);
-        $this->travelTo(\Illuminate\Support\Carbon::parse('2028-03-01 08:00', 'Asia/Manila'));
+        $this->travelTo(Carbon::parse('2028-03-01 08:00', 'Asia/Manila'));
         $recipient = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
         $inactive = User::factory()->inactive()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
         $company = Company::create(['legal_name' => 'LTO Reminder Company', 'legal_address' => 'Manila']);
@@ -343,7 +373,7 @@ class DealerOperationalStatusTest extends TestCase
             'operating_name' => 'Expired Dealer', 'origin_type' => Site::ORIGIN_EXISTING_OPERATING]);
         LtoAccreditation::create(['site_id' => $expiredSite->id, 'expires_on' => '2028-02-29']);
 
-        $service = app(\App\Services\SalesSupport\LtoExpiryReminders::class);
+        $service = app(LtoExpiryReminders::class);
         $this->assertSame(3, $service->dispatch());
         $this->assertSame(0, $service->dispatch());
         $this->assertSame(3, $recipient->notifications()->where('type', 'lto_expiry')->count());
@@ -354,22 +384,22 @@ class DealerOperationalStatusTest extends TestCase
     public function test_lto_replacement_keeps_old_file_and_removes_new_file_on_outer_rollback(): void
     {
         config(['compliance.features.sales_support' => true]);
-        $disk = \Illuminate\Support\Facades\Storage::fake('local');
+        $disk = Storage::fake('local');
         $disk->put('lto-old.pdf', 'old evidence');
         $user = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
         LtoDraftItem::create(['user_id' => $user->id, 'reference' => LtoDraftItem::REFERENCE,
             'item_key' => 'invoice', 'fields' => [], 'files' => [['path' => 'lto-old.pdf', 'name' => 'old.pdf']], 'version' => 1]);
         $this->actingAs($user);
-        \Illuminate\Support\Facades\DB::beginTransaction();
+        DB::beginTransaction();
         try {
             $response = $this->postJson(route('sales-support.applications.save', ['item' => 'invoice']), [
-                'version' => 1, 'attachments' => [\Illuminate\Http\UploadedFile::fake()->create('new.pdf', 2, 'application/pdf')],
+                'version' => 1, 'attachments' => [UploadedFile::fake()->create('new.pdf', 2, 'application/pdf')],
             ])->assertOk();
             $newPath = LtoDraftItem::where('user_id', $user->id)->where('item_key', 'invoice')->firstOrFail()->files[0]['path'];
             $disk->assertExists('lto-old.pdf');
             $disk->assertExists($newPath);
         } finally {
-            \Illuminate\Support\Facades\DB::rollBack();
+            DB::rollBack();
         }
         $disk->assertExists('lto-old.pdf');
         $disk->assertMissing($newPath);
@@ -378,23 +408,23 @@ class DealerOperationalStatusTest extends TestCase
 
     public function test_site_document_upload_rechecks_closed_status_under_lock(): void
     {
-        $disk = \Illuminate\Support\Facades\Storage::fake('local');
+        $disk = Storage::fake('local');
         $company = Company::create(['legal_name' => 'Locked Upload Company', 'legal_address' => 'Manila']);
         $site = Site::create(['reference_code' => 'UPLOAD-LOCK-001', 'company_id' => $company->id,
             'operating_name' => 'Upload Dealer', 'origin_type' => Site::ORIGIN_DND_PROPOSAL]);
         $staleSite = $site->fresh();
         $site->dealer_operational_status = Site::DEALER_STATUS_CLOSED;
         $site->save();
-        $request = \Illuminate\Http\Request::create('/test', 'POST');
+        $request = Request::create('/test', 'POST');
         $request->setUserResolver(fn () => User::factory()->bir()->create());
 
         try {
-            app(\App\Services\PermitsLicenses\CorporateDocumentRepository::class)->upload(
-                $company, \Illuminate\Http\UploadedFile::fake()->create('evidence.pdf', 2, 'application/pdf'),
-                ['document_type' => \App\Models\CorporateDocument::TYPE_FINANCIAL_STATEMENT], $request, $staleSite, $company->id,
+            app(CorporateDocumentRepository::class)->upload(
+                $company, UploadedFile::fake()->create('evidence.pdf', 2, 'application/pdf'),
+                ['document_type' => CorporateDocument::TYPE_FINANCIAL_STATEMENT], $request, $staleSite, $company->id,
             );
             $this->fail('A stale open-site object must not permit an upload after closure.');
-        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
+        } catch (HttpException $error) {
             $this->assertSame(403, $error->getStatusCode());
         }
         $this->assertSame([], $disk->allFiles());
@@ -405,7 +435,7 @@ class DealerOperationalStatusTest extends TestCase
     {
         config(['compliance.features.dealer_operational_status' => true, 'compliance.features.permits_licenses' => true,
             'compliance.features.dnd_document_notifications' => true]);
-        $disk = \Illuminate\Support\Facades\Storage::fake('local');
+        $disk = Storage::fake('local');
         $company = Company::create(['legal_name' => 'Shared Snapshot Company', 'legal_address' => 'Manila']);
         $dealers = [];
         foreach (['one', 'two'] as $suffix) {
@@ -413,7 +443,7 @@ class DealerOperationalStatusTest extends TestCase
                 'operating_name' => 'Snapshot '.$suffix, 'origin_type' => Site::ORIGIN_DND_PROPOSAL]);
             $path = 'dnd-sites/'.$site->id.'/evidence.pdf';
             $disk->put($path, 'evidence');
-            $file = \App\Models\SiteFile::create(['site_id' => $site->id, 'context' => 'test',
+            $file = SiteFile::create(['site_id' => $site->id, 'context' => 'test',
                 'original_file_name' => 'evidence.pdf', 'file_path' => $path]);
             $dealers[] = DealerApplication::create(['reference_code' => 'DD-SNAP-'.$suffix, 'site_id' => $site->id,
                 'bp_file_id' => $file->id, 'bp_status' => 'approved', 'noa_file_id' => $file->id, 'noa_status' => 'signed_and_notarized']);
@@ -425,25 +455,25 @@ class DealerOperationalStatusTest extends TestCase
         $this->assertSame(3, $snapshot['requests']['received']['count']);
 
         $disk->put('shared-vat.pdf', 'shared document');
-        \App\Models\CorporateDocument::create(['company_id' => $company->id, 'document_type' => \App\Models\CorporateDocument::TYPE_VAT_2303,
+        CorporateDocument::create(['company_id' => $company->id, 'document_type' => CorporateDocument::TYPE_VAT_2303,
             'version_number' => 1, 'document_label' => 'VAT', 'file_path' => 'shared-vat.pdf', 'original_file_name' => 'vat.pdf',
             'stored_file_name' => 'shared-vat.pdf', 'mime_type' => 'application/pdf', 'file_size' => 15,
             'file_sha256' => hash('sha256', 'shared document'), 'is_current' => true, 'current_key' => $company->id.':vat_2303']);
-        $requests = fn (Site $site) => \App\Services\PermitsLicenses\PermitDocumentRequests::forSite($site, app(\App\Services\PermitsLicenses\GreenPrerequisiteEvaluator::class)->evaluate($site));
+        $requests = fn (Site $site) => PermitDocumentRequests::forSite($site, app(GreenPrerequisiteEvaluator::class)->evaluate($site));
         $this->assertSame(3, $requests($dealers[0]->site->fresh())['received']['count']);
         $this->assertSame(2, $requests($dealers[1]->site->fresh())['received']['count']);
-        foreach ([\App\Models\CorporateDocument::TYPE_SEC_REGISTRATION, \App\Models\CorporateDocument::TYPE_GIS] as $type) {
+        foreach ([CorporateDocument::TYPE_SEC_REGISTRATION, CorporateDocument::TYPE_GIS] as $type) {
             $disk->put("shared-{$type}.pdf", 'shared document');
-            \App\Models\CorporateDocument::create(['company_id' => $company->id, 'document_type' => $type,
+            CorporateDocument::create(['company_id' => $company->id, 'document_type' => $type,
                 'version_number' => 1, 'document_label' => $type, 'file_path' => "shared-{$type}.pdf", 'original_file_name' => 'doc.pdf',
                 'stored_file_name' => "shared-{$type}.pdf", 'mime_type' => 'application/pdf', 'file_size' => 15,
                 'file_sha256' => hash('sha256', 'shared document'), 'is_current' => true, 'current_key' => $company->id.':'.$type]);
         }
         foreach ($dealers as $dealer) {
-            \App\Models\SitePermit::create(['site_id' => $dealer->site_id, 'permit_type' => \App\Models\SitePermit::TYPE_BFP_FSIC,
+            SitePermit::create(['site_id' => $dealer->site_id, 'permit_type' => SitePermit::TYPE_BFP_FSIC,
                 'version_number' => 1, 'is_current' => true, 'expiry_date' => '2030-01-01',
                 'file_path' => 'permit.pdf', 'original_file_name' => 'permit.pdf', 'file_sha256' => hash('sha256', 'permit'),
-                'address_check_status' => \App\Models\SitePermit::ADDRESS_MATCHED]);
+                'address_check_status' => SitePermit::ADDRESS_MATCHED]);
         }
         $this->actingAs(User::factory()->permitsLicenses()->create());
         $this->get(route('permits-licenses.dashboard'))->assertOk()->assertViewHas('documentRequestCounts', fn ($counts) => $counts['received'] === 1);
@@ -461,19 +491,19 @@ class DealerOperationalStatusTest extends TestCase
     {
         config(['compliance.features.dealer_operational_status' => true, 'compliance.features.permits_licenses' => true,
             'compliance.features.sales_support' => true]);
-        $disk = \Illuminate\Support\Facades\Storage::fake('local');
+        $disk = Storage::fake('local');
         $company = Company::create(['legal_name' => 'LTO Snapshot Company', 'legal_address' => 'Manila']);
         $site = Site::create(['reference_code' => 'LTO-SNAPSHOT-001', 'company_id' => $company->id,
             'operating_name' => 'LTO Snapshot Dealer', 'origin_type' => Site::ORIGIN_DND_PROPOSAL]);
         $disk->put('dnd-sites/'.$site->id.'/evidence.pdf', 'evidence');
-        $evidence = \App\Models\SiteFile::create(['site_id' => $site->id, 'context' => 'test',
+        $evidence = SiteFile::create(['site_id' => $site->id, 'context' => 'test',
             'original_file_name' => 'evidence.pdf', 'file_path' => 'dnd-sites/'.$site->id.'/evidence.pdf']);
         $dealer = DealerApplication::create(['reference_code' => 'DD-LTO-SNAPSHOT', 'site_id' => $site->id,
             'bp_file_id' => $evidence->id, 'bp_status' => 'approved', 'noa_file_id' => $evidence->id, 'noa_status' => 'signed_and_notarized']);
         $disk->put('compliance-evidence/bp.pdf', 'permit');
-        $permit = \App\Models\BusinessPermitApplication::create(['site_id' => $site->id, 'application_reference' => 'BP-LTO-SNAPSHOT',
+        $permit = BusinessPermitApplication::create(['site_id' => $site->id, 'application_reference' => 'BP-LTO-SNAPSHOT',
             'application_type' => 'new', 'permit_year' => 2099, 'status' => 'issued', 'confirmed_expiry_date' => '2099-12-31',
-            'permit_file_path' => 'compliance-evidence/bp.pdf', 'address_check_status' => \App\Models\SitePermit::ADDRESS_MATCHED]);
+            'permit_file_path' => 'compliance-evidence/bp.pdf', 'address_check_status' => SitePermit::ADDRESS_MATCHED]);
         $accreditation = LtoAccreditation::create(['site_id' => $site->id, 'expires_on' => '2099-01-01']);
         $users = [User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]), User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT])];
         foreach ($users as $user) {
@@ -511,13 +541,13 @@ class DealerOperationalStatusTest extends TestCase
         $this->assertSame(1, $snapshot['version']);
         $this->assertFalse(collect($snapshot['lto_business_permit'])->firstWhere('type', 'receipt')['available']);
         config(['compliance.features.permits_licenses' => true]);
-        $this->assertSame($snapshot['lto_business_permit'], app(\App\Services\SalesSupport\LtoBusinessPermitDocuments::class)->requirementsForSite($site->fresh()));
+        $this->assertSame($snapshot['lto_business_permit'], app(LtoBusinessPermitDocuments::class)->requirementsForSite($site->fresh()));
     }
 
     public function test_closed_dealer_historical_inventory_cycle_remains_readable_and_cannot_be_restored(): void
     {
         config(['compliance.features.dealer_operational_status' => true, 'compliance.features.sales_support' => true]);
-        $disk = \Illuminate\Support\Facades\Storage::fake('local');
+        $disk = Storage::fake('local');
         $company = Company::create(['legal_name' => 'Historical Company', 'legal_address' => 'Manila']);
         $site = Site::create(['reference_code' => 'HISTORY-CLOSED', 'company_id' => $company->id,
             'operating_name' => 'Historical Dealer', 'origin_type' => Site::ORIGIN_EXISTING_OPERATING]);
@@ -540,7 +570,7 @@ class DealerOperationalStatusTest extends TestCase
     {
         config(['compliance.features.dealer_operational_status' => true, 'compliance.features.permits_licenses' => true,
             'compliance.features.dnd_document_notifications' => true]);
-        \Illuminate\Support\Facades\Storage::fake('local');
+        Storage::fake('local');
         $owner = User::factory()->dnd()->create();
         $uploader = User::factory()->permitsLicenses()->create();
         $company = Company::create(['legal_name' => 'Deferred Company', 'legal_address' => 'Manila']);
@@ -552,12 +582,12 @@ class DealerOperationalStatusTest extends TestCase
             $site->save();
             $dealers[$status] = DealerApplication::create(['reference_code' => 'DD-DEFER-'.$status, 'site_id' => $site->id, 'created_by' => $owner->id]);
         }
-        $request = \Illuminate\Http\Request::create('/test', 'POST');
+        $request = Request::create('/test', 'POST');
         $request->setUserResolver(fn () => $uploader);
-        app(\App\Services\PermitsLicenses\CorporateDocumentRepository::class)->upload($company,
-            \Illuminate\Http\UploadedFile::fake()->create('vat.pdf', 2, 'application/pdf'),
-            ['document_type' => \App\Models\CorporateDocument::TYPE_VAT_2303], $request);
-        $responses = $owner->notifications()->where('type', \App\Notifications\DndSupportingDocumentNotification::class)->get()->keyBy('data.dealer_application_id');
+        app(CorporateDocumentRepository::class)->upload($company,
+            UploadedFile::fake()->create('vat.pdf', 2, 'application/pdf'),
+            ['document_type' => CorporateDocument::TYPE_VAT_2303], $request);
+        $responses = $owner->notifications()->where('type', DndSupportingDocumentNotification::class)->get()->keyBy('data.dealer_application_id');
         $this->assertCount(2, $responses);
         $this->actingAs($owner)->getJson(route('notifications.count'))->assertJsonCount(1, 'notifications');
         $this->postJson(route('notifications.read'))->assertOk();

@@ -27,7 +27,7 @@
     <x-slot:footer>
         <span class="mr-auto text-sm text-[var(--ui-ink-muted)]" aria-live="polite" x-text="`${selectedFacilityOptions.length} selected`">0 selected</span>
         <x-ui.button type="button" variant="secondary" data-dialog-close x-bind:disabled="isSavingFacilityOption" autofocus>Cancel</x-ui.button>
-        <x-ui.button form="facility-option-remove-form" variant="danger" x-bind:disabled="isSavingFacilityOption || !selectedFacilityOptions.length">
+        <x-ui.button form="facility-option-remove-form" variant="danger" x-bind:aria-busy="isSavingFacilityOption" x-bind:disabled="isSavingFacilityOption || !selectedFacilityOptions.length">
             <span x-text="isSavingFacilityOption ? 'Removing…' : 'Remove selected'">Remove selected</span>
         </x-ui.button>
     </x-slot:footer>

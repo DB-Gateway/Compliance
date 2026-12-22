@@ -94,6 +94,7 @@ class DndDraftConcurrencyTest extends TestCase
 
     private function createDraft(): TestResponse
     {
+        Storage::fake('local');
         $dnd = User::factory()->create(['system_role' => User::ROLE_DND]);
         $company = Company::create([
             'legal_name' => 'Gateway Draft Concurrency Corp.',
@@ -106,6 +107,14 @@ class DndDraftConcurrencyTest extends TestCase
             'company_id' => (string) $company->id,
             'company_name' => $company->legal_name,
             'dealer_name' => 'Gateway Draft Concurrency Site',
+            'documents' => [
+                'business_plan' => ['status' => 'approved'],
+                'notice_of_award' => ['status' => 'signed_and_notarized'],
+            ],
+            'files' => [
+                'bp_final_file_input' => UploadedFile::fake()->create('plan.pdf', 1, 'application/pdf'),
+                'noa_award_file_input' => UploadedFile::fake()->create('award.pdf', 1, 'application/pdf'),
+            ],
             'remarks' => 'Prior notes.',
         ])->assertOk();
     }
