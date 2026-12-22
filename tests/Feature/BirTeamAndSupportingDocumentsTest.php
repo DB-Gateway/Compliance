@@ -60,7 +60,9 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->assertSee('BIR Compliance Dashboard')
             ->assertSee('aria-label="All Activity"', false)
             ->assertDontSee('Lacking Documents')
-            ->assertSee('Received Requests')->assertSee('From DND')
+            ->assertSeeInOrder(['aria-label="Submit Documents"', 'Pending documents', 'Completed documents', 'aria-label="All Activity"'], false)
+            ->assertSee(route('bir.supporting-documents.index', ['status' => 'pending']))
+            ->assertSee(route('bir.supporting-documents.index', ['status' => 'completed']))
             ->assertSee('View All Activity')
             ->assertSeeInOrder(['>Activity</th>', '>Type</th>', '>Activity Progress</th>'], false)
             ->assertSee('<span>BIR Documents</span>', false)
@@ -82,12 +84,8 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             'facility_classification' => '3S (Sales, Service, Spare Parts)',
             'facility_type' => 'Main Dealership',
             'facility_hub' => 'Standalone',
-            'section' => 'lease-details',
+            'section' => 'dealer-information',
             'submit_action' => 'draft',
-            'lease' => [
-                'end_date' => '2026-11-28',
-                'region' => 'NCR District 1',
-            ],
         ])->assertOk();
 
         $application = DealerApplication::latest('id')->firstOrFail();
@@ -117,7 +115,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         $pdfBytes = "%PDF-1.4\nBIR Sync File\n%%EOF";
         $payload = json_encode([
             'submit_action' => 'draft',
-            'section' => 'lease-details',
+            'section' => 'dealer-information',
             'company_id' => (string) $companyA->id,
             'company_name' => $companyA->legal_name,
             'dealer_name' => 'Gateway Cebu North',
@@ -125,17 +123,10 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             'facility_classification' => '3S (Sales, Service, Spare Parts)',
             'facility_type' => 'Main Dealership',
             'facility_hub' => 'Standalone',
-            'lease' => [
-                'lease_contract_file' => 'cebu-lease.pdf',
-                'region' => 'Visayas',
-            ],
         ], JSON_THROW_ON_ERROR);
 
         $this->actingAs($dnd)->post(route('dnd.dealer-development.store'), [
             'payload' => $payload,
-            'files' => [
-                'lease_contract_file_input' => UploadedFile::fake()->createWithContent('cebu-lease.pdf', $pdfBytes),
-            ],
         ])->assertRedirect();
 
         $this->actingAs($dnd)->postJson(route('dnd.dealer-development.store'), [
@@ -151,6 +142,14 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
         ])->assertOk();
 
         $cebuApp = DealerApplication::whereHas('site', fn ($q) => $q->where('operating_name', 'Gateway Cebu North'))->firstOrFail();
+        \App\Models\SiteLease::create(['site_id' => $cebuApp->site_id, 'region' => 'Visayas']);
+        Storage::disk('local')->put('test/cebu-lease.pdf', $pdfBytes);
+        $cebuApp->site->files()->create([
+            'context' => 'lease_contract_file_input',
+            'file_path' => 'test/cebu-lease.pdf',
+            'original_file_name' => 'cebu-lease.pdf',
+            'mime_type' => 'application/pdf',
+        ]);
 
         $this->actingAs($bir)
             ->get(route('bir.supporting-documents.index'))
@@ -158,9 +157,9 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->assertSeeInOrder([
                 '<th scope="col">Reference</th>',
                 '<th scope="col">Dealer &amp; Company</th>',
+                '<th scope="col">Status</th>',
                 '<th scope="col">Document</th>',
                 '<th scope="col">Last Updated</th>',
-                '<th scope="col">Status</th>',
             ], false)
             ->assertSee('Gateway Cebu North')
             ->assertSee('Alpha Motors Corp.')
@@ -306,6 +305,7 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->get(route('bir.supporting-documents.index', ['status' => 'pending']))
             ->assertOk()
             ->assertSee('Gateway BGC Flagship')
+            ->assertSee('<span>1 Pending</span>', false)
             ->assertViewHas('entries', fn ($entries) => $entries->sole()['status'] === 'pending');
 
         $this->actingAs($bir)
@@ -412,6 +412,13 @@ class BirTeamAndSupportingDocumentsTest extends TestCase
             ->assertOk()
             ->assertViewHas('companyDocumentsByCompany', fn (array $map): bool => count($map[$company->id] ?? []) === 1
                 && ($map[$company->id][0]['title'] ?? '') === 'Financial Statement');
+
+        $this->actingAs($bir)->post(route('bir.supporting-documents.store', $application), [
+            'applicant_company_id' => $application->site->company_id,
+            'files' => ['financial_statement' => UploadedFile::fake()->createWithContent('fs-v2.pdf', $pdfBytes)],
+        ])->assertSessionHasNoErrors();
+        Storage::disk('local')->assertMissing($document->file_path);
+        $this->get(route('corporate-documents.download', $document))->assertNotFound();
 
         // Archived company is read-only
         $company->update(['is_active' => false]);

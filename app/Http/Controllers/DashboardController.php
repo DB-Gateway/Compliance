@@ -22,8 +22,10 @@ use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use App\Services\PermitsLicenses\PermitDocumentRequests;
 use App\Services\PermitsLicenses\PermitLifecycle;
 use App\Services\PermitsLicenses\PermitsDashboardActivity;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
@@ -98,13 +100,25 @@ class DashboardController extends Controller
             ->where('status', BusinessPermitApplication::STATUS_ISSUED)
             ->count();
 
-        $sitesForRenewals = Site::query()
-            ->with(['currentPermits', 'businessPermitApplications'])
-            ->get();
-        $duePermitsCount = 0;
-        foreach ($sitesForRenewals as $site) {
-            $duePermitsCount += $site->expiringPermits($today)->count();
-        }
+        $permitToday = CarbonImmutable::instance($today);
+        $twoMonths = $permitToday->addMonthsNoOverflow(2)->toDateString();
+        $sixMonths = $permitToday->addMonthsNoOverflow(6)->toDateString();
+        $duePermitsCount = SitePermit::query()->whereHas('site')->where('is_current', true)
+            ->where(fn ($query) => $query
+                ->where(fn ($permit) => $permit->where('permit_type', '!=', SitePermit::TYPE_PCO_DENR_ACCREDITATION)
+                    ->where('expiry_date', '<=', $twoMonths))
+                ->orWhere(fn ($permit) => $permit->where('permit_type', SitePermit::TYPE_PCO_DENR_ACCREDITATION)
+                    ->where('expiry_date', '<=', $sixMonths)))
+            ->count();
+        $latestIssued = BusinessPermitApplication::query()
+            ->select('issued.id')->from('business_permit_applications as issued')
+            ->whereColumn('issued.site_id', 'business_permit_applications.site_id')
+            ->where('issued.status', BusinessPermitApplication::STATUS_ISSUED)
+            ->orderByDesc('issued.permit_year')->orderByDesc('issued.id')->limit(1);
+        $duePermitsCount += BusinessPermitApplication::query()->whereHas('site')
+            ->where('status', BusinessPermitApplication::STATUS_ISSUED)
+            ->where('confirmed_expiry_date', '<=', $twoMonths)
+            ->where('id', '=', $latestIssued)->count();
         $renewedSitePermitsCompleted = SitePermit::query()
             ->whereHas('site')
             ->where('is_current', true)
@@ -156,6 +170,12 @@ class DashboardController extends Controller
         GreenPrerequisiteEvaluator $evaluator,
         PermitsDashboardActivity $activity
     ): View {
+        $disk = Storage::disk('local');
+        $fileAvailability = [];
+        $fileExists = function (string $path) use ($disk, &$fileAvailability): bool {
+            return $fileAvailability[$path] ??= $disk->fileExists($path);
+        };
+
         $sites = Site::query()->availableToPermits()
             ->with([
                 ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS),
@@ -167,7 +187,7 @@ class DashboardController extends Controller
                 'businessPermitApplications',
             ])
             ->orderByDesc('id')
-            ->get()->filter->isAvailableToPermits();
+            ->get()->filter(fn (Site $site) => $site->isAvailableToPermits($fileExists));
 
         $evaluations = [];
         $documentRequestCounts = array_fill_keys(array_keys(PermitDocumentRequests::TYPES), 0);
@@ -181,10 +201,10 @@ class DashboardController extends Controller
         $pendingAppsCount = 0;
         $pendingCtcOrReceiptCount = 0;
         $dueBySite = [];
-        $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
+        $today = CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila'));
 
         foreach ($sites as $site) {
-            $eval = $evaluations[$site->id] = $evaluator->evaluate($site, $today);
+            $eval = $evaluations[$site->id] = $evaluator->evaluateLoaded($site, $today);
             $lifecycleStatuses = PermitLifecycle::filterStatuses($site, $eval);
             $permitStatus = PermitLifecycle::overallStatusFor($lifecycleStatuses);
             if (isset($permitStatusCounts[$permitStatus])) {
@@ -194,7 +214,7 @@ class DashboardController extends Controller
             if (isset($businessPermitStatusCounts[$businessPermitStatus])) {
                 $businessPermitStatusCounts[$businessPermitStatus]++;
             }
-            $documentRequests = PermitDocumentRequests::forSite($site, $eval);
+            $documentRequests = PermitDocumentRequests::forSite($site, $eval, availableToPermits: true, fileExists: $fileExists);
             foreach ($documentRequests as $type => $documentRequest) {
                 if ($documentRequest['count'] > 0) {
                     $documentRequestCounts[$type]++;

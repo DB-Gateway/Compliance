@@ -30,7 +30,13 @@
         </div>
     </x-slot:actions>
 
-    <div class="ui-alert ui-alert-warning" role="status" x-show="propertyTenure !== 'owned' && applicableLeaseEndDate && applicableLeaseEndDate < todayDate" x-cloak>
+    @unless ($readOnlyDnd)
+        <p class="ui-alert ui-alert-info" x-show="requiresNoticeOfAward('project-plan-billing')" x-cloak>
+            Upload the Notice of Award and check the confirmation in Dealer Documents to unlock this section.
+        </p>
+    @endunless
+
+    <div class="ui-alert ui-alert-warning" role="status" x-show="!requiresNoticeOfAward('project-plan-billing') && propertyTenure !== 'owned' && applicableLeaseEndDate && applicableLeaseEndDate < todayDate" x-cloak>
         The lease has expired. Update or renew the lease before changing project work.
     </div>
 
@@ -47,6 +53,9 @@
         <span x-text="projectPlanValidationSummary"></span>
     </div>
 
+    @unless ($readOnlyDnd)
+        <template x-init="deferSection($el, 'project-plan-billing')" x-if="mountedSections['project-plan-billing']">
+    @endunless
     <div class="dd-parts-stack dd-project-layout">
         {{-- 1. SITE OCCULAR & ARCHITECTURAL PLANS --}}
         <div id="pp-site-design" class="dd-parts-stack dd-company-document-list" role="group" aria-label="Site Occular and Architectural Design">
@@ -60,6 +69,8 @@
                         id="pp_ocular_inspection_report_input"
                         title="Site Occular by Gateway & Architect"
                         model="projectPlan.ocular_inspection_report_file"
+                        on-remove="clearProjectPlanFile('ocular_inspection_report_file', 'pp_ocular_inspection_report_input')"
+                        :file-error="$readOnlyDnd ? null : 'projectPlanErrors.ocular_inspection_report_file'"
                         accept=".pdf,.png,.jpg,.jpeg"
                         formats="PDF, PNG or JPEG"
                         :readonly="$readOnlyDnd"
@@ -70,7 +81,7 @@
                     <label class="ui-confirmation-row bg-transparent border-0" for="pp_ocular_inspection_completed">
                         <input type="checkbox" id="pp_ocular_inspection_completed" class="rounded border-slate-400"
                             @checked($ocularInspectionCompleted) @disabled($readOnlyDnd)
-                            :checked="isOcularInspectionCompleted" :disabled="sectionLocked"
+                            :checked="isOcularInspectionCompleted" :disabled="sectionLocked || !projectPlan.ocular_inspection_report_file"
                             @change="confirmOcularInspection($event.target.checked, @js($ocularInspectionYesValue))">
                         <span>I confirm that the site inspection for <strong x-text="dealerName.trim() || 'this dealer'">{{ $inspectionDealerName }}</strong> is complete.</span>
                     </label>
@@ -216,10 +227,10 @@
                                             :aria-invalid="biddingFieldErrors.pp_contractor_award_0 ? 'true' : null"
                                             :aria-describedby="biddingFieldErrors.pp_contractor_award_0 ? 'pp_contractor_award_error' : null"
                                             @change="requestContractorAwardChange(index, $event)"
-                                            @disabled($readOnlyDnd) x-bind:disabled="sectionLocked || !canAwardContractor(contractor)">
+                                            @disabled($readOnlyDnd) x-bind:disabled="sectionLocked || (contractor.awarded !== 'yes' && !canAwardContractor(contractor))">
                                         @unless ($readOnlyDnd)
                                             <button type="button" class="absolute inset-0 w-full" x-cloak
-                                                x-show="!sectionLocked && !canAwardContractor(contractor)"
+                                                x-show="!sectionLocked && contractor.awarded !== 'yes' && !canAwardContractor(contractor)"
                                                 :aria-label="'Show award requirements for ' + (contractor.name || 'contractor ' + (index + 1))"
                                                 aria-describedby="pp-bidding-alert"
                                                 @click="attemptedIndex = index; attemptedField = 'award'"></button>
@@ -391,11 +402,11 @@
             <x-ui.validation-banner id="pp-timeline-alert" hidden x-bind:hidden="!timelineAlert">
                 <span x-text="timelineAlert"></span>
             </x-ui.validation-banner>
-            <div class="dd-lease-summary-grid" aria-live="polite" x-show="projectDuration" x-cloak>
+            <div class="dd-lease-summary-grid" aria-live="polite">
                 <div class="dd-lease-stat is-term">
                     <div class="dd-lease-stat-copy">
-                        <span class="dd-lease-stat-label">Total Project Duration</span>
-                        <strong class="dd-lease-stat-value" x-text="projectDuration?.total">—</strong>
+                        <span class="dd-lease-stat-label">Project Plan Duration</span>
+                        <strong class="dd-lease-stat-value" x-text="projectDuration?.total || '—'">—</strong>
                     </div>
                     <span class="dd-lease-stat-icon" aria-hidden="true">
                         <x-icons.calendar width="22" height="22" />
@@ -404,11 +415,11 @@
 
                 <div
                     class="dd-lease-stat"
-                    :class="projectDuration?.tone"
+                    :class="projectDuration?.tone || 'is-pending'"
                 >
                     <div class="dd-lease-stat-copy">
-                        <span class="dd-lease-stat-label">Remaining Project Period</span>
-                        <strong class="dd-lease-stat-value" x-text="projectDuration?.remaining">—</strong>
+                        <span class="dd-lease-stat-label" x-text="projectDuration?.label || 'Actual Project Duration'">Actual Project Duration</span>
+                        <strong class="dd-lease-stat-value" x-text="projectDuration?.elapsed || '—'">—</strong>
                     </div>
                     <span class="dd-lease-stat-icon" aria-hidden="true">
                         <x-icons.hourglass width="22" height="22" />
@@ -575,7 +586,7 @@
                         id="pp_turnover_date"
                         name="project_plan[turnover_date]"
                         :value="$formState['project_plan']['turnover_date']"
-                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked"
+                        :disabled="$readOnlyDnd" x-bind:disabled="sectionLocked || !canSetProjectTurnoverDate"
                         model="projectPlan.turnover_date"
                         x-bind:min="projectPlan.actual_end_date || null"
                         x-on:input="onProjectPlanFieldChange('turnover_date', projectPlan.turnover_date)"
@@ -592,27 +603,42 @@
                     ></p>
                 </div>
 
-                <div>
+                <div x-data="{ attemptedPunchListResolution: false }">
                     <div class="dd-part-box dd-dispatch-bar dd-tinted-question dd-tinted-question-neutral">
                         <div class="dd-dispatch-label">
                             <strong id="pp_punch_list_question">Are all punch-list items resolved?</strong>
                         </div>
                         <div class="dd-dispatch-controls" role="radiogroup" aria-labelledby="pp_punch_list_question">
                             @foreach ([1 => 'Yes', 0 => 'No'] as $value => $label)
-                                <label class="dd-choice-pill">
-                                    <input type="radio" id="{{ $value ? 'pp_punch_list_resolved' : 'pp_punch_list_unresolved' }}"
-                                        name="project_plan[punch_list_resolved]" value="{{ $value }}" class="dd-choice-input"
-                                        @checked($formState['project_plan']['punch_list_resolved'] === (bool) $value)
-                                        @disabled($readOnlyDnd) x-bind:disabled="sectionLocked"
-                                        :checked="projectPlan.punch_list_resolved === {{ $value ? 'true' : 'false' }}"
-                                        @change="setPunchListResolved({{ $value ? 'true' : 'false' }})"
-                                        :aria-invalid="projectPlanErrors.punch_list_resolved ? 'true' : null"
-                                        aria-describedby="pp_punch_list_resolved-error">
-                                    <span>{{ $label }}</span>
-                                </label>
+                                <span class="relative inline-flex">
+                                    <label class="dd-choice-pill">
+                                        <input type="radio" id="{{ $value ? 'pp_punch_list_resolved' : 'pp_punch_list_unresolved' }}"
+                                            name="project_plan[punch_list_resolved]" value="{{ $value }}" class="dd-choice-input"
+                                            @checked($formState['project_plan']['punch_list_resolved'] === (bool) $value)
+                                            @disabled($readOnlyDnd)
+                                            x-bind:disabled="sectionLocked{{ $value ? ' || !canResolvePunchList' : '' }}"
+                                            :checked="projectPlan.punch_list_resolved === {{ $value ? 'true' : 'false' }}"
+                                            @change="setPunchListResolved({{ $value ? 'true' : 'false' }})"
+                                            :aria-invalid="projectPlanErrors.punch_list_resolved ? 'true' : null"
+                                            aria-describedby="pp_punch_list_resolved-error">
+                                        <span>{{ $label }}</span>
+                                    </label>
+                                    @if ($value && ! $readOnlyDnd)
+                                        <button type="button" class="absolute inset-0 w-full rounded-full" x-cloak
+                                            x-show="!sectionLocked && !canResolvePunchList"
+                                            aria-label="Show requirements for selecting Yes" aria-describedby="pp-punch-list-alert"
+                                            @click="attemptedPunchListResolution = true" @blur="attemptedPunchListResolution = false"></button>
+                                    @endif
+                                </span>
                             @endforeach
                         </div>
                     </div>
+                    @unless ($readOnlyDnd)
+                        <x-ui.validation-banner id="pp-punch-list-alert" class="mt-2" hidden
+                            x-bind:hidden="!attemptedPunchListResolution || sectionLocked || canResolvePunchList">
+                            Complete Bidding and SOA, then enter the Project Turnover Date to select Yes.
+                        </x-ui.validation-banner>
+                    @endunless
                     <p id="pp_punch_list_resolved-error" class="ui-field-error" role="alert"
                         x-show="projectPlanErrors.punch_list_resolved" x-text="projectPlanErrors.punch_list_resolved" x-cloak></p>
                 </div>
@@ -659,6 +685,7 @@
     </div>
 
     @unless ($readOnlyDnd)
+        </template>
         @unless ($dealerClosed)
             @include('dnd.dealer-development.partials.section-actions', ['section' => 'project-plan-billing'])
         @endunless

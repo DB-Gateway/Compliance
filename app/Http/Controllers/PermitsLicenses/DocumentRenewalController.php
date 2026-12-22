@@ -74,6 +74,7 @@ class DocumentRenewalController extends Controller
         DocumentRenewalService $service
     ): View {
         abort_unless($service->isValidDocumentType($documentType), 404);
+        abort_unless($site->isAvailableToPermits(), 404);
 
         $viewModel = $service->buildRenewalViewModel($site, $documentType, $request->user());
 
@@ -98,6 +99,7 @@ class DocumentRenewalController extends Controller
         PermitsAuditLogger $audit
     ): RedirectResponse {
         abort_unless($service->isValidDocumentType($documentType), 404);
+        abort_unless($site->isAvailableToPermits(), 404);
 
         $data = $request->validated();
 
@@ -133,6 +135,7 @@ class DocumentRenewalController extends Controller
         PermitComplianceStorage $storage
     ): StreamedResponse {
         abort_unless($service->isValidDocumentType($documentType), 404);
+        abort_unless($site->isAvailableToPermits(), 404);
 
         $file = $service->resolveCurrentFile($site, $documentType);
         abort_if($file === null, 404, 'No file is currently attached to this document.');
@@ -191,6 +194,7 @@ class DocumentRenewalController extends Controller
                 &$writtenPath
             ): BusinessPermitApplication {
                 $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+                abort_unless($site->isAvailableToPermits(), 404);
                 abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
                 $check = $evaluator->evaluateForStart($site, BusinessPermitApplication::TYPE_RENEWAL);
                 if (! $check['allowed']) {
@@ -331,6 +335,7 @@ class DocumentRenewalController extends Controller
                 $audit
             ): SitePermit {
                 $site = Site::query()->lockForUpdate()->findOrFail($site->id);
+                abort_unless($site->isAvailableToPermits(), 404);
                 abort_if($site->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its work.');
                 if ($permitType === SitePermit::TYPE_PERFORMANCE_BOND && ! $evaluator->evaluate($site)['dti_renewal']['performance_bond']['required']) {
                     throw ValidationException::withMessages(['permit_type' => GreenPrerequisiteEvaluator::BOND_ELIGIBILITY_MESSAGE])

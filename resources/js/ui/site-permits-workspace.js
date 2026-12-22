@@ -1,4 +1,5 @@
 import { formatDisplayDateUtc, parseIsoDate } from './lease-escalation.js';
+import { sendSave } from './workspace-feedback.js';
 
 function readChecklistActivity(storageKey) {
     if (!storageKey) return [];
@@ -89,6 +90,7 @@ export function registerSitePermitsWorkspace(Alpine) {
             input.required = !state.hasStoredFile;
             this.clearLocalPreview(input.id);
             state.expiry = form.elements.expiry_date?.defaultValue || '';
+            state.starRating = state.savedStarRating || '';
             state.pickedFile = state.savedFile;
             state.keepExisting = state.hasStoredFile;
             state.editing = editing;
@@ -162,14 +164,14 @@ export function registerSitePermitsWorkspace(Alpine) {
             }
 
             try {
-                const response = await fetch(form.action, {
+                const response = await sendSave(form.action, {
                     method: 'POST',
                     headers: {
                         Accept: isBusinessPermit ? 'text/html' : 'application/json, text/html',
                         'X-Requested-With': 'XMLHttpRequest',
                     },
                     body: new FormData(form),
-                });
+                }, form, submitBtn);
 
                 if (response.status === 422 && response.headers.get('Content-Type')?.includes('application/json')) {
                     const { message } = await response.json();
@@ -189,6 +191,13 @@ export function registerSitePermitsWorkspace(Alpine) {
                 const packageError = isBusinessPermit && nextSection.querySelector('[data-business-permit-error]');
                 if (packageError) {
                     this.showToast('Action required', packageError.textContent.trim(), 'warning');
+                    return false;
+                }
+
+                // Do not replace local file inputs with the server's empty controls on rejection.
+                const serverError = nextSection.querySelector('.ui-alert-error, [data-toast-variant="error"]');
+                if (serverError) {
+                    this.showToast('Action required', serverError.textContent.trim() || 'Check the highlighted fields.', 'warning');
                     return false;
                 }
 
@@ -215,16 +224,10 @@ export function registerSitePermitsWorkspace(Alpine) {
                 }
                 this.activeLifecycleStep = sectionId;
 
-                const serverError = nextSection.querySelector('.ui-alert-error, [data-toast-variant="error"]');
                 const serverWarning = updated.querySelector('.pl-permit-page > .ui-alert-warning, .pl-permit-page > [data-toast-variant="warning"] [data-toast-content]');
                 const serverSuccess = updated.querySelector('.pl-permit-page > .ui-alert-success, .pl-permit-page > [data-toast-variant="success"] [data-toast-content]');
 
-                if (serverError) {
-                    if (!serverError.hasAttribute('data-ui-toast')) {
-                        this.showToast('Action required', 'Please fix the highlighted fields in this section.', 'warning');
-                    }
-                    return false;
-                } else if (serverWarning) {
+                if (serverWarning) {
                     this.showToast('Saved with notice', serverWarning.textContent.trim(), 'warning');
                 } else if (justUnlocked && !grouped) {
                     this.showToast('Business Permit unlocked', 'All checklist requirements are complete. You can now fill out and upload the Business Permit.', 'success');
@@ -325,11 +328,11 @@ export function registerSitePermitsWorkspace(Alpine) {
             this.savingDecision = true;
             this.decisionErrorRow = '';
             try {
-                const response = await fetch(form.action, {
+                const response = await sendSave(form.action, {
                     method: 'POST',
                     headers: { Accept: 'application/json' },
                     body: new FormData(form),
-                });
+                }, form, event.submitter);
                 if (!response.ok) {
                     const result = await response.json().catch(() => ({}));
                     throw new Error(result.message || 'Could not save the change. Please try again.');

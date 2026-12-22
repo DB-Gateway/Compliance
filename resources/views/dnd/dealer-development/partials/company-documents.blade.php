@@ -17,7 +17,10 @@
                 ]])
             @endforeach
         @else
-            <p class="text-sm" role="status" x-show="companyDocumentsLoading" x-cloak>Loading company documents…</p>
+            <x-ui.loading-rows label="Loading company documents" x-show="companyDocumentsLoading && !companyDocumentsByCompany[companyId]" />
+            <span class="gw-refresh" role="status" x-show="companyDocumentsLoading && companyDocumentsByCompany[companyId]" x-cloak>
+                <span class="gw-spinner" aria-hidden="true"></span>Refreshing documents…
+            </span>
             <div class="flex items-center gap-2" x-show="companyDocumentsError" x-cloak>
                 <span class="text-sm" role="status" x-text="companyDocumentsError"></span>
                 <x-ui.button type="button" variant="secondary" size="sm" @click="loadSelectedCompanyDocuments()">Retry</x-ui.button>

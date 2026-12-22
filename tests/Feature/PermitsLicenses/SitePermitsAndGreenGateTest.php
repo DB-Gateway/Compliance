@@ -65,6 +65,8 @@ class SitePermitsAndGreenGateTest extends TestCase
             'permit_file' => $upload('replacement.pdf'),
         ])->assertSessionHasNoErrors();
         $replacement = $site->currentPermit($type);
+        Storage::disk('local')->assertMissing($original->file_path);
+        Storage::disk('local')->assertExists($replacement->file_path);
 
         $this->post($url, $metadata + [
             'permit_number' => 'FSIC-STALE-UPLOAD',
@@ -93,7 +95,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->assertSame(2, $site->permits()->count());
         $this->assertTrue($site->currentPermit($type)->is($replacement));
         $this->assertSame('replacement.pdf', $site->currentPermit($type)->original_file_name);
-        $this->assertCount(2, Storage::disk('local')->allFiles());
+        $this->assertCount(1, Storage::disk('local')->allFiles());
     }
 
     public function test_pco_accreditation_can_satisfy_the_checklist_without_a_separate_pco_name_or_coverage_checkbox(): void
@@ -520,7 +522,7 @@ class SitePermitsAndGreenGateTest extends TestCase
         ], false);
     }
 
-    public function test_cgli_history_lists_prior_uploads_newest_first_and_is_closed_by_default(): void
+    public function test_cgli_history_excludes_replaced_uploads_and_metadata_edits_keep_the_file(): void
     {
         Storage::fake('local');
         $this->actingAs(User::factory()->permitsLicenses()->create());
@@ -564,10 +566,9 @@ class SitePermitsAndGreenGateTest extends TestCase
         $this->assertSame(1, $xpath->query($history)->length);
         $this->assertSame(1, $xpath->query($history.'/preceding-sibling::div[contains(@class,"pl-permit-entry-row")]')->length);
         $this->assertSame(1, $xpath->query($history.'/following-sibling::div[contains(@class,"pl-permit-actions-end")]')->length);
-        $this->assertSame('2', trim($xpath->evaluate('string('.$history.'/summary/span[contains(@class,"ui-badge")])')));
-        $this->assertSame(2, $xpath->query($history.'//tbody/tr')->length);
-        $response->assertSeeInOrder(['Document History', 'Filename', 'Status', 'Validity End Date',
-            'CGLI_Policy_2025.pdf', 'Expired', 'Dec 31, 2025', 'CGLI_Policy_2024.pdf', 'Expired', 'Dec 31, 2024']);
+        $this->assertSame('0', trim($xpath->evaluate('string('.$history.'/summary/span[contains(@class,"ui-badge")])')));
+        $response->assertDontSee('CGLI_Policy_2025.pdf')->assertDontSee('CGLI_Policy_2024.pdf');
+        $this->assertSame([$site->currentPermit(SitePermit::TYPE_CGLI_INSURANCE)->file_path], Storage::disk('local')->allFiles());
     }
 
     public function test_auto_na_rules_mandatory_waiver_blocks_and_dti_rating_bond_and_bir(): void

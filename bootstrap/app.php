@@ -30,10 +30,28 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->render(function (HttpException $exception, Request $request) {
-            if ($exception->getPrevious() instanceof TokenMismatchException && ! $request->expectsJson() && $request->routeIs('login.store')) {
+            if (! ($exception->getPrevious() instanceof TokenMismatchException) || $request->expectsJson()) {
+                return null;
+            }
+
+            if ($request->routeIs('login.store')) {
                 return redirect()->route('login', status: 303)->withErrors([
                     'username' => 'Your sign-in page expired. Please sign in again.',
                 ]);
             }
+
+            if ($request->routeIs('logout')) {
+                // An older tab must never sign out the account that replaced it.
+                $user = $request->user();
+                if (! $user) {
+                    return redirect()->route('login', status: 303);
+                }
+
+                $dashboard = $user->isSystemAdministrator() ? 'admin.dashboard' : 'dashboard';
+
+                return redirect()->route($dashboard, status: 303)->with('logout_notice', true);
+            }
+
+            return null;
         });
     })->create();

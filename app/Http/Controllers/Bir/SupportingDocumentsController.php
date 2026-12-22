@@ -8,9 +8,13 @@ use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\SiteFile;
 use App\Services\PermitsLicenses\CorporateDocumentRepository;
+use App\Support\DirectorySearch;
+use App\Support\WorkflowPagination;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
@@ -20,120 +24,171 @@ class SupportingDocumentsController extends Controller
 {
     public function dashboard(Request $request): View
     {
-        $requests = $this->documentEntries(true)->sortByDesc('timestamp');
         $status = $request->query('activity');
         $activity = in_array($status, ['pending', 'completed'], true) ? $status : 'all';
+        $requests = collect();
+        $available = [];
+        $counts = ['pending' => 0, 'completed' => 0];
+
+        $candidates = $this->documentQuery(DealerApplication::query()
+            ->where('bp_status', 'approved')->whereNotNull('bp_file_id')
+            ->where('noa_status', 'signed_and_notarized')->whereNotNull('noa_file_id')
+            ->whereHas('site.company', fn (Builder $query) => $query->where('is_active', true)));
+        foreach ($candidates->lazy(200) as $application) {
+            if (! $application->canRequestCompanyDocuments()) {
+                continue;
+            }
+
+            $statement = $this->statement($application);
+            $completed = $statement && ($available[$statement->id] ??= $statement->hasStoredFile());
+            $state = $completed ? 'completed' : 'pending';
+            $counts[$state]++;
+            if ($activity === 'all' || $state === $activity) {
+                $requests->push([
+                    'id' => $application->id,
+                    'timestamp' => ($completed ? $statement->updated_at : $application->updated_at)?->timestamp,
+                ]);
+            }
+        }
+
+        $entries = WorkflowPagination::fromRows($request, $requests->sortByDesc('timestamp'), [
+            'activity' => $activity === 'all' ? '' : $activity,
+        ], 5)->fragment('recent-activity');
+        $details = $this->documentQuery(DealerApplication::query()->whereKey($entries->getCollection()->pluck('id')->all()))
+            ->get()->keyBy('id');
+        $entries->setCollection($entries->getCollection()->pluck('id')
+            ->map(fn (int $id) => $details->get($id))->filter()->values()
+            ->map($this->documentEntry(...)));
 
         return view('bir.dashboard', [
             'pageTitle' => 'BIR Compliance Dashboard',
-            'total' => $requests->count(),
-            'pending' => $requests->where('status', 'pending')->count(),
-            'completed' => $requests->where('status', 'completed')->count(),
-            'entries' => \App\Support\WorkflowPagination::fromRows($request, $activity === 'all' ? $requests : $requests->where('status', $activity), ['activity' => $activity === 'all' ? '' : $activity], 5)->fragment('recent-activity'),
+            'total' => array_sum($counts),
+            'pending' => $counts['pending'],
+            'completed' => $counts['completed'],
+            'entries' => $entries,
             'activity' => $activity,
         ]);
     }
 
-    private function documentEntries(bool $requestsOnly = false): \Illuminate\Support\Collection
+    private function documentQuery(Builder $query): Builder
     {
-        $timezone = config('compliance.sla.timezone', 'Asia/Manila');
         $type = CorporateDocument::TYPE_FINANCIAL_STATEMENT;
-        return DealerApplication::query()
-            ->with([
-                'site.company',
-                'site.lease',
-                'site.company.currentCompanyWideCorporateDocuments' => fn ($query) => $query
-                    ->where('document_type', $type)->with('uploader:id,name,system_role'),
-                'site.currentCorporateDocuments' => fn ($query) => $query
-                    ->where('document_type', $type)->with('uploader:id,name,system_role'),
-                'bpFile:id,site_id,file_path',
-                'noaFile:id,site_id,file_path',
-            ])
-            ->latest('updated_at')
-            ->get()
-            ->when($requestsOnly, fn ($rows) => $rows->filter(
-                fn (DealerApplication $application) => $application->site->company?->is_active && $application->canRequestCompanyDocuments()
-            ))
-            ->map(function (DealerApplication $application) use ($timezone, $type): array {
-                $site = $application->site;
-                $company = $site->company;
-                $statement = $company?->currentApplicantDocuments($site)->get($type);
-                $available = $statement?->hasStoredFile() ?? false;
-                $status = match (true) {
-                    $available => 'completed',
-                    $company?->is_active && $application->canRequestCompanyDocuments() => 'pending',
-                    default => 'not_started',
-                };
-                $updatedAt = $available ? $statement->updated_at : $application->updated_at;
-                $updatedBy = $available ? $statement->uploader : null;
 
-                return [
-                    'reference' => $application->reference_code,
-                    'dealer_name' => $site->operating_name ?: 'Untitled Dealer Entry',
-                    'company_name' => $company?->legal_name ?? '',
-                    'address' => $application->proposed_location ?: $site->lease?->site_address,
-                    'region' => $site->lease?->region ?: 'Region not recorded',
-                    'status' => $status,
-                    'file_name' => $available ? $statement->downloadName() : null,
-                    'updated_at' => $updatedAt?->timezone($timezone)->format('F j, Y · g:i A') ?? 'Just now',
-                    'updated_by' => $updatedBy?->isBir() ? $updatedBy->name : null,
-                    'timestamp' => $updatedAt?->timestamp,
-                    'edit_url' => route('bir.supporting-documents.show', $application),
-                ];
-            });
+        return $query->with([
+            'site.company',
+            'site.lease',
+            'site.company.currentCompanyWideCorporateDocuments' => fn ($query) => $query
+                ->where('document_type', $type)->with('uploader:id,name,system_role'),
+            'site.currentCorporateDocuments' => fn ($query) => $query
+                ->where('document_type', $type)->with('uploader:id,name,system_role'),
+            'bpFile:id,site_id,file_path',
+            'noaFile:id,site_id,file_path',
+        ])->latest('dealer_applications.updated_at')->latest('dealer_applications.id');
+    }
+
+    private function statement(DealerApplication $application): ?CorporateDocument
+    {
+        return $application->site->company?->currentApplicantDocuments($application->site)
+            ->get(CorporateDocument::TYPE_FINANCIAL_STATEMENT);
+    }
+
+    private function documentStatus(DealerApplication $application, ?CorporateDocument $statement): string
+    {
+        return match (true) {
+            $statement?->hasStoredFile() => 'completed',
+            $application->site->company?->is_active && $application->canRequestCompanyDocuments() => 'pending',
+            default => 'not_started',
+        };
+    }
+
+    private function documentEntry(DealerApplication $application): array
+    {
+        $site = $application->site;
+        $statement = $this->statement($application);
+        $status = $this->documentStatus($application, $statement);
+        $updatedAt = $status === 'completed' ? $statement->updated_at : $application->updated_at;
+        $updatedBy = $status === 'completed' ? $statement->uploader : null;
+
+        return [
+            'reference' => $application->reference_code,
+            'dealer_name' => $site->operating_name ?: 'Untitled Dealer Entry',
+            'company_name' => $site->company?->legal_name ?? '',
+            'address' => $application->proposed_location ?: $site->lease?->site_address,
+            'region' => $site->lease?->region ?: 'Region not recorded',
+            'status' => $status,
+            'file_name' => $status === 'completed' ? $statement->downloadName() : null,
+            'updated_at' => $updatedAt?->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->format('F j, Y · g:i A') ?? 'Just now',
+            'updated_by' => $updatedBy?->isBir() ? $updatedBy->name : null,
+            'timestamp' => $updatedAt?->timestamp,
+            'edit_url' => route('bir.supporting-documents.show', $application),
+        ];
     }
 
     public function index(Request $request): View
     {
-        $type = CorporateDocument::TYPE_FINANCIAL_STATEMENT;
-        $allEntries = $this->documentEntries();
         $statusOptions = ['not_started' => 'Not Started', 'pending' => 'Pending', 'completed' => 'Completed'];
-        $companyOptions = $allEntries->pluck('company_name')
-            ->filter()
-            ->unique()
-            ->sort()
-            ->mapWithKeys(fn (string $name) => [$name => $name])
-            ->all();
-        $regionOptions = $allEntries->pluck('region')
-            ->unique()
-            ->sort()
-            ->mapWithKeys(fn (string $name) => [$name => $name])
-            ->all();
+        $regionName = "COALESCE(NULLIF(NULLIF(site_leases.region, ''), '0'), 'Region not recorded')";
+        $directory = DealerApplication::query()->whereHas('site')
+            ->join('sites', 'sites.id', '=', 'dealer_applications.site_id')
+            ->leftJoin('companies', 'companies.id', '=', 'sites.company_id');
+        if (Schema::hasColumn('sites', 'current_lease_id')) {
+            $directory->leftJoin('site_leases', 'site_leases.id', '=', 'sites.current_lease_id');
+        } else {
+            $directory->leftJoin('site_leases', 'site_leases.site_id', '=', 'sites.id');
+        }
 
-        $query = array_map('trim', array_filter($request->query(), 'is_string'));
-        $search = $query['search'] ?? '';
-        $company = $query['company'] ?? '';
-        $region = $query['region'] ?? '';
-        $status = $query['status'] ?? '';
-        $company = isset($companyOptions[$company]) ? $company : '';
-        $region = isset($regionOptions[$region]) ? $region : '';
-        $status = isset($statusOptions[$status]) ? $status : '';
+        $total = (clone $directory)->count();
+        $companyOptions = (clone $directory)->toBase()->distinct()->pluck('companies.legal_name')
+            ->filter()->sort()->mapWithKeys(fn (string $name) => [$name => $name])->all();
+        $regionOptions = (clone $directory)->toBase()->selectRaw("{$regionName} AS region")->distinct()
+            ->pluck('region')->sort()->mapWithKeys(fn (string $name) => [$name => $name])->all();
 
-        $needle = Str::lower($search);
-        $filteredEntries = $allEntries
-            ->when($company !== '', fn ($entries) => $entries->where('company_name', $company))
-            ->when($region !== '', fn ($entries) => $entries->where('region', $region))
-            ->when($status !== '', fn ($entries) => $entries->where('status', $status))
-            ->when($needle !== '', fn ($entries) => $entries->filter(fn (array $entry): bool => str_contains(
-                Str::lower(implode(' ', [$entry['reference'], $entry['dealer_name'], $entry['company_name'], $entry['address']])),
-                $needle,
-            )))
-            ->values();
+        $input = array_map('trim', array_filter($request->query(), 'is_string'));
+        $filters = [
+            'search' => $input['search'] ?? '',
+            'company' => isset($companyOptions[$input['company'] ?? '']) ? $input['company'] : '',
+            'region' => isset($regionOptions[$input['region'] ?? '']) ? $input['region'] : '',
+            'status' => isset($statusOptions[$input['status'] ?? '']) ? $input['status'] : '',
+        ];
+        $directory
+            ->when($filters['company'] !== '', fn (Builder $query) => $query->where('companies.legal_name', $filters['company']))
+            ->when($filters['region'] !== '', fn (Builder $query) => $query->whereRaw("{$regionName} = ?", [$filters['region']]));
+        if ($filters['search'] !== '') {
+            DirectorySearch::contains($directory->getQuery(), [
+                'dealer_applications.reference_code',
+                "COALESCE(NULLIF(NULLIF(sites.operating_name, ''), '0'), 'Untitled Dealer Entry')",
+                'companies.legal_name',
+                "COALESCE(NULLIF(NULLIF(dealer_applications.proposed_location, ''), '0'), site_leases.site_address)",
+            ], $filters['search']);
+        }
+
+        $candidates = $this->documentQuery($directory->select('dealer_applications.*'));
+        if ($filters['status'] === '') {
+            $entries = WorkflowPagination::fromQuery($candidates, $filters);
+        } else {
+            // A recorded path can be missing, so classify status against storage before paging.
+            $matches = collect();
+            foreach ($candidates->lazy(200) as $application) {
+                if ($this->documentStatus($application, $this->statement($application)) === $filters['status']) {
+                    $matches->push($application->id);
+                }
+            }
+            $page = WorkflowPagination::fromRows($request, $matches, $filters);
+            $details = $this->documentQuery(DealerApplication::query()->whereKey($page->items()))->get()->keyBy('id');
+            $entries = $page->setCollection($page->getCollection()
+                ->map(fn (int $id) => $details->get($id))->filter()->values());
+        }
+        $entries->through($this->documentEntry(...));
 
         return view('bir.supporting-documents.index', [
             'pageTitle' => 'BIR Documents',
-            'documentLabel' => CorporateDocument::BIR_TYPES[$type],
-            'entries' => $filteredEntries,
-            'totalCount' => $allEntries->count(),
+            'documentLabel' => CorporateDocument::BIR_TYPES[CorporateDocument::TYPE_FINANCIAL_STATEMENT],
+            'entries' => $entries,
+            'totalCount' => $total,
             'companyOptions' => $companyOptions,
             'regionOptions' => $regionOptions,
             'statusOptions' => $statusOptions,
-            'filters' => [
-                'search' => $search,
-                'company' => $company,
-                'region' => $region,
-                'status' => $status,
-            ],
+            'filters' => $filters,
         ]);
     }
 

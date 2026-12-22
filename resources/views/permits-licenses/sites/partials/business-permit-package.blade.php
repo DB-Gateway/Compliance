@@ -39,6 +39,10 @@
     }">
     @csrf
     <input type="hidden" name="save_progress" value="1">
+    @foreach (array_keys($savedFiles) as $kind)
+        <input type="hidden" name="remove_files[]" value="{{ $kind }}" disabled
+            x-bind:disabled="!editing || !!{{ $kind }}File">
+    @endforeach
     @if ($issued)
         <input type="hidden" name="issued_id" value="{{ $record->id }}">
     @elseif ($record)
@@ -83,7 +87,7 @@
                             model="permitFile"
                             on-preview="previewPermitFile('bp-package-file', savedFiles.permit?.url ? savedFiles.permit.url + '?preview=1' : '', savedFiles.permit?.url, 'Business Permit', permitFile)"
                             on-change="if ($event.target.files.length) { permitFile = $event.target.files[0].name; }"
-                            on-remove="clearLocalPreview('bp-package-file'); permitFile = savedFiles.permit?.name || ''; const el = document.getElementById('bp-package-file'); if (el) el.value = '';"
+                            on-remove="clearLocalPreview('bp-package-file'); permitFile = ''; document.getElementById('bp-package-file').value = '';"
                         />
                     </div>
                 </div>
@@ -119,7 +123,7 @@
                             model="receiptFile"
                             on-preview="previewPermitFile('bp-package-receipt-file', savedFiles.receipt?.url ? savedFiles.receipt.url + '?preview=1' : '', savedFiles.receipt?.url, 'Business Permit Receipt', receiptFile)"
                             on-change="if ($event.target.files.length) { receiptFile = $event.target.files[0].name; }"
-                            on-remove="clearLocalPreview('bp-package-receipt-file'); receiptFile = savedFiles.receipt?.name || ''; const el = document.getElementById('bp-package-receipt-file'); if (el) el.value = '';"
+                            on-remove="clearLocalPreview('bp-package-receipt-file'); receiptFile = ''; document.getElementById('bp-package-receipt-file').value = '';"
                         />
                     </div>
                 </div>
@@ -173,7 +177,7 @@
                             model="ctcFile"
                             on-preview="previewPermitFile('bp-package-ctc-file', savedFiles.ctc?.url ? savedFiles.ctc.url + '?preview=1' : '', savedFiles.ctc?.url, 'Certified True Copy (CTC)', ctcFile)"
                             on-change="if ($event.target.files.length) { ctcFile = $event.target.files[0].name; }"
-                            on-remove="clearLocalPreview('bp-package-ctc-file'); ctcFile = savedFiles.ctc?.name || ''; const el = document.getElementById('bp-package-ctc-file'); if (el) el.value = '';"
+                            on-remove="clearLocalPreview('bp-package-ctc-file'); ctcFile = ''; document.getElementById('bp-package-ctc-file').value = '';"
                         />
                     </fieldset>
                 </div>

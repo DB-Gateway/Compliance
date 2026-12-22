@@ -31,6 +31,12 @@ class GreenPrerequisiteEvaluator
     public function evaluateDndHandoff(Site $site, CarbonImmutable $today): array
     {
         $site->loadMissing(['currentPermits', 'prerequisiteDecisions', ...array_values(self::DND_FILE_RELATIONS)]);
+
+        return $this->evaluateLoadedDndHandoff($site, $today);
+    }
+
+    public function evaluateLoadedDndHandoff(Site $site, CarbonImmutable $today): array
+    {
         $permits = $site->currentPermits->keyBy('permit_type');
         $decisions = $site->prerequisiteDecisions->keyBy('prerequisite_key');
         $items = [];
@@ -85,12 +91,19 @@ class GreenPrerequisiteEvaluator
             'prerequisiteDecisions.decider',
         ]);
 
-        $today = ($asOf ? CarbonImmutable::instance($asOf) : CarbonImmutable::now(config('compliance.sla.timezone', 'Asia/Manila')))->startOfDay();
-        $decisionsByKey = $site->prerequisiteDecisions->keyBy('prerequisite_key');
-        $permitsByType = $site->currentPermits->keyBy('permit_type');
         if ($site->isDndProposal()) {
             $site->loadMissing(array_values(self::DND_FILE_RELATIONS));
         }
+
+        $today = ($asOf ? CarbonImmutable::instance($asOf) : CarbonImmutable::now(config('compliance.sla.timezone', 'Asia/Manila')))->startOfDay();
+
+        return $this->evaluateLoaded($site, $today);
+    }
+
+    public function evaluateLoaded(Site $site, CarbonImmutable $today): array
+    {
+        $decisionsByKey = $site->prerequisiteDecisions->keyBy('prerequisite_key');
+        $permitsByType = $site->currentPermits->keyBy('permit_type');
 
         $items = [];
         $blockingReasons = [];

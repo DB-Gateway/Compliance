@@ -72,7 +72,7 @@ class CorporateDocumentController extends Controller
         $sections = [
             'dealer-information' => 'Dealer Information',
             'documents' => 'Documents',
-            'lease-details' => 'Lease Details',
+            'lease-details' => 'Lease Documents',
             'project-plan-billing' => 'Project Plan & Billing',
         ];
         abort_unless($section === null || isset($sections[$section]), 404);

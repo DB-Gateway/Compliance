@@ -14,6 +14,7 @@ use App\Support\WorkflowPagination;
 use App\Support\TableSort;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Carbon\CarbonImmutable;
 use Illuminate\View\View;
@@ -58,10 +59,16 @@ class DealerComplianceDirectoryController extends Controller
             $filters['status'] = 'pending';
         }
 
+        $disk = Storage::disk('local');
+        $fileAvailability = [];
+        $fileExists = function (string $path) use ($disk, &$fileAvailability): bool {
+            return $fileAvailability[$path] ??= $disk->fileExists($path);
+        };
+
         $availableSites = Site::query()->availableToPermits()
             ->with(['dealerApplication:id,site_id,reference_code,updated_at,status,bp_status,bp_file_id,noa_status,noa_file_id,other_docs_dispatched',
                 'dealerApplication.noaFile:id,site_id,file_path'])
-            ->latest('id')->get()->filter->isAvailableToPermits();
+            ->latest('id')->get()->filter(fn (Site $site) => $site->isAvailableToPermits($fileExists));
         if ($availableSites->isEmpty()) {
             return redirect()->route('permits-licenses.dashboard')->with('permits_entry_blocked', true);
         }
@@ -88,8 +95,7 @@ class DealerComplianceDirectoryController extends Controller
             'currentPermits.uploader:id,name', 'currentPermits.addressReviewer:id,name', 'prerequisiteDecisions.decider:id,name',
             'businessPermitApplications', ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS)]);
 
-        $today = now(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
-        $day = CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila'));
+        $today = $day = CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila'));
         [$updatedStart, $updatedEnd] = match ($filters['updated']) {
             'today' => [$day, $day->addDay()], 'yesterday' => [$day->subDay(), $day],
             '7d' => [$day->subDays(6), $day->addDay()], '30d' => [$day->subDays(29), $day->addDay()],
@@ -105,7 +111,7 @@ class DealerComplianceDirectoryController extends Controller
         $selectedStatus = isset($statuses[$filters['status']]) ? $filters['status'] : null;
         $rows = collect();
         foreach ($sites as $site) {
-            $evaluation = $evaluator->evaluate($site, $today);
+            $evaluation = $evaluator->evaluateLoaded($site, $today);
             $entry = $updatedStart ? $activity->siteRow($site, $evaluation, $site->businessPermitApplications->first(), $today) : null;
             if ($updatedStart && (! $entry['updated'] || $entry['updated'] < $updatedStart || $entry['updated'] >= $updatedEnd)) continue;
             $type = $filters['permit_type'];
@@ -136,7 +142,7 @@ class DealerComplianceDirectoryController extends Controller
                 continue;
             }
 
-            $documentRequests = $requestType === '' && $filters['submit_documents'] === '' && $filters['receive_documents'] === '' ? null : PermitDocumentRequests::forSite($site, $evaluation);
+            $documentRequests = $requestType === '' && $filters['submit_documents'] === '' && $filters['receive_documents'] === '' ? null : PermitDocumentRequests::forSite($site, $evaluation, availableToPermits: true, fileExists: $fileExists);
             if ($documentRequests !== null) {
                 $submitMatches = match ($filters['submit_documents']) {
                     'pending' => PermitDocumentRequests::matchesFilter($documentRequests, 'submit_pending'),
@@ -157,9 +163,9 @@ class DealerComplianceDirectoryController extends Controller
 
         $rows = $rows->sortBy([['expired', 'desc'], ['expiring', 'desc'], ['evaluation.blocking_count', 'desc']])->values();
         if (in_array($sort['column'], ['received', 'sent', 'updated', 'progress'], true)) {
-            $rows = $rows->map(function (array $row) use ($activity, $today) {
+            $rows = $rows->map(function (array $row) use ($activity, $today, $fileExists) {
                 $site = $row['site'];
-                $row['documentRequests'] ??= PermitDocumentRequests::forSite($site, $row['evaluation']);
+                $row['documentRequests'] ??= PermitDocumentRequests::forSite($site, $row['evaluation'], availableToPermits: true, fileExists: $fileExists);
                 $row['entry'] = $activity->siteRow($site, $row['evaluation'], $site->businessPermitApplications->first(), $today);
                 return $row;
             });
@@ -173,9 +179,9 @@ class DealerComplianceDirectoryController extends Controller
             'updated' => fn ($row) => $row['entry']['updated']?->getTimestamp(),
             'progress' => fn ($row) => count(array_filter($row['entry']['progress'], fn ($state) => $state === 'Completed')),
         ], fn ($row) => $row['site']->reference_code);
-        $pagination = WorkflowPagination::fromRows($request, $rows, $filters + TableSort::query($sort))->through(function (array $row) use ($activity, $today) {
+        $pagination = WorkflowPagination::fromRows($request, $rows, $filters + TableSort::query($sort))->through(function (array $row) use ($activity, $today, $fileExists) {
             $site = $row['site'];
-            $row['documentRequests'] ??= PermitDocumentRequests::forSite($site, $row['evaluation']);
+            $row['documentRequests'] ??= PermitDocumentRequests::forSite($site, $row['evaluation'], availableToPermits: true, fileExists: $fileExists);
             $row['entry'] ??= $activity->siteRow($site, $row['evaluation'], $site->businessPermitApplications->first(), $today);
 
             return $row;

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -108,6 +109,52 @@ class AuthenticationTest extends TestCase
 
         $this->assertGuest();
         $response->assertRedirect(route('login'));
+    }
+
+    public function test_repeated_logout_with_an_old_token_returns_to_login_once_signed_out(): void
+    {
+        // Laravel skips CSRF checks in the testing environment.
+        $this->app->instance('env', 'local');
+        $user = User::factory()->permitsLicenses()->create();
+        $this->actingAs($user)->withSession(['_token' => 'first-token'])
+            ->post(route('logout'), ['_token' => 'first-token'])->assertRedirect(route('login'));
+
+        $this->post(route('logout'), ['_token' => 'first-token'])
+            ->assertStatus(303)->assertRedirect(route('login'));
+        $this->assertGuest();
+        $this->assertSame(1, AuditLog::where('action', 'user_logged_out')->count());
+    }
+
+    public function test_stale_logout_cannot_sign_out_the_new_account_in_either_direction(): void
+    {
+        $this->app->instance('env', 'local');
+        $dnd = User::factory()->dnd()->create();
+        $permits = User::factory()->permitsLicenses()->create();
+        foreach ([[$dnd, $permits], [$permits, $dnd]] as [$previous, $current]) {
+            $this->actingAs($previous)->withSession(['_token' => 'old-token'])
+                ->post(route('logout'), ['_token' => 'old-token'])->assertRedirect(route('login'));
+            $this->post(route('login.store'), [
+                '_token' => session()->token(), 'username' => $current->username, 'password' => 'password',
+            ])->assertRedirect(route('dashboard'));
+
+            $this->post(route('logout'), ['_token' => 'old-token'])
+                ->assertStatus(303)->assertRedirect(route('dashboard'))->assertSessionHas('logout_notice');
+            $this->assertAuthenticatedAs($current);
+            $this->get(route('dashboard'))->assertOk()->assertSee('You are still signed in');
+            $this->post(route('logout'), ['_token' => session()->token()])->assertRedirect(route('login'));
+            $this->assertGuest();
+        }
+    }
+
+    public function test_expired_session_recovery_is_limited_to_browser_auth_forms(): void
+    {
+        $this->app->instance('env', 'local');
+        $this->post(route('login.store'), ['_token' => 'stale'])
+            ->assertStatus(303)->assertRedirect(route('login'))->assertSessionHasErrors('username');
+        $user = User::factory()->dnd()->create();
+        $this->actingAs($user)->postJson(route('logout'), ['_token' => 'stale'])->assertStatus(419);
+        $this->post(route('dnd.dealer-development.store'), ['_token' => 'stale'])->assertStatus(419);
+        $this->assertAuthenticatedAs($user);
     }
 
     public function test_logout_invalidates_the_session_when_the_audit_write_fails(): void

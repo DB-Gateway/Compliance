@@ -317,8 +317,8 @@
     height: 8px;
 }
 
-.branch-substat-wrap:hover .branch-substat-menu,
-.branch-substat-wrap:focus-within .branch-substat-menu {
+.branch-substat-wrap:not(.branch-substat-click):is(:hover, :focus-within) .branch-substat-menu,
+.branch-substat-click .branch-substat-menu {
     display: grid;
 }
 
@@ -506,7 +506,7 @@
 .workflow-activity .branch-type-label { color: #526482; font-size: 12px; font-weight: 600; }
 .workflow-activity .branch-updated-column { width: 19%; white-space: nowrap; }
 .workflow-activity .branch-updated-time { color: var(--ui-ink); font-size: 12px; }
-.workflow-activity .branch-progress { width: min(100%, 164px); min-width: 150px; margin-left: auto; display: grid; gap: 3px; }
+.workflow-activity .branch-progress { width: min(100%, 164px); min-width: 0; margin-left: auto; display: grid; gap: 3px; }
 .workflow-activity .branch-progress-step { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 8.5px; line-height: 1.2; font-weight: 700; color: #344f73; }
 .workflow-activity .branch-progress-label { display: flex; align-items: center; gap: 6px; text-align: left; }
 .workflow-activity .branch-progress-label i { width: 6px; height: 6px; border: 1.5px solid #dbe6f5; border-radius: 50%; flex-shrink: 0; }
@@ -518,7 +518,6 @@
 .workflow-activity .branch-progress-step.is-done i { background: #13ad5c; border-color: #13ad5c; }
 .workflow-activity .branch-progress-step.is-done .branch-progress-state { color: #0a9147; background: #e5f6ec; }
 .workflow-activity .branch-progress-column { width: 19%; text-align: right; }
-.workflow-activity .branch-progress { min-width: 0; }
 @media (max-width: 640px) {
     .workflow-activity .branch-type, .workflow-activity .branch-updated-column, .workflow-activity .branch-progress-column { width: auto; }
 }

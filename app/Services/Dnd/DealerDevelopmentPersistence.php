@@ -231,11 +231,13 @@ final class DealerDevelopmentPersistence
     ): DealerApplication {
         return DB::transaction(function () use ($existing, $company, $data, $uploadedFiles, $user, $onDocumentRequestsSent): DealerApplication {
             $section = $data['section'] ?? 'lease-details';
+            $leaseMutation = in_array($section, ['lease-details', 'all'], true);
+            $replaceSharedLease = $data['lease']['replace_shared_lease'] ?? false;
             $site = null;
             if ($existing) {
                 $initial = Site::query()->findOrFail($existing->site_id);
                 $ids = collect([$initial->id]);
-                if (Schema::hasColumn('sites', 'current_lease_id') && $initial->current_lease_id && in_array($section, ['lease-details', 'all'], true)) {
+                if ($leaseMutation && Schema::hasColumn('sites', 'current_lease_id') && $initial->current_lease_id) {
                     $ids = $ids->merge(Site::query()->where('current_lease_id', $initial->current_lease_id)->pluck('id'));
                 }
                 $locked = Site::query()->whereIn('id', $ids->unique()->all())->orderBy('id')->lockForUpdate()->get();
@@ -244,14 +246,20 @@ final class DealerDevelopmentPersistence
                     throw ValidationException::withMessages(['lease.lease_revision' => 'The dealer lease changed. Reload before saving.']);
                 }
             }
-            if ($site && Schema::hasColumn('sites', 'current_lease_id') && in_array($section, ['lease-details', 'all'], true) && $site->lease
+            if ($replaceSharedLease && (! $site?->lease || ! Schema::hasColumn('sites', 'current_lease_id'))) {
+                throw ValidationException::withMessages(['lease.lease_revision' => 'The shared lease changed. Reload before saving.']);
+            }
+            if ($site && $leaseMutation && Schema::hasColumn('sites', 'current_lease_id') && $site->lease
                 && ($data['lease']['lease_source'] ?? 'new') !== 'existing') {
                 $currentLeaseId = (int) $site->lease->id;
                 $linkedIds = Site::query()->where('current_lease_id', $currentLeaseId)->orderBy('id')->pluck('id');
                 Site::query()->whereIn('id', $linkedIds)->orderBy('id')->lockForUpdate()->get();
                 $lockedLease = SiteLease::query()->lockForUpdate()->findOrFail($currentLeaseId);
+                if ($replaceSharedLease && $linkedIds->count() <= 1) {
+                    throw ValidationException::withMessages(['lease.lease_revision' => 'The lease is no longer shared. Reload before saving.']);
+                }
                 if ($linkedIds->count() > 1) {
-                    if (! filter_var($data['lease']['shared_lease_confirmed'] ?? false, FILTER_VALIDATE_BOOL)) {
+                    if (! $replaceSharedLease && ! filter_var($data['lease']['shared_lease_confirmed'] ?? false, FILTER_VALIDATE_BOOL)) {
                         throw ValidationException::withMessages(['lease.shared_lease_confirmed' => 'Confirm that your changes apply to every linked dealer.']);
                     }
                     if (! hash_equals(app(LinkedLeases::class)->revision($lockedLease), (string) ($data['lease']['lease_revision'] ?? ''))) {
@@ -259,6 +267,7 @@ final class DealerDevelopmentPersistence
                     }
                 }
             }
+            $previousUploads = $site ? SavedUploadCleanup::references($site) : [];
             if ($site?->isDealerClosed()) {
                 abort_unless($data['closed_lease_only'] ?? false, 403, 'This dealer is closed.');
                 if (($data['lease']['lease_source'] ?? 'new') === 'existing') {
@@ -276,6 +285,7 @@ final class DealerDevelopmentPersistence
                     if ($path === false) {
                         throw ValidationException::withMessages(['files.'.$inputId => 'The file could not be stored. Try uploading it again.']);
                     }
+                    DB::afterRollBack(fn () => Storage::disk('local')->delete($path));
                     $storedFiles[$inputId] = SiteFile::create([
                         'site_id' => $site->id, 'context' => $inputId,
                         'original_file_name' => $file->getClientOriginalName(), 'file_path' => $path,
@@ -295,20 +305,21 @@ final class DealerDevelopmentPersistence
                 if ($site->wasChanged('lease_reference_address')) {
                     app(PermitAddressComparator::class)->recheckSite($site);
                 }
-                $this->saveLease($site, $site->lease, $data['lease'], $storedFiles, $user, $data['lease_decision_submitted']);
+                $this->saveLease($site, $replaceSharedLease ? null : $site->lease, $data['lease'], $storedFiles, $user, $data['lease_decision_submitted']);
+
+                SavedUploadCleanup::retire($site, [...$previousUploads, ...array_column($storedFiles, 'id')]);
 
                 return $existing->fresh(['site.company', 'site.lease', 'site.projectPlan.contractors', 'site.files']);
             }
             $applicantChanged = $site !== null && (string) $site->company_id !== (string) $company?->id;
             $existing?->refresh();
             $status = $existing?->status === 'completed' && $data['requirements_complete'] ? 'completed' : 'incomplete';
-            if ($site && ($data['section'] ?? 'lease-details') === 'lease-details' && ($data['lease']['lease_source'] ?? 'new') === 'existing') {
+            if ($site && $leaseMutation && ($data['lease']['lease_source'] ?? 'new') === 'existing') {
                 app(LinkedLeases::class)->link($site, (int) $data['lease']['existing_lease_id'],
                     (string) $data['lease']['lease_revision'], (bool) $data['lease']['address_verified'], filter_var($data['lease']['replace_pending_lease'] ?? false, FILTER_VALIDATE_BOOL));
                 $site->refresh();
             }
-            $existingLease = $site?->lease;
-            $leaseMutation = in_array($section, ['lease-details', 'all'], true);
+            $existingLease = $replaceSharedLease ? null : $site?->lease;
             $leaseData = $data['lease'];
             if (! $leaseMutation && $existingLease) {
                 $leaseData = array_replace($leaseData, [
@@ -413,6 +424,7 @@ final class DealerDevelopmentPersistence
                 if ($path === false) {
                     throw ValidationException::withMessages(['files.'.$inputId => 'The file could not be stored. Try uploading it again.']);
                 }
+                DB::afterRollBack(fn () => Storage::disk('local')->delete($path));
                 $storedFiles[$inputId] = SiteFile::create([
                     'site_id' => $site->id,
                     'context' => $inputId,
@@ -617,6 +629,7 @@ final class DealerDevelopmentPersistence
                 }
             }
 
+            SavedUploadCleanup::retire($site, [...$previousUploads, ...array_column($storedFiles, 'id')]);
             if ($applicantChanged || $application->wasRecentlyCreated
                 || $application->wasChanged(['bp_file_id', 'bp_status', 'noa_file_id', 'noa_status'])) {
                 DB::afterCommit(static function () use ($application, $onDocumentRequestsSent): void {
@@ -728,7 +741,8 @@ final class DealerDevelopmentPersistence
             'renewal_end_date' => $decisionEndDate,
             'renewal_draft' => $pending,
         ];
-        $lease = $existing ?? new SiteLease(['site_id' => $site->id]);
+        $lease = $existing ?? new SiteLease(['site_id' => ($state['replace_shared_lease'] ?? false)
+            && SiteLease::where('site_id', $site->id)->exists() ? null : $site->id]);
         $lease->forceFill($attributes)->save();
         if (Schema::hasColumn('sites', 'current_lease_id')) {
             $site->forceFill(['current_lease_id' => $lease->id])->save();
@@ -849,10 +863,11 @@ final class DealerDevelopmentPersistence
             ? $lease->linkedSites()->with(['company', 'dealerApplication'])->get() : collect();
         $leaseState += [
             'lease_source' => 'new', 'existing_lease_id' => '', 'address_verified' => false,
-            'uses_existing_lease' => $lease !== null && (int) $lease->site_id !== (int) $site->id,
+            'uses_existing_lease' => $lease?->site_id !== null && (int) $lease->site_id !== (int) $site->id,
             'shared_lease_confirmed' => false,
-            'lease_revision' => $lease ? app(LinkedLeases::class)->revision($lease) : '',
+            'lease_revision' => ! $forListing && $lease ? app(LinkedLeases::class)->revision($lease) : '',
             'is_shared' => $linkedSites->count() > 1,
+            'shared_lease_dealers' => LinkedLeases::sharedDealerSummaries($linkedSites),
             'linked_dealers' => $linkedSites
                 ->filter(fn (Site $linkedSite) => $linkedSite->isDealerActive() && $linkedSite->dealerApplication)
                 ->map(fn (Site $linkedSite) => [
@@ -1026,7 +1041,9 @@ final class DealerDevelopmentPersistence
             if ($urlBuilder === null) {
                 $result[$inputId]['uploaded_at'] = $file->created_at?->toDateString();
                 $result[$inputId]['downloadUrl'] = route('dnd.dealer-development.files.download', [$file, 'download' => 1]);
-                if ($inputId === 'sc_notarized_file_input') {
+                if ($inputId === 'noa_award_file_input') {
+                    $result[$inputId]['available'] = $application->hasUploadedNoticeOfAward();
+                } elseif ($inputId === 'sc_notarized_file_input') {
                     $result[$inputId]['available'] = filled($file->file_path) && Storage::disk('local')->fileExists($file->file_path);
                 }
             }

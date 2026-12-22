@@ -85,7 +85,7 @@ class CompanyDocumentDirectory
             'updated_desc' => $matching->sortByDesc('updated_at'),
             default => $matching->sortBy('title', SORT_NATURAL | SORT_FLAG_CASE),
         };
-        $pagination = WorkflowPagination::fromRows($request, $matching, []);
+        $pagination = WorkflowPagination::fromRows($request, $matching, [], WorkflowPagination::FILES_PER_PAGE);
 
         return $this->folder($company, array_unique(array_column($files, 'category_key'))) + [
             'files' => $pagination->getCollection()->map(fn (array $file) => $this->presentFile($file))->all(),

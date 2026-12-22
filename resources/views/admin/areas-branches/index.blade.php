@@ -39,6 +39,7 @@
             <p class="ui-field-hint">Add an area and a brand before adding a branch.</p>
         @endunless
 
+        @fragment('filter-branches')
         <div data-filter-region="branch-directory" class="grid min-w-0 gap-4">
             <x-ui.panel title="Filters" footer-class="ui-panel-footer-compact">
                 <x-slot:actions>
@@ -129,6 +130,7 @@
                 </div>
             @endif
         </div>
+        @endfragment
     </div>
 
     @include('admin.areas-branches.create-dialogs')

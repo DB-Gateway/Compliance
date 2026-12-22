@@ -29,20 +29,24 @@ final class PermitDocumentRequests
         'currentCorporateDocuments:id,site_id,company_id,document_type,file_path',
     ];
 
-    public static function forSite(Site $site, array $evaluation): array
+    public static function forSite(Site $site, array $evaluation, ?bool $availableToPermits = null, ?callable $fileExists = null): array
     {
         $snapshot = $site->paused_permit_requests;
         if (config('compliance.features.dealer_operational_status') && $site->isDealerClosed()
             && ($snapshot['version'] ?? null) === 1 && is_array($snapshot['requests'] ?? null)) {
             return $snapshot['requests'];
         }
-        $received = self::receivedDocuments($site);
-        $sent = $site->isDndProposal() && $site->isAvailableToPermits()
+        $canSubmitToDnd = config('compliance.features.dnd_document_notifications') && $site->company?->is_active;
+        $canSubmitToLto = config('compliance.features.sales_support') && $evaluation['ready_for_business_permit'];
+        $requestable = ($canSubmitToDnd || $canSubmitToLto) && $site->dealerApplication?->canRequestCompanyDocuments($fileExists);
+
+        $received = $canSubmitToDnd && $requestable ? self::receivedDocuments($site, $fileExists) : [];
+        $sent = $site->isDndProposal() && ($availableToPermits ?? $site->isAvailableToPermits($fileExists))
             ? collect($evaluation['items'])->only(SitePermit::DND_HANDOFF_TYPES)
                 ->where('status', '!=', 'not_applicable')->values()->all()
             : [];
 
-        $lto = self::ltoDocuments($site, $evaluation);
+        $lto = $canSubmitToLto && $requestable ? self::ltoDocuments($site) : [];
 
         return [
             'lto_received' => ['documents' => $lto, 'count' => collect($lto)->where('status', 'missing')->count()],
@@ -80,13 +84,8 @@ final class PermitDocumentRequests
         return collect($types)->filter(fn (string $type) => self::completed($requests, [$type]))->count();
     }
 
-    private static function ltoDocuments(Site $site, array $evaluation): array
+    private static function ltoDocuments(Site $site): array
     {
-        if (! config('compliance.features.sales_support') || ! $site->dealerApplication?->canRequestCompanyDocuments()
-            || ! $evaluation['ready_for_business_permit']) {
-            return [];
-        }
-
         $url = route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'permits']).'#section-business-permit';
 
         return array_map(fn (array $document) => [
@@ -98,17 +97,15 @@ final class PermitDocumentRequests
     }
 
     /** @return list<array{label: string, status: string, passes_gate: bool}> */
-    private static function receivedDocuments(Site $site): array
+    private static function receivedDocuments(Site $site, ?callable $fileExists): array
     {
-        if (! config('compliance.features.dnd_document_notifications')
-            || ! $site->company?->is_active || ! $site->dealerApplication?->canRequestCompanyDocuments()) {
-            return [];
-        }
-
         $current = $site->company->currentApplicantDocuments($site);
 
-        return collect(CorporateDocument::SHARED_TYPES)->map(function (string $label, string $type) use ($current): array {
-            $available = $current->get($type)?->hasStoredFile() ?? false;
+        return collect(CorporateDocument::SHARED_TYPES)->map(function (string $label, string $type) use ($current, $fileExists): array {
+            $document = $current->get($type);
+            $available = $fileExists
+                ? filled($document?->file_path) && $fileExists($document->file_path)
+                : ($document?->hasStoredFile() ?? false);
 
             return ['label' => $label, 'status' => $available ? 'valid' : 'missing', 'passes_gate' => $available];
         })->values()->all();

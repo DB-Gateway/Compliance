@@ -223,9 +223,9 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('company_name');
         $this->get($saved->json('edit_url'))->assertOk()->assertDontSee('id="proposed_location"', false);
         $this->postJson($saved->json('update_url'), ['submit_action' => 'progress', 'section' => 'lease-details',
-            'lease' => ['city' => 'Lipa']])->assertOk()->assertJsonPath('lease_details_completed', false);
+            'lease' => ['city' => 'Lipa']])->assertJsonValidationErrors('documents.notice_of_award.award_file');
         $state = $this->get($saved->json('edit_url'))->assertOk()->viewData('formState');
-        $this->assertSame('Lipa', $state['lease']['city']);
+        $this->assertSame('', $state['lease']['city']);
     }
 
     public function test_new_dealer_progress_requires_both_a_dealer_name_and_selected_company(): void
@@ -730,6 +730,46 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertViewHas('dealerActivity', fn ($items) => $items[0]['actor'] === $officer->name);
     }
 
+    public function test_saved_business_plan_replacement_and_removal_retire_the_upload(): void
+    {
+        $disk = Storage::fake('local');
+        $entry = $this->actingAs(User::factory()->dnd()->create())->postJson(route('dnd.dealer-development.store'),
+            $this->identityPayload($this->createCompany()) + ['submit_action' => 'draft'])->assertOk()->json();
+        $dealer = DealerApplication::findOrFail($entry['dealer_application_id']);
+        $payload = ['submit_action' => 'progress', 'section' => 'documents'];
+        $upload = fn () => $this->post($entry['update_url'], [
+            'payload' => json_encode($payload),
+            'files' => ['bp_final_file_input' => UploadedFile::fake()->createWithContent('plan.pdf', "%PDF-1.4\nPlan\n%%EOF")],
+        ], ['Accept' => 'application/json'])->assertOk();
+        $upload();
+        $old = $dealer->refresh()->bpFile;
+        $oldUrl = route('dnd.dealer-development.files.download', $old);
+        $disk->assertExists($old->file_path);
+        $this->post($entry['update_url'], [
+            'payload' => json_encode($payload),
+            'files' => ['bp_final_file_input' => UploadedFile::fake()->create('invalid.txt', 1, 'text/plain')],
+        ], ['Accept' => 'application/json'])->assertJsonValidationErrors('files.bp_final_file_input');
+        $dnd = auth()->user();
+        $this->actingAs(User::factory()->bir()->create())->postJson($entry['update_url'], $payload + [
+            'documents' => ['business_plan' => ['final_plan_file' => '']],
+        ])->assertForbidden();
+        $this->actingAs($dnd)->get($oldUrl)->assertOk();
+        $upload();
+        $current = $dealer->refresh()->bpFile;
+        $disk->assertMissing($old->file_path);
+        $this->assertModelMissing($old);
+        $this->get($oldUrl)->assertNotFound();
+        $disk->assertExists($current->file_path);
+        $this->assertSame(['plan.pdf'], app(\App\Services\Dnd\DocumentDirectory::class)->files($dealer)->pluck('file_name')->all());
+        $this->postJson($entry['update_url'], $payload + [
+            'documents' => ['business_plan' => ['final_plan_file' => '']],
+        ])->assertOk();
+        $this->assertNull($dealer->refresh()->bp_file_id);
+        $this->assertModelMissing($current);
+        $disk->assertMissing($current->file_path);
+        $this->assertEmpty(app(\App\Services\Dnd\DocumentDirectory::class)->files($dealer));
+    }
+
     public function test_only_system_admin_can_remove_added_documents_and_their_attachments(): void
     {
         $disk = Storage::fake('local');
@@ -822,6 +862,17 @@ class DealerDevelopmentCreateTest extends TestCase
         }
     }
 
+    public function test_project_duration_cards_remain_visible_before_dates_are_entered(): void
+    {
+        $this->actingAs(User::factory()->dnd()->create())
+            ->get(route('dnd.dealer-development.create'))
+            ->assertOk()
+            ->assertSee('Project Plan Duration')
+            ->assertSee("projectDuration?.total || '—'", false)
+            ->assertSee("projectDuration?.elapsed || '—'", false)
+            ->assertDontSee('x-show="projectDuration"', false);
+    }
+
     public function test_guest_is_redirected_to_login(): void
     {
         $this->get(route('dnd.dealer-development.create'))
@@ -871,7 +922,7 @@ class DealerDevelopmentCreateTest extends TestCase
         $response
             ->assertSeeInOrder([
                 'Company Name',
-                'Register New Company',
+                '<span>Add</span>',
                 'Dealer Name',
                 '<span>Facility Classification</span>',
                 '<span>Facility Type</span>',
@@ -1052,8 +1103,8 @@ class DealerDevelopmentCreateTest extends TestCase
                 'Project Type',
                 'Project Start Date',
                 'Project End Date',
-                'Total Project Duration',
-                'Remaining Project Period',
+                'Project Plan Duration',
+                'Actual Project Duration',
                 'id="pp_building_permit_heading">Building Permit</h4>',
                 'for="pp_building_permit_number" class="ui-field-label">Permit Number',
                 'for="pp_building_permit_date" class="ui-field-label">Validity Date',
@@ -1386,7 +1437,7 @@ class DealerDevelopmentCreateTest extends TestCase
             'section' => 'documents',
             'submit_action' => 'continue',
             'documents' => ['business_plan' => ['status' => 'approved']],
-        ])->assertOk()->assertJsonPath('documents_completed', false)->assertJsonPath('next_section', 'lease-details');
+        ])->assertOk()->assertJsonPath('documents_completed', false)->assertJsonPath('next_section', null);
     }
 
     public function test_lease_details_validates_on_save_and_allows_incomplete_draft(): void
@@ -1470,6 +1521,10 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->get(route('dnd.dealer-development.index'))->assertOk()->assertSee('Site Details');
         $this->get(route('dashboard'))->assertOk()->assertSee('Site Details');
 
+        $this->uploadSecretaryCertificate($draft->json('update_url'), [
+            'section' => 'documents', 'submit_action' => 'progress',
+        ], 'certificate.pdf', withPrerequisites: true)->assertOk();
+
         $this->post($draft->json('update_url'), [
             'payload' => json_encode(['section' => 'lease-details', 'submit_action' => 'continue', 'lease' => [
                 'site_address' => '123 Owned Road', 'lot_area' => '500', 'city' => 'Lipa', 'region' => 'South Luzon',
@@ -1502,15 +1557,22 @@ class DealerDevelopmentCreateTest extends TestCase
 
     public function test_project_plan_choices_preserve_legacy_inspection_and_approval_until_changed(): void
     {
+        Storage::fake('local');
         $this->actingAs(User::factory()->dnd()->create());
-        $draft = $this->postJson(route('dnd.dealer-development.store'), $this->identityPayload($this->createCompany()) + [
-            'section' => 'project-plan-billing',
-            'submit_action' => 'draft',
-            'project_plan' => [
-                'ocular_inspection_status' => 'completed_architect',
-                'architectural_approval_status' => 'approved_both',
+        $draft = $this->post(route('dnd.dealer-development.store'), [
+            'payload' => json_encode($this->identityPayload($this->createCompany()) + [
+                'section' => 'project-plan-billing',
+                'submit_action' => 'draft',
+                'project_plan' => [
+                    'ocular_inspection_status' => 'completed_architect',
+                    'architectural_approval_status' => 'approved_both',
+                ],
+            ]),
+            'files' => [
+                'pp_ocular_inspection_report_input' => UploadedFile::fake()->createWithContent('ocular.pdf', "%PDF-1.4\n%%EOF"),
+                'pp_final_architectural_plan_input' => UploadedFile::fake()->createWithContent('architecture.pdf', "%PDF-1.4\n%%EOF"),
             ],
-        ])->assertOk();
+        ], ['Accept' => 'application/json'])->assertOk();
 
         $checkedInspection = '/<input\s+type="checkbox"\s+id="pp_ocular_inspection_completed"[^>]*\schecked(?=\s|>)/';
         $page = $this->get($draft->json('edit_url'))->assertOk()->assertSee('pp_architectural_confirmed')->assertDontSee('Who Approved the Architectural Design?');
@@ -1628,11 +1690,14 @@ class DealerDevelopmentCreateTest extends TestCase
         ];
         $this->post($draft->json('update_url'), [
             'payload' => json_encode($update + ['project_plan' => $turnover + $permit + [
+                'soas' => [['date' => '2026-11-01', 'amount' => '500', 'paid' => '0']],
                 'ocular_inspection_status' => 'completed',
                 'architectural_approval_status' => 'approved_gateway',
                 'contractors' => [['name' => 'Alpha Builders', 'awarded' => 'yes', 'total_contract_cost' => '1000.00']],
             ]]),
             'files' => $this->bidderUploads(1) + [
+                'pp_soa_statement_0' => UploadedFile::fake()->createWithContent('statement.pdf', "%PDF-1.4\n%%EOF"),
+                'pp_soa_voucher_0' => UploadedFile::fake()->createWithContent('voucher.pdf', "%PDF-1.4\n%%EOF"),
                 'pp_ocular_inspection_report_input' => UploadedFile::fake()->createWithContent('ocular.pdf', "%PDF-1.4\n%%EOF"),
                 'pp_final_architectural_plan_input' => UploadedFile::fake()->createWithContent('architecture.pdf', "%PDF-1.4\n%%EOF"),
                 'pp_building_permit_file_input' => UploadedFile::fake()->createWithContent('building.pdf', "%PDF-1.4\n%%EOF"),
@@ -1651,7 +1716,6 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->post($draft->json('update_url'), [
             'payload' => json_encode($update + ['project_plan' => [
                 'occupancy_permit_number' => 'OP-2026-01',
-                'occupancy_permit_date' => '2026-11-22',
             ]]),
             'files' => ['pp_occupancy_permit_file_input' => UploadedFile::fake()->createWithContent('occupancy.pdf', "%PDF-1.4\n%%EOF")],
         ], ['Accept' => 'application/json'])->assertOk();
@@ -1696,6 +1760,7 @@ class DealerDevelopmentCreateTest extends TestCase
         ], ['Accept' => 'application/json'])->assertOk();
 
         $plan->refresh();
+        $this->assertNull($plan->occupancy_permit_date);
         $this->assertSame('pending', $plan->gateway_acceptance_status);
         $this->assertSame(array_slice($savedPlanIds, 0, 4), array_slice(array_column($plan->disciplines, 'plan_file_id'), 0, 4));
         $this->assertSame('compliant', $plan->disciplines['electronics']['status']);
@@ -1770,15 +1835,31 @@ class DealerDevelopmentCreateTest extends TestCase
         $updateUrl = $draftResponse->json('update_url');
 
         $this->postJson($updateUrl, [
-            'section' => 'project-plan-billing', 'submit_action' => 'continue',
-            'project_plan' => ['start_date' => '2026-04-01', 'actual_end_date' => '2026-05-01',
-                'turnover_date' => '2026-05-03', 'punch_list_resolved' => true],
-        ])->assertOk();
+            'section' => 'project-plan-billing', 'submit_action' => 'draft',
+            'project_plan' => [
+                'actual_end_date' => '2026-05-01',
+                'turnover_date' => '2026-05-03',
+                'punch_list_resolved' => true,
+                'ocular_inspection_status' => 'completed',
+                'ocular_inspection_report_file' => 'claimed.pdf',
+                'architectural_approval_status' => 'approved',
+                'final_architectural_plan_file' => 'claimed.pdf',
+            ],
+        ])->assertJsonValidationErrors([
+            'project_plan.turnover_date',
+            'project_plan.punch_list_resolved',
+            'files.pp_ocular_inspection_report_input',
+            'files.pp_final_architectural_plan_input',
+        ]);
+        $this->postJson($updateUrl, [
+            'section' => 'project-plan-billing', 'submit_action' => 'draft',
+            'project_plan' => [
+                'start_date' => '2026-04-01', 'actual_end_date' => '2026-05-01',
+                'turnover_date' => '2026-05-03', 'punch_list_resolved' => true,
+            ],
+        ])->assertJsonValidationErrors('project_plan.punch_list_resolved');
         $this->get($draftResponse->json('edit_url'))->assertOk()
-            ->assertDontSee('id="pp_project_status"', false)
-            ->assertViewHas('formState', fn ($state) => $state['project_plan']['actual_end_date'] === '2026-05-01'
-                && $state['project_plan']['turnover_date'] === '2026-05-03'
-                && $state['project_plan']['target_completion_date'] === '');
+            ->assertDontSee('id="pp_project_status"', false);
 
         // Saving Project Plan enforces construction start, revision, turnover, and acceptance gates.
         $this->postJson($updateUrl, [
@@ -1834,6 +1915,7 @@ class DealerDevelopmentCreateTest extends TestCase
                 'actual_end_date' => '2026-11-10',
                 'punch_list_resolved' => true,
                 'turnover_date' => '2026-11-12',
+                'soas' => [['date' => '2026-11-11', 'amount' => '4000000', 'paid' => '0']],
                 'contractors' => [
                     [
                         'name' => 'Vanguard BuildCorp',
@@ -1849,7 +1931,10 @@ class DealerDevelopmentCreateTest extends TestCase
                 'occupancy_permit_file' => '',
                 'gateway_acceptance_status' => 'pending',
             ],
-        ]), 'files' => $this->bidderUploads(1)], ['Accept' => 'application/json'])->assertOk()
+        ]), 'files' => $this->bidderUploads(1) + [
+            'pp_soa_statement_0' => UploadedFile::fake()->createWithContent('statement.pdf', "%PDF-1.4\n%%EOF"),
+            'pp_soa_voucher_0' => UploadedFile::fake()->createWithContent('voucher.pdf', "%PDF-1.4\n%%EOF"),
+        ]], ['Accept' => 'application/json'])->assertOk()
             ->assertJsonPath('project_plan_completed', false)
             ->assertJsonPath('next_section', null);
 
@@ -2288,7 +2373,19 @@ class DealerDevelopmentCreateTest extends TestCase
             'files' => ['noa_award_file_input' => UploadedFile::fake()->createWithContent('notice.pdf', "%PDF-1.4\nAward\n%%EOF")],
         ], ['Accept' => 'application/json']);
         $awardUpload([])->assertJsonValidationErrors('documents.notice_of_award.award_file');
+        $leaseEdit = ['submit_action' => 'progress', 'section' => 'lease-details', 'lease' => ['site_address' => 'Manila']];
+        $projectEdit = ['submit_action' => 'progress', 'section' => 'project-plan-billing', 'project_plan' => ['project_type' => 'ground_up']];
+        $bypass = $projectEdit;
+        $bypass['section'] = 'dealer-information';
+        $this->postJson($updateUrl, $leaseEdit)->assertJsonValidationErrors('documents.notice_of_award.award_file');
+        $this->postJson($updateUrl, $leaseEdit + [
+            'documents' => ['notice_of_award' => ['status' => 'signed_and_notarized', 'award_file' => 'filename-only.pdf']],
+        ])->assertJsonValidationErrors('documents.notice_of_award.award_file');
+        $this->postJson($updateUrl, $projectEdit)->assertJsonValidationErrors('documents.notice_of_award.award_file');
+        $this->postJson($updateUrl, $bypass)->assertJsonValidationErrors('documents.notice_of_award.award_file');
         $awardUpload(['business_plan' => ['status' => 'approved']])->assertOk();
+        $this->postJson($updateUrl, $leaseEdit)->assertJsonValidationErrors('documents.notice_of_award.award_file');
+        $this->postJson($updateUrl, $projectEdit)->assertJsonValidationErrors('documents.notice_of_award.award_file');
         $this->uploadSecretaryCertificate($updateUrl, $base, 'Locked.pdf')->assertJsonValidationErrors('files.sc_notarized_file_input');
         $this->postJson($updateUrl, $base + ['documents' => ['other_documents' => ['dispatched' => 'yes']]])
             ->assertJsonValidationErrors('documents.other_documents.dispatched');
@@ -2302,6 +2399,8 @@ class DealerDevelopmentCreateTest extends TestCase
 
         $updateUrl = $first->json('update_url');
         $application = DealerApplication::findOrFail($first->json('dealer_application_id'));
+        $this->postJson($updateUrl, $leaseEdit)->assertOk();
+        $this->postJson($updateUrl, $projectEdit)->assertOk();
         $this->assertNotContains('documents', $first->json('saved_complete_sections'));
         $agreementUpload = fn () => $this->post($updateUrl, [
             'payload' => json_encode(['submit_action' => 'draft', 'section' => 'documents'], JSON_THROW_ON_ERROR),
@@ -2344,9 +2443,13 @@ class DealerDevelopmentCreateTest extends TestCase
         ]])->assertOk()->assertJsonPath('documents_completed', true);
         $this->assertContains('documents', $dispatched->json('saved_complete_sections'));
 
+        Storage::disk('local')->delete($application->fresh()->noaFile->file_path);
+        $this->postJson($updateUrl, $projectEdit)->assertJsonValidationErrors('documents.notice_of_award.award_file');
         $this->postJson($updateUrl, ['submit_action' => 'continue', 'section' => 'documents', 'documents' => [
             'notice_of_award' => ['award_file' => ''],
         ]])->assertOk()->assertJsonPath('documents_completed', false);
+        $this->postJson($updateUrl, $leaseEdit)->assertJsonValidationErrors('documents.notice_of_award.award_file');
+        $this->assertSame('Manila', $application->fresh()->site->lease->site_address);
     }
 
     public function test_secretary_certificate_signed_and_notarized_requires_notarized_file(): void
@@ -2717,7 +2820,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertViewHas('site', fn ($site) => $site->lease_reference_address === 'Clark Freeport Zone, Pampanga')
             ->assertViewHas('activeTab', 'supporting-documents');
         $this->get(route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']))->assertOk()
-            ->assertSee('Dealer development Documents');
+            ->assertSee('DND documents');
 
         $this->actingAs($dnd)->postJson($saved->json('update_url'), [
             'submit_action' => 'draft',

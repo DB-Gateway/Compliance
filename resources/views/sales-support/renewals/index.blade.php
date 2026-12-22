@@ -8,7 +8,8 @@
         <h1 class="gateway-topbar-title">{{ $pageTitle }}</h1>
     </x-slot:topbar-header>
 
-    <div class="dd-index-page grid min-w-0 gap-4">
+    @fragment('filter-lto-renewals')
+    <div data-filter-region="lto-renewals" class="dd-index-page grid min-w-0 gap-4">
         @if (session('success'))
             <x-ui.alert variant="success" dismissible>{{ session('success') }}</x-ui.alert>
         @endif
@@ -105,4 +106,5 @@
             @endif
         </x-ui.table>
     </div>
+    @endfragment
 </x-app-layout>

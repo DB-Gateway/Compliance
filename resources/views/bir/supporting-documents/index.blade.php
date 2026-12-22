@@ -1,17 +1,10 @@
-@php
-    $statusBadgeVariant = [
-        'not_started' => 'neutral',
-        'pending' => 'in-progress',
-        'completed' => 'resolved',
-    ];
-@endphp
-
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header>
         <h1 class="gateway-topbar-title">{{ $pageTitle }}</h1>
     </x-slot:topbar-header>
 
     <div class="dd-index-page">
+        @fragment('filter-bir')
         <div data-filter-region="bir-supporting-documents-list" class="grid min-w-0 gap-4">
             <x-ui.panel>
                 <x-ui.filter-toolbar
@@ -92,7 +85,11 @@
                         </div>
                     </x-slot:empty>
                 @endif
+                @if ($entries->hasPages())
+                    <x-slot:pagination>{{ $entries->links() }}</x-slot:pagination>
+                @endif
             </x-ui.table>
         </div>
+        @endfragment
     </div>
 </x-app-layout>

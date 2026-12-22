@@ -13,6 +13,7 @@ use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -24,7 +25,7 @@ class DatabaseResetService
     public const OPTIONS = [
         'dnd' => [
             'label' => 'Dealer Development (DND)',
-            'description' => 'Applications, leases, projects and uploads. Linked LTO drafts require selecting LTO.',
+            'description' => 'Applications, shared leases, lease history and documents, projects and uploads. Linked LTO drafts require selecting LTO.',
         ],
         'permits' => [
             'label' => 'Permits & Licenses',
@@ -184,6 +185,9 @@ class DatabaseResetService
         $sites = DB::table('sites');
         if (! isset($selected['dnd'], $selected['permits'])) {
             $sites->where('origin_type', isset($selected['dnd']) ? Site::ORIGIN_DND_PROPOSAL : Site::ORIGIN_EXISTING_OPERATING);
+        }
+        if (Schema::hasColumn('sites', 'current_lease_id')) {
+            $sites->whereNull('current_lease_id');
         }
         // A site is the shared parent of these records. Never cascade into another workspace.
         foreach (['dealer_applications', 'site_leases', 'site_project_plans', 'site_files', 'site_permits',

@@ -3,7 +3,8 @@
         <h1 class="gateway-topbar-title">Permits Renewals</h1>
     </x-slot:topbar-header>
 
-    <div class="grid gap-5">
+    @fragment('filter-permits-renewals-list')
+    <div data-filter-region="permits-renewals-list" class="grid gap-5">
         <x-ui.panel>
             <x-ui.filter-toolbar
                 :action="route('permits-licenses.renewals.index')"
@@ -109,4 +110,5 @@
             @endif
         </x-ui.table>
     </div>
+    @endfragment
 </x-app-layout>

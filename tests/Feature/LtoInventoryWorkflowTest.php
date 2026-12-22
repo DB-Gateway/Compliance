@@ -57,6 +57,7 @@ class LtoInventoryWorkflowTest extends TestCase
         $this->get($salesFile)->assertNotFound();
 
         $this->actingAs($inventory)->get(route('inventory.tasks.index'))
+            ->assertSeeInOrder(['1 Pending', 'To Sales Support', 'Signed Unsold-Unit List'])
             ->assertOk()->assertSee('data-row-href="'.$taskPage.'"', false);
         $this->get($inventoryPreview)->assertNotFound();
         $this->get(route('dashboard'))->assertOk()->assertSee('Test Dealership')

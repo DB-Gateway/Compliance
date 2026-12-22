@@ -24,13 +24,13 @@
         <div @class(['pl-permit-panel-badges' => ! $readOnlyDnd])>
             @unless ($readOnlyDnd || $dealerClosed)
                 <button type="button" class="dd-inline-action-link" x-ref="addAdditionalDocumentButton" aria-haspopup="dialog" aria-controls="addDealerDocumentDialog" x-show="!readOnlyDnd"
-                    x-bind:disabled="isSubmitting && !autosaveRequest" @click="openAdditionalDocumentDialog()">
+                    x-bind:disabled="isSubmitting" @click="openAdditionalDocumentDialog()">
                     <x-icons.plus width="13" height="13" />
                     Add Document
                 </button>
                 @if ($isSystemAdministrator ?? false)
                     <button type="button" class="dd-inline-action-link dd-remove-facility-option" aria-haspopup="dialog" aria-controls="removeDealerDocumentDialog" x-show="!readOnlyDnd"
-                        disabled x-bind:disabled="(isSubmitting && !autosaveRequest) || !additionalDocumentRemovalUrl || !documents.additional_documents.length"
+                        disabled x-bind:disabled="isSubmitting || !additionalDocumentRemovalUrl || !documents.additional_documents.length"
                         @click="openAdditionalDocumentRemovalDialog()">
                         <x-icons.circle-minus width="13" height="13" />
                         Remove Document

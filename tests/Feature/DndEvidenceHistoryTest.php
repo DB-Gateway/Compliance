@@ -124,10 +124,53 @@ class DndEvidenceHistoryTest extends TestCase
             ->assertViewHas('dispatchWithoutVersions', true);
     }
 
+    public function test_lease_end_date_survives_section_and_completed_entry_saves(): void
+    {
+        Storage::fake('local');
+        $this->travelTo(now('Asia/Manila')->setDate(2026, 12, 22));
+        $entry = $this->createAwardedEntry();
+        $url = route('dnd.dealer-development.update', $entry);
+        $edit = route('dnd.dealer-development.edit', $entry);
+        $this->post($url, [
+            'submit_action' => 'progress', 'section' => 'lease-details',
+            'lease' => [
+                'start_date' => '2026-12-03', 'end_date' => '2026-12-31',
+                'pretermination_date' => '2026-12-30', 'monthly_rent' => '10000',
+            ],
+            'files' => ['lease_contract_file_input' => $this->pdf('original.pdf')],
+        ], ['Accept' => 'application/json'])->assertOk();
+        $lease = $entry->site->lease;
+        $contract = $lease->lease_contract_file_id;
+        $this->assertNotNull($contract);
+
+        foreach (['incomplete' => '2027-12-31', 'completed' => '2028-11-30'] as $status => $end) {
+            $entry->update(['status' => $status]);
+            $scope = $status === 'completed' ? 'all' : 'lease-details';
+            $form = $this->get($edit)->assertOk();
+            $payload = [
+                'submit_action' => 'progress',
+                'section' => $status === 'completed' ? 'project-plan-billing' : 'lease-details',
+                'section_scope' => $scope,
+                'section_revision' => $form->viewData('sectionRevisions')[$scope],
+                'lease' => ['end_date' => $end],
+            ];
+            $this->postJson($url, array_replace($payload, ['lease' => ['end_date' => '2026-12-29']]))
+                ->assertUnprocessable()->assertJsonValidationErrors('lease.pretermination_date');
+            $this->postJson($url, $payload)->assertOk()->assertJsonPath('lease_after_save.end_date', $end);
+            $this->assertSame($end, $lease->refresh()->end_date->toDateString());
+            $this->assertSame('2026-12-30', $lease->applicableEndDate()->toDateString());
+            $this->assertSame('2026-12-03', $lease->start_date->toDateString());
+            $this->assertSame($contract, $lease->lease_contract_file_id);
+            $this->assertNull($lease->renewal_draft);
+            $this->assertSame($end, $this->get($edit)->assertOk()->viewData('formState')['lease']['end_date']);
+            $this->postJson($url, $payload)->assertConflict();
+        }
+    }
+
     public function test_correcting_signed_lease_expiry_updates_the_current_term(): void
     {
         Storage::fake('local');
-        $entry = $this->createEntry(User::factory()->dnd()->create());
+        $entry = $this->createAwardedEntry();
         $url = route('dnd.dealer-development.update', $entry);
         $save = fn (array $lease, array $files = []) => $this->post($url, [
             'payload' => json_encode(['submit_action' => 'progress', 'section' => 'lease-details', 'lease' => $lease], JSON_THROW_ON_ERROR),
@@ -155,7 +198,7 @@ class DndEvidenceHistoryTest extends TestCase
     public function test_signed_renewal_keeps_the_prior_term_when_dates_autosave_before_upload(): void
     {
         Storage::fake('local');
-        $entry = $this->createEntry(User::factory()->dnd()->create());
+        $entry = $this->createAwardedEntry();
         $url = route('dnd.dealer-development.update', $entry);
         $save = fn (array $lease, array $files = []) => $this->post($url, [
             'payload' => json_encode(['submit_action' => 'progress', 'section' => 'lease-details', 'lease' => $lease], JSON_THROW_ON_ERROR),
@@ -189,7 +232,7 @@ class DndEvidenceHistoryTest extends TestCase
     {
         Storage::fake('local');
         $this->travelTo(now('Asia/Manila')->setDate(2026, 12, 14));
-        $entry = $this->createEntry(User::factory()->dnd()->create());
+        $entry = $this->createAwardedEntry();
         $url = route('dnd.dealer-development.update', $entry);
         $save = fn (array $lease, array $files = []) => $this->post($url, [
             'payload' => json_encode(['submit_action' => 'progress', 'section' => 'lease-details', 'lease' => $lease], JSON_THROW_ON_ERROR),
@@ -252,6 +295,24 @@ class DndEvidenceHistoryTest extends TestCase
         $this->assertNull($lease->refresh()->renewal_draft);
         $this->assertEquals($draftAncillary, $lease->only($ancillary));
         $this->assertSame(1, $lease->priorTerms()->count());
+    }
+
+    private function createAwardedEntry(): DealerApplication
+    {
+        $entry = $this->createEntry(User::factory()->dnd()->create());
+        $this->post(route('dnd.dealer-development.update', $entry), [
+            'section' => 'documents', 'submit_action' => 'progress',
+            'documents' => [
+                'business_plan' => ['status' => 'approved'],
+                'notice_of_award' => ['status' => 'signed_and_notarized'],
+            ],
+            'files' => [
+                'bp_final_file_input' => $this->pdf('plan.pdf'),
+                'noa_award_file_input' => $this->pdf('award.pdf'),
+            ],
+        ], ['Accept' => 'application/json'])->assertOk();
+
+        return $entry;
     }
 
     private function createEntry(User $dnd): DealerApplication

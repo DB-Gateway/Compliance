@@ -23,6 +23,12 @@
         </div>
     </x-slot:actions>
 
+    @unless ($readOnlyDnd)
+        <p class="ui-alert ui-alert-info" x-show="requiresNoticeOfAward('lease-details')" x-cloak>
+            Upload the Notice of Award and check the confirmation in Dealer Documents to unlock this section.
+        </p>
+    @endunless
+
     <div
         class="ui-validation-banner"
         style="margin-top: 0; margin-bottom: 16px;"
@@ -36,6 +42,9 @@
         <span x-text="leaseValidationSummary"></span>
     </div>
 
+    @unless ($readOnlyDnd || ($leaseDirectoryView ?? false))
+        <template x-init="deferSection($el, 'lease-details')" x-if="mountedSections['lease-details']">
+    @endunless
     <div class="dd-parts-stack dd-lease-layout">
         @if ($readOnlyDnd)
             <div x-show="lease.linked_dealers.length > 1" x-cloak class="ui-inline-alert">
@@ -51,20 +60,21 @@
                 <div class="dd-lease-source-tabs" role="tablist" aria-label="Lease source">
                     <button type="button" role="tab" :aria-selected="!existingLeaseTabSelected" :class="{ 'is-active': !existingLeaseTabSelected }" :disabled="sectionLocked" @click="requestNewLease()">Create a new lease</button>
                     <button type="button" role="tab" :aria-selected="existingLeaseTabSelected" :class="{ 'is-active': existingLeaseTabSelected }"
-                        :disabled="sectionLocked || !canUseExistingLease || leasePickerLoading"
+                        :disabled="isLeasePickerDisabled"
                         :title="isStandaloneFacility ? 'Standalone facilities cannot share a lease.' : (!canUseExistingLease ? 'Only active dealers with a saved hub can share a lease.' : null)"
-                        @click="openLeasePicker()">
+                        x-bind:aria-busy="leasePickerLoading" @click="openLeasePicker()">
                         <x-icons.lock-keyhole x-show="isStandaloneFacility" x-cloak width="15" height="15" />
                         Use an existing lease
                     </button>
                 </div>
                 @endunless
-                <div class="dd-shared-lease-notice dd-shared-lease-summary" x-show="!dealerClosed && otherActiveLeaseDealers.length" x-cloak>
+                <div class="dd-shared-lease-notice dd-shared-lease-summary"
+                    x-show="lease.shared_lease_dealers.length > 0 && (lease.is_shared || lease.lease_source === 'existing')" x-cloak>
                     <x-icons.users width="18" height="18" />
-                    <div class="min-w-0">
+                    <div class="dd-shared-lease-content">
                         <strong x-text="usesExistingLease ? 'Existing shared lease' : 'Shared lease'"></strong>
                         <ul class="dd-shared-lease-dealers" aria-label="Dealers sharing this lease">
-                            <template x-for="dealer in otherActiveLeaseDealers" :key="dealer.id">
+                            <template x-for="dealer in lease.shared_lease_dealers" :key="dealer.id">
                                 <li>
                                     <a x-show="dealer.dealer_application_id" class="dd-lease-dealer" :href="`/dnd/dealer-development/${dealer.dealer_application_id}/edit?section=lease-details`" x-text="dealer.name"></a>
                                     <span x-show="!dealer.dealer_application_id" class="dd-lease-dealer" x-text="dealer.name"></span>
@@ -73,17 +83,10 @@
                         </ul>
                     </div>
                 </div>
-                <div x-show="sharedLeaseEditing && lease.linked_dealers.length" x-cloak class="dd-shared-lease-notice" role="status">
-                    <x-icons.circle-check width="18" height="18" />
-                    <span>Changes affect the lease for:
-                    <template x-for="dealer in lease.linked_dealers" :key="dealer.id">
-                        <a x-show="dealer.dealer_application_id" class="ui-table-ref" :href="`/dnd/dealer-development/${dealer.dealer_application_id}/edit?section=lease-details`" x-text="dealer.name"></a>
-                    </template>
-                    </span>
-                </div>
             </section>
             <x-ui.dialog id="newLeaseConfirmDialog" x-ref="newLeaseConfirmDialog" title="Create a new lease?" size="sm">
-                <p>The selected lease will be removed from this unsaved change. You can enter a new lease instead. The existing lease and other linked dealers will not be changed.</p>
+                <p x-show="!leaseBeforeSelection && lease.is_shared" x-cloak>Start a blank lease for <strong x-text="dealerName.trim() || 'this dealer'"></strong>. Saving Lease Documents will switch this dealer to the new lease. The shared lease and its documents stay available to the other linked dealers.</p>
+                <p x-show="leaseBeforeSelection" x-cloak>Remove the selected lease from this edit and return to the previous lease fields. Save Changes to apply your edits.</p>
                 <x-slot:footer>
                     <x-ui.button type="button" variant="secondary" @click="$refs.newLeaseConfirmDialog.close()">Cancel</x-ui.button>
                     <x-ui.button type="button" @click="$refs.newLeaseConfirmDialog.close(); restoreNewLease()">Create New Lease</x-ui.button>
@@ -100,6 +103,9 @@
                 <x-slot:header>
                     <h2 id="leasePickerTitle" class="ui-dialog-title dd-lease-picker-title">Use an Existing Lease</h2>
                     <p class="dd-lease-picker-subtitle" x-text="dealerName.trim() || 'New dealer'"></p>
+                    <p class="dd-lease-picker-subtitle" x-show="savedFacilityHub.trim()" x-cloak>
+                        Facility Hub <strong x-text="savedFacilityHub.trim()"></strong>
+                    </p>
                 </x-slot:header>
                 <div class="dd-lease-picker-filters">
                     <div class="ui-field">
@@ -153,7 +159,8 @@
                     <span x-text="`Showing ${(leasePickerPage - 1) * 4 + 1}–${Math.min(leasePickerPage * 4, filteredLeaseOptions.length)} of ${filteredLeaseOptions.length}`"></span>
                     <div><x-ui.button type="button" variant="secondary" x-bind:disabled="leasePickerPage <= 1" @click="leasePickerPage--">Previous</x-ui.button> <span x-text="`Page ${leasePickerPage} of ${leasePickerPages}`"></span> <x-ui.button type="button" variant="secondary" x-bind:disabled="leasePickerPage >= leasePickerPages" @click="leasePickerPage++">Next</x-ui.button></div>
                 </div>
-                <div class="ui-confirmation-row bg-transparent border-0 dd-lease-picker-confirmation">
+                <div class="ui-confirmation-row bg-transparent border-0 dd-lease-picker-confirmation"
+                    x-show="filteredLeaseOptions.length > 0" x-cloak>
                     <input type="checkbox" id="lease-address-verified" class="rounded border-slate-400" x-model="leasePickerConfirmed" :disabled="!leasePickerSelection">
                     <label for="lease-address-verified">I confirm that I have checked the selected lease and its site address matches <strong x-text="dealerName.trim() || 'this dealer'"></strong>'s site.</label>
                 </div>
@@ -224,7 +231,7 @@
                             @endif
                         </x-slot:icon>
                         @if ($docCard['key'] === 'lease_contract_file')
-                            <x-slot:beforeActions><button type="button" class="dd-inline-action-link" title="Lease contract history" aria-label="View lease contract history" aria-haspopup="dialog" aria-controls="leaseContractHistoryDialog" @click="document.getElementById('leaseContractHistoryDialog').showModal()"><x-icons.history width="16" height="16" /></button></x-slot:beforeActions>
+                            <x-slot:beforeActions><button type="button" class="dd-inline-action-link" x-show="!leaseHistoryHidden" title="Lease contract history" aria-label="View lease contract history" aria-haspopup="dialog" aria-controls="leaseContractHistoryDialog" @click="document.getElementById('leaseContractHistoryDialog').showModal()"><x-icons.history width="16" height="16" /></button></x-slot:beforeActions>
                         @endif
                     </x-ui.file-dropzone>
                     </div>
@@ -382,7 +389,7 @@
                                     <div x-text="leaseDecisionSummary"></div>
                                 </div>
                                 <x-ui.button type="button" size="sm" variant="secondary" aria-haspopup="dialog"
-                                    aria-controls="leaseDecisionDialog" x-bind:disabled="isSubmitting" x-on:click="openLeaseDecision()">Review decision</x-ui.button>
+                                    aria-controls="leaseDecisionDialog" x-bind:disabled="isSubmitting || requiresNoticeOfAward('lease-details')" x-on:click="openLeaseDecision()">Review decision</x-ui.button>
                             </div>
                         </x-ui.alert>
                     </template>
@@ -673,6 +680,10 @@
         </section>
     </div>
 
+    @unless ($readOnlyDnd || ($leaseDirectoryView ?? false))
+        </template>
+    @endunless
+
     <x-ui.dialog id="leaseContractHistoryDialog" title="Lease Contract History" size="lg">
         <div class="ui-table-wrap"><table class="ui-table"><thead><tr><th>Filename</th><th>Status</th><th>Expiry Date</th></tr></thead><tbody>
             @forelse (collect($priorLeaseTerms ?? [])->filter(fn ($term) => collect($term['documents'])->contains('label', 'Lease Contract')) as $term)
@@ -757,7 +768,7 @@
             </div>
             <x-slot:footer>
                 <x-ui.button type="button" variant="secondary" data-dialog-close x-bind:disabled="isSubmitting">Cancel</x-ui.button>
-                <x-ui.button type="button" x-on:click="saveLeaseDecision()" x-bind:disabled="isSubmitting || !decisionDraft.intent || !decisionDraft.confirmed">Save decision</x-ui.button>
+                <x-ui.button type="button" data-save-dialog x-on:click="saveLeaseDecision()" x-bind:disabled="isSubmitting || !decisionDraft.intent || !decisionDraft.confirmed">Save decision</x-ui.button>
             </x-slot:footer>
         </x-ui.dialog>
     @endif
@@ -819,7 +830,11 @@
         <p class="text-sm" x-show="pendingLeaseRenewal" x-cloak>
             The current signed term stays active until the new end date and signed agreement are both saved.
         </p>
-        @include('dnd.dealer-development.partials.prior-lease-terms', ['priorLeaseTerms' => $priorLeaseTerms ?? []])
+        @if (! empty($priorLeaseTerms))
+            <div x-show="!leaseHistoryHidden">
+                @include('dnd.dealer-development.partials.prior-lease-terms', ['priorLeaseTerms' => $priorLeaseTerms])
+            </div>
+        @endif
         @unless ($leaseDirectoryView ?? false)
             @include('dnd.dealer-development.partials.section-actions', ['section' => 'lease-details'])
         @endunless

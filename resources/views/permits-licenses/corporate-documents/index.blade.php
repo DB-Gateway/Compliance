@@ -8,7 +8,8 @@
         <h1 class="gateway-topbar-title">Corporate Documents</h1>
     </x-slot:topbar-header>
 
-    <div class="grid gap-4">
+    @fragment('filter-corporate-documents')
+    <div data-filter-region="corporate-documents" class="grid gap-4">
         @if (session('success'))
             <x-ui.alert variant="success" :dismissible="true">{{ session('success') }}</x-ui.alert>
         @endif
@@ -135,6 +136,7 @@
             </x-ui.panel>
         @endforelse
     </div>
+    @endfragment
 
     <x-ui.dialog id="createCompanyDialog" title="Register Legal Company" size="md" :open="$companyErrors->any()">
         <form method="POST" action="{{ route('permits-licenses.corporate-documents.companies.store') }}" class="grid gap-4">

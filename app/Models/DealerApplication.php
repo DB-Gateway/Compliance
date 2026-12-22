@@ -105,29 +105,34 @@ class DealerApplication extends Model
         return $this->belongsTo(User::class, 'updated_by');
     }
 
-    public function canRequestCompanyDocuments(): bool
+    public function canRequestCompanyDocuments(?callable $fileExists = null): bool
     {
-        return $this->hasApprovedBusinessPlan() && $this->hasConfirmedNoticeOfAward();
+        return $this->hasApprovedBusinessPlan($fileExists) && $this->hasConfirmedNoticeOfAward($fileExists);
     }
 
-    public function hasConfirmedNoticeOfAward(): bool
+    public function hasConfirmedNoticeOfAward(?callable $fileExists = null): bool
     {
         return $this->noa_status === 'signed_and_notarized'
-            && $this->noa_file_id && $this->hasUploadedDocument($this->noaFile);
+            && $this->hasUploadedNoticeOfAward($fileExists);
     }
 
-    public function hasApprovedBusinessPlan(): bool
+    public function hasUploadedNoticeOfAward(?callable $fileExists = null): bool
+    {
+        return $this->noa_file_id && $this->hasUploadedDocument($this->noaFile, $fileExists);
+    }
+
+    public function hasApprovedBusinessPlan(?callable $fileExists = null): bool
     {
         return $this->bp_status === 'approved'
-            && $this->bp_file_id && $this->hasUploadedDocument($this->bpFile);
+            && $this->bp_file_id && $this->hasUploadedDocument($this->bpFile, $fileExists);
     }
 
-    private function hasUploadedDocument(?SiteFile $file): bool
+    private function hasUploadedDocument(?SiteFile $file, ?callable $fileExists): bool
     {
         return $file !== null
             && $file->site_id === $this->site_id
             && filled($file->file_path)
-            && Storage::disk('local')->fileExists($file->file_path);
+            && ($fileExists ? $fileExists($file->file_path) : Storage::disk('local')->fileExists($file->file_path));
     }
 
     public function bpFile(): BelongsTo

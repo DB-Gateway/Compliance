@@ -240,6 +240,8 @@
                                         x-data="{
                                             editing: @js($startsEditing),
                                             expiry: @js($useOldInput ? old('expiry_date') : ($permit?->expiry_date?->toDateString() ?? '')),
+                                            starRating: @js((string) ($useOldInput ? old('dti_star_rating') : ($permit?->dti_star_rating ?? ''))),
+                                            savedStarRating: @js((string) ($useOldInput ? old('dti_star_rating') : ($permit?->dti_star_rating ?? ''))),
                                             hasSavedPermit: @js($permit !== null),
                                             savedFile: @js($permit?->original_file_name ?? ''),
                                             hasStoredFile: @js($hasStoredFile),
@@ -329,18 +331,18 @@
 
                                             @if (! empty($item['has_star_rating']))
                                                 <div class="ui-field">
-                                                    <label for="{{ $numberId }}_star" class="ui-field-label">DTI Star Rating (1–5)</label>
-                                                    <x-ui.select id="{{ $numberId }}_star" name="dti_star_rating" x-bind:disabled="!editing">
-                                                        <option value="">Not yet rated</option>
+                                                    <span id="{{ $numberId }}_star_label" class="ui-field-label">DTI Star Rating (1–5)</span>
+                                                    <input type="hidden" name="dti_star_rating" :value="starRating" :disabled="!editing">
+                                                    <div class="pl-dti-stars" role="radiogroup" aria-labelledby="{{ $numberId }}_star_label" aria-describedby="{{ $numberId }}_star_hint" :aria-disabled="!editing">
                                                         @foreach ([1, 2, 3, 4, 5] as $stars)
-                                                            <option
-                                                                value="{{ $stars }}"
-                                                                @selected((string) ($useOldInput ? old('dti_star_rating') : ($permit?->dti_star_rating ?? '')) === (string) $stars)
-                                                            >
-                                                                {{ $stars }} {{ \Illuminate\Support\Str::plural('Star', $stars) }}{{ $stars === 5 ? ' (Bond Req.)' : '' }}
-                                                            </option>
+                                                            <label class="pl-dti-star" :class="{ 'is-selected': Number(starRating) >= {{ $stars }} }" @dblclick.prevent="if (editing) starRating = ''" title="{{ $stars }} {{ \Illuminate\Support\Str::plural('star', $stars) }}{{ $stars === 5 ? ' (bond required)' : '' }}">
+                                                                <input type="radio" class="sr-only" name="dti_star_choice_{{ $numberId }}" value="{{ $stars }}" x-model="starRating" :disabled="!editing" @keydown.delete.prevent="starRating = ''" @keydown.backspace.prevent="starRating = ''" aria-label="{{ $stars }} {{ \Illuminate\Support\Str::plural('star', $stars) }}{{ $stars === 5 ? ', bond required' : '' }}">
+                                                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.7 2.87 5.82 6.42.93-4.65 4.53 1.1 6.4L12 17.36l-5.74 3.02 1.1-6.4L2.7 9.45l6.43-.93L12 2.7Z" /></svg>
+                                                            </label>
                                                         @endforeach
-                                                    </x-ui.select>
+                                                        <span class="sr-only" aria-live="polite" x-text="starRating ? `${starRating} of 5 stars selected` : 'Not yet rated'"></span>
+                                                    </div>
+                                                    <span id="{{ $numberId }}_star_hint" class="sr-only">Double-click a star or press Delete to clear the rating.</span>
                                                 </div>
                                             @endif
 
@@ -407,7 +409,7 @@
                             </x-ui.button>
                             <x-ui.button type="button" variant="primary" size="sm" class="w-40"
                                 x-bind:disabled="savingDenr || Boolean(savingPermitKey)"
-                                @click="submitDenrPanel($el.closest('.ui-panel'))">
+                                x-bind:aria-busy="savingDenr" @click="submitDenrPanel($el.closest('.ui-panel'))">
                                 <x-slot:icon><x-icons.upload width="14" height="14" /></x-slot:icon>
                                 <span x-text="savingDenr ? 'Saving…' : 'Save &amp; Upload'">Save &amp; Upload</span>
                             </x-ui.button>

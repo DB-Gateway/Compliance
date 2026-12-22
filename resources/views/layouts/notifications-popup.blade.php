@@ -128,15 +128,51 @@ document.addEventListener('DOMContentLoaded', () => {
         if (focusedId) (focusTarget || trigger).focus({ preventScroll: true });
     }
 
-    async function refresh() {
+    const context = () => document.querySelector?.('[data-dnd-record]');
+    const channelName = 'gateway-notifications:' + sessionKey + ':' + (context()?.dataset.dndRecord ?? '');
+    let channel;
+    let receivedAt = 0;
+    let lastRequestAt = 0;
+    if (sessionKey && window.BroadcastChannel && window.navigator?.locks) {
+        try {
+            channel = new window.BroadcastChannel(channelName);
+            channel.onmessage = ({ data: message }) => {
+                if (markingAllRead || refreshRequest || document.visibilityState !== 'visible') return;
+                if (message.started < lastRequestAt || message.version !== context()?.dataset.dndReadVersion) return;
+                applySnapshot(message.payload, context());
+                receivedAt = Date.now();
+            };
+        } catch (_) {
+            // Independent polling remains available when browser storage is restricted.
+        }
+    }
+
+    function poll() {
+        if (document.visibilityState !== 'visible' || refreshRequest || markingAllRead) return;
+        if (!channel) return refresh();
+        if (Date.now() - receivedAt < 14000) return;
+        const lock = channelName + ':' + (context()?.dataset.dndReadVersion ?? '');
+        return window.navigator.locks.request(lock, { ifAvailable: true }, owner => {
+            if (owner && !refreshRequest && Date.now() - receivedAt >= 14000) return refresh(true);
+        }).catch(() => refresh());
+    }
+
+    async function refresh(share = false) {
         if (markingAllRead) return;
 
         refreshRequest?.abort();
         const request = new AbortController();
         refreshRequest = request;
+        const busyTimer = setTimeout(() => trigger.setAttribute('aria-busy', 'true'), 450);
         try {
-            const dealer = document.querySelector?.('[data-dnd-record]')?.dataset.dndRecord;
-            const response = await fetch(@json(route('notifications.count')) + (dealer ? '?dnd_record=' + encodeURIComponent(dealer) : ''), {
+            lastRequestAt = Date.now();
+            const record = context();
+            const version = record?.dataset.dndReadVersion;
+            const query = record
+                ? '?dnd_record=' + encodeURIComponent(record.dataset.dndRecord)
+                    + '&dnd_read_version=' + encodeURIComponent(record.dataset.dndReadVersion ?? '')
+                : '';
+            const response = await fetch(@json(route('notifications.count')) + query, {
                 headers: { 'Accept': 'application/json' },
                 cache: 'no-store',
                 signal: request.signal
@@ -144,37 +180,49 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!response.ok) return;
             const data = await response.json();
             if (request.signal.aborted) return;
-            if (dealer) document.dispatchEvent(new CustomEvent('dnd:reads', { detail: data.dnd_reads }));
-
-            const count = Math.max(0, Math.floor(Number(data.unread) || 0));
-            badge.hidden = count === 0;
-            badge.textContent = count > 99 ? '99+' : String(count);
-            summary.textContent = count ? `${count} unread` : "You're all caught up";
-            trigger.setAttribute('aria-label', count ? `Notifications, ${count} unread` : 'Notifications');
-            readAll.disabled = count === 0;
-
-            const entries = Array.isArray(data.notifications) ? data.notifications : [];
-            const snapshot = JSON.stringify(entries);
-            if (snapshot !== renderedEntries) {
-                renderEntries(entries);
-                renderedEntries = snapshot;
-            }
-            const ids = entries.filter(item => item.is_unread).map(item => item.id);
-            const desktopPrompt = document.getElementById('gw-desktop-alerts');
-            const choosingDesktopAlerts = desktopPrompt?.dataset.choice === '' && !desktopPrompt.hidden;
-            if (!choosingDesktopAlerts && count > 0 && (!seen || count > seen.count || ids.some(id => !seen.ids.includes(id)))) {
-                setPanelOpen(true);
-            }
-            seen = { sessionKey, count, ids };
-            try {
-                sessionStorage.setItem(storageKey, JSON.stringify(seen));
-            } catch (_) {
-                // The in-memory snapshot still prevents reopening on every poll.
-            }
+            applySnapshot(data, record);
+            if (share === true) channel?.postMessage({ payload: data, version, started: lastRequestAt });
         } catch (_) {
             // The next refresh retries failed requests.
         } finally {
-            if (refreshRequest === request) refreshRequest = undefined;
+            clearTimeout(busyTimer);
+            if (refreshRequest === request) {
+                refreshRequest = undefined;
+                trigger.removeAttribute('aria-busy');
+            }
+        }
+    }
+
+    function applySnapshot(data, record) {
+        if (record && Array.isArray(data.dnd_reads)) {
+            record.dataset.dndReadVersion = data.dnd_read_version;
+            document.dispatchEvent(new CustomEvent('dnd:reads', { detail: data.dnd_reads }));
+        }
+
+        const count = Math.max(0, Math.floor(Number(data.unread) || 0));
+        badge.hidden = count === 0;
+        badge.textContent = count > 99 ? '99+' : String(count);
+        summary.textContent = count ? `${count} unread` : "You're all caught up";
+        trigger.setAttribute('aria-label', count ? `Notifications, ${count} unread` : 'Notifications');
+        readAll.disabled = count === 0;
+
+        const entries = Array.isArray(data.notifications) ? data.notifications : [];
+        const snapshot = JSON.stringify(entries);
+        if (snapshot !== renderedEntries) {
+            renderEntries(entries);
+            renderedEntries = snapshot;
+        }
+        const ids = entries.filter(item => item.is_unread).map(item => item.id);
+        const desktopPrompt = document.getElementById('gw-desktop-alerts');
+        const choosingDesktopAlerts = desktopPrompt?.dataset.choice === '' && !desktopPrompt.hidden;
+        if (!choosingDesktopAlerts && count > 0 && (!seen || count > seen.count || ids.some(id => !seen.ids.includes(id)))) {
+            setPanelOpen(true);
+        }
+        seen = { sessionKey, count, ids };
+        try {
+            sessionStorage.setItem(storageKey, JSON.stringify(seen));
+        } catch (_) {
+            // The in-memory snapshot still prevents reopening on every poll.
         }
     }
 
@@ -217,9 +265,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.addEventListener('notifications:refresh', refresh);
     refresh();
-    window.setInterval(() => {
-        if (document.visibilityState === 'visible' && !refreshRequest) refresh();
-    }, 15000);
+    window.setInterval(poll, 15000);
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') refresh();
     });

@@ -43,6 +43,7 @@
         <h1 class="gateway-topbar-title">Renewals</h1>
     </x-slot:topbar-header>
 
+    @fragment('filter-renewals')
     <div
         class="pl-proto-page"
         data-filter-region="permits-renewals-list"
@@ -182,4 +183,5 @@
             </x-slot:empty>
         </x-ui.table>
     </div>
+    @endfragment
 </x-app-layout>

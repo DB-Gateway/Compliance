@@ -50,6 +50,7 @@ class StoreDocumentRenewalRequest extends FormRequest
         $requiresExpiry = $service->requiresExpiryDate($documentType);
         $isPco = $documentType === SitePermit::TYPE_PCO_DENR_ACCREDITATION;
         $isDti = $documentType === SitePermit::TYPE_DTI_PERMIT;
+        $isBusinessPermit = $documentType === DocumentRenewalService::TYPE_BUSINESS_PERMIT;
         $expiryMinimum = $this->filled('issued_date') ? 'issued_date' : now(config('compliance.sla.timezone', 'Asia/Manila'))->toDateString();
 
         return [
@@ -57,7 +58,12 @@ class StoreDocumentRenewalRequest extends FormRequest
                 ? ['current_permit_id' => ['required', 'integer', 'min:0']] : []),
             'permit_number' => ['nullable', 'string', 'max:120'],
             'issued_date' => ['nullable', 'date'],
-            'expiry_date' => [$requiresExpiry ? 'required' : 'nullable', 'date', 'after_or_equal:'.$expiryMinimum],
+            'expiry_date' => [
+                $requiresExpiry ? 'required' : 'nullable',
+                'date',
+                'after_or_equal:'.$expiryMinimum,
+                ...($isBusinessPermit ? ['after_or_equal:'.now(config('compliance.sla.timezone', 'Asia/Manila'))->toDateString()] : []),
+            ],
             'expiry_override_confirmed' => ['boolean'],
             'printed_address' => ['nullable', 'string', 'max:1000'],
             'dti_star_rating' => $isDti ? ['nullable', 'integer', 'between:1,5'] : ['nullable'],
@@ -103,7 +109,7 @@ class StoreDocumentRenewalRequest extends FormRequest
             'current_permit_id.required' => 'Reload this permit before saving to confirm the version you are renewing.',
             'permit_number.required' => 'Please enter the new permit or certificate number.',
             'expiry_date.required' => 'Please enter the new expiry date shown on the renewed document.',
-            'expiry_date.after_or_equal' => 'The expiry date must be on or after the issue date.',
+            'expiry_date.after_or_equal' => 'The expiry date must be on or after the issue date and, for Business Permit renewals, today.',
             'permit_file.required' => 'Please choose the new renewed document file to upload.',
             'permit_file.mimes' => 'Only PDF, JPG, or PNG files are accepted.',
             'permit_file.max' => 'The uploaded file must be 10 MB or smaller.',

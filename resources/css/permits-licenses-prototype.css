@@ -2274,6 +2274,49 @@
         flex-shrink: 0;
     }
 
+    .dnd-document-directory :is(.pl-fm-folder-icon, .pl-fm-subfolder-icon, .pl-fm-file-icon) {
+        background: var(--ui-surface-subtle);
+        border: 1px solid var(--ui-border);
+        color: var(--ui-navy-800);
+    }
+
+    .dnd-document-directory :is(.pl-fm-folder-icon, .pl-fm-subfolder-icon) svg path {
+        fill: none;
+    }
+
+    .dnd-document-directory :is(.pl-fm-folder-tile, .pl-fm-folder-row, .pl-fm-subfolder-tile):hover
+        :is(.pl-fm-folder-icon, .pl-fm-subfolder-icon) {
+        border-color: var(--ui-border-strong);
+    }
+
+    .dnd-document-directory [data-directory-item].is-selected,
+    .dnd-document-directory .is-selected > a {
+        background: var(--ui-surface-subtle);
+        border-color: var(--ui-border-strong);
+    }
+
+    .dnd-item-actions {
+        position: fixed;
+        z-index: 100;
+        width: 12rem;
+        padding: 4px;
+        border: 1px solid var(--ui-border);
+        border-radius: var(--ui-radius-md);
+        background: var(--ui-surface);
+        box-shadow: 0 8px 24px rgba(11, 36, 71, 0.14);
+    }
+
+    .dnd-item-actions > span {
+        color: var(--ui-ink-strong);
+    }
+
+    .dnd-file-options {
+        inset: auto;
+        margin: 4px 0 0;
+        position-area: block-end span-inline-start;
+        position-try-fallbacks: flip-block;
+    }
+
     .pl-fm-panel .ui-badge {
         font-size: var(--ui-type-caption);
         font-weight: 600;

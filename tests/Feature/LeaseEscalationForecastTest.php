@@ -119,7 +119,9 @@ class LeaseEscalationForecastTest extends TestCase
                 'submit_action' => 'continue',
                 'lease' => $baseLease + ['escalation_start_date' => '2026-03-15', 'pretermination_date' => '2028-07-15'],
             ])
-            ->assertOk();
+            ->assertOk()
+            ->assertJsonPath('lease_overview.range', 'Mar 1, 2025 – Jul 15, 2028')
+            ->assertJsonPath('lease_overview.term_type', 'Pre-termination');
 
         $this->assertDatabaseHas('site_leases', [
             'escalation_start_date' => '2026-03-15 00:00:00',
@@ -133,5 +135,13 @@ class LeaseEscalationForecastTest extends TestCase
             ->assertViewHas('formState', fn ($state) => $state['lease']['applicable_end_date'] === '2028-07-15'
                 && $state['lease']['end_date'] === '2035-02-28')
             ->assertViewHas('formState', fn ($state) => ($state['lease']['escalation_start_date'] ?? null) === '2026-03-15');
+
+        $this->postJson($saved->json('update_url'), [
+            'section' => 'lease-details',
+            'submit_action' => 'continue',
+            'lease' => ['start_date' => '2025-04-01', 'pretermination_date' => '2029-07-15'],
+        ])->assertOk()
+            ->assertJsonPath('lease_overview.range', 'Apr 1, 2025 – Jul 15, 2029')
+            ->assertJsonPath('lease_overview.term_type', 'Pre-termination');
     }
 }

@@ -10,6 +10,9 @@ use App\Http\Controllers\BrowserPushController;
 use App\Http\Controllers\ComplianceShellController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Dnd\DealerDevelopmentController;
+use App\Http\Controllers\Dnd\DocumentsController as DndDocumentsController;
+use App\Http\Controllers\Dnd\DocumentEvidenceController;
+use App\Http\Controllers\Dnd\StorageController as DndStorageController;
 use App\Http\Controllers\Inventory\InventoryWorkspaceController;
 use App\Http\Controllers\NotificationsController;
 use App\Http\Controllers\PermitsLicenses\BusinessPermitController;
@@ -20,6 +23,7 @@ use App\Http\Controllers\PermitsLicenses\SitePermitWorkspaceController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SalesSupport\DocumentsController as SalesSupportDocumentsController;
 use App\Http\Controllers\SalesSupport\LtoWorkspaceController;
+use App\Http\Middleware\DocumentUploadResponse;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -71,6 +75,29 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
     | DND — Dealer Development
     |--------------------------------------------------------------------------
     */
+
+    Route::post('/dnd/documents/companies', [DealerDevelopmentController::class, 'storeCompany'])
+        ->middleware('role:dnd,system_admin')
+        ->name('dnd.documents.companies.store');
+
+    Route::post('/dnd/documents/storage/{company?}/{dealerApplication?}', [DndStorageController::class, 'store'])
+        ->middleware('role:dnd,system_admin')->whereNumber(['company', 'dealerApplication'])->name('dnd.storage.store');
+    Route::patch('/dnd/documents/storage/items/{item}', [DndStorageController::class, 'rename'])
+        ->middleware('role:dnd,system_admin')->whereNumber('item')->name('dnd.storage.rename');
+    Route::delete('/dnd/documents/storage/items/{item}', [DndStorageController::class, 'destroy'])
+        ->middleware('role:dnd,system_admin')->whereNumber('item')->name('dnd.storage.destroy');
+    Route::patch('/dnd/documents/storage/items/{item}/file', [DndStorageController::class, 'replace'])
+        ->middleware('role:dnd,system_admin')->whereNumber('item')->name('dnd.storage.replace');
+    Route::get('/dnd/documents/storage/files/{item}', [DndStorageController::class, 'file'])
+        ->middleware('role:dnd,system_admin')->whereNumber('item')->name('dnd.storage.file');
+
+    Route::match(['patch', 'delete'], '/dnd/documents/evidence/{dealerApplication}/{file}', DocumentEvidenceController::class)
+        ->middleware('role:dnd,system_admin')->whereNumber(['dealerApplication', 'file'])->name('dnd.documents.evidence');
+    Route::get('/dnd/documents/{company?}/{dealerApplication?}/{year?}', DndDocumentsController::class)
+        ->middleware('role:dnd,system_admin')
+        ->whereNumber(['company', 'dealerApplication'])
+        ->where('year', '[0-9]{4}')
+        ->name('dnd.documents.index');
 
     Route::middleware('role:dnd,system_admin')
         ->prefix('dnd/dealer-development')
@@ -202,6 +229,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('dashboard');
 
             Route::post('/company-documents/{company}', [CorporateDocumentController::class, 'store'])->middleware('role:system_admin')->whereNumber('company')
+                ->middleware(DocumentUploadResponse::class)
                 ->name('company-documents.store');
 
             Route::get('/dealer-compliance', fn () => redirect()->route('permits-licenses.dealer-compliance.index', request()->query()));
@@ -219,6 +247,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('renewals.document.show');
 
             Route::post('/renewals/sites/{site}/{documentType}', [DocumentRenewalController::class, 'store'])
+                ->middleware(DocumentUploadResponse::class)
                 ->name('renewals.document.store');
 
             Route::get('/renewals/sites/{site}/{documentType}/file', [DocumentRenewalController::class, 'file'])
@@ -231,6 +260,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('corporate-documents.companies.store');
 
             Route::post('/corporate-documents', [CorporateDocumentController::class, 'store'])
+                ->middleware(DocumentUploadResponse::class)
                 ->name('corporate-documents.store');
 
             Route::get('/sites', [DealerComplianceDirectoryController::class, 'redirectLegacyIndex'])
@@ -252,6 +282,7 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('sites.permits.store');
 
             Route::post('/sites/{site}/supporting-documents', [SitePermitWorkspaceController::class, 'storeSupportingDocuments'])
+                ->middleware(DocumentUploadResponse::class)
                 ->name('sites.supporting-documents.store');
 
             Route::get('/sites/{site}/files/{siteFile}/download', [SitePermitWorkspaceController::class, 'downloadSiteFile'])

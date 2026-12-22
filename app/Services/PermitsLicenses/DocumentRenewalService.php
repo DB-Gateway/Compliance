@@ -102,6 +102,21 @@ class DocumentRenewalService
                         'confirmed_expiry_date', 'permit_original_file_name']),
             ]));
 
+        $siteQuery->where(function ($queue) use ($includeBusinessPermits, $sitePermitTypes) {
+            if ($includeBusinessPermits) {
+                $queue->whereHas('businessPermitApplications', fn ($applications) => $applications
+                    ->where('status', BusinessPermitApplication::STATUS_ISSUED));
+            }
+
+            if ($sitePermitTypes !== []) {
+                $queue->orWhereHas('currentPermits', fn ($permits) => $permits->whereIn('permit_type', $sitePermitTypes));
+            }
+
+            if (! $includeBusinessPermits && $sitePermitTypes === []) {
+                $queue->whereRaw('1 = 0');
+            }
+        });
+
         if ($requestType !== '') {
             $siteQuery->with([
                 ...PermitDocumentRequests::RELATIONS,
@@ -122,7 +137,7 @@ class DocumentRenewalService
 
         foreach ($siteQuery->orderBy('operating_name')->get()->filter->isAvailableToPermits() as $site) {
             if ($requestType !== '' && ! PermitDocumentRequests::matchesFilter(
-                PermitDocumentRequests::forSite($site, $this->evaluator->evaluate($site, $today)),
+                PermitDocumentRequests::forSite($site, $this->evaluator->evaluateLoaded($site, $today), availableToPermits: true),
                 $requestType,
             )) {
                 continue;

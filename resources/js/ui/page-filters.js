@@ -1,4 +1,26 @@
+import { connectionNotice } from './workspace-feedback.js';
+
 const regionSelector = '[data-filter-region]';
+
+const dateFormats = new Map();
+
+export function directoryRange(period, from, to) {
+    return {
+        period, from, to, start: '', end: '',
+        formatDealerDate(value, month = 'long') {
+            if (!value) return '';
+            if (!dateFormats.has(month)) {
+                dateFormats.set(month, new Intl.DateTimeFormat('en-US', { month, day: 'numeric', year: 'numeric' }));
+            }
+            return dateFormats.get(month).format(new Date(value + 'T00:00:00'));
+        },
+        openRange() {
+            this.start = this.from;
+            this.end = this.to;
+            this.$refs.range.showModal();
+        },
+    };
+}
 const controlSelector = 'a[href], button, input:not([type="hidden"]), select, textarea';
 
 function controlKey(control) {
@@ -27,12 +49,18 @@ export function initPageFilters() {
         const controller = new AbortController();
         pending = controller;
         const current = regions();
+        status.className = 'sr-only';
         current.forEach((region) => region.setAttribute('aria-busy', 'true'));
         status.textContent = 'Updating results';
+        const slow = setTimeout(() => {
+            if (pending !== controller || !document.getElementById('gw-feedback')) return;
+            status.textContent = 'Results are taking longer than usual.';
+            status.className = 'gw-save-note is-slow';
+        }, 8000);
 
         try {
             const response = await fetch(url, {
-                headers: { Accept: 'text/html' },
+                headers: { Accept: 'text/html', 'X-Gateway-Filter': 'regions' },
                 cache: 'no-store',
                 signal: controller.signal,
             });
@@ -77,12 +105,20 @@ export function initPageFilters() {
             }
         } catch (error) {
             if (!controller.signal.aborted) {
+                if (error instanceof TypeError && document.getElementById('gw-feedback')) {
+                    if (fromHistory) history.replaceState(null, '', displayedUrl);
+                    status.textContent = 'Results could not be updated.';
+                    connectionNotice('Couldn’t refresh results. Check your connection and apply the filters again.');
+                    return;
+                }
                 if (fromHistory) window.location.reload();
                 else window.location.assign(url);
             }
         } finally {
+            clearTimeout(slow);
             if (pending === controller) {
                 pending = undefined;
+                status.className = 'sr-only';
                 current.forEach((region) => region.removeAttribute('aria-busy'));
             }
         }
@@ -119,6 +155,8 @@ export function initPageFilters() {
             void update(url, { fromHistory: true });
         } else {
             pending?.abort();
+            pending = undefined;
+            status.className = 'sr-only';
             regions().forEach((region) => region.removeAttribute('aria-busy'));
             status.textContent = '';
         }

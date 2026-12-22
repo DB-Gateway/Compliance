@@ -13,6 +13,16 @@ use Illuminate\Support\Facades\Storage;
 
 final class LinkedLeases
 {
+    public static function sharedDealerSummaries(\Illuminate\Support\Collection $sites): array
+    {
+        return $sites->filter(fn (Site $site) => $site->isDealerActive())
+            ->map(fn (Site $site) => [
+                'id' => $site->id,
+                'name' => $site->operating_name,
+                'dealer_application_id' => $site->dealerApplication?->id,
+            ])->values()->all();
+    }
+
     public function resolve(User $user, Site $target, int $leaseId, string $revision, bool $addressVerified): SiteLease
     {
         if (! $addressVerified) throw ValidationException::withMessages(['lease.address_verified' => 'Confirm that this lease covers the dealer site.']);
@@ -32,7 +42,7 @@ final class LinkedLeases
         return SiteLease::query()
             ->withWhereHas('activeDealerSites', fn ($query) => $query->where($this->sourceCriteria($target))
                 ->with('dealerApplication')->orderBy('operating_name'))
-            ->with(['leaseContractFile', 'taxDeclarationFile', 'rptFile', 'sitePlanFile', 'preterminationFile'])
+            ->with(['leaseContractFile', 'taxDeclarationFile', 'rptFile', 'sitePlanFile', 'preterminationFile', 'linkedSites.dealerApplication'])
             ->whereRaw(SiteLease::APPLICABLE_END_SQL.' >= ?', [CarbonImmutable::today(config('compliance.sla.timezone'))->toDateString()])
             ->whereNotNull('site_address')->where('site_address', '<>', '')
             ->whereNotNull('lot_area')->where('lot_area', '>', 0)
@@ -49,6 +59,7 @@ final class LinkedLeases
                 'reference' => $lease->activeDealerSites->implode('reference_code', ', '),
                 'facility_hub' => $lease->activeDealerSites->first()->facility_hub,
                 'linked_dealers' => $lease->activeDealerSites->map(fn (Site $site) => ['id' => $site->id, 'name' => $site->operating_name, 'dealer_application_id' => $site->dealerApplication?->id])->values()->all(),
+                'shared_lease_dealers' => self::sharedDealerSummaries($lease->linkedSites),
                 'address' => $lease->site_address,
                 'city' => $lease->city,
                 'region' => $lease->region,

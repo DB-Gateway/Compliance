@@ -54,7 +54,7 @@
     <x-slot:footer>
         <x-ui.button type="button" variant="secondary" data-dialog-close x-show="!companyEdit.id">Close</x-ui.button>
         <x-ui.button type="button" variant="secondary" x-show="companyEdit.id" x-on:click="returnToDirectory()" x-bind:disabled="isSavingCompany">Cancel</x-ui.button>
-        <x-ui.button x-show="companyEdit.id" form="edit-company-form" x-bind:disabled="isSavingCompany">
+        <x-ui.button x-show="companyEdit.id" form="edit-company-form" x-bind:aria-busy="isSavingCompany" x-bind:disabled="isSavingCompany">
             <x-slot:icon><x-icons.save width="15" height="15" /></x-slot:icon>
             <span x-text="isSavingCompany ? 'Saving…' : 'Save Changes'">Save Changes</span>
         </x-ui.button>

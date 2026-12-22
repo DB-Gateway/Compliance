@@ -136,7 +136,8 @@ class CorporateDocumentRepository
             'current_key' => $currentKey,
             'uploaded_by' => $request->user()?->id,
         ]);
-        CorporateDocument::whereKey($previous->modelKeys())->update(['superseded_by_id' => $document->id]);
+        CorporateDocument::whereKey($previous->modelKeys())->update(['superseded_by_id' => $document->id, 'file_path' => '']);
+        \App\Services\Dnd\SavedUploadCleanup::afterCommit($previous->pluck('file_path')->all());
         $this->audit->log($request, $document, 'corporate_document_uploaded', "Filed {$name} for {$company->legal_name}.",
             $previous->first()?->only(['id', 'version_number', 'file_sha256']),
             $document->only(['company_id', 'site_id', 'document_type', 'version_number', 'stored_file_name', 'original_file_name', 'file_sha256']));

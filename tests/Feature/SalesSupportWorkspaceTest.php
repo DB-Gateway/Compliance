@@ -731,8 +731,8 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertSeeInOrder([
                 LtoDraftItem::REFERENCE,
                 'Gateway Motors Cebu South',
+                '2 Pending',
                 'Business Permit',
-                '0 files received',
                 'CTC Business Permit',
                 'Pending',
                 'Business Permit Receipt',
@@ -755,8 +755,8 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->get(route('sales-support.applications.index'))
             ->assertOk()
             ->assertSeeInOrder([
+                '1 Pending',
                 'Business Permit',
-                '1 file',
                 'CTC Business Permit',
                 'Complete',
                 'Business Permit Receipt',
@@ -1000,10 +1000,10 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertSee($url(['sort' => 'asc', 'page' => 2]))
             ->assertViewHas('applications', fn ($rows) => $rows->keys()->first() === $references[0]);
         $this->get($url(['sort' => 'asc', 'page' => 2]))->assertOk()
-            ->assertViewHas('applications', fn ($rows) => $rows->keys()->all() === [$references[25]]);
+            ->assertViewHas('applications', fn ($rows) => $rows->keys()->all() === array_slice($references, 10, 10));
         $this->get($url(['sort' => 'invalid']))->assertOk()->assertSee('aria-sort="descending"', false)
             ->assertViewHas('applications', fn ($rows) => $rows->keys()->first() === $references[25]);
-        foreach (['reference', 'dealer', 'requests', 'updated', 'progress'] as $column) {
+        foreach (['dealer_status', 'dealer', 'requests', 'updated', 'progress'] as $column) {
             $this->get($url(['sort_by' => $column, 'sort' => 'asc']))->assertOk()->assertSee('aria-sort="ascending"', false)
                 ->assertViewHas('pagination', fn ($page) => str_contains($page->nextPageUrl(), 'sort_by='.$column));
         }
@@ -1031,12 +1031,12 @@ class SalesSupportWorkspaceTest extends TestCase
         foreach ($cases as [$route, $filters, $key]) {
             $fragment = $route === 'dashboard' ? '#recent-activity' : '';
             $this->get(route($route, $filters))->assertOk()
-                ->assertViewHas($key, fn ($rows) => $rows->count() === 25)
+                ->assertViewHas($key, fn ($rows) => $rows->count() === ($route === 'dashboard' ? 5 : 10))
                 ->assertViewHas('pagination', fn ($page) => $page->total() === 26)
                 ->assertSee(route($route, $filters + ['page' => 2]).$fragment);
             $this->get(route($route, $filters + ['page' => 100]))->assertOk()
-                ->assertViewHas($key, fn ($rows) => $rows->count() === 1)
-                ->assertViewHas('pagination', fn ($page) => $page->currentPage() === 2);
+                ->assertViewHas($key, fn ($rows) => $rows->count() === ($route === 'dashboard' ? 1 : 6))
+                ->assertViewHas('pagination', fn ($page) => $page->currentPage() === ($route === 'dashboard' ? 6 : 3));
         }
     }
 

@@ -6,14 +6,19 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\LtoAccreditation;
 use App\Models\LtoInventoryTask;
+use App\Models\Site;
 use App\Notifications\LtoInventoryNotification;
 use App\Services\AuditLogger;
 use App\Services\Inventory\UnsoldUnitPdf;
 use App\Services\Inventory\UnsoldUnitWorkbook;
+use App\Support\DirectorySearch;
+use App\Support\WorkflowPagination;
 use Closure;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -36,15 +41,20 @@ class InventoryWorkspaceController extends Controller
         $status = $request->query('status');
         $filter = is_string($status) && isset(self::EMPTY_MESSAGES[$status]) ? $status : 'all';
         $enabled = (bool) config('compliance.features.inventory');
-        $rows = $enabled ? $this->queue() : collect();
+        $rows = $enabled ? $this->queueQuery()->get()->map($this->queueStatus(...)) : collect();
         $counts = ['all' => $rows->count(), 'pending' => $rows->where('status', 'pending')->count(), 'completed' => $rows->where('status', 'completed')->count()];
+
+        $page = WorkflowPagination::fromRows($request, $filter === 'all' ? $rows : $rows->where('status', $filter), [
+            'status' => $filter === 'all' ? '' : $filter,
+        ], 5)->fragment('renewal-tasks');
+        $this->formatQueuePage($page);
 
         return view('inventory.dashboard', [
             'pageTitle' => 'Inventory Dashboard',
             'workspaceEnabled' => $enabled,
             'filter' => $filter,
             'counts' => $counts,
-            'rows' => \App\Support\WorkflowPagination::fromRows($request, $filter === 'all' ? $rows : $rows->where('status', $filter), ['status' => $filter === 'all' ? '' : $filter], 5)->fragment('renewal-tasks'),
+            'rows' => $page,
             'emptyMessage' => self::EMPTY_MESSAGES[$filter],
         ]);
     }
@@ -57,46 +67,79 @@ class InventoryWorkspaceController extends Controller
             'search' => is_string($search) ? trim($search) : '',
             'status' => in_array($status, ['pending', 'completed'], true) ? $status : '',
         ];
-        $rows = $this->queue()->filter(fn (array $row) => (
-            $filters['search'] === '' || Str::contains(
-                implode(' ', [$row['reference_code'], $row['operating_name'], $row['legal_name']]),
-                $filters['search'],
-                ignoreCase: true,
-            )
-        ) && ($filters['status'] === '' || $row['status'] === $filters['status']));
+        $query = $this->queueQuery($filters['search']);
+        if ($filters['status'] === '') {
+            $page = WorkflowPagination::fromQuery($query, $filters)->through($this->queueStatus(...));
+        } else {
+            // Signed tasks count as complete only while their file exists.
+            $query->when($filters['status'] === 'pending',
+                fn (Builder $rows) => $rows->whereColumn('renewal_cycle', '>', 'completed_renewal_cycle'),
+                fn (Builder $rows) => $rows->where(fn (Builder $candidates) => $candidates
+                    ->whereColumn('renewal_cycle', '<=', 'completed_renewal_cycle')
+                    ->orWhere(fn (Builder $signed) => $signed->whereNotNull('completed_at')->whereNotNull('signed_path'))));
+            $page = WorkflowPagination::fromRows($request, $query->get()->map($this->queueStatus(...))
+                ->where('status', $filters['status']), $filters);
+        }
+        $this->formatQueuePage($page);
 
         return view('inventory.tasks.index', [
             'pageTitle' => 'Unsold Units',
             'filters' => $filters,
-            'rows' => $rows,
+            'rows' => $page,
         ]);
     }
 
-    private function queue(): Collection
+    private function queueQuery(string $search = ''): Builder
     {
-        $today = today(config('compliance.sla.timezone'));
+        $cutoff = today(config('compliance.sla.timezone'))->addDays(LtoAccreditation::RENEWAL_NOTICE_DAYS)->toDateString();
+        $sites = Site::query()->select(['id', 'company_id', 'reference_code', 'operating_name'])->toBase();
+        $base = DB::table('lto_accreditations')
+            ->joinSub($sites, 'directory_sites', 'directory_sites.id', '=', 'lto_accreditations.site_id')
+            ->leftJoin('companies', 'companies.id', '=', 'directory_sites.company_id')
+            ->select(['lto_accreditations.id', 'expires_on', 'completed_renewal_cycle',
+                'directory_sites.reference_code', 'directory_sites.operating_name', 'companies.legal_name']);
+        if ($search !== '') {
+            DirectorySearch::contains($base, ['directory_sites.reference_code', 'directory_sites.operating_name', 'companies.legal_name'], $search);
+        }
 
-        return LtoAccreditation::with(['site.company', 'inventoryTasks'])->whereHas('site')
-            ->where(fn ($query) => $query->dueForRenewal($today)->orWhereHas('inventoryTasks'))
-            ->orderBy('expires_on')->orderBy('id')->get()
-            ->flatMap(function (LtoAccreditation $record): array {
-                $tasks = $record->inventoryTasks->keyBy('renewal_cycle');
-                $next = $record->nextRenewalCycle();
-                if ($record->isDueForRenewal() && ! $tasks->has($next)) {
-                    $tasks->put($next, null);
-                }
+        $persisted = (clone $base)->join('lto_inventory_tasks as task', 'task.lto_accreditation_id', '=', 'lto_accreditations.id')
+            ->addSelect(['task.id as task_id', 'task.renewal_cycle', 'task.completed_at', 'task.signed_path']);
+        $upcoming = $base->where('expires_on', '<=', $cutoff)
+            ->whereNotExists(fn (Builder $tasks) => $tasks->from('lto_inventory_tasks as task')
+                ->whereColumn('task.lto_accreditation_id', 'lto_accreditations.id')
+                ->whereRaw('task.renewal_cycle = lto_accreditations.completed_renewal_cycle + 1'))
+            ->selectRaw('NULL AS task_id, completed_renewal_cycle + 1 AS renewal_cycle, NULL AS completed_at, NULL AS signed_path');
 
-                return $tasks->sortKeysDesc()->map(fn (?LtoInventoryTask $task, int $cycle) => [
-                    'id' => $record->id,
-                    'url' => $this->taskUrl($record, $cycle),
-                    'cycle' => $record->completed_renewal_cycle ? $cycle : null,
-                    'reference_code' => $record->site->reference_code,
-                    'operating_name' => $record->site->operating_name,
-                    'legal_name' => $record->site->company?->legal_name,
-                    'unit_count' => count($task?->units ?? []),
-                    'status' => $cycle < $next || $task?->hasSignedFile() ? 'completed' : 'pending',
-                ])->values()->all();
-            });
+        return DB::query()->fromSub($persisted->unionAll($upcoming), 'inventory_queue')
+            ->orderBy('expires_on')->orderBy('id')->orderByDesc('renewal_cycle');
+    }
+
+    private function queueStatus(object $row): array
+    {
+        $complete = $row->renewal_cycle <= $row->completed_renewal_cycle
+            || ($row->completed_at && $row->signed_path && Storage::disk('local')->fileExists($row->signed_path));
+
+        return (array) $row + ['status' => $complete ? 'completed' : 'pending'];
+    }
+
+    private function formatQueuePage(LengthAwarePaginator $page): void
+    {
+        $taskIds = $page->getCollection()->pluck('task_id')->filter()->all();
+        $length = DB::connection()->getDriverName() === 'sqlite' ? 'json_array_length' : 'JSON_LENGTH';
+        $counts = $taskIds === [] ? collect() : LtoInventoryTask::whereKey($taskIds)
+            ->select('id')->selectRaw("COALESCE({$length}(units), 0) AS unit_count")->pluck('unit_count', 'id');
+        $page->through(function (array $row) use ($counts): array {
+            $cycle = $row['renewal_cycle'];
+
+            return $row + [
+                'url' => route('inventory.tasks.show', [
+                    'accreditation' => $row['id'],
+                    ...($cycle > 1 || $row['completed_renewal_cycle'] ? ['cycle' => $cycle] : []),
+                ]),
+                'cycle' => $row['completed_renewal_cycle'] ? $cycle : null,
+                'unit_count' => (int) $counts->get($row['task_id'], 0),
+            ];
+        });
     }
 
     public function show(Request $request, LtoAccreditation $accreditation): View

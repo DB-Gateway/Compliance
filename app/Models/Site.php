@@ -257,11 +257,11 @@ class Site extends Model
                     ->where('file_path', '!=', ''))));
     }
 
-    public function isAvailableToPermits(): bool
+    public function isAvailableToPermits(?callable $fileExists = null): bool
     {
         return ! $this->isDndProposal()
             || ! $this->dealerApplication
-            || $this->dealerApplication->hasConfirmedNoticeOfAward();
+            || $this->dealerApplication->hasConfirmedNoticeOfAward($fileExists);
     }
 
     public function isDndProposal(): bool

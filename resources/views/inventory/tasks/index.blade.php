@@ -9,7 +9,8 @@
         <h1 class="gateway-topbar-title">{{ $pageTitle }}</h1>
     </x-slot:topbar-header>
 
-    <div class="dd-index-page grid min-w-0 gap-4">
+    @fragment('filter-inventory-tasks')
+    <div data-filter-region="inventory-tasks" class="dd-index-page grid min-w-0 gap-4">
         @if (session('success'))
             <x-ui.alert variant="success" dismissible>{{ session('success') }}</x-ui.alert>
         @endif
@@ -30,7 +31,7 @@
                 <div class="grid gap-1">
                     <div class="dd-table-header-title-wrap">
                         <h2 class="dd-table-header-title">Shared Renewal Tasks</h2>
-                        <span class="dd-table-count-pill">{{ $rows->count() }} {{ Str::plural('task', $rows->count()) }}</span>
+                        <span class="dd-table-count-pill">{{ $rows->total() }} {{ Str::plural('task', $rows->total()) }}</span>
                     </div>
                     <p class="ui-field-hint">Unsold-unit tasks requested by Sales Support for LTO accreditation renewals.</p>
                 </div>
@@ -62,9 +63,8 @@
                     </td>
                     <td data-label="Unsold Units">{{ $row['unit_count'] }}</td>
                     <td data-label="Status">
-                        <x-ui.badge :variant="$row['status'] === 'completed' ? 'approved' : 'in-progress'" size="sm" dot>
-                            {{ $statuses[$row['status']] }}
-                        </x-ui.badge>
+                        <x-ui.single-document-request :id="'inventory-request-'.$loop->index" recipient="Sales Support"
+                            document="Signed Unsold-Unit List" :status="$row['status']" :href="$taskUrl" />
                     </td>
                 </tr>
             @empty
@@ -74,6 +74,11 @@
                     </div>
                 </x-slot:empty>
             @endforelse
+
+            @if ($rows->hasPages())
+                <x-slot:pagination>{{ $rows->links() }}</x-slot:pagination>
+            @endif
         </x-ui.table>
     </div>
+    @endfragment
 </x-app-layout>

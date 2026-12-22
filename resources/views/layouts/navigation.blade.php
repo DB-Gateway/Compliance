@@ -35,6 +35,7 @@
             @php
                 $leasesActive = request()->routeIs('dnd.dealer-development.leases.index', 'dnd.dealer-development.leases.show');
                 $dealerDevActive = request()->routeIs('dnd.dealer-development.*') && ! $leasesActive;
+                $dndDocumentsActive = request()->routeIs('dnd.documents.*');
             @endphp
            
 
@@ -48,6 +49,9 @@
             </a>
             <a class="gateway-menu-link {{ $leasesActive ? 'is-active' : '' }}" href="{{ route('dnd.dealer-development.leases.index') }}" @if ($leasesActive) aria-current="page" @endif>
                 <span class="gateway-menu-icon"><x-icons.file-text /></span><span>Lease Directory</span>
+            </a>
+            <a class="gateway-menu-link {{ $dndDocumentsActive ? 'is-active' : '' }}" href="{{ route('dnd.documents.index') }}" @if ($dndDocumentsActive) aria-current="page" @endif>
+                <span class="gateway-menu-icon"><x-icons.folder /></span><span>{{ \App\Http\Controllers\Dnd\DocumentsController::TITLE }}</span>
             </a>
         @endif
 

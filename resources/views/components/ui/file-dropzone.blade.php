@@ -77,7 +77,7 @@
                 </span>
                 <span x-show="Boolean({{ $model }})" x-cloak><x-icons.circle-check width="20" height="20" /></span>
             </span>
-            <span @if ($indexed) :id="{{ $inputId }} + '-title'" @else id="{{ $id }}-title" @endif class="dd-dropzone-title"@if ($documentTitleExpression) x-text="{{ $documentTitleExpression }}"@endif>{{ $uploadLabel ?? ($documentStyle ? $attachedTitle : $title) }}</span>
+            <span @if ($indexed) :id="{{ $inputId }} + '-title'" @else id="{{ $id }}-title" @endif class="dd-dropzone-title"@if ($documentTitleExpression) x-text="{{ $documentTitleExpression }}"@endif>{{ $uploadLabel ?? ($documentStyle ? $attachedTitle : $title) }}{{ $documentStatus ?? '' }}</span>
             <span @if ($indexed) :id="{{ $inputId }} + '-hint'" @else id="{{ $id }}-hint" @endif class="dd-dropzone-sub">{{ $hintText }}</span>
             @if ($documentStyle)
                 <span class="dd-document-upload-action" aria-hidden="true"><x-icons.upload width="16" height="16" /> Upload File</span>
@@ -119,7 +119,7 @@
                             <x-icons.paperclip width="20" height="20" />
                         @endisset
                     </span>
-                    <span class="dd-dropzone-title"@if ($documentTitleExpression) x-text="{{ $documentTitleExpression }}"@endif>{{ $previewLabel ?? $attachedTitle }}</span>
+                    <span class="dd-dropzone-title"@if ($documentTitleExpression) x-text="{{ $documentTitleExpression }}"@endif>{{ $previewLabel ?? $attachedTitle }}{{ $documentStatus ?? '' }}</span>
                     @if ($documentStyle)
                         <span class="dd-dropzone-sub" x-text="{{ $documentUploadedExpression ?? "uploadedFileDate({$inputId})" }}"></span>
                     @else
