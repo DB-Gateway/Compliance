@@ -66,7 +66,7 @@
     <x-ui.document-reads section="handoff" :record="$site->id" />
     <div class="pl-permits-workspace pl-site-permits-workspace pl-resizable-workspace" data-panel-width-key="permits:{{ auth()->id() }}">
         {{-- Left / Main Column: Compact Existing GW-CMS Dossier Panels --}}
-        <div class="pl-permits-main" id="site-permits-form-panel">
+        <div class="pl-permits-main" id="site-permits-form-panel" @click="handleReadonlyClick($event)">
             <x-ui.panel variant="dossier"
                 id="section-business-permit"
                 class="dd-section-panel"
@@ -92,6 +92,15 @@
 
                 <div id="bp-record-controls" data-ready="{{ (int) $evaluation['ready_for_business_permit'] }}">
                     @include('permits-licenses.sites.partials.business-permit-package', ['locked' => ! $evaluation['ready_for_business_permit']])
+                </div>
+                <div class="mt-3">
+                    @include('permits-licenses.sites.partials.permit-document-history', [
+                        'permitType' => 'business_permit',
+                        'title' => 'Business Permit',
+                        'versions' => collect(),
+                        'permit' => null,
+                        'showEmpty' => true,
+                    ])
                 </div>
             </x-ui.panel>
 
@@ -160,7 +169,7 @@
                                 $dtiSub = $item['dti_sub'] ?? null;
                                 $isAutoNa = (bool) ($evalItem['is_auto_resolved'] ?? false);
                                 $hasUploadForm = ! $isAutoNa && ($dtiSub === null || $dtiSub['required']);
-                                $historyData = ['versions' => $permitHistory->get($reqKey, collect()), 'showEmpty' => $hasUploadForm];
+                                $historyData = ['versions' => $permitHistory->get($reqKey, collect()), 'showEmpty' => $hasUploadForm, 'permitType' => $reqKey, 'title' => $item['title']];
                                 $isNotApplicable = ($item['status'] ?? '') === 'not_applicable';
                                 $isMatchingError = $uploadErrors->any() && old('permit_type') === $reqKey;
                                 $useOldInput = $isMatchingError && ! $uploadErrors->has('current_permit_id');
@@ -311,7 +320,10 @@
                                             @endif
 
                                             @if ($item['has_expiry'])
-                                                <div class="ui-field">
+                                                @php
+                                                    $validityState = $item['validity']['state'] ?? 'none';
+                                                @endphp
+                                                <div @class(['ui-field', 'is-'.$validityState => in_array($validityState, ['expiring', 'expired'], true)])>
                                                     <label for="{{ $validityId }}" class="ui-field-label">
                                                         <span>Validity Date</span>
                                                         @if ($item['expiry_required'])
@@ -504,6 +516,50 @@
             </form>
         </x-ui.dialog>
     @endif
+
+    @unless ($dealerClosed)
+        @php($maxPastArchiveYear = now(config('compliance.sla.timezone', 'Asia/Manila'))->year - 1)
+        <div x-data="{ permitType: '', permitTitle: '', archiveFile: '', isDirty: false, selectedYear: @js((string) $maxPastArchiveYear), validityDate: @js($maxPastArchiveYear.'-12-31') }"
+            x-effect="const heading = document.getElementById('pastPermitRecordDialog-title'); if (heading) heading.textContent = permitTitle ? 'Add Document Archive (' + permitTitle + ')' : 'Add Document Archive';"
+            @open-past-record-dialog.window="permitType = $event.detail.type; permitTitle = $event.detail.title; archiveFile = ''; selectedYear = @js((string) $maxPastArchiveYear); validityDate = selectedYear ? `${selectedYear}-12-31` : ''; const fileInput = document.getElementById('past-record-file'); if (fileInput) fileInput.value = ''; $nextTick(() => document.getElementById('pastPermitRecordDialog').showModal())">
+            <x-ui.dialog id="pastPermitRecordDialog" title="Add Document Archive" size="md">
+                <form id="past-permit-record-form" method="POST" action="{{ route('permits-licenses.documents.archives.store', $site) }}" enctype="multipart/form-data" class="grid gap-4">
+                    @csrf
+                    <input type="hidden" name="document_type" :value="permitType">
+
+                    <div class="grid gap-4 sm:grid-cols-2">
+                        <x-ui.field label="Document Year" for="past-record-year" required hint="2004 to {{ $maxPastArchiveYear }}.">
+                            <x-ui.select id="past-record-year" name="document_year" variant="surface" required
+                                x-model="selectedYear"
+                                @change="validityDate = selectedYear ? `${selectedYear}-12-31` : ''">
+                                @for ($year = $maxPastArchiveYear; $year >= 2004; $year--)
+                                    <option value="{{ $year }}" @selected($year === $maxPastArchiveYear)>{{ $year }}</option>
+                                @endfor
+                            </x-ui.select>
+                        </x-ui.field>
+
+                        <x-ui.field label="Permit Number" for="past-record-reference" required>
+                            <x-ui.input id="past-record-reference" type="text" name="reference_number" maxlength="120" placeholder="Enter permit number" required />
+                        </x-ui.field>
+                    </div>
+
+                    <x-ui.field label="Validity Date" for="past-record-validity" required>
+                        <x-ui.input id="past-record-validity" type="date" name="validity_date" :value="$maxPastArchiveYear.'-12-31'" x-model="validityDate" required />
+                    </x-ui.field>
+
+                    <x-ui.field label="Document File" for="past-record-file" required>
+                        <x-ui.file-dropzone id="past-record-file" name="attachment" model="archiveFile" title="Choose archived file"
+                            on-change="archiveFile = $event.target.files[0]?.name || ''"
+                            accept=".pdf,.jpg,.jpeg,.png" formats="PDF, PNG or JPEG up to 10 MB" :preview="false" :required="true" />
+                    </x-ui.field>
+                </form>
+                <x-slot:footer>
+                    <x-ui.button type="button" variant="secondary" @click="$el.closest('dialog').close()">Cancel</x-ui.button>
+                    <x-ui.button form="past-permit-record-form" type="submit" variant="primary">Save Archive</x-ui.button>
+                </x-slot:footer>
+            </x-ui.dialog>
+        </div>
+    @endunless
 
     {{-- DND-Consistent Floating Toast Stack (No-Reload Feedback) --}}
     <div

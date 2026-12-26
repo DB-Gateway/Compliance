@@ -1,6 +1,6 @@
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header>
-        <h1 class="gateway-topbar-title">Permits Renewals</h1>
+        <h1 class="gateway-topbar-title">Permits Directory</h1>
     </x-slot:topbar-header>
 
     @fragment('filter-permits-renewals-list')
@@ -60,7 +60,7 @@
                     <x-ui.sortable-column label="Dealer" column="dealer" :sort="$sort" />
                     <x-ui.sortable-column label="Document" column="document" :sort="$sort" />
                     <x-ui.sortable-column label="Status" column="status" :sort="$sort" />
-                    <x-ui.sortable-column label="Renewal Timing" column="timing" :sort="$sort" />
+                    <x-ui.sortable-column label="Days Remaining" column="timing" :sort="$sort" />
                     <x-ui.sortable-column label="Expiry Date" column="expiry" :sort="$sort" />
                 </tr>
             </x-slot:head>
@@ -82,7 +82,7 @@
                         </x-ui.badge>
                     </td>
 
-                    <td data-label="Renewal Timing">
+                    <td data-label="Days Remaining">
                         <span class="text-sm font-medium tabular-nums">{{ $row['renewal_timing'] }}</span>
                     </td>
 

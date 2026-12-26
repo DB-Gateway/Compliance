@@ -10,8 +10,10 @@ use App\Http\Requests\PermitsLicenses\StoreSiteSupportingDocumentsRequest;
 use App\Http\Requests\PermitsLicenses\UpdatePrerequisiteDecisionRequest;
 use App\Http\Requests\PermitsLicenses\UpdateSiteRequest;
 use App\Models\Area;
+use App\Models\ArchivedDocument;
 use App\Models\BusinessPermitApplication;
 use App\Models\Company;
+use App\Models\DocumentStorageItem;
 use App\Models\FacilityOption;
 use App\Models\CorporateDocument;
 use App\Models\Site;
@@ -100,9 +102,6 @@ class SitePermitWorkspaceController extends Controller
             'currentCorporateDocuments',
             'area:id,name,code',
             'dealerApplication',
-            'lease',
-            'currentPermits.uploader:id,name',
-            'currentPermits.addressReviewer:id,name',
             'permits.uploader:id,name',
             'permits.addressReviewer:id,name',
             'prerequisiteDecisions.decider:id,name',
@@ -112,6 +111,13 @@ class SitePermitWorkspaceController extends Controller
             'businessPermitApplications.submissions.submitter:id,name',
             'businessPermitApplications.submissions.correctionFlagger:id,name',
         ]);
+        if ($site->isDndProposal()) {
+            $site->loadMissing('lease');
+        }
+        $site->setRelation(
+            'currentPermits',
+            $site->permits->where('is_current', true)->values()
+        );
 
         $evaluation = $evaluator->evaluate($site);
         $hiddenCount = collect($evaluation['items'])->filter(fn ($item, $key) => ! ($key === SitePermit::TYPE_LEASE_CONTRACT && $site->property_tenure === Site::TENURE_OWNED))
@@ -119,6 +125,11 @@ class SitePermitWorkspaceController extends Controller
         $evaluation['resolved_count'] -= $hiddenCount;
         $evaluation['total_count'] -= $hiddenCount;
         $permitHistory = $site->permits->groupBy('permit_type');
+        $archivedPermitHistory = ArchivedDocument::forDepartment(DocumentStorageItem::DEPARTMENT_PERMITS)
+            ->forSite($site->id)
+            ->orderByDesc('document_year')
+            ->get()
+            ->groupBy('document_type');
         $canManageBaseline = $site->canUserManageBaselineDocs($request->user());
         $timezone = config('compliance.sla.timezone', 'Asia/Manila');
 
@@ -141,18 +152,21 @@ class SitePermitWorkspaceController extends Controller
         }
 
         $permitsLayout = $this->buildPermitsLayoutData($site, $evaluation, $timezone, $request, $rawTab);
+        $dealerClosed = config('compliance.features.dealer_operational_status') && $site->isDealerClosed();
+        $showEditDialog = $canManageBaseline && ! $dealerClosed;
 
         return view('permits-licenses.sites.show', [
             'pageTitle' => "{$site->operating_name} — Permits",
             'site' => $site,
             'evaluation' => $evaluation,
             'permitHistory' => $permitHistory,
+            'archivedPermitHistory' => $archivedPermitHistory,
             'activeTab' => $activeTab,
             'canManageBaseline' => $canManageBaseline,
-            'companies' => Company::orderBy('legal_name')->get(['id', 'legal_name']),
-            'areas' => Area::where('is_active', true)->orderBy('name')->get(['id', 'name']),
-            'classifications' => Site::CLASSIFICATIONS + FacilityOption::choices(FacilityOption::CLASSIFICATION),
-            'facilityTypes' => Site::FACILITY_TYPES + FacilityOption::choices(FacilityOption::TYPE),
+            'companies' => $showEditDialog ? Company::orderBy('legal_name')->get(['id', 'legal_name']) : collect(),
+            'areas' => $showEditDialog ? Area::where('is_active', true)->orderBy('name')->get(['id', 'name']) : collect(),
+            'classifications' => $showEditDialog ? Site::CLASSIFICATIONS + FacilityOption::choices(FacilityOption::CLASSIFICATION) : [],
+            'facilityTypes' => $showEditDialog ? Site::FACILITY_TYPES + FacilityOption::choices(FacilityOption::TYPE) : [],
             'projectTypes' => Site::PROJECT_TYPES,
             'regions' => Site::REGIONS,
             'permitTypes' => SitePermit::TYPES,
@@ -760,12 +774,12 @@ class SitePermitWorkspaceController extends Controller
             [
                 'id' => 'bfp',
                 'step_label' => 'BFP',
-                'title' => 'BFP Permit',
+                'title' => 'BFP Certificate',
                 'icon' => 'shield',
                 'items' => [
                     [
                         'key' => SitePermit::TYPE_BFP_FSIC,
-                        'title' => 'BFP Permit',
+                        'title' => 'BFP Certificate',
                         'document' => 'BFP / FSIC',
                         'number_label' => 'BFP / FSIC Number',
                         'has_expiry' => true,
@@ -897,7 +911,7 @@ class SitePermitWorkspaceController extends Controller
                         'title' => 'For Dealer: DENR Certificate',
                         'document' => 'Dealer DENR Certificate',
                         'number_label' => 'DENR Certificate Number',
-                        'has_expiry' => true,
+                        'has_expiry' => false,
                         'expiry_required' => false,
                         'address_checked' => true,
                         'is_green_gate' => true,
@@ -908,7 +922,7 @@ class SitePermitWorkspaceController extends Controller
                         'title' => 'For Dealer: DENR HWGR Certificate',
                         'document' => 'DENR HWGR Certificate',
                         'number_label' => 'HWGR Registration Number',
-                        'has_expiry' => true,
+                        'has_expiry' => false,
                         'expiry_required' => false,
                         'address_checked' => true,
                         'is_green_gate' => true,

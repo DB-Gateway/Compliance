@@ -13,13 +13,13 @@
 </x-ui.dialog>
 
 <x-ui.dialog id="storage-delete" title="Delete item?" size="sm">
-    <form id="storage-delete-form" method="post" x-bind:action="actionItem.evidenceUrl || actionItem.url">
+    <form id="storage-delete-form" method="post" x-bind:action="actionItem.deleteUrl || actionItem.evidenceUrl || actionItem.url">
         @csrf
         @method('DELETE')
         <input type="hidden" name="confirm" value="1">
         <input type="hidden" name="revision" :value="actionItem.revision">
         <p class="break-words">Permanently delete <strong x-text="actionItem.filename || actionItem.title"></strong>?</p>
-        <p class="mt-2" x-show="actionItem.evidenceUrl">The attachment will be removed from Dealer Development and the Documents Directory.</p>
+        <p class="mt-2" x-show="actionItem.evidenceUrl">The attachment will be removed from <span x-text="actionItem.workflowLabel || 'Dealer Development'"></span> and the Documents Directory.</p>
         <p class="mt-2">This action cannot be undone.</p>
         <label x-show="actionItem.sharedLease" class="mt-3 flex items-start gap-2 text-sm">
             <input type="checkbox" name="confirm_shared" value="1" :required="!!actionItem.sharedLease">
@@ -38,7 +38,7 @@
         @csrf
         @method('PATCH')
         <input type="hidden" name="revision" :value="actionItem.revision">
-        <p class="break-words">Choose a replacement for <strong x-text="actionItem.filename"></strong>. <span x-show="actionItem.evidenceUrl">The new file will appear in Dealer Development and the Documents Directory.</span></p>
+        <p class="break-words">Choose a replacement for <strong x-text="actionItem.filename"></strong>. <span x-show="actionItem.evidenceUrl || actionItem.sharedCompany">The new file will appear in <span x-text="actionItem.workflowLabel || 'Dealer Development'"></span> and the Documents Directory.</span></p>
         <div x-data="{ isDirty: false }">
             <x-ui.file-dropzone id="evidence-replacement" name="attachment" model="replacementFile" title="Choose replacement file"
                 on-change="replacementFile = $event.target.files[0]?.name || ''; replacementConfirmed = false"
@@ -51,6 +51,10 @@
         <label x-show="actionItem.sharedLease" class="flex items-start gap-2.5 text-sm">
             <input type="checkbox" name="confirm_shared" value="1" :required="!!actionItem.sharedLease" class="mt-0.5">
             <span>I understand this replaces the attachment for every dealer linked to this lease.</span>
+        </label>
+        <label x-show="actionItem.sharedCompany" class="flex items-start gap-2.5 text-sm">
+            <input type="checkbox" name="confirm_shared" value="1" :required="!!actionItem.sharedCompany" class="mt-0.5">
+            <span>I understand this replaces this corporate document for every dealer under this legal company.</span>
         </label>
     </form>
     <x-slot:footer>

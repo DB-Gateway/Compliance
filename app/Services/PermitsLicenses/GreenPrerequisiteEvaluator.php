@@ -28,26 +28,26 @@ class GreenPrerequisiteEvaluator
         SitePermit::TYPE_OCCUPANCY_PERMIT => 'projectPlan.occupancyPermitFile',
     ];
 
-    public function evaluateDndHandoff(Site $site, CarbonImmutable $today): array
+    public function evaluateDndHandoff(Site $site, CarbonImmutable $today, ?callable $fileExists = null): array
     {
         $site->loadMissing(['currentPermits', 'prerequisiteDecisions', ...array_values(self::DND_FILE_RELATIONS)]);
 
-        return $this->evaluateLoadedDndHandoff($site, $today);
+        return $this->evaluateLoadedDndHandoff($site, $today, $fileExists);
     }
 
-    public function evaluateLoadedDndHandoff(Site $site, CarbonImmutable $today): array
+    public function evaluateLoadedDndHandoff(Site $site, CarbonImmutable $today, ?callable $fileExists = null): array
     {
         $permits = $site->currentPermits->keyBy('permit_type');
         $decisions = $site->prerequisiteDecisions->keyBy('prerequisite_key');
         $items = [];
         foreach (SitePermit::DND_HANDOFF_TYPES as $key) {
-            $items[$key] = $this->evaluateWithDndEvidence($site, $key, $decisions->get($key), $permits->get($key), $today);
+            $items[$key] = $this->evaluateWithDndEvidence($site, $key, $decisions->get($key), $permits->get($key), $today, $fileExists);
         }
 
         return $items;
     }
 
-    private function evaluateWithDndEvidence(Site $site, string $key, ?SitePrerequisiteDecision $decision, ?SitePermit $permit, CarbonImmutable $today): array
+    private function evaluateWithDndEvidence(Site $site, string $key, ?SitePrerequisiteDecision $decision, ?SitePermit $permit, CarbonImmutable $today, ?callable $fileExists = null): array
     {
         $dndFile = null;
         if ($permit === null && $site->isDndProposal() && isset(self::DND_FILE_RELATIONS[$key])) {
@@ -56,8 +56,10 @@ class GreenPrerequisiteEvaluator
                 && str_starts_with($file->file_path, "dnd-sites/{$site->id}/");
             $isLeaseEvidence = $file && in_array($key, [SitePermit::TYPE_LEASE_CONTRACT, SitePermit::TYPE_TAX_DECLARATION, SitePermit::TYPE_RPT_DOCUMENT], true)
                 && $site->lease && (int) $file->site_lease_id === (int) $site->lease->id;
-            if (($isSiteEvidence || $isLeaseEvidence)
-                && filled($file->file_path) && Storage::disk('local')->fileExists($file->file_path)) {
+            $hasFile = ($isSiteEvidence || $isLeaseEvidence)
+                && filled($file->file_path)
+                && ($fileExists ? $fileExists($file->file_path) : Storage::disk('local')->fileExists($file->file_path));
+            if ($hasFile) {
                 $dndFile = $file;
             }
         }
@@ -83,7 +85,7 @@ class GreenPrerequisiteEvaluator
      *     address_pending_count: int
      * }
      */
-    public function evaluate(Site $site, ?CarbonInterface $asOf = null): array
+    public function evaluate(Site $site, ?CarbonInterface $asOf = null, ?callable $fileExists = null): array
     {
         $site->loadMissing([
             'currentPermits.uploader',
@@ -97,10 +99,10 @@ class GreenPrerequisiteEvaluator
 
         $today = ($asOf ? CarbonImmutable::instance($asOf) : CarbonImmutable::now(config('compliance.sla.timezone', 'Asia/Manila')))->startOfDay();
 
-        return $this->evaluateLoaded($site, $today);
+        return $this->evaluateLoaded($site, $today, $fileExists);
     }
 
-    public function evaluateLoaded(Site $site, CarbonImmutable $today): array
+    public function evaluateLoaded(Site $site, CarbonImmutable $today, ?callable $fileExists = null): array
     {
         $decisionsByKey = $site->prerequisiteDecisions->keyBy('prerequisite_key');
         $permitsByType = $site->currentPermits->keyBy('permit_type');
@@ -118,7 +120,7 @@ class GreenPrerequisiteEvaluator
             /** @var SitePermit|null $permit */
             $permit = $permitsByType->get($key);
 
-            $evaluated = $this->evaluateWithDndEvidence($site, $key, $decision, $permit, $today);
+            $evaluated = $this->evaluateWithDndEvidence($site, $key, $decision, $permit, $today, $fileExists);
             $items[$key] = $evaluated;
 
             if ($key === SitePermit::TYPE_LEASE_CONTRACT && $site->property_tenure === Site::TENURE_OWNED) {

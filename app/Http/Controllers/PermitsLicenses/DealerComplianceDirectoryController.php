@@ -91,9 +91,16 @@ class DealerComplianceDirectoryController extends Controller
                     && ($filters['search'] === '' || Str::contains($searchText, $filters['search'], ignoreCase: true));
             });
         }
-        $sites->loadMissing([...PermitDocumentRequests::RELATIONS,
-            'currentPermits.uploader:id,name', 'currentPermits.addressReviewer:id,name', 'prerequisiteDecisions.decider:id,name',
-            'businessPermitApplications', ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS)]);
+        $sites->loadMissing([
+            ...PermitDocumentRequests::RELATIONS,
+            'currentPermits',
+            'prerequisiteDecisions',
+            'businessPermitApplications',
+        ]);
+        $dndSites = $sites->filter->isDndProposal();
+        if ($dndSites->isNotEmpty()) {
+            $dndSites->loadMissing(array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS));
+        }
 
         $today = $day = CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila'));
         [$updatedStart, $updatedEnd] = match ($filters['updated']) {
@@ -111,7 +118,7 @@ class DealerComplianceDirectoryController extends Controller
         $selectedStatus = isset($statuses[$filters['status']]) ? $filters['status'] : null;
         $rows = collect();
         foreach ($sites as $site) {
-            $evaluation = $evaluator->evaluateLoaded($site, $today);
+            $evaluation = $evaluator->evaluateLoaded($site, $today, $fileExists);
             $entry = $updatedStart ? $activity->siteRow($site, $evaluation, $site->businessPermitApplications->first(), $today) : null;
             if ($updatedStart && (! $entry['updated'] || $entry['updated'] < $updatedStart || $entry['updated'] >= $updatedEnd)) continue;
             $type = $filters['permit_type'];

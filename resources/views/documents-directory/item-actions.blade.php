@@ -6,7 +6,7 @@
         <button type="button" class="ui-btn ui-btn-ghost ui-btn-sm w-full !justify-start"
             @if ($action === 'rename') x-show="actionItem.url"
             @elseif ($action === 'replace') x-show="actionItem.evidenceUrl || actionItem.replaceUrl"
-            @elseif ($action === 'delete') x-show="actionItem.url || actionItem.evidenceUrl" @endif
+            @elseif ($action === 'delete') x-show="actionItem.url || actionItem.evidenceUrl || actionItem.deleteUrl" @endif
             :aria-label="'{{ ucfirst($action) }} ' + actionItem.title" aria-haspopup="dialog"
             @click="showItemDialog('{{ $action }}')">
             <x-dynamic-component :component="'icons.'.$icon" width="15" height="15" />

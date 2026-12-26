@@ -9,6 +9,12 @@
         'title' => 'Requirements from DND',
         'status' => $dndDone === $dndRequirements->count() ? 'completed' : ($dndDone ? 'incomplete' : 'pending'),
     ]);
+    if ($recordingLocked) {
+        $lockedBpCard = $cards->firstWhere('id', 'business-permit');
+        if ($lockedBpCard) {
+            $cards = $cards->reject(fn (array $card): bool => $card['id'] === 'business-permit')->push($lockedBpCard)->values();
+        }
+    }
     $percent = $evaluation['total_count'] ? round(100 * $evaluation['resolved_count'] / $evaluation['total_count']) : 0;
 @endphp
 

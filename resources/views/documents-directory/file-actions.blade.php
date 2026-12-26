@@ -1,5 +1,5 @@
 @if ($file['available'])
-    @php($preview = \Illuminate\Support\Arr::only($file, ['title', 'file_name', 'mime_type', 'preview_url', 'download_url']))
+    @php($preview = \Illuminate\Support\Arr::only($file, ['title', 'file_name', 'mime_type', 'preview_url', 'download_url', 'reference_number']))
     <div class="pl-fm-row-actions justify-end">
         <button type="button" class="pl-fm-icon-action" aria-label="Preview {{ $file['file_name'] }}"
             aria-haspopup="dialog" title="Preview" @click.stop="openPreview(@js($preview))">

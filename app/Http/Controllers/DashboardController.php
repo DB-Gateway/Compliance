@@ -178,16 +178,19 @@ class DashboardController extends Controller
 
         $sites = Site::query()->availableToPermits()
             ->with([
-                ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS),
                 ...PermitDocumentRequests::RELATIONS,
                 'company:id,legal_name',
-                'currentPermits.uploader:id,name',
-                'currentPermits.addressReviewer:id,name',
-                'prerequisiteDecisions.decider:id,name',
+                'currentPermits',
+                'prerequisiteDecisions',
                 'businessPermitApplications',
             ])
             ->orderByDesc('id')
             ->get()->filter(fn (Site $site) => $site->isAvailableToPermits($fileExists));
+
+        $dndSites = $sites->filter->isDndProposal();
+        if ($dndSites->isNotEmpty()) {
+            $dndSites->loadMissing(array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS));
+        }
 
         $evaluations = [];
         $documentRequestCounts = array_fill_keys(array_keys(PermitDocumentRequests::TYPES), 0);
@@ -204,7 +207,7 @@ class DashboardController extends Controller
         $today = CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila'));
 
         foreach ($sites as $site) {
-            $eval = $evaluations[$site->id] = $evaluator->evaluateLoaded($site, $today);
+            $eval = $evaluations[$site->id] = $evaluator->evaluateLoaded($site, $today, $fileExists);
             $lifecycleStatuses = PermitLifecycle::filterStatuses($site, $eval);
             $permitStatus = PermitLifecycle::overallStatusFor($lifecycleStatuses);
             if (isset($permitStatusCounts[$permitStatus])) {

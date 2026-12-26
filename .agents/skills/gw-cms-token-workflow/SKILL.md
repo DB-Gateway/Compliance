@@ -1,6 +1,6 @@
 ---
 name: gw-cms-token-workflow
-description: Save tokens on GW-CMS work by using cheap Graphify lookups, loading skills only when needed, and keeping replies short. Use for codebase questions, audits, implementation, and any request to reduce token use.
+description: Save tokens on GW-CMS work by using compact rg, workflow-map.php, targeted line reads, optional Graphify for multi-hop tracing, loading skills only when needed, and keeping replies short. Use for codebase questions, audits, implementation, and any request to reduce token use.
 ---
 
 # GW-CMS token workflow
@@ -9,18 +9,31 @@ Use this order. Stop as soon as the question is answered.
 
 ## 1. Look up, do not browse
 
-Set the CLI once per shell:
+Default to scoped compact `rg` (prints `file:line` only, ~70% less output than full-line `rg`, ~40 ms, never stale, catches `app(...)` calls):
+
+```powershell
+rg --no-config --color never --no-heading --path-separator / -nH --only-matching --replace '' -g '*.php' -e '(?:->|::)methodName\s*\(' app routes tests
+```
+
+Use the workflow map for routes and roles:
+
+```powershell
+php tools/workflow-map.php lto-renewal sales_support
+```
+
+Search an exact screen label when the task starts from the UI.
+
+Then open only the cited line ranges, not whole files.
+
+### Optional: Graphify (multi-hop or high-fan-in PHP symbols only)
+
+Use Graphify only when tracing multi-hop call chains (`depth >= 2`) or high-fan-in PHP symbols (20+ callers):
 
 ```powershell
 $graphify = '.\storage\app\private\codex-tools\graphify\bin\graphify.exe'
 $env:GRAPHIFY_BACKEND = 'none'
 $env:GRAPHIFY_QUERY_LOG_DISABLE = '1'
 $env:PYTHONUTF8 = '1'
-```
-
-Prefer these terse commands. They read `graphify-out/graph.json` and print file and line only:
-
-```powershell
 & $graphify def Class.method
 & $graphify callers Class.method
 & $graphify callees Class.method
@@ -34,17 +47,7 @@ For a known PHP symbol and its callers, the grouped helper is also fine:
 powershell -NoProfile -File .\tools\graphify-callers.ps1 'app/Services/Dnd/CompletedDealerDossier.php::.siteFileMeta()' -Depth 1
 ```
 
-Then open only the cited lines. Confirm Laravel `app(...)` calls with a scoped `rg` search, because the graph misses some of those.
-
-Use the workflow map for routes and roles:
-
-```powershell
-php tools/workflow-map.php lto-renewal sales_support
-```
-
-Search an exact screen label when the task starts from the UI.
-
-Refresh a stale graph with `& $graphify update .`. Do not run `graphify extract` with a model backend unless the user asks.
+Confirm Laravel `app(...)` calls with a scoped `rg` search, because Graphify misses those. Refresh a stale graph with `& $graphify update .`. Do not run `graphify extract` with a model backend unless the user asks.
 
 ## 2. Keep large files out of context
 

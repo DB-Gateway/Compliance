@@ -1,5 +1,5 @@
 @if ($sectionFiles->isNotEmpty())
-    @php($properties = fn ($file) => json_encode($file['storage'] ?? [
+    @php($properties = fn ($file) => json_encode($file['properties'] ?? $file['storage'] ?? [
         'title' => $file['title'],
         'type' => $label,
         'filename' => $file['file_name'],
@@ -20,10 +20,13 @@
                 @endif>
                 <div class="pl-fm-file-cell min-w-0">
                     <span class="pl-fm-file-icon" aria-hidden="true"><x-icons.file-text width="17" height="17" /></span>
-                    @include('dnd.documents.file-name')
+                    @include('documents-directory.file-name')
+                    @if (!empty($file['archived']))
+                        <x-ui.badge variant="neutral" size="sm" class="shrink-0">Archived</x-ui.badge>
+                    @endif
                 </div>
-                <div class="min-w-0">@include('dnd.documents.file-validity')</div>
-                <div class="flex justify-end" @dblclick.stop>@include('dnd.documents.file-actions')</div>
+                <div class="min-w-0">@include('documents-directory.file-validity')</div>
+                <div class="flex justify-end" @dblclick.stop>@include('documents-directory.file-actions')</div>
                 </div>
             </li>
         @endforeach
@@ -31,7 +34,7 @@
 
     <ul @class(['pl-fm-file-grid', 'm-3' => $key !== 'storage']) x-show="viewMode === 'grid'">
         @foreach ($sectionFiles as $file)
-            @include('dnd.documents.file-tile')
+            @include('documents-directory.file-tile')
         @endforeach
     </ul>
 @endif

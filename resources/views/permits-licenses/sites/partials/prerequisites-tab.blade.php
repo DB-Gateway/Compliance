@@ -1,3 +1,4 @@
+{{-- TODO(unused): Not referenced by any view or controller --}}
 <x-ui.panel
     title="Business Permit Green Prerequisites (12 Items)"
     subtitle="Every applicable green item must be valid and address-verified, and permitted exceptions must be explicitly marked Not Applicable with a recorded reason before starting a Business Permit application."

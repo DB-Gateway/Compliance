@@ -189,7 +189,7 @@
     @unless ($dealerClosed)
     <div class="pl-permit-actions-end pt-1" x-show="packageReady">
         @if ($issued)
-            <x-ui.button type="button" variant="secondary" size="sm" class="w-40" x-show="!editing" @click="editing = true" x-cloak>
+            <x-ui.button type="button" variant="secondary" size="sm" class="w-40" data-permit-edit-button x-show="!editing" @click="editing = true; resetReadonlyClicks()" x-cloak>
                 <x-slot:icon><x-icons.pencil width="14" height="14" /></x-slot:icon>
                 Edit
             </x-ui.button>

@@ -29,6 +29,11 @@ export function registerSitePermitsWorkspace(Alpine) {
         savingPermitKey: '',
         savingDenr: false,
 
+        readonlyClickPanelId: '',
+        readonlyClickCount: 0,
+        readonlyClickTimer: null,
+        editHighlightTimer: null,
+
         savingDecision: false,
         decisionError: '',
         decisionErrorRow: '',
@@ -78,8 +83,66 @@ export function registerSitePermitsWorkspace(Alpine) {
         },
 
         editPermitPanel(panel) {
+            this.resetReadonlyClicks();
             for (const form of panel.querySelectorAll('.pl-permit-form')) {
                 Alpine.$data(form).editing = true;
+            }
+        },
+
+        resetReadonlyClicks() {
+            clearTimeout(this.readonlyClickTimer);
+            this.readonlyClickTimer = null;
+            this.readonlyClickPanelId = '';
+            this.readonlyClickCount = 0;
+        },
+
+        highlightEditButton(editBtn) {
+            if (!editBtn) return;
+            for (const el of document.querySelectorAll('.is-edit-highlighted')) {
+                el.classList.remove('is-edit-highlighted');
+            }
+            clearTimeout(this.editHighlightTimer);
+
+            void editBtn.offsetWidth;
+            editBtn.classList.add('is-edit-highlighted');
+
+            const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+            editBtn.scrollIntoView({
+                behavior: prefersReduced ? 'auto' : 'smooth',
+                block: 'nearest',
+            });
+
+            this.editHighlightTimer = setTimeout(() => {
+                editBtn.classList.remove('is-edit-highlighted');
+            }, 2200);
+        },
+
+        handleReadonlyClick(event) {
+            const form = event.target.closest('.pl-permit-form.is-readonly:not(.is-locked)');
+            if (!form) return;
+            if (event.target.closest('a, button:not(:disabled), [data-permit-validation], .pl-permit-actions-end')) return;
+
+            const panel = form.closest('.ui-panel');
+            if (!panel) return;
+
+            const editBtn = panel.querySelector('.pl-permit-panel-edit button, [data-permit-edit-button]');
+            if (!editBtn || editBtn.disabled) return;
+
+            if (this.readonlyClickPanelId !== panel.id) {
+                this.resetReadonlyClicks();
+                this.readonlyClickPanelId = panel.id;
+            }
+
+            clearTimeout(this.readonlyClickTimer);
+            this.readonlyClickCount += 1;
+            this.readonlyClickTimer = setTimeout(() => {
+                this.resetReadonlyClicks();
+            }, 3000);
+
+            if (this.readonlyClickCount >= 2) {
+                this.showToast('Section is read-only', 'Click the Edit button to make changes.', 'warning');
+                this.highlightEditButton(editBtn);
+                this.resetReadonlyClicks();
             }
         },
 
@@ -123,6 +186,7 @@ export function registerSitePermitsWorkspace(Alpine) {
 
             this.dismissToast();
             this.savingDenr = true;
+            const wasBpReady = this.bpReady;
             let saved = 0;
             let notice = '';
             try {
@@ -138,7 +202,13 @@ export function registerSitePermitsWorkspace(Alpine) {
                 for (const form of panel.querySelectorAll('.pl-permit-form')) {
                     Alpine.$data(form).editing = false;
                 }
-                this.showToast(notice ? 'Saved with notice' : 'DENR changes saved', notice, notice ? 'warning' : 'success');
+                if (notice) {
+                    this.showToast('Saved with notice', notice, 'warning');
+                } else if (!wasBpReady && this.bpReady) {
+                    this.showToast('Business Permit unlocked', 'All checklist requirements are complete. You can now fill out and upload the Business Permit.', 'success');
+                } else {
+                    this.showToast('DENR changes saved', '', 'success');
+                }
             } finally {
                 this.savingDenr = false;
             }
@@ -253,6 +323,9 @@ export function registerSitePermitsWorkspace(Alpine) {
         },
 
         focusLifecycleStep(stepId, anchorId) {
+            if (this.readonlyClickPanelId && this.readonlyClickPanelId !== `section-${stepId}`) {
+                this.resetReadonlyClicks();
+            }
             this.activeLifecycleStep = stepId;
             if (!anchorId) return;
             const target = document.getElementById(anchorId);

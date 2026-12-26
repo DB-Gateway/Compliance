@@ -1,5 +1,5 @@
 @php
-    $preview = \Illuminate\Support\Arr::only($file, ['title', 'file_name', 'mime_type', 'preview_url', 'download_url']);
+    $preview = \Illuminate\Support\Arr::only($file, ['title', 'file_name', 'mime_type', 'preview_url', 'download_url', 'reference_number']);
     $optionsId = 'dnd-file-options-'.$file['id'];
     $itemKey = 'file-'.$file['id'];
 @endphp
@@ -36,8 +36,11 @@
             <span class="pl-fm-file-icon !size-14" aria-hidden="true"><x-icons.file-text width="28" height="28" /></span>
         @endif
     </div>
-    <div class="text-center">@include('dnd.documents.file-name')</div>
+    <div class="text-center">@include('documents-directory.file-name')</div>
+    @if (!empty($file['archived']))
+        <div class="flex justify-center"><x-ui.badge variant="neutral" size="sm">Archived</x-ui.badge></div>
+    @endif
     @if (isset($file['expiry']))
-        <div class="text-center">@include('dnd.documents.file-validity')</div>
+        <div class="text-center">@include('documents-directory.file-validity')</div>
     @endif
 </li>

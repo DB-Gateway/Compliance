@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\PermitsLicenses;
 
+use App\Models\ArchivedDocument;
 use App\Models\BusinessPermitApplication;
 use App\Models\Company;
 use App\Models\DealerApplication;
+use App\Models\DocumentStorageItem;
 use App\Models\Site;
 use App\Models\SitePermit;
 use App\Models\User;
@@ -143,7 +145,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
 
         $this->get(route('dashboard', ['activity' => 'permits', 'search' => $site->reference_code, 'region' => $site->region]))
             ->assertOk()->assertSee('Recent Activity')
-            ->assertSeeInOrder(['Requirements from DND', 'Business Permits', 'BFP Permit', 'BIR Permit', 'Other Permits'])
+            ->assertSeeInOrder(['Requirements from DND', 'Business Permits', 'BFP Certificate', 'BIR Permit', 'Other Permits'])
             ->assertViewHas('activity', fn ($activity) => $activity['rows']->count() === 1
                 && $activity['rows']->first()['type'] === 'permits');
 
@@ -188,7 +190,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
         $this->get(route('permits-licenses.sites.show', $sites[0]))->assertNotFound();
         $sites[0]->permits()->first()->update(['file_sha256' => hash('sha256', 'real upload')]);
-        \App\Models\DealerApplication::create(['reference_code' => 'DND-TEST', 'site_id' => $sites[1]->id]);
+        DealerApplication::create(['reference_code' => 'DND-TEST', 'site_id' => $sites[1]->id]);
         $this->assertSame(2, Site::count());
         $this->get($directory)->assertOk()->assertViewHas('rows', fn ($rows) => $rows->count() === 2);
     }
@@ -204,13 +206,13 @@ class DocumentRenewalWorkspaceTest extends TestCase
             'documentType' => 'business_permit',
         ]);
 
-        // Live Renewals queue shows real database items ordered by urgency
+        // Live Permits Directory queue shows real database items ordered by urgency
         $this->actingAs($user)
             ->get(route('permits-licenses.renewals.index'))
             ->assertOk()
-            ->assertSee('Document Renewals')
-            ->assertSeeInOrder(['>Status</span>', '>Renewal Timing</span>', '>Expiry Date</span>'], false)
-            ->assertSee('data-label="Renewal Timing"', false)
+            ->assertSee('Permits Directory')
+            ->assertSeeInOrder(['>Status</span>', '>Days Remaining</span>', '>Expiry Date</span>'], false)
+            ->assertSee('data-label="Days Remaining"', false)
             ->assertDontSee('>Action</th>', false)
             ->assertDontSee('data-label="Action"', false)
             ->assertSee('5 days overdue')
@@ -246,7 +248,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->assertSee('<title>Renew Business Permit', false)
             ->assertDontSee('Back to Renewals')
             ->assertSeeInOrder([
-                '<span class="gateway-topbar-title">Renewals</span>',
+                '<span class="gateway-topbar-title">Permits Directory</span>',
                 '<header class="dr-overview pl-dealer-overview">',
                 '<h1>Gateway Fairview Motors (Quezon City)</h1>',
                 'TEST-2026-001',
@@ -308,18 +310,19 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ], false)
             ->assertDontSee('Lease Reference Address')
             ->assertDontSee('Cebu City, Visayas')
-            ->assertSee('Expiring Soon')
+            ->assertSee('Expiring')
             ->assertSee('Secretarys_Certificate_Sanitary_Cebu_North.pdf')
             ->assertSee('SP-2025-01904')
             ->assertDontSee('Prerequisites')
             ->assertSeeInOrder([
                 'Current Sanitary Permit',
                 'Status',
-                'Expiring Soon',
+                'Expiring',
                 'Expiry Date',
                 'Secretarys_Certificate_Sanitary_Cebu_North.pdf',
                 'Renew Sanitary Permit',
             ])
+            ->assertSee('value="SP-2025-01904"', false)
             ->assertDontSee('Address Printed on the Document')
             ->assertDontSee('name="printed_address"', false);
     }
@@ -485,14 +488,14 @@ class DocumentRenewalWorkspaceTest extends TestCase
         ])->assertSessionHasErrors('permit_year', null, 'renewalUpload');
         $this->assertSame(1, $fairviewSite->businessPermitApplications()->where('permit_year', $renewedBp->permit_year)->count());
 
-        // Viewing the Business Permit page now shows Up to Date and the new file
+        // Viewing the Business Permit page now shows Active and the new file
         $this->actingAs($user)
             ->get(route('permits-licenses.renewals.document.show', [
                 'site' => $fairviewSite,
                 'documentType' => 'business_permit',
             ]))
             ->assertOk()
-            ->assertSee('Up to Date')
+            ->assertSee('Active')
             ->assertSee('BP-2027-09001')
             ->assertSee('bp-2027.pdf');
     }
@@ -656,7 +659,8 @@ class DocumentRenewalWorkspaceTest extends TestCase
         $renew($dti, ['dti_star_rating' => 5])->assertSessionHas('success');
         $this->assertSame(SitePermit::ADDRESS_MATCHED, $site->currentPermit($dti)->address_check_status);
         $this->get(route('permits-licenses.renewals.document.show', [$site, $dti]))
-            ->assertSee('name="dti_star_rating"', false);
+            ->assertSee('name="dti_star_rating"', false)
+            ->assertSee('pl-dti-stars', false);
         $renew($dti)->assertSessionHas('success');
         $this->assertSame(5, $site->currentPermit($dti)->dti_star_rating);
         $renew($bond)->assertSessionHas('success');
@@ -744,5 +748,63 @@ class DocumentRenewalWorkspaceTest extends TestCase
                 'documentType' => SitePermit::TYPE_SANITARY_PERMIT,
             ]))
             ->assertNotFound();
+    }
+
+    public function test_directory_includes_building_inspection_with_expiry_and_show_includes_archived_history(): void
+    {
+        $user = User::factory()->permitsLicenses()->create();
+        $site = Site::create(['reference_code' => 'DIR-001', 'operating_name' => 'Directory Dealer', 'region' => 'NCR']);
+
+        $site->permits()->create([
+            'permit_type' => SitePermit::TYPE_BUILDING_INSPECTION,
+            'permit_number' => 'BIC-WITH-EXPIRY',
+            'expiry_date' => today('Asia/Manila')->addYear(),
+            'file_path' => 'test/bic.pdf',
+            'original_file_name' => 'bic.pdf',
+            'file_sha256' => hash('sha256', 'bic'),
+        ]);
+
+        $siteNoExpiry = Site::create(['reference_code' => 'DIR-002', 'operating_name' => 'No Expiry Dealer', 'region' => 'NCR']);
+        $siteNoExpiry->permits()->create([
+            'permit_type' => SitePermit::TYPE_BUILDING_INSPECTION,
+            'permit_number' => 'BIC-NO-EXPIRY',
+            'expiry_date' => null,
+            'file_path' => 'test/bic2.pdf',
+            'original_file_name' => 'bic2.pdf',
+            'file_sha256' => hash('sha256', 'bic2'),
+        ]);
+
+        Storage::disk('local')->put('test/archived-bic-2024.pdf', "%PDF-1.4\nArchived\n%%EOF");
+        ArchivedDocument::create([
+            'department' => DocumentStorageItem::DEPARTMENT_PERMITS,
+            'site_id' => $site->id,
+            'document_year' => 2024,
+            'section_key' => 'permits',
+            'document_type' => SitePermit::TYPE_BUILDING_INSPECTION,
+            'title' => 'Building Inspection Certificate',
+            'reference_number' => 'BIC-2024-OLD',
+            'validity_date' => today('Asia/Manila')->subYear(),
+            'file_path' => 'test/archived-bic-2024.pdf',
+            'original_file_name' => 'archived-bic-2024.pdf',
+            'mime_type' => 'application/pdf',
+            'file_size' => 24,
+            'file_sha256' => hash('sha256', 'archived'),
+            'uploaded_by' => $user->id,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('permits-licenses.renewals.index', ['window' => 'valid']))
+            ->assertOk()
+            ->assertSee('BIC-WITH-EXPIRY')
+            ->assertSee('Active')
+            ->assertDontSee('BIC-NO-EXPIRY');
+
+        $this->actingAs($user)
+            ->get(route('permits-licenses.renewals.document.show', [$site, SitePermit::TYPE_BUILDING_INSPECTION]))
+            ->assertOk()
+            ->assertSee('value="BIC-WITH-EXPIRY"', false)
+            ->assertSee('Archived 2024')
+            ->assertSee('archived-bic-2024.pdf')
+            ->assertSee('text-[var(--ui-status-danger)]', false);
     }
 }

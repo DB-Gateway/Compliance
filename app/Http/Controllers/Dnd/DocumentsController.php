@@ -7,36 +7,20 @@ use App\Models\Company;
 use App\Models\DealerApplication;
 use App\Models\DndDocumentFolder;
 use App\Models\DndStorageItem;
+use App\Models\DocumentStorageItem;
 use App\Models\Site;
 use App\Services\Dnd\DocumentDirectory;
+use App\Services\DocumentDirectory\DocumentDirectoryHelper;
 use App\Support\WorkflowPagination;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Collection;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 final class DocumentsController extends Controller
 {
     public const TITLE = 'Documents Directory';
-
-    private const GROUP_OPTIONS = [
-        'company' => 'Company',
-        'region' => 'Region',
-        'status' => 'Dealer Status',
-        'hub' => 'Facility Hub',
-        'class' => 'Facility Class',
-    ];
-
-    private const STATUS_FOLDERS = [Site::DEALER_STATUS_ACTIVE => 'Active', Site::DEALER_STATUS_CLOSED => 'Closed'];
-
-    private const REGION_ORDER = [
-        'North Luzon', 'NCR District 1', 'NCR District 2', 'NCR District 3', 'NCR District 4',
-        'South Luzon', 'Visayas', 'North Mindanao', 'South Mindanao',
-    ];
-
-    private const CLASS_CODES = ['3S' => '3S', '2S' => '2S', '1S' => '1S', '4S' => '4S'];
 
     public function __invoke(
         Request $request,
@@ -50,16 +34,8 @@ final class DocumentsController extends Controller
 
         $filters = array_map('trim', array_filter($request->only(['search', 'sort', 'section', 'group', 'folder', 'custom_folder']), 'is_string'));
         $search = $filters['search'] ?? '';
-        $groupOptions = self::GROUP_OPTIONS;
-        $groupLabels = match ($filters['group'] ?? '') {
-            'region' => Site::REGIONS,
-            'status' => self::STATUS_FOLDERS,
-            'hub' => array_combine($hubs = DealerDevelopmentController::facilityHubOptions(), $hubs),
-            'class' => self::CLASS_CODES + array_diff_key(DealerDevelopmentController::facilityClassificationOptions(), array_flip([
-                Site::CLASSIFICATIONS['3S'], Site::CLASSIFICATIONS['2S'], Site::CLASSIFICATIONS['1S'],
-            ])),
-            default => [],
-        };
+        $groupOptions = DocumentDirectoryHelper::GROUP_OPTIONS;
+        $groupLabels = DocumentDirectoryHelper::groupLabels($filters['group'] ?? '');
         $defaultGroup = $company || isset($filters['custom_folder']) || $request->integer('storage') ? 'company' : 'dealer';
         $group = $filters['group'] ?? $defaultGroup;
         if (($company && ! $dealerApplication) || ($group !== 'dealer' && ! isset($groupOptions[$group]))) {
@@ -91,10 +67,16 @@ final class DocumentsController extends Controller
         $sort = in_array($sort, ['name_asc', 'name_desc', 'updated_desc'], true) ? $sort : $defaultSort;
         $section = $filters['section'] ?? '';
         $section = $year && isset(DocumentDirectory::SECTIONS[$section]) ? $section : '';
-        $sections = $section === '' ? DocumentDirectory::SECTIONS : [$section => DocumentDirectory::SECTIONS[$section]];
+        $allSections = DocumentDirectory::SECTIONS;
+        $sections = $section === '' ? $allSections : [$section => $allSections[$section]];
         $folders = collect();
         $files = null;
-        $crumbs = [['name' => self::TITLE, 'url' => route('dnd.documents.index', ['group' => $group])]];
+        $crumbs = $request->user()?->isSystemAdministrator()
+            ? [
+                ['name' => self::TITLE, 'url' => route('admin.documents.index')],
+                ['name' => 'Dealer Development', 'url' => route('dnd.documents.index', ['group' => $group])],
+            ]
+            : [['name' => self::TITLE, 'url' => route('dnd.documents.index', ['group' => $group])]];
 
         if ($company && $group === 'company') {
             $name = DndDocumentFolder::where('company_id', $company->id)->value('name') ?? $company->documentFolderName();
@@ -102,7 +84,7 @@ final class DocumentsController extends Controller
         }
         if ($dealerApplication) {
             if ($isGrouped) {
-                $key = $this->dealerGroupKey($dealerApplication, $group);
+                $key = DocumentDirectoryHelper::siteGroupKey($site, $group);
                 $crumbs[] = $this->groupFolder($group, $key, $groupLabels[$key] ?? $key);
             }
             $crumbs[] = $this->dealerFolder($dealerApplication, $company, $groupQuery);
@@ -123,7 +105,7 @@ final class DocumentsController extends Controller
                 $matching = $directory->groupProjectFiles($visible, $site->projectPlan, $search);
                 $files = WorkflowPagination::fromRows(
                     $request,
-                    $this->sort($matching, $sort, 'title', 'date'),
+                    DocumentDirectoryHelper::sortCollection($matching, $sort, 'title', 'date'),
                     compact('search', 'sort', 'section') + $groupQuery,
                     WorkflowPagination::FILES_PER_PAGE,
                 );
@@ -152,7 +134,7 @@ final class DocumentsController extends Controller
                     'bp_file_id', 'noa_file_id', 'da_file_id', 'sec_cert_file_id', 'additional_documents']);
 
             if ($isGrouped) {
-                $groups = $dealers->groupBy(fn (DealerApplication $dealer) => $this->dealerGroupKey($dealer, $group));
+                $groups = $dealers->groupBy(fn (DealerApplication $dealer) => DocumentDirectoryHelper::siteGroupKey($dealer->site, $group));
                 $labels = $groupLabels + $groups->keys()->mapWithKeys(fn ($key) => [$key => (string) $key])->all();
                 if ($groupFolder === '') {
                     $folders = collect($labels)->map(fn (string $label, $key) => $this->groupFolder($group, (string) $key, $label, $groups->get($key)?->max('updated_at'))
@@ -169,18 +151,15 @@ final class DocumentsController extends Controller
             }
         }
 
-        $folders = $this->sort($folders->filter(fn (array $folder) => $search === '' || Str::contains(implode(' ', [
-            $folder['name'], $folder['reference'] ?? '', $folder['company'] ?? '',
-        ]), $search, ignoreCase: true)
-        ), $sort, 'name', $dealerApplication ? 'name' : 'date');
+        $folders = DocumentDirectoryHelper::sortCollection(
+            DocumentDirectoryHelper::filterFolders($folders, $search),
+            $sort,
+            'name',
+            $dealerApplication ? 'name' : 'date',
+        );
 
         if ($folderType === 'region') {
-            $order = array_flip($sort === 'name_desc' ? array_reverse(self::REGION_ORDER) : self::REGION_ORDER);
-            $folders = $folders->sortBy(static fn (array $folder) => match (true) {
-                $folder['name'] === 'Region not recorded' => -1,
-                $sort === 'updated_desc' => 0,
-                default => $order[$folder['name']] ?? PHP_INT_MAX,
-            });
+            $folders = DocumentDirectoryHelper::sortRegionFolders($folders, $sort);
         }
 
         $canStore = $group === 'company' || $dealerApplication;
@@ -191,30 +170,61 @@ final class DocumentsController extends Controller
             'year' => $year, 'custom_folder' => $customFolder?->id, ...$groupQuery]);
         if ($canStore) {
             $scope = DndStorageItem::location($company, $dealerApplication, $customFolder, $year);
+            $storageResult = DocumentDirectoryHelper::storageTrailAndItems(
+                DocumentStorageItem::DEPARTMENT_DND,
+                $scope,
+                $storage,
+                $search,
+                $sort,
+                $section,
+                fn (DocumentStorageItem $item): array => $this->folder($item->title, $location + ['storage' => $item->id]),
+                fn (DocumentStorageItem $item): array => $item->properties(
+                    route('dnd.storage.rename', $item),
+                    $item->path ? route('dnd.storage.replace', $item) : null,
+                ),
+                fn (DocumentStorageItem $item): array => $item->directoryFile(
+                    route('dnd.storage.rename', $item),
+                    $item->path ? route('dnd.storage.replace', $item) : null,
+                    route('dnd.storage.file', $item),
+                    route('dnd.storage.file', [$item, 'download' => 1]),
+                ),
+            );
             if ($storage) {
-                $trail = [];
-                for ($id = $storage; $id; $id = $ancestor->parent_id) {
-                    $ancestor = DndStorageItem::folder($scope, $id);
-                    $trail[] = $this->folder($ancestor->title, $location + ['storage' => $id]);
-                }
-                array_push($crumbs, ...array_reverse($trail));
+                array_push($crumbs, ...$storageResult['trail']);
                 $folders = collect();
                 $folderType = 'folder';
                 $files = null;
                 $section = '';
             }
-            $items = $section !== '' ? collect() : DndStorageItem::where('scope', $scope)->where('parent_id', $storage)->get()
-                ->filter(fn ($item) => $search === '' || Str::contains($item->title.' '.$item->filename, $search, ignoreCase: true));
-            [$directories, $documents] = $this->sort($items, $sort, 'title', 'updated_at')->partition(fn ($item) => $item->kind === 'folder');
-            $storageFolders = $directories->map(fn ($item) => $this->folder($item->title, $location + ['storage' => $item->id])
-                + ['storage' => $item->properties()]);
-            $storageFiles = $documents->map(fn ($item) => $item->directoryFile());
+            $storageFolders = $storageResult['folders'];
+            $storageFiles = $storageResult['files'];
         }
+
+        $storageFoldersHeading = 'DND folders';
+        $storagePanelTitle = 'DND storage';
+        $storageStoreUrl = route('dnd.storage.store', Arr::only($location, ['company', 'dealerApplication', 'group']));
+        $canCreateCompany = $folderType === 'company';
+        $canArchive = $site !== null && ! $site->isDealerClosed();
+        $archiveDocumentTypes = $canArchive ? $directory->archiveDocumentTypes() : [];
+        $archiveStoreUrl = $canArchive ? route('dnd.documents.archives.store', $site) : null;
+        $currentManilaYear = now(config('compliance.sla.timezone', 'Asia/Manila'))->year;
+        $archiveDefaultYear = $year !== null && (int) $year < $currentManilaYear ? (int) $year : null;
+        $dealerHeader = $dealerApplication ? [
+            'name' => $site->operating_name ?: 'Untitled Dealer Entry',
+            'reference' => $dealerApplication->reference_code,
+            'ownership' => $site->property_tenure === Site::TENURE_OWNED ? 'Owned' : 'Lease',
+            'company_name' => $company->legal_name,
+            'address' => $site->lease?->site_address,
+        ] : null;
+
+        $showGroupSelect = ! $company && ! $dealerApplication && $groupFolder === '' && ! $customFolder && ! $storage;
 
         return response()->view('dnd.documents.index', compact(
             'canStore', 'storage', 'storageFolders', 'storageFiles', 'location',
             'site', 'company', 'dealerApplication', 'year', 'folders', 'files', 'sections', 'crumbs',
             'search', 'sort', 'section', 'group', 'groupOptions', 'groupFolder', 'folderType', 'customFolder',
+            'allSections', 'storageFoldersHeading', 'storagePanelTitle', 'storageStoreUrl', 'canCreateCompany', 'dealerHeader',
+            'canArchive', 'archiveDocumentTypes', 'archiveStoreUrl', 'archiveDefaultYear', 'showGroupSelect',
         ))->header('Cache-Control', 'private, no-store');
     }
 
@@ -222,24 +232,6 @@ final class DocumentsController extends Controller
     {
         return $this->folder($dealer->site->operating_name ?: 'Untitled Dealer Entry', [$company, $dealer, ...$groupQuery], $dealer->updated_at)
             + ['reference' => $dealer->reference_code, 'company' => $groupQuery ? $company->documentFolderName() : ''];
-    }
-
-    private function dealerGroupKey(DealerApplication $dealer, string $group): string
-    {
-        $site = $dealer->site;
-
-        return match ($group) {
-            'region' => $site->lease?->region ?: 'Region not recorded',
-            'hub' => $site->facility_hub ?: 'Facility hub not recorded',
-            'class' => match ($site->facility_classification) {
-                Site::CLASSIFICATIONS['3S'] => '3S',
-                Site::CLASSIFICATIONS['2S'] => '2S',
-                Site::CLASSIFICATIONS['1S'] => '1S',
-                Site::LEGACY_4S_CLASSIFICATION_LABEL => '4S',
-                default => $site->facility_classification ?: 'Facility class not recorded',
-            },
-            default => $site->isDealerClosed() ? Site::DEALER_STATUS_CLOSED : Site::DEALER_STATUS_ACTIVE,
-        };
     }
 
     private function groupFolder(string $group, string $key, string $label, ?CarbonInterface $date = null): array
@@ -253,14 +245,5 @@ final class DocumentsController extends Controller
     private function folder(string $name, array $parameters, ?CarbonInterface $date = null): array
     {
         return ['name' => $name, 'url' => route('dnd.documents.index', $parameters), 'date' => $date];
-    }
-
-    private function sort(Collection $items, string $sort, string $name, string $date): Collection
-    {
-        return match ($sort) {
-            'name_desc' => $items->sortByDesc($name, SORT_NATURAL | SORT_FLAG_CASE),
-            'updated_desc' => $items->sortByDesc($date),
-            default => $items->sortBy($name, SORT_NATURAL | SORT_FLAG_CASE),
-        };
     }
 }

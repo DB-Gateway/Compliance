@@ -154,6 +154,29 @@
         display: none;
     }
 
+    @keyframes pl-edit-highlight-pulse {
+        0%, 100% {
+            box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.35), 0 0 0 1px #d97706;
+            border-color: #d97706;
+        }
+        50% {
+            box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.25), 0 0 0 2px #2563eb;
+            border-color: #2563eb;
+        }
+    }
+
+    .pl-site-permits-workspace .is-edit-highlighted {
+        border-color: #d97706;
+        box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.35);
+        animation: pl-edit-highlight-pulse 0.75s ease-in-out 3;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .pl-site-permits-workspace .is-edit-highlighted {
+            animation: none;
+        }
+    }
+
     .pl-permits-main .dd-completed-section-icon {
         width: 34px;
         height: 34px;
@@ -255,6 +278,7 @@
         gap: 10px 14px;
     }
 
+    /* TODO(unused): .pl-permit-grid-3 not referenced in views/JS */
     .pl-permit-grid-3 {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -262,6 +286,7 @@
     }
 
     @media (max-width: 768px) {
+        /* TODO(unused): .pl-permit-grid-3 not referenced in views/JS */
         .pl-permit-grid-2,
         .pl-permit-grid-3 {
             grid-template-columns: minmax(0, 1fr);
@@ -321,6 +346,10 @@
         border-color: var(--ui-divider);
     }
 
+    .pl-permit-form.is-readonly :is(.ui-input, .ui-select, .ui-textarea, .pl-ctc-choice):disabled {
+        pointer-events: none;
+    }
+
     .pl-permit-form.is-readonly .dd-attached-file {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -343,6 +372,7 @@
         user-select: none;
     }
 
+    /* TODO(unused): .pl-lockable-input, .pl-input-lock-icon not referenced in views/JS */
     .pl-lockable-input {
         position: relative;
         min-width: 0;
@@ -624,6 +654,14 @@
         font-weight: 500;
     }
 
+    .pl-site-permits-workspace .ui-field.is-expiring .dd-date-input-display {
+        color: var(--ui-status-current);
+    }
+
+    .pl-site-permits-workspace .ui-field.is-expired .dd-date-input-display {
+        color: var(--ui-status-danger);
+    }
+
     .pl-site-permits-workspace .pl-permit-file-field .dd-project-upload :is(.dd-dropzone, .dd-attached-file) {
         width: 100%;
         background: var(--ui-surface);
@@ -793,6 +831,27 @@
 
     .pl-permit-history[open] .pl-permit-history-chevron {
         transform: rotate(180deg);
+    }
+
+    .pl-permit-history-empty-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+    }
+
+    .pl-permit-history-actions-row td {
+        padding: 5px 8px;
+        border-top: 1px solid var(--ui-divider);
+        border-bottom: 0;
+        text-align: end;
+    }
+
+    .pl-permit-history-add-btn {
+        min-height: 24px;
+        padding: 2px 8px;
+        font-size: var(--ui-type-caption);
+        line-height: 1.2;
     }
 
     .pl-permit-history-table {
@@ -1033,6 +1092,7 @@
         border-bottom: 1px solid var(--ui-divider);
     }
 
+    /* TODO(unused): .pl-lifecycle-pills, .pl-lifecycle-tag not referenced in views/JS */
     .pl-lifecycle-pills {
         display: flex;
         align-items: center;
@@ -1186,6 +1246,7 @@
         color: #ffffff;
     }
 
+    /* TODO(unused): .pl-lifecycle-dot not referenced in views/JS */
     .pl-lifecycle-dot {
         width: 8px;
         height: 8px;
@@ -1246,6 +1307,7 @@
         line-height: 1.35;
     }
 
+    /* TODO(unused): .pl-lifecycle-time, .pl-lifecycle-kv*, .pl-lifecycle-docs*, .pl-lifecycle-doc-* not referenced in views/JS */
     .pl-lifecycle-time {
         display: inline-flex;
         align-items: center;

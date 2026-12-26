@@ -27,7 +27,7 @@
     <x-slot:page-title>{{ $pageTitle }}</x-slot:page-title>
 
     <x-slot:topbar-header>
-        <span class="gateway-topbar-title">Permits Renewals</span>
+        <span class="gateway-topbar-title">Permits Directory</span>
     </x-slot:topbar-header>
 
     <div class="dr-page" x-data="{}">
@@ -160,20 +160,31 @@
                     <x-slot:count>{{ $renewal['history']->count() }}</x-slot:count>
                     @forelse ($renewal['history'] as $version)
                         @php
-                            $available = \App\Services\PermitsLicenses\PermitComplianceStorage::hasFile($version['path']);
-                            $expired = $version['expiry'] && $version['expiry']->isPast() && ! $version['expiry']->isToday();
+                            $isArchived = $version['archived'] ?? false;
+                            $available = $version['available'] ?? \App\Services\PermitsLicenses\PermitComplianceStorage::hasFile($version['path']);
+                            $expiry = $version['validity_date'] ?? $version['expiry'] ?? null;
+                            $expired = $expiry && $expiry->isPast() && ! $expiry->isToday();
+                            $previewTitle = $isArchived
+                                ? $renewal['short_title'].' ('.$version['document_year'].') — '.$site->operating_name
+                                : $renewal['short_title'].' — '.$site->operating_name;
                         @endphp
                         <tr>
                             <td><span class="pl-permit-history-file"><x-icons.file-text width="16" height="16" />
                                 @if ($available)
                                     <a href="{{ $version['preview'] }}" title="{{ $version['name'] }}" aria-label="Preview {{ $version['name'] }}"
-                                        @click.prevent="$dispatch('company-document-preview', @js(['title' => $renewal['short_title'].' — '.$site->operating_name, 'file_name' => $version['name'], 'preview_url' => $version['preview'], 'download_url' => $version['download']]))">{{ $version['name'] }}</a>
+                                        @click.prevent="$dispatch('company-document-preview', @js(['title' => $previewTitle, 'file_name' => $version['name'], 'reference_number' => $version['reference_number'] ?? null, 'preview_url' => $version['preview'], 'download_url' => $version['download']]))">{{ $version['name'] }}</a>
                                 @else
                                     <span>{{ $version['name'] }} (file unavailable)</span>
                                 @endif
                             </span></td>
-                            <td><x-ui.badge :variant="$expired ? 'danger' : 'neutral'" size="sm">{{ $expired ? 'Expired' : 'Superseded' }}</x-ui.badge></td>
-                            <td>@if ($version['expiry'])<time datetime="{{ $version['expiry']->toDateString() }}">{{ $version['expiry']->format('M j, Y') }}</time>@else — @endif</td>
+                            <td>
+                                @if ($isArchived)
+                                    <x-ui.badge variant="neutral" size="sm">Archived {{ $version['document_year'] }}</x-ui.badge>
+                                @else
+                                    <x-ui.badge :variant="$expired ? 'danger' : 'neutral'" size="sm">{{ $expired ? 'Expired' : 'Superseded' }}</x-ui.badge>
+                                @endif
+                            </td>
+                            <td>@if ($expiry)<time datetime="{{ $expiry->toDateString() }}" @class(['font-medium text-[var(--ui-status-danger)]' => $expired])>{{ $expiry->format('M j, Y') }}</time>@else — @endif</td>
                         </tr>
                     @empty
                         <tr><td colspan="3" class="text-[var(--ui-ink-muted)]">No previous uploads.</td></tr>
@@ -243,7 +254,7 @@
                     action="{{ route('permits-licenses.renewals.document.store', ['site' => $site, 'documentType' => $renewal['document_type']]) }}"
                     enctype="multipart/form-data"
                     class="dr-renew-form"
-                    x-data="{ fileName: '', submitting: false, expiryDate: @js(old('expiry_date', $renewal['default_new_expiry'])), formatDealerDate(value) { if (!value) return ''; const [year, month, day] = value.split('-').map(Number); return new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(year, month - 1, day)); } }"
+                    x-data="{ fileName: '', submitting: false, starRating: @js((string) old('dti_star_rating', $renewal['dti_star_rating'] ?? '')), expiryDate: @js(old('expiry_date', $renewal['default_new_expiry'])), formatDealerDate(value) { if (!value) return ''; const [year, month, day] = value.split('-').map(Number); return new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(year, month - 1, day)); } }"
                     data-document-upload
                     @upload-busy="submitting = $event.detail"
                 >
@@ -277,7 +288,7 @@
                             id="dr-permit-number"
                             name="permit_number"
                             type="text"
-                            :value="old('permit_number')"
+                            :value="old('permit_number', $renewal['raw_permit_number'] ?? '')"
                             error-bag="renewalUpload"
                             placeholder="Keep current number"
                             :aria-describedby="$permitNumberError ? 'dr-permit-number-error' : null"
@@ -331,16 +342,23 @@
                     @endif
 
                     @if ($renewal['is_dti'])
-                        <x-ui.field label="DTI Star Rating" name="dti_star_rating" for="dr-dti-rating" error-bag="renewalUpload">
-                            <x-ui.select id="dr-dti-rating" name="dti_star_rating" error-bag="renewalUpload">
-                                <option value="">Rating not recorded</option>
-                                @foreach (range(1, 5) as $stars)
-                                    <option value="{{ $stars }}" @selected((string) old('dti_star_rating', $renewal['dti_star_rating']) === (string) $stars)>
-                                        {{ $stars }}-Star
-                                    </option>
+                        <div class="ui-field">
+                            <span id="dr-dti-rating-label" class="ui-field-label">DTI Star Rating (1–5)</span>
+                            <input type="hidden" name="dti_star_rating" :value="starRating">
+                            <div class="pl-dti-stars" role="radiogroup" aria-labelledby="dr-dti-rating-label" aria-describedby="dr-dti-rating-hint" :aria-disabled="@js(! $renewal['can_renew'])">
+                                @foreach ([1, 2, 3, 4, 5] as $stars)
+                                    <label class="pl-dti-star" :class="{ 'is-selected': Number(starRating) >= {{ $stars }} }" @dblclick.prevent="if (@js($renewal['can_renew'])) starRating = ''" title="{{ $stars }} {{ \Illuminate\Support\Str::plural('star', $stars) }}{{ $stars === 5 ? ' (bond required)' : '' }}">
+                                        <input type="radio" class="sr-only" name="dti_star_choice_dr" value="{{ $stars }}" x-model="starRating" @disabled(! $renewal['can_renew']) @keydown.delete.prevent="starRating = ''" @keydown.backspace.prevent="starRating = ''" aria-label="{{ $stars }} {{ \Illuminate\Support\Str::plural('star', $stars) }}{{ $stars === 5 ? ', bond required' : '' }}">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.7 2.87 5.82 6.42.93-4.65 4.53 1.1 6.4L12 17.36l-5.74 3.02 1.1-6.4L2.7 9.45l6.43-.93L12 2.7Z" /></svg>
+                                    </label>
                                 @endforeach
-                            </x-ui.select>
-                        </x-ui.field>
+                                <span class="sr-only" aria-live="polite" x-text="starRating ? `${starRating} of 5 stars selected` : 'Not yet rated'"></span>
+                            </div>
+                            <span id="dr-dti-rating-hint" class="sr-only">Double-click a star or press Delete to clear the rating.</span>
+                            @if ($renewalErrors->first('dti_star_rating'))
+                                <p class="ui-field-error" role="alert">{{ $renewalErrors->first('dti_star_rating') }}</p>
+                            @endif
+                        </div>
                     @endif
 
                     @if ($renewal['is_pco'])

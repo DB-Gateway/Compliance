@@ -11,7 +11,7 @@ final class PermitLifecycle
     public const STAGES = [
         'dnd-requirements' => 'Requirements from DND',
         'business-permit' => 'Business Permit',
-        'bfp' => 'BFP Permit',
+        'bfp' => 'BFP Certificate',
         'sanitary' => 'Sanitary Permit',
         'building-inspection' => 'Building Inspection Certificate',
         'dti' => 'DTI Permit',

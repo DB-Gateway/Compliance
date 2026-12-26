@@ -181,7 +181,7 @@ class PermitsDashboardActivity
                     $application->isLtoBusinessPermitReady($today) => 'Completed',
                     default => 'Pending',
                 },
-                'BFP Permit' => $this->permitGroupStatus($items->only([SitePermit::TYPE_BFP_FSIC])),
+                'BFP Certificate' => $this->permitGroupStatus($items->only([SitePermit::TYPE_BFP_FSIC])),
                 'BIR Permit' => match ($evaluation['site_bir']['status']) {
                     'recorded' => 'Completed',
                     'missing' => 'Not Started',

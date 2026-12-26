@@ -328,10 +328,12 @@
     }
 
     .ui-select {
-        height: auto;
+        height: 40px;
         appearance: none;
         -webkit-appearance: none;
+        -moz-appearance: none;
         padding-right: 34px;
+        line-height: 1.25;
         background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2364748b' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
         background-position: right 10px center;
         background-repeat: no-repeat;

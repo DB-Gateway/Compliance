@@ -2,12 +2,24 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Storage;
 
 final class DndStorageItem extends Model
 {
-    protected $fillable = ['scope', 'parent_id', 'kind', 'title', 'name_key', 'path', 'filename', 'mime', 'created_by'];
+    protected $fillable = ['department', 'scope', 'parent_id', 'kind', 'title', 'name_key', 'path', 'filename', 'mime', 'created_by'];
+
+    protected $attributes = [
+        'department' => 'dnd',
+    ];
+
+    protected static function booted(): void
+    {
+        self::addGlobalScope('department_dnd', function (Builder $builder): void {
+            $builder->where($builder->getModel()->getTable().'.department', 'dnd');
+        });
+    }
 
     public const TYPES = [
         'folder' => ['Folder', 'folder'],
@@ -53,6 +65,7 @@ final class DndStorageItem extends Model
     public function directoryFile(): array
     {
         $properties = $this->properties();
+
         return [
             'storage' => $properties,
             'id' => 'storage-'.$this->id,

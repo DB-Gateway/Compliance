@@ -4,7 +4,12 @@
         @close="closePreview()">
         <x-slot:header>
             <h2 id="viewCurrentFileDialog-title" class="ui-dialog-title break-words" x-text="uploadedFilePreview.name"></h2>
-            <p id="viewCurrentFileDialog-description" class="ui-dialog-description" x-text="uploadedFilePreview.title"></p>
+            <p id="viewCurrentFileDialog-description" class="ui-dialog-description">
+                <span x-text="uploadedFilePreview.title"></span>
+                <template x-if="uploadedFilePreview.referenceNumber">
+                    <span class="ml-1.5 font-medium text-[var(--ui-ink)]" x-text="'· Permit #: ' + uploadedFilePreview.referenceNumber"></span>
+                </template>
+            </p>
         </x-slot:header>
 
         <div class="dr-preview-frame-wrap">

@@ -116,7 +116,7 @@ class SitePermit extends Model
         self::TYPE_RPT_DOCUMENT => 'Real Property Tax (RPT) Document',
         self::TYPE_BUILDING_PERMIT => 'Building Permit',
         self::TYPE_OCCUPANCY_PERMIT => 'Occupancy Permit',
-        self::TYPE_BFP_FSIC => 'BFP Fire Safety Inspection Certificate (FSIC)',
+        self::TYPE_BFP_FSIC => 'BFP Certificate',
         self::TYPE_SANITARY_PERMIT => 'Sanitary Permit',
         self::TYPE_BUILDING_INSPECTION => 'Building Inspection Certificate',
         self::TYPE_DTI_PERMIT => 'DTI Permit',

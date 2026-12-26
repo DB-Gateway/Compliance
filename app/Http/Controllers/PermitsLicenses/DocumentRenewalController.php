@@ -40,29 +40,30 @@ class DocumentRenewalController extends Controller
         ];
 
         $sort = TableSort::resolve($request, ['dealer', 'document', 'status', 'timing', 'expiry']);
-        $pagination = $service->paginateQueue($request, $filters, $sort);
+        $fileExists = $service->localFileExistsChecker();
+        $availableSites = $service->availableSitesForQueue($fileExists);
+        $pagination = $service->paginateQueue($request, $filters, $sort, $availableSites->pluck('id'), $fileExists);
 
         $permitTypeOptions = [
             DocumentRenewalService::TYPE_BUSINESS_PERMIT => $service->documentLabel(DocumentRenewalService::TYPE_BUSINESS_PERMIT),
         ];
-        foreach (SitePermit::EXPIRING_TYPES_REQUIRING_DATE as $type) {
+        foreach ([...SitePermit::EXPIRING_TYPES_REQUIRING_DATE, SitePermit::TYPE_BUILDING_INSPECTION] as $type) {
             $permitTypeOptions[$type] = $service->documentLabel($type);
         }
 
         return view('permits-licenses.renewals.index', [
-            'pageTitle' => 'Document Renewals — Permits & Licenses',
+            'pageTitle' => 'Permits Directory — Permits & Licenses',
             'rows' => $pagination->getCollection(),
             'pagination' => $pagination,
             'filters' => $filters,
             'sort' => $sort,
             'permitTypeOptions' => $permitTypeOptions,
-            'dealerOptions' => Site::query()->availableToPermits()->with('dealerApplication.noaFile')->orderBy('operating_name')->get()
-                ->filter->isAvailableToPermits()->pluck('operating_name', 'id'),
+            'dealerOptions' => $availableSites->pluck('operating_name', 'id'),
             'requestOptions' => PermitDocumentRequests::FILTER_OPTIONS,
             'windowOptions' => [
                 'expired' => 'Expired',
-                'expiring' => 'Expiring Soon',
-                'valid' => 'Up to Date',
+                'expiring' => 'Expiring',
+                'valid' => 'Active',
             ],
         ]);
     }

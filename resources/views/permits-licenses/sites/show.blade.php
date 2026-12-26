@@ -85,8 +85,8 @@
 
         @if (session('business_permit_unlocked'))
             <x-ui.toast variant="success" title="Business Permit unlocked">All checklist requirements are complete. You can now fill out and upload the Business Permit.</x-ui.toast>
-        @elseif (session('success'))
-            <x-ui.toast variant="success">{{ session('success') }}</x-ui.toast>
+        @elseif (session('success') || session('directory_status'))
+            <x-ui.toast variant="success">{{ session('success') ?? session('directory_status') }}</x-ui.toast>
         @endif
         @if (session('warning'))
             <x-ui.toast variant="warning">{{ session('warning') }}</x-ui.toast>

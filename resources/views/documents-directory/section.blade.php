@@ -1,7 +1,7 @@
 @php
     $icon = match ($key) {
-        'lease' => 'clipboard-list',
-        'project' => 'building-2',
+        'lease', 'business_permit' => 'clipboard-list',
+        'project', 'dnd_requirements' => 'building-2',
         default => 'file-text',
     };
     $today = \Carbon\CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila'));
@@ -48,7 +48,7 @@
                                     </span>
                                     <x-icons.chevron-right width="16" height="16" class="shrink-0 text-[var(--ui-ink-muted)] group-open:rotate-90" />
                                 </summary>
-                                @include('dnd.documents.file-list', ['sectionFiles' => $folder['children']])
+                                @include('documents-directory.file-list', ['sectionFiles' => $folder['children']])
                             </details>
                         @endforeach
                     </div>
@@ -56,7 +56,7 @@
             @endif
         @endforeach
     @endif
-    @include('dnd.documents.file-list', ['sectionFiles' => $sectionFiles->whereNull('children')])
+    @include('documents-directory.file-list', ['sectionFiles' => $sectionFiles->whereNull('children')])
 @if ($key !== 'storage')
 </section>
 @endif

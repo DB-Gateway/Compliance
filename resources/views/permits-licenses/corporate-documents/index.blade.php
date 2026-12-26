@@ -63,7 +63,10 @@
                     @if ($company->tin)
                         <x-ui.badge variant="neutral" size="sm">TIN: {{ $company->tin }}</x-ui.badge>
                     @endif
-                    <x-ui.badge variant="info" size="sm">{{ $company->sites->count() }} {{ \Illuminate\Support\Str::plural('Site', $company->sites->count()) }}</x-ui.badge>
+                    @php
+                        $siteCount = $company->sites_count ?? $company->sites->count();
+                    @endphp
+                    <x-ui.badge variant="info" size="sm">{{ $siteCount }} {{ \Illuminate\Support\Str::plural('Site', $siteCount) }}</x-ui.badge>
                 </x-slot:actions>
 
                 <div class="grid gap-4 md:grid-cols-3">

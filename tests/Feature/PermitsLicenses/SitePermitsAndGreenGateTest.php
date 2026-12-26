@@ -233,9 +233,11 @@ class SitePermitsAndGreenGateTest extends TestCase
             foreach ($types as $type) {
                 $item = $panel.'//*[@id="permit-item-'.$type.'"]';
                 $this->assertSame(0, $xpath->query($item.'//*[@class="pl-permit-panel-badges"]')->length);
-                foreach (['permit_number', 'expiry_date', 'permit_file', 'current_permit_id'] as $name) {
+                foreach (['permit_number', 'permit_file', 'current_permit_id'] as $name) {
                     $this->assertSame(1, $xpath->query($item.'//input[@name="'.$name.'"]')->length);
                 }
+                $expectedExpiryCount = $type === SitePermit::TYPE_PCO_DENR_ACCREDITATION ? 1 : 0;
+                $this->assertSame($expectedExpiryCount, $xpath->query($item.'//input[@name="expiry_date"]')->length);
             }
             $this->assertSame(0, $xpath->query($panel.'//input[@name="pco_covered_site_confirmed"]')->length);
         };
@@ -248,7 +250,6 @@ class SitePermitsAndGreenGateTest extends TestCase
         $saved = $this->followingRedirects()->from($show)->post($store, [
             'permit_type' => SitePermit::TYPE_DEALER_DENR,
             'permit_number' => 'DENR-002',
-            'expiry_date' => now()->addYear()->toDateString(),
             'current_permit_id' => $site->currentPermit(SitePermit::TYPE_DEALER_DENR)->id,
             'keep_existing_file' => '1',
         ]);
@@ -408,7 +409,7 @@ class SitePermitsAndGreenGateTest extends TestCase
 
         $this->get($directory.'?stage=dnd_documents&status=in_progress')->assertOk()
             ->assertSee($existingSite->reference_code)
-            ->assertSeeInOrder(['Requirements from DND', 'Business Permits', 'BFP Permit', 'BIR Permit', 'Other Permits']);
+            ->assertSeeInOrder(['Requirements from DND', 'Business Permits', 'BFP Certificate', 'BIR Permit', 'Other Permits']);
         $this->get($directory.'?status=completed')->assertOk()->assertDontSee($existingSite->reference_code);
         $this->get(route('permits-licenses.dashboard'))->assertOk()
             ->assertViewHas('permitStatusCounts', ['not_started' => 0, 'pending' => 1, 'completed' => 0]);
@@ -783,5 +784,105 @@ class SitePermitsAndGreenGateTest extends TestCase
         $repair->up();
         $this->assertSame(SitePermit::ADDRESS_MATERIAL_MISMATCH, $bfp->fresh()->address_check_status);
         $this->assertNull($bfp->fresh()->address_reviewed_by);
+    }
+
+    public function test_past_permit_record_dialog_and_validation_enforce_archive_rules(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(User::factory()->permitsLicenses()->create());
+        $site = Site::create([
+            'reference_code' => 'SITE-ARCH-001',
+            'company_id' => $this->createCompany()->id,
+            'operating_name' => 'Gateway Archive Site',
+            'origin_type' => Site::ORIGIN_EXISTING_OPERATING,
+            'status' => 'active',
+        ]);
+
+        $tz = config('compliance.sla.timezone', 'Asia/Manila');
+        $currentYear = now($tz)->year;
+        $maxArchiveYear = $currentYear - 1;
+
+        $response = $this->get(route('permits-licenses.sites.show', [$site, 'tab' => 'permits']))
+            ->assertOk()
+            ->assertSee('BFP Certificate')
+            ->assertSee('Add Document Archive')
+            ->assertSee('Save Archive')
+            ->assertSee('Permit Number')
+            ->assertSee('Validity Date')
+            ->assertDontSee('Reference # (Optional)')
+            ->assertDontSee('Validity Date (Optional)')
+            ->assertSee('id="past-record-year"', false)
+            ->assertSee('id="past-record-file"', false)
+            ->assertSee('dd-dropzone', false);
+
+        $dom = new \DOMDocument;
+        $dom->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
+        $xpath = new \DOMXPath($dom);
+
+        // + Add past record button is outside <summary> and rendered on the "No previous uploads." row when empty
+        $this->assertSame(0.0, $xpath->evaluate('count(//details[contains(@class,"pl-permit-history")]/summary//button[contains(normalize-space(.), "+ Add past record")])'));
+        $this->assertGreaterThan(0, (int) $xpath->evaluate('count(//details[contains(@class,"pl-permit-history")]/table//tbody//div[contains(@class,"pl-permit-history-empty-row")]/button[contains(normalize-space(.), "+ Add past record")])'));
+
+        // DENR Certificate and DENR HWGR Certificate do not render Validity Date fields
+        $this->assertSame(0.0, $xpath->evaluate('count(//*[@id="permit-validity-dealer_denr_certificate"])'));
+        $this->assertSame(0.0, $xpath->evaluate('count(//*[@id="permit-validity-dealer_hwgr_certificate"])'));
+
+        // Locked Business Permit step is placed last in the lifecycle rail
+        $railSteps = [];
+        foreach ($xpath->query('//aside[@id="permits-lifecycle-rail"]/ul/li/@data-lifecycle-step') as $stepAttr) {
+            $railSteps[] = $stepAttr->nodeValue;
+        }
+        $this->assertSame('business-permit', $railSteps[count($railSteps) - 1] ?? null);
+
+        // #past-record-year is a <select> from (currentYear - 1) down to 2004
+        $options = $xpath->query('//select[@id="past-record-year"]/option/@value');
+        $years = [];
+        foreach ($options as $opt) {
+            $years[] = (int) $opt->nodeValue;
+        }
+        $this->assertSame($maxArchiveYear, $years[0] ?? null);
+        $this->assertSame(2004, $years[count($years) - 1] ?? null);
+        $this->assertNotContains($currentYear, $years);
+        $this->assertNotContains(2003, $years);
+
+        // Required attributes and Dec 31 default on validity_date and reference_number
+        $this->assertSame(1.0, $xpath->evaluate('count(//input[@id="past-record-reference" and @required])'));
+        $this->assertSame(1.0, $xpath->evaluate('count(//input[@id="past-record-validity" and @required and @value="'.$maxArchiveYear.'-12-31"])'));
+        $this->assertSame(1.0, $xpath->evaluate('count(//select[@id="past-record-year" and @x-model="selectedYear"])'));
+        $this->assertSame(1.0, $xpath->evaluate('count(//input[@id="past-record-validity" and @x-model="validityDate"])'));
+
+        // Backend validation checks
+        $storeUrl = route('permits-licenses.documents.archives.store', $site);
+        $file = fn () => UploadedFile::fake()->create('bfp-2020.pdf', 20, 'application/pdf');
+
+        $this->post($storeUrl, [
+            'document_type' => SitePermit::TYPE_BFP_FSIC,
+            'document_year' => $maxArchiveYear,
+            'attachment' => $file(),
+        ])->assertSessionHasErrors(['validity_date', 'reference_number']);
+
+        $this->post($storeUrl, [
+            'document_type' => SitePermit::TYPE_BFP_FSIC,
+            'document_year' => 2003,
+            'validity_date' => '2003-12-31',
+            'reference_number' => 'FSIC-2003',
+            'attachment' => $file(),
+        ])->assertSessionHasErrors('document_year');
+
+        $this->post($storeUrl, [
+            'document_type' => SitePermit::TYPE_BFP_FSIC,
+            'document_year' => $currentYear,
+            'validity_date' => "{$currentYear}-12-31",
+            'reference_number' => 'FSIC-CUR',
+            'attachment' => $file(),
+        ])->assertSessionHasErrors('document_year');
+
+        $this->post($storeUrl, [
+            'document_type' => SitePermit::TYPE_BFP_FSIC,
+            'document_year' => 2004,
+            'validity_date' => '2004-12-31',
+            'reference_number' => 'FSIC-2004',
+            'attachment' => $file(),
+        ])->assertSessionHasNoErrors()->assertRedirect();
     }
 }

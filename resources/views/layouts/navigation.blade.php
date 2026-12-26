@@ -50,9 +50,11 @@
             <a class="gateway-menu-link {{ $leasesActive ? 'is-active' : '' }}" href="{{ route('dnd.dealer-development.leases.index') }}" @if ($leasesActive) aria-current="page" @endif>
                 <span class="gateway-menu-icon"><x-icons.file-text /></span><span>Lease Directory</span>
             </a>
-            <a class="gateway-menu-link {{ $dndDocumentsActive ? 'is-active' : '' }}" href="{{ route('dnd.documents.index') }}" @if ($dndDocumentsActive) aria-current="page" @endif>
-                <span class="gateway-menu-icon"><x-icons.folder /></span><span>{{ \App\Http\Controllers\Dnd\DocumentsController::TITLE }}</span>
-            </a>
+            @if ($user->isDnd())
+                <a class="gateway-menu-link {{ $dndDocumentsActive ? 'is-active' : '' }}" href="{{ route('dnd.documents.index') }}" @if ($dndDocumentsActive) aria-current="page" @endif>
+                    <span class="gateway-menu-icon"><x-icons.folder /></span><span>{{ \App\Http\Controllers\Dnd\DocumentsController::TITLE }}</span>
+                </a>
+            @endif
         @endif
 
         @if ($user->hasRole(\App\Models\User::ROLE_BIR))
@@ -136,8 +138,22 @@
                 @if ($renewalsActive) aria-current="page" @endif
             >
                 <span class="gateway-menu-icon"><x-icons.clock /></span>
-                <span>Permits Renewals</span>
+                <span>Permits Directory</span>
             </a>
+
+            @if ($user->isPermitsLicenses())
+                @php
+                    $permitsDocumentsActive = request()->routeIs('permits-licenses.documents.*');
+                @endphp
+                <a
+                    class="gateway-menu-link {{ $permitsDocumentsActive ? 'is-active' : '' }}"
+                    href="{{ route('permits-licenses.documents.index') }}"
+                    @if ($permitsDocumentsActive) aria-current="page" @endif
+                >
+                    <span class="gateway-menu-icon"><x-icons.folder /></span>
+                    <span>Documents Directory</span>
+                </a>
+            @endif
 
         @endif
 
@@ -156,6 +172,20 @@
         @endif
 
        
+
+        @if ($user->isSystemAdministrator())
+            @php
+                $adminDocumentsActive = request()->routeIs('admin.documents.*', 'dnd.documents.*', 'permits-licenses.documents.*');
+            @endphp
+            <a
+                class="gateway-menu-link {{ $adminDocumentsActive ? 'is-active' : '' }}"
+                href="{{ route('admin.documents.index') }}"
+                @if ($adminDocumentsActive) aria-current="page" @endif
+            >
+                <span class="gateway-menu-icon"><x-icons.folder /></span>
+                <span>Documents Directory</span>
+            </a>
+        @endif
 
         @if ($user->isSystemAdministrator())
             @php

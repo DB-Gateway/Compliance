@@ -16,5 +16,12 @@
             </tr>
         </thead>
         <tbody>{{ $slot }}</tbody>
+        @if (isset($actions))
+            <tfoot>
+                <tr class="pl-permit-history-actions-row">
+                    <td colspan="3">{{ $actions }}</td>
+                </tr>
+            </tfoot>
+        @endif
     </table>
 </details>

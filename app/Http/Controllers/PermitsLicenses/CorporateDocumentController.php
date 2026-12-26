@@ -133,10 +133,27 @@ class CorporateDocumentController extends Controller
         }
 
         $companies = Company::query()
+            ->select(['id', 'legal_name', 'legal_address', 'tin'])
             ->with([
-                'corporateDocuments' => fn ($q) => $q->with('uploader:id,name,username')->orderByDesc('version_number'),
-                'sites:id,company_id,operating_name',
+                'corporateDocuments' => fn ($q) => $q
+                    ->select([
+                        'id',
+                        'company_id',
+                        'document_type',
+                        'document_label',
+                        'document_number',
+                        'filing_date',
+                        'version_number',
+                        'is_current',
+                        'stored_file_name',
+                        'original_file_name',
+                        'created_at',
+                        'uploaded_by',
+                    ])
+                    ->with('uploader:id,name')
+                    ->orderByDesc('version_number'),
             ])
+            ->withCount('sites')
             ->when($search !== '', fn ($q) => $q->where(function ($sub) use ($search) {
                 $sub->where('legal_name', 'like', "%{$search}%")
                     ->orWhere('legal_address', 'like', "%{$search}%")
@@ -145,7 +162,9 @@ class CorporateDocumentController extends Controller
             ->orderBy('legal_name')
             ->get();
 
-        $allCompanies = Company::orderBy('legal_name')->get(['id', 'legal_name']);
+        $allCompanies = $search === ''
+            ? $companies
+            : Company::orderBy('legal_name')->get(['id', 'legal_name']);
 
         return view('permits-licenses.corporate-documents.index', [
             'pageTitle' => 'Corporate Documents — Permits & Licenses',

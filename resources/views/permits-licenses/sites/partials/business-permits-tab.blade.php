@@ -1,3 +1,4 @@
+{{-- TODO(unused): Not referenced by any view or controller --}}
 <div class="mt-4 grid gap-4">
     <div id="bp-start-controls">
     @if ($evaluation['ready_for_business_permit'])

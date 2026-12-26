@@ -6,8 +6,9 @@ use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\Site;
 use App\Models\User;
-use Illuminate\Http\UploadedFile;
+use Database\Seeders\CompanyDocumentRosterSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -75,9 +76,9 @@ class PermitsPrototypeRoutesTest extends TestCase
     {
         $legacy = Company::create(['legal_name' => 'Gatewayfairview Motors Corp. Mantrade Corp.',
             'legal_address' => 'Fairview', 'document_acronym' => 'GFMC']);
-        $this->seed(\Database\Seeders\CompanyDocumentRosterSeeder::class);
+        $this->seed(CompanyDocumentRosterSeeder::class);
         $this->assertSame('Gateway Fairview Motors Corp.', $legacy->refresh()->legal_name);
-        $this->seed(\Database\Seeders\CompanyDocumentRosterSeeder::class);
+        $this->seed(CompanyDocumentRosterSeeder::class);
         $folders = collect($this->actingAs(User::factory()->permitsLicenses()->create())
             ->get(route('permits-licenses.company-documents.index'))->assertOk()->viewData('folders'));
         $this->assertEqualsCanonicalizing([
@@ -125,7 +126,7 @@ class PermitsPrototypeRoutesTest extends TestCase
             route('permits-licenses.company-documents.index') => 'Document file manager',
             route('permits-licenses.company-documents.show', $company) => 'Registered Company',
             route('permits-licenses.dealer-compliance.index') => 'In-Scope Dealerships',
-            route('permits-licenses.renewals.index') => 'Document Renewals',
+            route('permits-licenses.renewals.index') => 'Permits Directory',
         ];
 
         foreach ($routes as $url => $expectedText) {

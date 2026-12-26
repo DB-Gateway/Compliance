@@ -3,11 +3,14 @@
 namespace App\Services\Dnd;
 
 use App\Http\Controllers\Dnd\DocumentEvidenceController;
+use App\Models\ArchivedDocument;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\DndStorageItem;
+use App\Models\DocumentStorageItem;
 use App\Models\SiteFile;
 use App\Models\SiteLease;
+use App\Models\SitePermit;
 use App\Models\SiteProjectPlan;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -24,8 +27,35 @@ final class DocumentDirectory
         }
         $stored = DndStorageItem::where('scope', 'like', "dealer:{$dealer->id}:year:%")
             ->distinct()->pluck('scope')->map(fn ($scope) => Str::afterLast($scope, ':'));
+        $archived = ArchivedDocument::forDepartment(DocumentStorageItem::DEPARTMENT_DND)
+            ->forSite($dealer->site_id)
+            ->distinct()
+            ->pluck('document_year')
+            ->map(fn ($year) => (string) $year);
 
-        return $years->concat($stored)->unique();
+        return $years->concat($stored)->concat($archived)->unique()->values();
+    }
+
+    /** @return array<string, array{label: string, section_key: string, has_validity_hint: bool}> */
+    public function archiveDocumentTypes(): array
+    {
+        return [
+            SitePermit::TYPE_LEASE_CONTRACT => [
+                'label' => 'Lease Contract',
+                'section_key' => 'lease',
+                'has_validity_hint' => true,
+            ],
+            SitePermit::TYPE_RPT_DOCUMENT => [
+                'label' => 'Real Property Tax Receipt',
+                'section_key' => 'lease',
+                'has_validity_hint' => true,
+            ],
+            SitePermit::TYPE_BUILDING_PERMIT => [
+                'label' => 'Building Permit',
+                'section_key' => 'project',
+                'has_validity_hint' => true,
+            ],
+        ];
     }
 
     public const SECTIONS = [
@@ -120,7 +150,32 @@ final class DocumentDirectory
                 'date' => $this->localDate($file['uploaded_at_datetime']),
             ]);
 
-        return $uploads->concat($companyFiles)->filter(fn (array $file) => $file['date'] !== null)->values();
+        $tz = config('compliance.sla.timezone', 'Asia/Manila');
+        $disk = Storage::disk('local');
+        $isClosed = $site->isDealerClosed();
+        $archivedFiles = ArchivedDocument::forDepartment(DocumentStorageItem::DEPARTMENT_DND)
+            ->forSite($site->id)
+            ->get()
+            ->filter(fn (ArchivedDocument $archive): bool => filled($archive->file_path) && $disk->fileExists($archive->file_path))
+            ->map(function (ArchivedDocument $archive) use ($isClosed, $tz): array {
+                $replaceUrl = $isClosed ? null : route('dnd.documents.archives.replace', $archive, absolute: false);
+                $deleteUrl = $isClosed ? null : route('dnd.documents.archives.destroy', $archive, absolute: false);
+
+                return $archive->directoryFile(
+                    route('dnd.documents.archives.file', [$archive, 'preview' => 1]),
+                    route('dnd.documents.archives.file', [$archive, 'download' => 1]),
+                    $replaceUrl,
+                    $deleteUrl,
+                ) + [
+                    'section' => $archive->section_key,
+                    'date' => CarbonImmutable::create($archive->document_year, 12, 31, 0, 0, 0, $tz),
+                    'expiry' => $archive->validity_date
+                        ? CarbonImmutable::parse($archive->validity_date->toDateString(), $tz)->startOfDay()
+                        : null,
+                ];
+            });
+
+        return $uploads->concat($companyFiles)->concat($archivedFiles)->filter(fn (array $file) => $file['date'] !== null)->values();
     }
 
     /** Group only the visible uploads for this year, before applying pagination. */

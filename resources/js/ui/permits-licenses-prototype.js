@@ -129,6 +129,7 @@ export function registerPermitsLicensesPrototype(Alpine) {
             this.uploadedFilePreview = {
                 title: file.title,
                 name: file.file_name,
+                referenceNumber: file.reference_number || '',
                 url: this.previewObjectUrl ?? file.preview_url,
                 downloadUrl: this.previewObjectUrl ?? file.download_url,
                 kind: /\.(png|jpe?g)$/i.test(file.file_name) ? 'image' : 'pdf',
@@ -300,14 +301,23 @@ export function registerPermitsLicensesPrototype(Alpine) {
 
             get filteredCompanyFolders() {
                 const q = this.search.trim().toLowerCase();
-                const list = this.companyFolders.filter((company) => {
-                    const files = (company.files || []).map((f) => this.evaluateFile(f));
+                const needsUrgencySort = this.sortBy === 'urgency' || this.sortBy === 'expiry_asc';
+                const needsFiles = Boolean(this.expiryStatus || this.category || q || needsUrgencySort);
+                const evaluatedByCompany = needsFiles ? new Map() : null;
+                const getEvaluatedFiles = (company) => {
+                    if (!evaluatedByCompany.has(company)) {
+                        evaluatedByCompany.set(company, (company.files || []).map((f) => this.evaluateFile(f)));
+                    }
+                    return evaluatedByCompany.get(company);
+                };
 
+                const list = this.companyFolders.filter((company) => {
                     if (this.gapOnly && !company.corporate_gap) {
                         return false;
                     }
 
                     if (this.expiryStatus || this.category) {
+                        const files = getEvaluatedFiles(company);
                         const hasMatchingFile = files.some((f) => {
                             if (this.expiryStatus && f.validity.code !== this.expiryStatus) return false;
                             if (this.category && f.category_key !== this.category) return false;
@@ -318,13 +328,38 @@ export function registerPermitsLicensesPrototype(Alpine) {
 
                     if (q) {
                         const companyMatch = `${company.name} ${company.code}`.toLowerCase().includes(q);
-                        const fileMatch = files.some((f) => `${f.title} ${f.file_name} ${f.category_label}`.toLowerCase().includes(q));
-                        const dealerMatch = (company.dealer_folders || []).some(folder => this.matchesDealerFolder(folder, q));
-                        if (!companyMatch && !fileMatch && !dealerMatch) return false;
+                        if (!companyMatch) {
+                            const fileMatch = getEvaluatedFiles(company).some((f) => `${f.title} ${f.file_name} ${f.category_label}`.toLowerCase().includes(q));
+                            const dealerMatch = (company.dealer_folders || []).some(folder => this.matchesDealerFolder(folder, q));
+                            if (!fileMatch && !dealerMatch) return false;
+                        }
                     }
 
                     return true;
                 });
+
+                if (needsUrgencySort) {
+                    const rankByCompany = new Map();
+                    for (const comp of list) {
+                        const evaluated = getEvaluatedFiles(comp);
+                        let minRank = 9;
+                        let minDays = 99999;
+                        for (const f of evaluated) {
+                            if (f.validity.urgencyRank < minRank) minRank = f.validity.urgencyRank;
+                            if (f.validity.daysRemaining !== null && f.validity.daysRemaining < minDays) {
+                                minDays = f.validity.daysRemaining;
+                            }
+                        }
+                        rankByCompany.set(comp, [minRank, minDays]);
+                    }
+                    return [...list].sort((a, b) => {
+                        const [rA, dA] = rankByCompany.get(a);
+                        const [rB, dB] = rankByCompany.get(b);
+                        if (rA !== rB) return rA - rB;
+                        if (dA !== dB) return dA - dB;
+                        return a.name.localeCompare(b.name);
+                    });
+                }
 
                 return [...list].sort((a, b) => {
                     if (this.sortBy === 'name_desc') {
@@ -332,21 +367,6 @@ export function registerPermitsLicensesPrototype(Alpine) {
                     }
                     if (this.sortBy === 'updated_desc') {
                         return (b.updated_at || '').localeCompare(a.updated_at || '');
-                    }
-                    if (this.sortBy === 'urgency' || this.sortBy === 'expiry_asc') {
-                        const rankFor = (comp) => {
-                            const evaluated = (comp.files || []).map((f) => this.evaluateFile(f));
-                            const ranks = evaluated.map((f) => f.validity.urgencyRank);
-                            const minRank = ranks.length ? Math.min(...ranks) : 9;
-                            const minDays = evaluated
-                                .filter((f) => f.validity.daysRemaining !== null)
-                                .reduce((acc, f) => Math.min(acc, f.validity.daysRemaining), 99999);
-                            return [minRank, minDays];
-                        };
-                        const [rA, dA] = rankFor(a);
-                        const [rB, dB] = rankFor(b);
-                        if (rA !== rB) return rA - rB;
-                        if (dA !== dB) return dA - dB;
                     }
                     return a.name.localeCompare(b.name);
                 });

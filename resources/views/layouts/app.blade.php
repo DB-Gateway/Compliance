@@ -24,9 +24,19 @@
     @php
         $assets = ['resources/css/app.css'];
         // Detailed workspaces share the dealer evidence controls and the Permits split view.
-        $workspace = request()->routeIs('permits-licenses.*', 'sales-support.*', 'inventory.tasks.show', 'bir.*', 'dnd.*')
-            && ! request()->routeIs('dnd.dealer-development.index', 'dnd.dealer-development.leases.index');
-        if ($workspace || request()->routeIs('dnd.*', 'inventory.*') || (request()->routeIs('dashboard') && auth()->user()->isInventory())) {
+        $workspace = request()->routeIs('permits-licenses.*', 'sales-support.*', 'inventory.tasks.show', 'bir.*', 'dnd.*', 'admin.documents.*')
+            && ! request()->routeIs(
+                'dnd.dealer-development.index',
+                'dnd.dealer-development.leases.index',
+                'permits-licenses.dashboard',
+                'permits-licenses.corporate-documents.index',
+                'permits-licenses.renewals.index',
+                'permits-licenses.dealer-compliance.index',
+            );
+        if (($workspace && ! request()->routeIs(
+            'permits-licenses.company-documents.index',
+            'permits-licenses.company-documents.dealer',
+        )) || request()->routeIs('permits-licenses.renewals.index', 'permits-licenses.dealer-compliance.index', 'dnd.*', 'inventory.*', 'admin.documents.*') || (request()->routeIs('dashboard') && auth()->user()->isInventory())) {
             $assets[] = 'resources/css/dealer.css';
         }
         if ($workspace) {
@@ -84,7 +94,7 @@
         $userRoleLabel = $user->role_display_name;
     @endphp
 
-    @if (request()->routeIs('dnd.*', 'permits-licenses.*') || ($user->isDnd() || $user->isPermitsLicenses()) && request()->routeIs('dashboard'))
+    @if (request()->routeIs('dnd.*', 'permits-licenses.*', 'admin.documents.*') || ($user->isDnd() || $user->isPermitsLicenses()) && request()->routeIs('dashboard'))
         <x-ui.workspace-feedback />
     @else
         <div id="gw-navigation" class="gw-feedback" data-navigating>

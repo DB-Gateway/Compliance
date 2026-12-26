@@ -1,12 +1,17 @@
-@foreach (\App\Models\DndStorageItem::TYPES as $kind => [$label, $icon])
+@php
+    $storagePanelTitle ??= 'DND storage';
+    $storageTypes ??= \App\Models\DocumentStorageItem::TYPES;
+    $storageStoreUrl ??= route('dnd.storage.store', \Illuminate\Support\Arr::only($location, ['company', 'dealerApplication', 'group']));
+@endphp
+@foreach ($storageTypes as $kind => [$label, $icon])
     @php
         $id = 'storage-'.$kind;
         $retry = old('kind') === $kind && $errors->any();
     @endphp
     <x-ui.dialog :id="$id" :title="$kind === 'folder' ? 'New folder' : $label" size="md" variant="info" :open="$retry"
-        description="Saved in DND storage only. Dealer Development stays unchanged.">
+        description="Saved in {{ $storagePanelTitle }} only. Dealer Development stays unchanged.">
         <x-slot:icon><x-dynamic-component :component="'icons.'.$icon" width="19" height="19" /></x-slot:icon>
-        <form id="{{ $id }}-form" action="{{ route('dnd.storage.store', \Illuminate\Support\Arr::only($location, ['company', 'dealerApplication', 'group'])) }}"
+        <form id="{{ $id }}-form" action="{{ $storageStoreUrl }}"
             method="post" enctype="multipart/form-data" class="grid gap-3.5">
             @csrf
             <input type="hidden" name="kind" value="{{ $kind }}">

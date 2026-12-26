@@ -2,10 +2,13 @@
 
 namespace App\Services\PermitsLicenses;
 
+use App\Models\ArchivedDocument;
 use App\Models\BusinessPermitApplication;
+use App\Models\DocumentStorageItem;
 use App\Models\Site;
 use App\Models\SitePermit;
 use App\Models\User;
+use App\Support\TableSort;
 use App\Support\WorkflowPagination;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -71,30 +74,82 @@ class DocumentRenewalService
         return $documentType === SitePermit::TYPE_PCO_DENR_ACCREDITATION ? 6 : 2;
     }
 
+    public function localFileExistsChecker(): callable
+    {
+        $disk = Storage::disk('local');
+        $cache = [];
+
+        return function (string $path) use ($disk, &$cache): bool {
+            return $cache[$path] ??= $disk->fileExists($path);
+        };
+    }
+
+    public function availableSitesForQueue(?callable $fileExists = null): Collection
+    {
+        $fileExists ??= $this->localFileExistsChecker();
+
+        return Site::query()
+            ->availableToPermits()
+            ->select(['id', 'operating_name', 'origin_type'])
+            ->with([
+                'dealerApplication:id,site_id,noa_status,noa_file_id',
+                'dealerApplication.noaFile:id,site_id,file_path',
+            ])
+            ->orderBy('operating_name')
+            ->get()
+            ->filter(fn (Site $site) => $site->isAvailableToPermits($fileExists));
+    }
+
     /**
      * Build the live renewal queue across all sites for the Renewals index screen.
      *
      * @param  array{search: string, permit_type: string, window: string, dealer: string, document_request: string}  $filters
      */
-    public function paginateQueue(Request $request, array $filters, array $sort = ['column' => '', 'direction' => 'asc']): LengthAwarePaginator
-    {
+    public function paginateQueue(
+        Request $request,
+        array $filters,
+        array $sort = ['column' => '', 'direction' => 'asc'],
+        ?Collection $availableSiteIds = null,
+        ?callable $fileExists = null
+    ): LengthAwarePaginator {
         $today = $this->resolveToday(null);
         $dealer = $filters['dealer'];
         $requestType = $filters['document_request'];
         $permitType = $filters['permit_type'];
         $includeBusinessPermits = $permitType === '' || $permitType === self::TYPE_BUSINESS_PERMIT;
+        $allSitePermitTypes = [...SitePermit::EXPIRING_TYPES_REQUIRING_DATE, SitePermit::TYPE_BUILDING_INSPECTION];
         $sitePermitTypes = $permitType === ''
-            ? SitePermit::EXPIRING_TYPES_REQUIRING_DATE
-            : array_intersect(SitePermit::EXPIRING_TYPES_REQUIRING_DATE, [$permitType]);
+            ? $allSitePermitTypes
+            : array_intersect($allSitePermitTypes, [$permitType]);
         $todayDate = $today->toDateString();
         $expiryThresholds = [];
         foreach ([self::TYPE_BUSINESS_PERMIT, ...$sitePermitTypes] as $type) {
             $expiryThresholds[$type] = $today->addMonthsNoOverflow($this->reminderMonths($type))->toDateString();
         }
 
-        $siteQuery = Site::query()->availableToPermits()
-            ->with(['company:id,legal_name', 'dealerApplication:id,site_id,noa_status,noa_file_id', 'dealerApplication.noaFile:id,site_id,file_path'])
-            ->when($dealer !== '', fn ($query) => $query->whereKey($dealer))
+        if ($availableSiteIds !== null && (
+            $availableSiteIds->isEmpty()
+            || ($dealer !== '' && ! $availableSiteIds->contains(fn ($id) => (string) $id === $dealer))
+        )) {
+            return WorkflowPagination::fromRows($request, collect(), $filters + TableSort::query($sort));
+        }
+
+        $fileExists ??= $this->localFileExistsChecker();
+
+        $siteQuery = Site::query()
+            ->when(
+                $availableSiteIds !== null,
+                fn ($query) => $query->when(
+                    $dealer !== '',
+                    fn ($q) => $q->whereKey($dealer),
+                    fn ($q) => $q->whereIntegerInRaw('id', $availableSiteIds->all())
+                ),
+                fn ($query) => $query->availableToPermits()
+                    ->with(['dealerApplication:id,site_id,noa_status,noa_file_id', 'dealerApplication.noaFile:id,site_id,file_path'])
+                    ->when($dealer !== '', fn ($q) => $q->whereKey($dealer))
+            )
+            ->when($requestType === '', fn ($query) => $query->select(['id', 'operating_name', 'company_id', 'region', 'city', 'origin_type']))
+            ->with(['company:id,legal_name'])
             ->when($includeBusinessPermits && $requestType === '', fn ($query) => $query->with([
                 'businessPermitApplications' => fn ($applications) => $applications
                     ->where('status', BusinessPermitApplication::STATUS_ISSUED)
@@ -109,7 +164,13 @@ class DocumentRenewalService
             }
 
             if ($sitePermitTypes !== []) {
-                $queue->orWhereHas('currentPermits', fn ($permits) => $permits->whereIn('permit_type', $sitePermitTypes));
+                $queue->orWhereHas('currentPermits', function ($permits) use ($sitePermitTypes) {
+                    $permits->whereIn('permit_type', $sitePermitTypes)
+                        ->where(function ($q) {
+                            $q->where('permit_type', '!=', SitePermit::TYPE_BUILDING_INSPECTION)
+                                ->orWhereNotNull('expiry_date');
+                        });
+                });
             }
 
             if (! $includeBusinessPermits && $sitePermitTypes === []) {
@@ -120,10 +181,8 @@ class DocumentRenewalService
         if ($requestType !== '') {
             $siteQuery->with([
                 ...PermitDocumentRequests::RELATIONS,
-                ...array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS),
-                'currentPermits.uploader:id,name',
-                'currentPermits.addressReviewer:id,name',
-                'prerequisiteDecisions.decider:id,name',
+                'currentPermits',
+                'prerequisiteDecisions',
                 'businessPermitApplications',
             ]);
         } elseif ($sitePermitTypes !== []) {
@@ -135,9 +194,20 @@ class DocumentRenewalService
 
         $rows = collect();
 
-        foreach ($siteQuery->orderBy('operating_name')->get()->filter->isAvailableToPermits() as $site) {
+        $sites = $siteQuery->orderBy('operating_name')->get();
+        if ($availableSiteIds === null) {
+            $sites = $sites->filter(fn (Site $site) => $site->isAvailableToPermits($fileExists));
+        }
+        if ($requestType !== '') {
+            $dndSites = $sites->filter->isDndProposal();
+            if ($dndSites->isNotEmpty()) {
+                $dndSites->loadMissing(array_values(GreenPrerequisiteEvaluator::DND_FILE_RELATIONS));
+            }
+        }
+
+        foreach ($sites as $site) {
             if ($requestType !== '' && ! PermitDocumentRequests::matchesFilter(
-                PermitDocumentRequests::forSite($site, $this->evaluator->evaluateLoaded($site, $today), availableToPermits: true),
+                PermitDocumentRequests::forSite($site, $this->evaluator->evaluateLoaded($site, $today, $fileExists), availableToPermits: true, fileExists: $fileExists),
                 $requestType,
             )) {
                 continue;
@@ -158,6 +228,9 @@ class DocumentRenewalService
 
             foreach ($sitePermitTypes === [] ? [] : $site->currentPermits as $permit) {
                 if (! in_array($permit->permit_type, $sitePermitTypes, true)) {
+                    continue;
+                }
+                if ($permit->permit_type === SitePermit::TYPE_BUILDING_INSPECTION && $permit->expiry_date === null) {
                     continue;
                 }
 
@@ -198,14 +271,15 @@ class DocumentRenewalService
             ])
             ->values();
 
-        $rows = \App\Support\TableSort::apply($rows, $sort, [
+        $rows = TableSort::apply($rows, $sort, [
             'dealer' => fn ($row) => $row['site_name'],
             'document' => fn ($row) => $row['document_label'],
             'status' => fn ($row) => $row['sort_priority'],
             'timing' => fn ($row) => $row['expiry_date'],
             'expiry' => fn ($row) => $row['expiry_date'],
         ], fn ($row) => $row['site_name'].' '.$row['document_type'].' '.$row['site_id']);
-        return WorkflowPagination::fromRows($request, $rows, $filters + \App\Support\TableSort::query($sort))
+
+        return WorkflowPagination::fromRows($request, $rows, $filters + TableSort::query($sort))
             ->through(fn (array $row) => $this->formatQueueRow($row, $today));
     }
 
@@ -264,23 +338,51 @@ class DocumentRenewalService
         }
 
         $prerequisites = $this->buildPrerequisites($site, $documentType, $evaluation, $user, $today);
-        $history = $isBusinessPermit
+        $archivedHistory = ArchivedDocument::forDepartment(DocumentStorageItem::DEPARTMENT_PERMITS)
+            ->forSite($site->id)
+            ->where('document_type', $documentType)
+            ->orderByDesc('document_year')
+            ->get()
+            ->map(function (ArchivedDocument $archive): array {
+                $available = filled($archive->file_path) && PermitComplianceStorage::hasFile($archive->file_path);
+
+                return [
+                    'archived' => true,
+                    'document_year' => $archive->document_year,
+                    'reference_number' => $archive->reference_number,
+                    'validity_date' => $archive->validity_date,
+                    'name' => $archive->original_file_name ?: 'Archived file',
+                    'path' => $archive->file_path,
+                    'expiry' => $archive->validity_date,
+                    'available' => $available,
+                    'preview' => $available ? route('permits-licenses.documents.archives.file', [$archive, 'preview' => 1]) : null,
+                    'download' => route('permits-licenses.documents.archives.file', [$archive, 'download' => 1]),
+                ];
+            });
+        $versionHistory = $isBusinessPermit
             ? $site->businessPermitApplications->where('status', BusinessPermitApplication::STATUS_ISSUED)
                 ->reject(fn ($version) => $version->id === $currentRecord?->id || blank($version->permit_file_path) || $version->permit_file_path === $filePath)
                 ->sortByDesc('permit_year')->unique('permit_file_path')->map(fn ($version) => [
+                    'archived' => false,
+                    'reference_number' => $version->issued_permit_number ?: $version->application_reference,
                     'name' => $version->permit_original_file_name ?: 'Unnamed file', 'path' => $version->permit_file_path,
                     'expiry' => $version->confirmed_expiry_date,
+                    'available' => PermitComplianceStorage::hasFile($version->permit_file_path),
                     'preview' => route('permits-licenses.sites.business-permits.download', [$site, $version, 'permit', 'preview' => 1]),
                     'download' => route('permits-licenses.sites.business-permits.download', [$site, $version, 'permit']),
                 ])
             : $site->permits()->where('permit_type', $documentType)->where('is_current', false)
                 ->orderByDesc('version_number')->get()->filter(fn ($version) => filled($version->file_path) && $version->file_path !== $filePath)
                 ->unique('file_path')->map(fn ($version) => [
+                    'archived' => false,
+                    'reference_number' => $version->permit_number,
                     'name' => $version->original_file_name ?: 'Unnamed file', 'path' => $version->file_path,
                     'expiry' => $version->expiry_date,
+                    'available' => PermitComplianceStorage::hasFile($version->file_path),
                     'preview' => route('permits-licenses.sites.permits.download', [$site, $version, 'preview' => 1]),
                     'download' => route('permits-licenses.sites.permits.download', [$site, $version]),
                 ]);
+        $history = $archivedHistory->concat($versionHistory)->values();
         $readyPrereqCount = collect($prerequisites)->where('status', 'ready')->count();
         $totalPrereqCount = count($prerequisites);
         $blockingPrerequisites = collect($prerequisites)
@@ -361,6 +463,7 @@ class DocumentRenewalService
                 'printed_address' => $printedAddress,
                 'version_label' => $versionLabel,
             ],
+            'raw_permit_number' => $permitNumber,
             'prerequisites' => $prerequisites,
             'prerequisites_summary' => [
                 'total' => $totalPrereqCount,
@@ -647,7 +750,7 @@ class DocumentRenewalService
 
             return [
                 'state' => 'expiring',
-                'badge' => 'Expiring Soon',
+                'badge' => 'Expiring',
                 'tone' => 'warning',
                 'message' => "{$lead} {$tail}",
             ];
@@ -659,7 +762,7 @@ class DocumentRenewalService
 
         return [
             'state' => 'valid',
-            'badge' => 'Up to Date',
+            'badge' => 'Active',
             'tone' => 'success',
             'message' => $validText,
         ];
@@ -684,12 +787,12 @@ class DocumentRenewalService
             $sortPriority = 0;
         } elseif ($expiryDate !== null && $expiryDate <= $threshold) {
             $state = 'expiring';
-            $badge = 'Expiring Soon';
+            $badge = 'Expiring';
             $badgeVariant = 'in-progress';
             $sortPriority = 1;
         } else {
             $state = 'valid';
-            $badge = 'Up to Date';
+            $badge = 'Active';
             $badgeVariant = 'resolved';
             $sortPriority = 2;
         }

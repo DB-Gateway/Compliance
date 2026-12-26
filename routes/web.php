@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AdministrationController;
 use App\Http\Controllers\Admin\AreaBranchController;
 use App\Http\Controllers\Admin\AuditLogCleanupController;
+use App\Http\Controllers\Admin\DocumentsRootController as AdminDocumentsRootController;
 use App\Http\Controllers\Admin\UserManagementController;
 use App\Http\Controllers\Auth\ChangePasswordController;
 use App\Http\Controllers\Bir\SupportingDocumentsController as BirSupportingDocumentsController;
@@ -14,13 +15,17 @@ use App\Http\Controllers\Dnd\DealerOperationalStatusController;
 use App\Http\Controllers\Dnd\DocumentEvidenceController;
 use App\Http\Controllers\Dnd\DocumentsController as DndDocumentsController;
 use App\Http\Controllers\Dnd\StorageController as DndStorageController;
+use App\Http\Controllers\DocumentDirectory\ArchivedDocumentController;
 use App\Http\Controllers\Inventory\InventoryWorkspaceController;
 use App\Http\Controllers\NotificationsController;
 use App\Http\Controllers\PermitsLicenses\BusinessPermitController;
 use App\Http\Controllers\PermitsLicenses\CorporateDocumentController;
 use App\Http\Controllers\PermitsLicenses\DealerComplianceDirectoryController;
+use App\Http\Controllers\PermitsLicenses\DocumentEvidenceController as PermitsDocumentEvidenceController;
 use App\Http\Controllers\PermitsLicenses\DocumentRenewalController;
+use App\Http\Controllers\PermitsLicenses\DocumentsController as PermitsDocumentsController;
 use App\Http\Controllers\PermitsLicenses\SitePermitWorkspaceController;
+use App\Http\Controllers\PermitsLicenses\StorageController as PermitsStorageController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SalesSupport\DocumentsController as SalesSupportDocumentsController;
 use App\Http\Controllers\SalesSupport\LtoRepresentativePresetController;
@@ -62,6 +67,10 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->name('admin.dashboard')
         ->middleware('role:system_admin');
 
+    Route::get('/documents', AdminDocumentsRootController::class)
+        ->middleware('role:system_admin')
+        ->name('admin.documents.index');
+
     /*
     |--------------------------------------------------------------------------
     | Compliance Workspace Shell (Business Rules Set Up for Later)
@@ -97,6 +106,26 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
 
     Route::match(['patch', 'delete'], '/dnd/documents/evidence/{dealerApplication}/{file}', DocumentEvidenceController::class)
         ->middleware('role:dnd,system_admin')->whereNumber(['dealerApplication', 'file'])->name('dnd.documents.evidence');
+    Route::get('/dnd/documents/archives/{archivedDocument}/file', [ArchivedDocumentController::class, 'file'])
+        ->middleware('role:dnd,system_admin')
+        ->whereNumber('archivedDocument')
+        ->defaults('department', 'dnd')
+        ->name('dnd.documents.archives.file');
+    Route::post('/dnd/documents/archives/sites/{site}', [ArchivedDocumentController::class, 'store'])
+        ->middleware('role:dnd,system_admin')
+        ->whereNumber('site')
+        ->defaults('department', 'dnd')
+        ->name('dnd.documents.archives.store');
+    Route::patch('/dnd/documents/archives/{archivedDocument}/file', [ArchivedDocumentController::class, 'replace'])
+        ->middleware('role:dnd,system_admin')
+        ->whereNumber('archivedDocument')
+        ->defaults('department', 'dnd')
+        ->name('dnd.documents.archives.replace');
+    Route::delete('/dnd/documents/archives/{archivedDocument}', [ArchivedDocumentController::class, 'destroy'])
+        ->middleware('role:dnd,system_admin')
+        ->whereNumber('archivedDocument')
+        ->defaults('department', 'dnd')
+        ->name('dnd.documents.archives.destroy');
     Route::get('/dnd/documents/{company?}/{dealerApplication?}/{year?}', DndDocumentsController::class)
         ->middleware('role:dnd,system_admin')
         ->whereNumber(['company', 'dealerApplication'])
@@ -229,10 +258,67 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('sites.business-permits.download');
         });
 
+    Route::middleware(['feature:permits_licenses', 'role:permits_licenses,system_admin'])
+        ->prefix('permits-licenses')
+        ->name('permits-licenses.')
+        ->group(function () {
+            Route::get('/documents/storage/files/{item}', [PermitsStorageController::class, 'file'])
+                ->whereNumber('item')
+                ->name('documents.storage.file');
+
+            Route::get('/documents/archives/{archivedDocument}/file', [ArchivedDocumentController::class, 'file'])
+                ->whereNumber('archivedDocument')
+                ->defaults('department', 'permits_licenses')
+                ->name('documents.archives.file');
+
+            Route::get('/documents/{company?}/{site?}/{year?}', PermitsDocumentsController::class)
+                ->whereNumber(['company', 'site'])
+                ->where('year', '[0-9]{4}')
+                ->name('documents.index');
+        });
+
     Route::middleware(['feature:permits_licenses', 'role:permits_licenses,system_admin', BlockClosedDealerPermitChanges::class])
         ->prefix('permits-licenses')
         ->name('permits-licenses.')
         ->group(function () {
+            Route::post('/documents/storage/{company?}/{site?}', [PermitsStorageController::class, 'store'])
+                ->whereNumber(['company', 'site'])
+                ->name('documents.storage.store');
+
+            Route::patch('/documents/storage/items/{item}', [PermitsStorageController::class, 'rename'])
+                ->whereNumber('item')
+                ->name('documents.storage.rename');
+
+            Route::delete('/documents/storage/items/{item}', [PermitsStorageController::class, 'destroy'])
+                ->whereNumber('item')
+                ->name('documents.storage.destroy');
+
+            Route::patch('/documents/storage/items/{item}/file', [PermitsStorageController::class, 'replace'])
+                ->whereNumber('item')
+                ->name('documents.storage.replace');
+
+            Route::patch('/documents/evidence/{site}/{kind}/{id}', [PermitsDocumentEvidenceController::class, 'replace'])
+                ->whereNumber(['site', 'id'])
+                ->name('documents.evidence.replace');
+
+            Route::delete('/documents/evidence/{site}/{kind}/{id}', [PermitsDocumentEvidenceController::class, 'destroy'])
+                ->whereNumber(['site', 'id'])
+                ->name('documents.evidence.destroy');
+
+            Route::post('/documents/archives/sites/{site}', [ArchivedDocumentController::class, 'store'])
+                ->whereNumber('site')
+                ->defaults('department', 'permits_licenses')
+                ->name('documents.archives.store');
+
+            Route::patch('/documents/archives/{archivedDocument}/file', [ArchivedDocumentController::class, 'replace'])
+                ->whereNumber('archivedDocument')
+                ->defaults('department', 'permits_licenses')
+                ->name('documents.archives.replace');
+
+            Route::delete('/documents/archives/{archivedDocument}', [ArchivedDocumentController::class, 'destroy'])
+                ->whereNumber('archivedDocument')
+                ->defaults('department', 'permits_licenses')
+                ->name('documents.archives.destroy');
             Route::get('/dashboard', [DashboardController::class, 'permits'])
                 ->name('dashboard');
 
