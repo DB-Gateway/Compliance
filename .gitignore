@@ -34,3 +34,6 @@ Thumbs.db
 /outputs/inventory/Honda Alabang - Inventory Import.xlsx
 /storage/framework/bir-bir.supporting-documents.index.png
 /storage/framework/bir-dashboard.png
+
+# Local unreferenced ID PDF fixtures (keep PII out of git)
+/database/seeders/fixtures/lto-presets/
