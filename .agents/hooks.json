@@ -1,0 +1,11 @@
+{
+  "auto-skill-router": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "php hooks/route-skills.php",
+        "timeout": 5
+      }
+    ]
+  }
+}

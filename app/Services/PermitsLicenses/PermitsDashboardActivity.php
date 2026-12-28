@@ -4,9 +4,11 @@ namespace App\Services\PermitsLicenses;
 
 use App\Models\AuditLog;
 use App\Models\BusinessPermitApplication;
+use App\Models\Company;
 use App\Models\Site;
 use App\Models\SitePermit;
 use App\Support\WorkflowPagination;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -23,12 +25,18 @@ class PermitsDashboardActivity
         $company = trim($request->string('company')->toString());
         $period = $request->string('updated')->toString();
         $periodOptions = ['today' => 'Today', 'yesterday' => 'Yesterday', '7d' => 'Last 7 days', '30d' => 'Last 30 days', 'month' => 'This month', 'last_month' => 'Last month', 'custom' => 'Custom range'];
-        if (! isset($periodOptions[$period])) $period = '';
+        if (! isset($periodOptions[$period])) {
+            $period = '';
+        }
         $from = $request->string('updated_from')->toString();
         $to = $request->string('updated_to')->toString();
-        if ($period === 'custom' && validator(['from' => $from, 'to' => $to], ['from' => 'required|date_format:Y-m-d', 'to' => 'required|date_format:Y-m-d|after_or_equal:from'])->fails()) $period = '';
-        if ($period !== 'custom') $from = $to = '';
-        $day = \Carbon\CarbonImmutable::instance($today)->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
+        if ($period === 'custom' && validator(['from' => $from, 'to' => $to], ['from' => 'required|date_format:Y-m-d', 'to' => 'required|date_format:Y-m-d|after_or_equal:from'])->fails()) {
+            $period = '';
+        }
+        if ($period !== 'custom') {
+            $from = $to = '';
+        }
+        $day = CarbonImmutable::instance($today)->timezone(config('compliance.sla.timezone', 'Asia/Manila'))->startOfDay();
         [$start, $end] = match ($period) {
             'today' => [$day, $day->addDay()],
             'yesterday' => [$day->subDay(), $day],
@@ -36,7 +44,7 @@ class PermitsDashboardActivity
             '30d' => [$day->subDays(29), $day->addDay()],
             'month' => [$day->startOfMonth(), $day->addMonthNoOverflow()->startOfMonth()],
             'last_month' => [$day->subMonthNoOverflow()->startOfMonth(), $day->startOfMonth()],
-            'custom' => [\Carbon\CarbonImmutable::parse($from, $day->timezone), \Carbon\CarbonImmutable::parse($to, $day->timezone)->addDay()],
+            'custom' => [CarbonImmutable::parse($from, $day->timezone), CarbonImmutable::parse($to, $day->timezone)->addDay()],
             default => [null, null],
         };
 
@@ -78,10 +86,22 @@ class PermitsDashboardActivity
             }
         }
 
-        $regions = $rows->pluck('region')->filter()->unique()->sort()->values();
-        $companies = $rows->filter(fn (array $row) => $row['company_id'] && $row['company'])
-            ->unique('company_id')->sortBy('company', SORT_NATURAL | SORT_FLAG_CASE)
-            ->mapWithKeys(fn (array $row) => [$row['company_id'] => $row['company']])->all();
+        $regions = collect(array_values(Site::REGIONS))
+            ->concat($rows->pluck('region'))
+            ->filter()
+            ->unique()
+            ->sort()
+            ->values();
+        $companies = Company::query()
+            ->orderBy('legal_name')
+            ->get(['id', 'legal_name'])
+            ->mapWithKeys(fn (Company $company) => [$company->id => $company->legal_name]);
+        foreach ($rows as $row) {
+            if ($row['company_id'] && $row['company']) {
+                $companies[$row['company_id']] = $row['company'];
+            }
+        }
+        $companies = $companies->sort(fn (string $a, string $b) => strnatcasecmp($a, $b))->all();
         $matching = $rows->filter(fn (array $row) => ($region === '' || $row['region'] === $region)
             && ($company === '' || (string) $row['company_id'] === $company)
             && ($start === null || ($row['updated'] && $row['updated']->greaterThanOrEqualTo($start) && $row['updated']->lessThan($end)))

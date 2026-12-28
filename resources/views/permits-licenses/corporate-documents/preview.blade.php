@@ -22,6 +22,7 @@
         </div>
 
         <x-slot:footer>
+            <span class="mr-auto text-xs font-normal text-[var(--ui-ink-muted)]" x-show="uploadedFilePreview.sizeLabel" x-text="uploadedFilePreview.sizeLabel" x-cloak></span>
             <x-ui.button type="button" variant="secondary" data-dialog-close>{{ ($previewOnly ?? false) ? 'Close' : 'Cancel' }}</x-ui.button>
             @unless ($previewOnly ?? false)
                 <x-ui.button type="button" variant="secondary" @click="printUploadedFile()">

@@ -8,19 +8,20 @@ use App\Models\Company;
 use App\Models\DealerApplication;
 use App\Models\LtoAccreditation;
 use App\Models\LtoDraftItem;
+use App\Models\LtoPreset;
 use App\Models\Site;
 use App\Models\User;
 use App\Notifications\LtoInventoryNotification;
 use App\Notifications\SalesSupportBusinessPermitNotification;
 use App\Services\AuditLogger;
-use App\Services\PermitsLicenses\PermitComplianceStorage;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
+use App\Services\PermitsLicenses\PermitComplianceStorage;
 use App\Services\SalesSupport\LtoBusinessPermitDocuments;
 use App\Services\SalesSupport\LtoPrintableApplication;
 use App\Services\SalesSupport\LtoSignedFormReader;
 use App\Support\DirectorySearch;
-use App\Support\WorkflowPagination;
 use App\Support\TableSort;
+use App\Support\WorkflowPagination;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -178,17 +179,17 @@ class LtoWorkspaceController extends Controller
 
         $applications = $drafts->reject(fn ($saved, $reference) => $dealers->has($reference)
             && ! $dealers->get($reference)->site?->isAvailableToPermits($fileExists))->map(function ($saved, $reference) use ($dealers, $fileExists) {
-            $dealer = $dealers->get($reference);
+                $dealer = $dealers->get($reference);
 
-            return [
-                ...$this->dealership($reference, $dealer),
-                'dealer' => $dealer,
-                'requestable' => $dealer?->canRequestCompanyDocuments($fileExists) ?? false,
-                'saved' => $saved->keyBy('item_key'),
-                'workflow_progress' => $saved->firstWhere('item_key', LtoDraftItem::ACCREDITATION_KEY)?->hasRequiredEvidence() ? 'completed' : 'pending',
-                'updated_at' => $saved->first()->updated_at->timezone('Asia/Manila'),
-            ];
-        });
+                return [
+                    ...$this->dealership($reference, $dealer),
+                    'dealer' => $dealer,
+                    'requestable' => $dealer?->canRequestCompanyDocuments($fileExists) ?? false,
+                    'saved' => $saved->keyBy('item_key'),
+                    'workflow_progress' => $saved->firstWhere('item_key', LtoDraftItem::ACCREDITATION_KEY)?->hasRequiredEvidence() ? 'completed' : 'pending',
+                    'updated_at' => $saved->first()->updated_at->timezone('Asia/Manila'),
+                ];
+            });
 
         foreach ($dealers->except($drafts->keys()) as $dealer) {
             if (! $dealer->site || ! $dealer->canRequestCompanyDocuments($fileExists)) {
@@ -275,23 +276,24 @@ class LtoWorkspaceController extends Controller
         $updatedOptions = ['today' => 'Today', 'yesterday' => 'Yesterday', '7d' => 'Last 7 days', '30d' => 'Last 30 days', 'month' => 'This month', 'last_month' => 'Last month', 'custom' => 'Custom range'];
         $updated = $request->query('updated');
         $filters['updated'] = is_string($updated) && isset($updatedOptions[$updated]) ? $updated : '';
-        if ($filters['updated'] === 'custom' && validator($request->query(), ['updated_from' => 'required|date_format:Y-m-d', 'updated_to' => 'required|date_format:Y-m-d|after_or_equal:updated_from'])->fails()) $filters['updated'] = '';
+        if ($filters['updated'] === 'custom' && validator($request->query(), ['updated_from' => 'required|date_format:Y-m-d', 'updated_to' => 'required|date_format:Y-m-d|after_or_equal:updated_from'])->fails()) {
+            $filters['updated'] = '';
+        }
         $filters['updated_from'] = $filters['updated'] === 'custom' ? $request->query('updated_from') : '';
         $filters['updated_to'] = $filters['updated'] === 'custom' ? $request->query('updated_to') : '';
-        $day = \Carbon\CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila'));
+        $day = CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila'));
         [$start, $end] = match ($filters['updated']) {
             'today' => [$day, $day->addDay()], 'yesterday' => [$day->subDay(), $day],
             '7d' => [$day->subDays(6), $day->addDay()], '30d' => [$day->subDays(29), $day->addDay()],
             'month' => [$day->startOfMonth(), $day->addDay()], 'last_month' => [$day->startOfMonth()->subMonth(), $day->startOfMonth()],
-            'custom' => [\Carbon\CarbonImmutable::parse($filters['updated_from'], $day->timezone), \Carbon\CarbonImmutable::parse($filters['updated_to'], $day->timezone)->addDay()],
+            'custom' => [CarbonImmutable::parse($filters['updated_from'], $day->timezone), CarbonImmutable::parse($filters['updated_to'], $day->timezone)->addDay()],
             default => [null, null],
         };
         $sort = TableSort::resolve($request, ['reference', 'dealer_status', 'dealer', 'requests', 'updated', 'progress'], 'updated', 'desc');
 
-        $matching = $applications->filter(fn ($application) =>
-            ($filters['search'] === '' || Str::contains(implode(' ', [
-                $application['reference_code'], $application['operating_name'], $application['legal_name'],
-            ]), $filters['search'], ignoreCase: true))
+        $matching = $applications->filter(fn ($application) => ($filters['search'] === '' || Str::contains(implode(' ', [
+            $application['reference_code'], $application['operating_name'], $application['legal_name'],
+        ]), $filters['search'], ignoreCase: true))
             && in_array($filters['dealer'], ['', $application['reference_code']], true)
             && in_array($filters['company'], ['', $application['company_code']], true)
             && in_array($filters['progress'], ['', $application['workflow_progress']], true)
@@ -304,8 +306,11 @@ class LtoWorkspaceController extends Controller
                     && in_array($filters['status'], ['', $application['status']], true));
             if ($filters['receive_documents'] !== '') {
                 $matching = $matching->filter(function ($application) use ($filters) {
-                    if (! $application['show_permit_request']) return false;
+                    if (! $application['show_permit_request']) {
+                        return false;
+                    }
                     $count = $this->businessPermitRequest($application['reference_code'], $application['saved_keys'])['count'];
+
                     return $filters['receive_documents'] === 'pending' ? $count > 0 : $application['has_lto_permit_request'] && $count === 0;
                 });
             }
@@ -378,6 +383,8 @@ class LtoWorkspaceController extends Controller
             'businessPermitValidity' => $this->businessPermits->validityForSite($dealer?->site),
             'autoDate' => now('Asia/Manila')->toDateString(),
             'dealership' => $this->dealership($reference, $dealer),
+            'directoryRepresentativePresets' => $this->directoryRepresentativePresets(),
+            'directorySecretaryPresets' => $this->directorySecretaryPresets(),
         ]);
     }
 
@@ -397,6 +404,181 @@ class LtoWorkspaceController extends Controller
             'facility_classification' => $site?->facility_classification,
             'address' => $site?->lease?->site_address,
         ];
+    }
+
+    private function directoryRepresentativePresets(): array
+    {
+        $disk = Storage::disk('local');
+
+        return LtoPreset::forCategory(LtoPreset::CATEGORY_AUTHORIZED_REPRESENTATIVE)
+            ->orderBy('name')
+            ->get()
+            ->map(function (LtoPreset $preset) use ($disk): array {
+                $preset->ensureFixturesOnDisk();
+                $docs = collect($preset->id_documents ?? [])
+                    ->filter(static fn ($doc): bool => is_array($doc))
+                    ->map(function (array $doc) use ($preset, $disk): array {
+                        $path = (string) ($doc['path'] ?? '');
+                        $mime = (string) ($doc['mime'] ?? ($path !== '' && $disk->fileExists($path) ? ($disk->mimeType($path) ?: 'application/octet-stream') : 'application/octet-stream'));
+                        $id = (string) ($doc['id'] ?? 'doc');
+                        $name = (string) ($doc['name'] ?? basename($path));
+
+                        $size = $doc['size'] ?? ($path !== '' && $disk->fileExists($path) ? $disk->size($path) : null);
+
+                        return [
+                            'id' => $id,
+                            'name' => $name,
+                            'is_image' => str_starts_with($mime, 'image/'),
+                            'is_pdf' => $mime === 'application/pdf' || Str::endsWith(Str::lower($name), '.pdf'),
+                            'size_label' => $size !== null ? ($size >= 1048576 ? number_format($size / 1048576, 1).' MB' : ($size >= 1024 ? number_format($size / 1024, 0).' KB' : $size.' B')) : null,
+                            'available' => $path !== '' && $disk->fileExists($path),
+                            'preview_url' => route('sales-support.documents.presets.file', [$preset, 'id', $id, 'preview' => 1]),
+                            'download_url' => route('sales-support.documents.presets.file', [$preset, 'id', $id, 'download' => 1]),
+                        ];
+                    })
+                    ->values()
+                    ->all();
+
+                return [
+                    'id' => 'dir-'.$preset->id,
+                    'preset_id' => $preset->id,
+                    'is_directory' => true,
+                    'is_default' => (bool) $preset->is_default,
+                    'representative' => $preset->name,
+                    'designation' => (string) ($preset->designation ?? ''),
+                    'residential_address' => (string) ($preset->residential_address ?? ''),
+                    'has_id_documents' => $docs !== [],
+                    'id_count' => count($docs),
+                    'id_documents' => $docs,
+                    'update_url' => route('sales-support.documents.presets.update', [LtoPreset::SLUG_AUTHORIZED_REPRESENTATIVES, $preset]),
+                    'delete_url' => route('sales-support.documents.presets.destroy', [LtoPreset::SLUG_AUTHORIZED_REPRESENTATIVES, $preset]),
+                ];
+            })
+            ->all();
+    }
+
+    private function directorySecretaryPresets(): array
+    {
+        $disk = Storage::disk('local');
+
+        return LtoPreset::forCategory(LtoPreset::CATEGORY_CORPORATE_SECRETARY)
+            ->orderBy('name')
+            ->get()
+            ->map(function (LtoPreset $preset) use ($disk): array {
+                $preset->ensureFixturesOnDisk();
+
+                $format = static function (array $doc, string $kind) use ($preset, $disk): array {
+                    $path = (string) ($doc['path'] ?? '');
+                    $mime = (string) ($doc['mime'] ?? ($path !== '' && $disk->fileExists($path) ? ($disk->mimeType($path) ?: 'application/octet-stream') : 'application/octet-stream'));
+                    $id = (string) ($doc['id'] ?? ($kind === 'certificate' ? 'certificate' : 'doc'));
+                    $name = (string) ($doc['name'] ?? basename($path));
+
+                    return [
+                        'id' => $id,
+                        'name' => $name,
+                        'is_image' => str_starts_with($mime, 'image/'),
+                        'is_pdf' => $mime === 'application/pdf' || Str::endsWith(Str::lower($name), '.pdf'),
+                        'preview_url' => route('sales-support.documents.presets.file', [$preset, $kind, $id, 'preview' => 1]),
+                        'download_url' => route('sales-support.documents.presets.file', [$preset, $kind, $id, 'download' => 1]),
+                    ];
+                };
+
+                $cert = is_array($preset->secretary_certificate) ? $format($preset->secretary_certificate, 'certificate') : null;
+                $ids = collect($preset->id_documents ?? [])
+                    ->filter(static fn ($doc): bool => is_array($doc))
+                    ->map(fn (array $doc): array => $format($doc, 'id'))
+                    ->values()
+                    ->all();
+
+                return [
+                    'id' => $preset->id,
+                    'name' => $preset->name,
+                    'designation' => (string) ($preset->designation ?? ''),
+                    'is_default' => (bool) $preset->is_default,
+                    'secretary_certificate' => $cert,
+                    'id_documents' => $ids,
+                ];
+            })
+            ->all();
+    }
+
+    /** @return list<array{path: string, name: string, uploaded_at: string}> */
+    private function copyPresetFiles(int $presetId, string $item, int $userId, ?array $selectedFileIds = null): array
+    {
+        $expectedCategory = match ($item) {
+            'authorized_signatory_ids' => LtoPreset::CATEGORY_AUTHORIZED_REPRESENTATIVE,
+            'secretary_certificate', 'corporate_secretary_ids' => LtoPreset::CATEGORY_CORPORATE_SECRETARY,
+            default => null,
+        };
+        if ($expectedCategory === null) {
+            throw ValidationException::withMessages(['preset_id' => 'Presets cannot be applied to this requirement.']);
+        }
+
+        $preset = LtoPreset::query()->find($presetId);
+        if (! $preset || $preset->category !== $expectedCategory) {
+            throw ValidationException::withMessages(['preset_id' => 'Selected preset is invalid for this requirement.']);
+        }
+
+        $preset->ensureFixturesOnDisk();
+
+        $sources = $item === 'secretary_certificate'
+            ? (is_array($preset->secretary_certificate) ? [$preset->secretary_certificate] : [])
+            : collect($preset->id_documents ?? [])
+                ->filter(static fn ($doc): bool => is_array($doc))
+                ->when(
+                    is_array($selectedFileIds) && $selectedFileIds !== [],
+                    static fn (Collection $docs): Collection => $docs->filter(
+                        static fn (array $doc): bool => in_array((string) ($doc['id'] ?? ''), $selectedFileIds, true)
+                    ),
+                )
+                ->values()
+                ->all();
+
+        if ($sources === []) {
+            throw ValidationException::withMessages([
+                'preset_id' => $item === 'secretary_certificate'
+                    ? "This Corporate Secretary preset does not have a Secretary's Certificate attached yet."
+                    : 'This preset does not have any ID documents attached.',
+            ]);
+        }
+
+        $disk = Storage::disk('local');
+        $copied = [];
+        try {
+            foreach ($sources as $doc) {
+                $sourcePath = (string) ($doc['path'] ?? '');
+                if ($sourcePath === ''
+                    || str_contains($sourcePath, '..')
+                    || str_contains($sourcePath, '\\')
+                    || ! Str::startsWith($sourcePath, 'sales-support/lto-presets/')
+                    || ! $disk->fileExists($sourcePath)) {
+                    throw ValidationException::withMessages(['preset_id' => 'One or more preset files are unavailable on storage.']);
+                }
+
+                $ext = strtolower(pathinfo($sourcePath, PATHINFO_EXTENSION));
+                if (! in_array($ext, ['pdf', 'jpg', 'jpeg', 'png'], true)) {
+                    throw ValidationException::withMessages(['preset_id' => 'Unsupported preset file format.']);
+                }
+
+                $destPath = "sales-support/lto/{$userId}/".Str::uuid().".{$ext}";
+                if (! $disk->copy($sourcePath, $destPath)) {
+                    abort(503, 'Upload storage is unavailable.');
+                }
+
+                $copied[] = [
+                    'path' => $destPath,
+                    'name' => Str::limit(basename(str_replace('\\', '/', (string) ($doc['name'] ?? basename($sourcePath)))), 180, ''),
+                    'uploaded_at' => now()->toIso8601String(),
+                ];
+            }
+        } catch (\Throwable $error) {
+            if ($copied !== []) {
+                $disk->delete(array_column($copied, 'path'));
+            }
+            throw $error;
+        }
+
+        return $copied;
     }
 
     private function reference(Request $request): string
@@ -486,10 +668,10 @@ class LtoWorkspaceController extends Controller
     {
         $dealership = $this->dealership($reference, $dealer);
 
-        return [
-            'business-name' => (string) ($dealership['legal_name'] ?? ''),
-            'business-address' => (string) ($dealership['address'] ?? ''),
-        ];
+        return array_filter([
+            'business-name' => trim((string) ($dealership['legal_name'] ?? '')),
+            'business-address' => trim((string) ($dealership['address'] ?? '')),
+        ], static fn (string $value): bool => $value !== '');
     }
 
     public function printableForm(Request $request, LtoPrintableApplication $pdf): Response
@@ -556,10 +738,23 @@ class LtoWorkspaceController extends Controller
         $signedRemove = $signedForm && $request->has('remove_indices');
         $signedUpload = $signedForm && ! $signedRemove && ($request->has('attachments') || $request->missing('fields'));
         $fieldRules = $signedForm && ($request->missing('fields') || $signedRemove) ? [] : LtoDraftItem::fieldRules($item);
+        $allowsPreset = in_array($item, ['authorized_signatory_ids', 'secretary_certificate', 'corporate_secretary_ids'], true);
+        $maxAttachments = match (true) {
+            $item === 'showroom' => 20,
+            in_array($item, ['authorized_signatory_ids', 'corporate_secretary_ids'], true) => 10,
+            default => 1,
+        };
         $rules = [
             'version' => 'required|integer|min:0',
+            'preset_id' => $allowsPreset
+                ? ['sometimes', 'prohibits:attachments,remove_indices', 'integer', 'min:1']
+                : ['prohibited'],
+            'preset_file_ids' => $allowsPreset
+                ? ['sometimes', 'array', 'min:1', 'max:'.$maxAttachments]
+                : ['prohibited'],
+            'preset_file_ids.*' => ['required', 'string', 'max:80'],
             'attachments' => $allowsUpload
-                ? [$signedUpload ? 'required' : 'sometimes', 'array', 'list', 'min:1', $item === 'showroom' ? 'max:20' : 'max:1']
+                ? [$signedUpload ? 'required' : 'sometimes', 'array', 'list', 'min:1', 'max:'.$maxAttachments]
                 : ['prohibited'],
             'attachments.*' => ['required', 'file', 'max:10240', $section === 'photos' ? 'mimes:jpg,jpeg,png' : 'mimes:pdf,jpg,jpeg,png'],
             'remove_indices' => $allowsUpload
@@ -610,10 +805,14 @@ class LtoWorkspaceController extends Controller
         $uploaded = [];
         $replaced = [];
         try {
-            foreach ($request->file('attachments', []) as $file) {
-                $path = $file->store('sales-support/lto/'.$request->user()->id, 'local');
-                abort_unless($path, 503, 'Upload storage is unavailable.');
-                $uploaded[] = ['path' => $path, 'name' => $file->getClientOriginalName(), 'uploaded_at' => now()->toIso8601String()];
+            if (isset($data['preset_id'])) {
+                $uploaded = $this->copyPresetFiles((int) $data['preset_id'], $item, $request->user()->id, $data['preset_file_ids'] ?? null);
+            } else {
+                foreach ($request->file('attachments', []) as $file) {
+                    $path = $file->store('sales-support/lto/'.$request->user()->id, 'local');
+                    abort_unless($path, 503, 'Upload storage is unavailable.');
+                    $uploaded[] = ['path' => $path, 'name' => $file->getClientOriginalName(), 'uploaded_at' => now()->toIso8601String()];
+                }
             }
             if (DB::transactionLevel() > 0) {
                 DB::afterRollBack(fn () => $disk->delete(array_column($uploaded, 'path')));
@@ -682,6 +881,7 @@ class LtoWorkspaceController extends Controller
                     subject: $row,
                     newValues: [
                         'item' => $item, 'version' => $row->version,
+                        ...(isset($data['preset_id']) ? ['preset_id' => (int) $data['preset_id']] : []),
                         ...($indices ? ['removed_attachments' => count($indices)] : []),
                         ...(isset($data['signed_and_notarized']) ? ['signed_and_notarized' => true] : []),
                         ...($manualOverride ? ['manual_override' => true] : []),
@@ -768,7 +968,9 @@ class LtoWorkspaceController extends Controller
             ->orderBy('expires_on')->orderBy('id');
         if ($sort['column'] !== '') {
             $matching = $this->renewalProgress($this->renewalEntries($request, $accreditations->get()));
-            if ($filters['progress'] !== '') $matching = $matching->where('workflow_progress', $filters['progress']);
+            if ($filters['progress'] !== '') {
+                $matching = $matching->where('workflow_progress', $filters['progress']);
+            }
             $matching = TableSort::apply($matching, $sort, [
                 'reference' => fn ($row) => $row['reference_code'],
                 'dealer_status' => fn ($row) => $row['site']->isDealerClosed() ? 'Closed' : 'Active',
@@ -834,6 +1036,7 @@ class LtoWorkspaceController extends Controller
             $cycle = $accreditation->defaultRenewalCycle($draftCycles->has($nextCycle) || $tasks->has($nextCycle));
             $saved = $draftCycles->get($cycle, collect());
             $inventoryTask = $tasks->get($cycle);
+
             return [
                 'id' => $accreditation->id,
                 'updated_at' => max($saved->max('updated_at') ?? $accreditation->updated_at, $inventoryTask?->updated_at)->timezone('Asia/Manila'),
@@ -976,6 +1179,8 @@ class LtoWorkspaceController extends Controller
             'businessPermitValidity' => $completedRenewal ? null : $this->businessPermits->validityForSite($accreditation->site),
             'inventoryTask' => $inventoryTask,
             'dealership' => $this->renewalDealership($accreditation),
+            'directoryRepresentativePresets' => $this->directoryRepresentativePresets(),
+            'directorySecretaryPresets' => $this->directorySecretaryPresets(),
         ]);
     }
 
@@ -1074,10 +1279,11 @@ class LtoWorkspaceController extends Controller
             ]);
         }
 
-        $signedUpload = $signedForm && ($request->has('attachments') || $request->missing('fields'));
+        $signedRemove = $signedForm && $request->has('remove_indices');
+        $signedUpload = $signedForm && ! $signedRemove && ($request->has('attachments') || $request->missing('fields'));
         $fieldRules = match (true) {
             $isAccreditation => ['fields' => 'required|array:validity-date', 'fields.validity-date' => 'required|date_format:Y-m-d'],
-            $signedForm && $request->missing('fields') => [],
+            $signedForm && ($request->missing('fields') || $signedRemove) => [],
             $signedForm => ['fields.date' => 'sometimes|required|date_format:Y-m-d'] + LtoDraftItem::fieldRules($item),
             default => LtoDraftItem::fieldRules($item),
         };
@@ -1088,12 +1294,21 @@ class LtoWorkspaceController extends Controller
                 }
             }
         }
+        $allowsPreset = in_array($item, ['authorized_signatory_ids', 'secretary_certificate', 'corporate_secretary_ids'], true);
+        $maxRenewalFiles = in_array($item, ['authorized_signatory_ids', 'corporate_secretary_ids'], true) ? 10 : 1;
         $rules = [
             'version' => 'required|integer|min:0',
-            'attachments' => [$signedUpload ? 'required' : 'sometimes', 'array', 'list', 'min:1', 'max:1'],
+            'preset_id' => $allowsPreset
+                ? ['sometimes', 'prohibits:attachments,remove_indices', 'integer', 'min:1']
+                : ['prohibited'],
+            'preset_file_ids' => $allowsPreset
+                ? ['sometimes', 'array', 'min:1', 'max:'.$maxRenewalFiles]
+                : ['prohibited'],
+            'preset_file_ids.*' => ['required', 'string', 'max:80'],
+            'attachments' => [$signedUpload ? 'required' : 'sometimes', 'array', 'list', 'min:1', 'max:'.$maxRenewalFiles],
             'attachments.*' => ['required', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png'],
-            'remove_indices' => ! $signedForm && ! $isAccreditation
-                ? ['sometimes', 'prohibits:attachments', 'array', 'list', 'min:1', 'max:1']
+            'remove_indices' => ! $isAccreditation
+                ? ['sometimes', 'prohibits:attachments', 'array', 'list', 'min:1', $signedForm ? 'max:1' : 'max:'.$maxRenewalFiles]
                 : ['prohibited'],
             'remove_indices.*' => ['required', 'integer', 'distinct', 'min:0'],
             ...$fieldRules,
@@ -1137,10 +1352,14 @@ class LtoWorkspaceController extends Controller
         $replaced = [];
         $archived = [];
         try {
-            foreach ($request->file('attachments', []) as $file) {
-                $path = $file->store('sales-support/lto/'.$request->user()->id, 'local');
-                abort_unless($path, 503, 'Upload storage is unavailable.');
-                $uploaded[] = ['path' => $path, 'name' => $file->getClientOriginalName(), 'uploaded_at' => now()->toIso8601String()];
+            if (isset($data['preset_id'])) {
+                $uploaded = $this->copyPresetFiles((int) $data['preset_id'], $item, $request->user()->id, $data['preset_file_ids'] ?? null);
+            } else {
+                foreach ($request->file('attachments', []) as $file) {
+                    $path = $file->store('sales-support/lto/'.$request->user()->id, 'local');
+                    abort_unless($path, 503, 'Upload storage is unavailable.');
+                    $uploaded[] = ['path' => $path, 'name' => $file->getClientOriginalName(), 'uploaded_at' => now()->toIso8601String()];
+                }
             }
             if (DB::transactionLevel() > 0) {
                 DB::afterRollBack(function () use ($disk, $uploaded, &$archived): void {
@@ -1172,8 +1391,8 @@ class LtoWorkspaceController extends Controller
                 }
                 $replaced = $uploaded ? $existing : array_intersect_key($existing, array_flip($indices));
                 $files = $uploaded ?: array_values(array_diff_key($existing, $replaced));
-                $fields = $data['fields'] ?? $row->fields ?? [];
-                if ($signedForm) {
+                $fields = $signedForm && $files === [] ? [] : ($data['fields'] ?? $row->fields ?? []);
+                if ($signedForm && $files !== []) {
                     $fields += $row->fields ?? [];
                     $fields['date'] ??= $row->fields['date'] ?? today(config('compliance.sla.timezone'))->toDateString();
                 }
@@ -1225,6 +1444,7 @@ class LtoWorkspaceController extends Controller
                         'version' => $row->version,
                         'renewal' => true,
                         'renewal_cycle' => $cycle,
+                        ...(isset($data['preset_id']) ? ['preset_id' => (int) $data['preset_id']] : []),
                         ...($indices ? ['removed_attachments' => count($indices)] : []),
                         ...(isset($data['signed_and_notarized']) ? ['signed_and_notarized' => true] : []),
                         ...($manualOverride ? ['manual_override' => true] : []),

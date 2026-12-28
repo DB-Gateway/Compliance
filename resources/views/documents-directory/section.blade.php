@@ -2,6 +2,8 @@
     $icon = match ($key) {
         'lease', 'business_permit' => 'clipboard-list',
         'project', 'dnd_requirements' => 'building-2',
+        'lto_accreditation' => 'award',
+        'photos' => 'camera',
         default => 'file-text',
     };
     $today = \Carbon\CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila'));

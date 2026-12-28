@@ -5,21 +5,13 @@
             <span class="ui-field-required" aria-hidden="true">*</span>
         </label>
         @unless ($completedView ?? false)
-        <div class="flex shrink-0 items-center gap-1" x-show="!sectionLocked" x-cloak>
-            <button type="button" class="dd-inline-action-link"
-                aria-label="Add {{ strtolower($label) }}" aria-haspopup="dialog" aria-controls="addFacilityOptionDialog"
+        <div class="flex shrink-0 items-center" x-show="!sectionLocked" x-cloak>
+            <button type="button" class="dd-manage-trigger"
+                aria-label="Manage {{ strtolower($label) }}" aria-haspopup="dialog" aria-controls="addFacilityOptionDialog"
                 @click="openFacilityOptionDialog('{{ $field }}', '{{ $label }}', '{{ $model }}')">
-                <x-icons.plus width="13" height="13" aria-hidden="true" />
-                <span>Add</span>
+                <x-icons.settings width="12" height="12" aria-hidden="true" />
+                <span>Manage</span>
             </button>
-            @if ($canRemoveFacilityOptions)
-                <button type="button" class="dd-inline-action-link dd-remove-facility-option"
-                    aria-label="Remove {{ strtolower($label) }}" aria-haspopup="dialog" aria-controls="removeFacilityOptionDialog"
-                    @click="openFacilityOptionRemoval('{{ $field }}', '{{ $label }}', '{{ $model }}')">
-                    <x-icons.circle-minus width="13" height="13" aria-hidden="true" />
-                    <span>Remove</span>
-                </button>
-            @endif
         </div>
         @endunless
     </div>

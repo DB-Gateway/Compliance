@@ -933,87 +933,73 @@ button.gateway-menu-link {
 .gw-notification-trigger:focus-visible, .gw-notification-panel a:focus-visible, .gw-notification-panel button:focus-visible { outline: 3px solid #679bff; outline-offset: 2px; }
 .gw-notification-badge { position: absolute; right: -4px; top: -5px; min-width: 21px; height: 21px; padding: 0 4px; border: 2px solid #fff; border-radius: 99px; background: #d51e31; color: #fff; font-size: 11px; font-weight: 800; line-height: 17px; text-align: center; }
 .gw-notification-badge[hidden], .gw-notification-panel[hidden], .gw-notification-toast[hidden] { display: none; }
-.gw-notification-panel { position: absolute; z-index: 200; top: calc(100% + 12px); right: 0; width: min(440px, calc(100vw - 24px)); max-height: min(560px, calc(100vh - 90px)); display: flex; flex-direction: column; overflow: hidden; background: var(--ui-surface); color: var(--ui-ink-strong); border: 1px solid var(--ui-border); border-radius: 12px; box-shadow: 0 14px 36px rgba(11, 36, 71, .17); }
-.gw-notification-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 17px 18px; border-bottom: 1px solid #e8edf3; }
-.gw-notification-heading h2 { margin: 0; font-size: var(--ui-type-panel-title); font-weight: 700; }
-.gw-notification-heading p { margin: 3px 0 0; color: var(--ui-ink-muted); font-size: var(--ui-type-caption); }
-.gw-notification-heading button { border: 0; background: transparent; color: #b42338; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
-.gw-notification-heading button:disabled { color: #8793a2; cursor: default; }
-.gw-notification-list { overflow-y: auto; overscroll-behavior: contain; }
+.gw-notification-panel { position: absolute; z-index: 200; top: calc(100% + 12px); right: 0; width: min(440px, calc(100vw - 24px)); max-height: min(560px, calc(100vh - 90px)); display: flex; flex-direction: column; overflow: hidden; background: var(--ui-surface); color: var(--ui-ink-strong); border: 1px solid var(--ui-border); border-radius: 14px; box-shadow: 0 18px 42px rgba(11, 36, 71, .16); }
+.gw-notification-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 15px 18px 12px; }
+.gw-notification-heading h2 { margin: 0; font-size: var(--ui-type-panel-title); font-weight: 700; color: var(--ui-ink-strong); }
+.gw-notification-heading p { margin: 2px 0 0; color: var(--ui-ink-muted); font-size: var(--ui-type-caption); }
+.gw-notification-heading button { border: 0; background: transparent; color: var(--ui-cobalt-700, #1d4ed8); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
+.gw-notification-heading button:hover:not(:disabled) { background: var(--ui-cobalt-soft); }
+.gw-notification-heading button:disabled { color: #94a3b8; cursor: default; }
+.gw-notification-tabs { display: flex; align-items: center; gap: 6px; padding: 0 18px 12px; border-bottom: 1px solid var(--ui-divider); }
+.gw-notification-tab { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 5px 11px; background: transparent; color: var(--ui-ink-muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: background-color 0.14s ease, color 0.14s ease; }
+.gw-notification-tab span { font-size: 11px; font-variant-numeric: tabular-nums; padding: 1px 6px; border-radius: 999px; background: var(--ui-surface-subtle); color: var(--ui-ink-muted); }
+.gw-notification-tab:hover { color: var(--ui-ink-strong); background: var(--ui-surface-subtle); }
+.gw-notification-tab.is-active { background: var(--ui-cobalt-soft); color: var(--ui-cobalt-700, #1d4ed8); }
+.gw-notification-tab.is-active span { background: #fff; color: var(--ui-cobalt-700, #1d4ed8); }
+.gw-notification-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+.gw-notification-list::-webkit-scrollbar { width: 6px; }
+.gw-notification-list::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
 .gw-notification-item {
     display: flex;
     align-items: flex-start;
-    gap: 12px;
-    padding: 12px 16px;
+    gap: 10px;
+    padding: 13px 18px;
     border-bottom: 1px solid var(--ui-divider);
     color: inherit;
     text-decoration: none;
+    transition: background-color 0.14s ease;
 }
-.gw-notification-item.is-unread { background: color-mix(in srgb, var(--ui-cobalt-soft) 45%, var(--ui-surface)); }
-.gw-notification-item:hover { background: var(--ui-cobalt-soft); color: inherit; }
+.gw-notification-item.is-unread {
+    background: color-mix(in srgb, var(--ui-cobalt-soft) 40%, var(--ui-surface));
+    box-shadow: inset 3px 0 0 var(--ui-cobalt-600, #2563eb);
+}
+.gw-notification-item:hover { background: var(--ui-surface-subtle); color: inherit; }
+.gw-notification-item.is-unread:hover { background: color-mix(in srgb, var(--ui-cobalt-soft) 65%, var(--ui-surface)); }
 .gw-notification-list .gw-notification-item:focus-visible { outline-offset: -3px; }
-.gw-notification-item-icon {
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    flex: 0 0 36px;
-    border-radius: 9px;
-    background: var(--ui-status-new-bg);
-    color: var(--ui-status-new);
+.gw-notification-dot {
+    width: 8px;
+    height: 8px;
+    flex: 0 0 8px;
+    margin-top: 6px;
+    border-radius: 999px;
+    background: transparent;
 }
-.gw-notification-item-icon[data-record-type="concern"] {
-    background: var(--ui-status-review-bg);
-    color: var(--ui-status-review);
-}
-.gw-notification-item-icon[data-status="submitted"],
-.gw-notification-item-icon[data-status="under_review"] {
-    background: var(--ui-status-review-bg);
-    color: var(--ui-status-review);
-}
-.gw-notification-item-icon[data-status="in_progress"] {
-    background: var(--ui-status-current-bg);
-    color: var(--ui-status-current);
-}
-.gw-notification-item-icon[data-status="resolved"] {
-    background: var(--ui-status-done-bg);
-    color: var(--ui-status-done);
-}
-.gw-notification-item-icon[data-status="closed"] {
-    background: var(--ui-status-closed-bg);
-    color: var(--ui-status-closed);
-}
+.gw-notification-dot.is-active { background: var(--ui-cobalt-600, #2563eb); }
+.gw-notification-dot.is-active[data-severity="warning"] { background: #d97706; }
+.gw-notification-dot.is-active[data-severity="danger"] { background: #dc2626; }
 .gw-notification-item-content { flex: 1; min-width: 0; }
-.gw-notification-item-meta {
+.gw-notification-item-head {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 2px 8px;
-    color: #526174;
-    font-size: 12px;
-    font-weight: 600;
+    gap: 10px;
 }
-.gw-notification-item-meta small { font-size: inherit; font-weight: 400; }
-.gw-notification-item-meta { margin-top: 6px; font-weight: 400; }
-.gw-notification-item-meta time { white-space: nowrap; }
-.gw-notification-item-meta span { overflow-wrap: anywhere; }
+.gw-notification-item-head time {
+    flex: 0 0 auto;
+    color: var(--ui-ink-subtle);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
 .gw-notification-item-event {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 1px;
-    font-size: 14px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ui-ink);
     line-height: 1.35;
 }
-.gw-notification-item-unread { display: none; }
-.gw-notification-item.is-unread .gw-notification-item-unread {
-    display: block;
-    width: 7px;
-    height: 7px;
-    flex: 0 0 7px;
-    border-radius: 50%;
-    background: var(--ui-crimson-500);
+.gw-notification-item.is-unread .gw-notification-item-event {
+    font-weight: 600;
+    color: var(--ui-ink-strong);
 }
 .gw-notification-item-record {
     display: -webkit-box;
@@ -1021,24 +1007,34 @@ button.gateway-menu-link {
     -webkit-line-clamp: 2;
     overflow: hidden;
     overflow-wrap: anywhere;
-    margin-top: 2px;
-    color: #526174;
+    margin-top: 3px;
+    color: var(--ui-ink-muted);
     font-size: 12px;
-    line-height: 1.4;
+    line-height: 1.45;
 }
-.gw-notification-item-event[data-tone="review"] { color: var(--ui-status-review); }
-.gw-notification-item-event[data-tone="in_progress"] { color: var(--ui-status-current); }
-.gw-notification-item-event[data-tone="positive"] { color: var(--ui-status-done); }
-.gw-notification-item-event[data-tone="closed"] { color: var(--ui-status-closed); }
-.gw-notification-item-event[data-tone="attention"] { color: #875400; }
-.gw-notification-item-event[data-tone="negative"] { color: var(--ui-status-danger); }
-.notifications-feed-row { display: flex; align-items: center; border-bottom: 1px solid var(--ui-divider); }
-.notifications-feed-row .gw-notification-item { flex: 1; min-width: 0; border: 0; }
-.notifications-feed-row form { margin-right: 12px; }
-.notifications-feed-row:has(.is-unread) { background: var(--ui-crimson-soft); }
-.notifications-feed-row a:focus-visible { outline: 2px solid var(--ui-cobalt-500, #245dc1); outline-offset: -2px; }
-.gw-notification-empty { margin: 0; padding: 28px 18px; text-align: center; color: #64748b; font-size: 13px; }
-.gw-notification-footer { display: block; padding: 13px; text-align: center; color: #174870; font-size: 12px; font-weight: 700; text-decoration: none; }
+.gw-notification-item-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+    color: var(--ui-ink-subtle);
+    font-size: 11px;
+}
+.gw-notification-chip {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--ui-surface-subtle);
+    color: var(--ui-ink-muted);
+    font-weight: 500;
+}
+.gw-notification-dealer {
+    overflow-wrap: anywhere;
+    color: var(--ui-ink-muted);
+    font-weight: 500;
+}
+.gw-notification-footer { display: block; padding: 12px; border-top: 1px solid var(--ui-divider); text-align: center; color: var(--ui-cobalt-700, #1d4ed8); font-size: 12px; font-weight: 600; text-decoration: none; background: var(--ui-surface); }
 .gw-notification-footer:hover { background: var(--ui-surface-subtle); }
 .gw-desktop-alerts {
     display: flex;

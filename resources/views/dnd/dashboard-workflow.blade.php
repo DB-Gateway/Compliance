@@ -67,7 +67,22 @@
                     :value="$counts['expired']" :href="$cardUrl('expired')" :active="$filter === 'expired'" :small="true" />
             </x-ui.dashboard-card-stack>
         @else
-            <x-ui.dashboard-card title="Lease Directory" icon="file-text" tone="review" :href="route('dnd.dealer-development.leases.index')" :substats="collect(\App\Services\Dnd\LeaseDirectory::STATUSES)->map(fn ($status) => ['label' => $status, 'count' => $leaseCounts[$status] ?? 0, 'href' => route('dnd.dealer-development.leases.index', ['status' => $status])])->all()" />
+            <x-ui.dashboard-card title="Lease Directory" icon="file-text" tone="review" :href="route('dnd.dealer-development.leases.index')" :substats="collect(\App\Services\Dnd\LeaseDirectory::STATUSES)->map(fn ($status) => [
+                'label' => $status,
+                'count' => $leaseCounts[$status] ?? 0,
+                'href' => route('dnd.dealer-development.leases.index', ['status' => $status]),
+                'state' => match ($status) {
+                    'Active' => 'completed',
+                    'Expired' => 'danger',
+                    default => 'pending',
+                },
+                'icon' => match ($status) {
+                    'Active' => 'circle-check',
+                    'Expiring' => 'clock',
+                    'Expired' => 'triangle-alert',
+                    default => 'calendar',
+                },
+            ])->all()" />
             <x-ui.dashboard-card title="Submit Documents" icon="send" tone="current"
                 :substats="$receivedSubstats" :href="$documentRequestUrl('incoming')" />
             <x-ui.dashboard-card title="Receive Documents" icon="download" tone="request"

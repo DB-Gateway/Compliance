@@ -35,9 +35,7 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertOk()
             ->assertSee('Sales Support Dashboard')
             ->assertDontSee('All Activity')
-            ->assertSeeInOrder(['LTO Application', 'Pending', 'Completed', 'LTO Renewal', 'Pending', 'Completed', 'Deadline Tracker', 'Expiring', 'Expired', 'Receive Documents', 'Pending', 'Completed', 'Recent Activity'], false)
-            ->assertSee(route('sales-support.renewals.index', ['status' => 'expiring']))
-            ->assertSee(route('sales-support.renewals.index', ['status' => 'expired']))
+            ->assertSeeInOrder(['LTO Application', 'Pending', 'Completed', 'LTO Renewal', 'Pending', 'Completed', 'Receive Documents', 'Pending', 'Completed', 'Recent Activity'], false)
             ->assertSee('No LTO activity yet.')
             ->assertDontSee('View LTO Applications')
             ->assertDontSee('View LTO Renewals')
@@ -240,7 +238,7 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->assertSame(1, $xpath->query("//*[@data-lifecycle-step='business-permit']//*[@data-business-permit-validity and @data-validity-state='undated']")->length);
         $this->assertSame(5, $xpath->query("//*[@id='section-documents-ids']//*[contains(@class, 'dd-document-empty')]")->length);
         $this->assertSame(5, $xpath->query("//*[@id='section-documents-ids']//button[starts-with(@aria-label, 'Replace ')]")->length);
-        $this->assertSame(5, $xpath->query("//*[@id='section-documents-ids']//button[starts-with(@aria-label, 'Remove file for ')]")->length);
+        $this->assertSame(5, $xpath->query("//*[@id='section-documents-ids']//button[contains(@class, 'dd-dropzone-remove')]")->length);
 
         $permitPanel = "//*[@id='section-business-permit']";
         $this->assertSame(0, $xpath->query("{$permitPanel}//input[@type='file']")->length);
@@ -258,9 +256,34 @@ class SalesSupportWorkspaceTest extends TestCase
         $url = route('sales-support.representative-presets.store');
         $preset = ['representative' => 'Jane Doe', 'designation' => 'Manager', 'residential_address' => '123 Main Street'];
         $this->actingAs($user)->postJson($url, [])->assertUnprocessable()->assertJsonValidationErrors(['representative', 'designation', 'residential_address']);
-        $this->postJson($url, $preset)->assertCreated()->assertJsonFragment($preset);
+        $created = $this->postJson($url, $preset)->assertCreated()->assertJsonFragment($preset);
+        $presetId = $created->json('id');
+
+        // Duplicate name for same user is rejected
+        $this->postJson($url, ['representative' => 'jane doe', 'designation' => 'VP', 'residential_address' => '456 Oak Ave'])
+            ->assertUnprocessable()->assertJsonValidationErrors('representative');
+
         $this->getJson(route('sales-support.representative-presets.index'))->assertOk()->assertJsonCount(1)->assertJsonFragment($preset);
         $this->actingAs($other)->getJson(route('sales-support.representative-presets.index'))->assertOk()->assertJsonCount(0);
+
+        // Other user cannot update or delete this user's preset
+        $updateUrl = route('sales-support.representative-presets.update', $presetId);
+        $destroyUrl = route('sales-support.representative-presets.destroy', $presetId);
+        $this->actingAs($other)->putJson($updateUrl, ['representative' => 'Hacked', 'designation' => 'CEO', 'residential_address' => 'Nowhere'])->assertNotFound();
+        $this->actingAs($other)->deleteJson($destroyUrl)->assertNotFound();
+
+        // Owner can update and delete preset
+        $updated = ['representative' => 'Jane M. Doe', 'designation' => 'Director', 'residential_address' => '789 Pine Road'];
+        $this->actingAs($user)->putJson($updateUrl, $updated)->assertOk()->assertJsonFragment($updated);
+        $this->actingAs($user)->deleteJson($destroyUrl)->assertOk()->assertJsonPath('deleted', [$presetId]);
+        $this->actingAs($user)->getJson(route('sales-support.representative-presets.index'))->assertOk()->assertJsonCount(0);
+
+        // Bulk delete only removes presets owned by the signed-in user
+        $mineId = $this->actingAs($user)->postJson($url, $preset)->assertCreated()->json('id');
+        $otherId = $this->actingAs($other)->postJson($url, ['representative' => 'Other Rep', 'designation' => 'Lead', 'residential_address' => 'Cebu'])->assertCreated()->json('id');
+        $this->actingAs($user)->deleteJson(route('sales-support.representative-presets.destroy-many'), ['ids' => [$mineId, $otherId]])
+            ->assertOk()->assertJsonPath('deleted', [$mineId]);
+        $this->actingAs($other)->getJson(route('sales-support.representative-presets.index'))->assertOk()->assertJsonCount(1);
     }
 
     public function test_business_permit_section_auto_reflects_permits_uploads_and_blocks_direct_upload(): void
@@ -513,11 +536,11 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertJsonPath('version', 1)
             ->assertJsonPath('fields.accreditation-number', 'LTO-ACC-2026-0099')
             ->assertJsonPath('fields.validity-date', '2027-12-31')
-            ->assertJsonPath('validity', ['date' => '2027-12-31', 'state' => 'current', 'label' => '12.9 mos. left'])
+            ->assertJsonPath('validity', ['date' => '2027-12-31', 'state' => 'current', 'label' => '1 year 22 days left'])
             ->assertJsonPath('files.0.name', 'accreditation.pdf');
 
         $this->get($createUrl)->assertOk()
-            ->assertSeeInOrder(['data-lto-accreditation-validity', 'datetime="2027-12-31"', '12.9 mos. left'], false);
+            ->assertSeeInOrder(['data-lto-accreditation-validity', 'datetime="2027-12-31"', '1 year 22 days left'], false);
 
         $this->assertDatabaseHas('lto_accreditations', [
             'site_id' => $dealer->site_id,
@@ -686,7 +709,7 @@ class SalesSupportWorkspaceTest extends TestCase
             ->assertJsonPath('files.0.name', 'signed-form.pdf')
             ->assertJsonPath('fields.date', '2026-12-05')
             ->assertJsonPath('fields.business-name', 'GATEWAY LTO DEALER CORP.')
-            ->assertJsonPath('fields.business-address', '45 LEASE AVENUE, CEBU CITY')
+            ->assertJsonPath('fields.business-address', '12 EXAMPLE DRIVE, CEBU CITY')
             ->assertJsonPath('fields.contact-number', '09170000000')
             ->assertJsonPath('fields.residential-address', '18 RESIDENTIAL LANE, CEBU CITY')
             ->assertJsonPath('fields.representative', 'RENÉ PEÑA')

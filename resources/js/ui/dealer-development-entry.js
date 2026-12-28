@@ -85,7 +85,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
         companyStoreUrl: config.companyStoreUrl || '',
         companyUpdateUrl: config.companyUpdateUrl || '',
         facilityOptionStoreUrl: config.facilityOptionStoreUrl || '',
+        facilityOptionUpdateUrl: config.facilityOptionUpdateUrl || '',
         facilityOptionDeleteUrl: config.facilityOptionDeleteUrl || '',
+        canRemoveFacilityOptions: Boolean(config.canRemoveFacilityOptions),
         cancelUrl: config.cancelUrl || '/dnd/dealer-development',
         csrfToken: config.csrfToken || document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
 
@@ -96,6 +98,8 @@ export function registerDealerDevelopmentEntry(Alpine) {
         dealerName: config.initial?.dealer_name || '',
         facilityClassification: config.initial?.facility_classification || '',
         propertyTenure: config.initial?.property_tenure || 'leased',
+        pendingPropertyTenure: null,
+        confirmTenureReset: false,
         facilityType: config.initial?.facility_type || '',
         facilityHub: config.initial?.facility_hub || '',
         savedFacilityHub: config.savedFacilityHub ?? config.initial?.facility_hub ?? '',
@@ -106,7 +110,13 @@ export function registerDealerDevelopmentEntry(Alpine) {
         selectedFacilityOptions: [],
         facilityOptionField: '',
         facilityOptionModel: '',
+        facilityOptionLabel: '',
         facilityOptionTitle: '',
+        facilityOptionSearch: '',
+        facilityOptionFeedback: '',
+        renamingFacilityOption: '',
+        renameFacilityOptionValue: '',
+        confirmingDeleteFacilityOption: '',
         newFacilityOption: '',
         facilityOptionError: '',
         isSavingFacilityOption: false,
@@ -135,6 +145,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
         soaPrerequisiteAttempted: false,
         selectedAdditionalDocumentIds: [],
         additionalDocumentRemovalError: '',
+        additionalDocumentSearch: '',
+        additionalDocumentFeedback: '',
+        renamingAdditionalDocId: '',
+        renameAdditionalDocValue: '',
+        confirmingDeleteAdditionalDocId: '',
         documentFileErrors: {},
         statusChangedAt: {},
         savedStatuses: {},
@@ -167,6 +182,27 @@ export function registerDealerDevelopmentEntry(Alpine) {
             ...(config.initial?.lease || {}),
         },
         eligibleLeasesUrl: config.eligibleLeasesUrl || '',
+        cityPresets: Array.isArray(config.cityPresets) ? config.cityPresets : [],
+        cityPresetStoreUrl: config.cityPresetStoreUrl || '',
+        cityPresetUpdateUrl: config.cityPresetUpdateUrl || '',
+        cityPresetDeleteUrl: config.cityPresetDeleteUrl || '',
+        newCityPresetName: '',
+        newCityPresetRegion: '',
+        cityPresetSearch: '',
+        cityPresetCityError: '',
+        cityPresetRegionError: '',
+        cityPresetError: '',
+        cityPresetFeedback: '',
+        editingCityPresetId: '',
+        editCityPresetName: '',
+        editCityPresetRegion: '',
+        confirmingDeleteCityPresetId: '',
+        selectedCityPresetIds: [],
+        isSavingCityPreset: false,
+        cityQuery: '',
+        cityDropdownOpen: false,
+        cityHighlightedIndex: 0,
+        cityManualMode: false,
         eligibleLeases: [],
         leasePickerLoading: false,
         leasePickerSearch: '',
@@ -399,6 +435,12 @@ export function registerDealerDevelopmentEntry(Alpine) {
             this.$watch(() => JSON.stringify([this.projectPlan.certificate_of_completion_file, this.retentionCents,
                 this.contractCostCents, this.projectPlan.soas]), () => this.ensureFinalRetentionSoa());
             this.ensureFinalRetentionSoa();
+            this.syncCityPresetState();
+            this.$watch('lease.city', () => {
+                if (!this.cityDropdownOpen && !this.cityManualMode) {
+                    this.syncCityPresetState();
+                }
+            });
 
             if (config.flashStatus) {
                 this.showToast('Saved', config.flashStatus, 'success');
@@ -555,7 +597,21 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
             this.newAdditionalDocument = { name: '', has_validity: false, has_document_number: false };
             this.additionalDocumentNameError = '';
+            this.additionalDocumentSearch = '';
+            this.additionalDocumentFeedback = '';
+            this.additionalDocumentRemovalError = '';
+            this.renamingAdditionalDocId = '';
+            this.renameAdditionalDocValue = '';
+            this.confirmingDeleteAdditionalDocId = '';
+            this.selectedAdditionalDocumentIds = [];
             dialog.showModal();
+        },
+
+        get filteredAdditionalDocuments() {
+            const q = this.additionalDocumentSearch.trim().toLowerCase();
+            return (this.documents.additional_documents || []).filter((item) =>
+                !q || (item.name || '').toLowerCase().includes(q) || (item.file_name || '').toLowerCase().includes(q)
+            );
         },
 
         addAdditionalDocument() {
@@ -570,32 +626,80 @@ export function registerDealerDevelopmentEntry(Alpine) {
             const bytes = crypto.getRandomValues(new Uint8Array(16));
             const id = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
             this.documents.additional_documents.push({
-                ...this.newAdditionalDocument, id, name, validity: '', document_number: '', file_name: '',
+                ...this.newAdditionalDocument, id, name, validity: '', document_number: '', file_name: '', _localOnly: true,
             });
+            this.newAdditionalDocument = { name: '', has_validity: false, has_document_number: false };
+            this.additionalDocumentNameError = '';
+            this.additionalDocumentFeedback = `Added "${name}". Click Save Changes on the Documents section to save.`;
             this.isDirty = true;
-            this.$refs.additionalDocumentDialog.close();
+        },
+
+        startRenameAdditionalDocument(item) {
+            this.confirmingDeleteAdditionalDocId = '';
+            this.additionalDocumentRemovalError = '';
+            this.renamingAdditionalDocId = item.id;
+            this.renameAdditionalDocValue = item.name;
+        },
+
+        cancelRenameAdditionalDocument() {
+            this.renamingAdditionalDocId = '';
+            this.renameAdditionalDocValue = '';
+        },
+
+        saveRenameAdditionalDocument(item) {
+            const next = this.renameAdditionalDocValue.trim();
+            if (!next) return;
+            const previous = item.name;
+            item.name = next;
+            this.isDirty = true;
+            this.renamingAdditionalDocId = '';
+            this.renameAdditionalDocValue = '';
+            this.additionalDocumentFeedback = `Renamed "${previous}" to "${next}". Click Save Changes to persist.`;
         },
 
         openAdditionalDocumentRemovalDialog() {
-            if (!this.additionalDocumentRemovalUrl || this.isSubmitting || !this.documents.additional_documents.length) return;
-            if (this.isDirty) {
-                this.showToast('Unsaved changes', 'Save or discard your changes before removing a document.', 'warning');
-                return;
-            }
-
-            this.selectedAdditionalDocumentIds = [];
-            this.additionalDocumentRemovalError = '';
-            const dialog = this.$refs.additionalDocumentRemoveDialog;
-            if (!dialog.open) dialog.showModal();
+            this.openAdditionalDocumentDialog();
         },
 
         async removeAdditionalDocuments() {
-            const ids = [...this.selectedAdditionalDocumentIds];
-            if (!this.additionalDocumentRemovalUrl || this.isSubmitting || this.isDirty || !ids.length) return;
+            await this.removeAdditionalDocumentIds([...this.selectedAdditionalDocumentIds]);
+        },
+
+        async removeAdditionalDocumentIds(rawIds) {
+            const ids = [...new Set(rawIds.filter(Boolean))];
+            if (this.isSubmitting || !ids.length) return;
+
+            const byId = new Map((this.documents.additional_documents || []).map((doc) => [doc.id, doc]));
+            const localIds = ids.filter((id) => byId.get(id)?._localOnly || !this.additionalDocumentRemovalUrl);
+            const persistedIds = ids.filter((id) => !localIds.includes(id));
+
+            this.additionalDocumentRemovalError = '';
+            this.additionalDocumentFeedback = '';
+
+            if (persistedIds.length && this.isDirty) {
+                this.additionalDocumentRemovalError = 'Save or discard your unsaved changes before removing saved documents.';
+                return;
+            }
+
+            if (localIds.length) {
+                for (const id of localIds) {
+                    const inputId = additionalDocumentFilePrefix + id;
+                    this.revokeUploadedFile(inputId);
+                    delete this.documentFileErrors[inputId];
+                }
+                this.documents.additional_documents = this.documents.additional_documents.filter((doc) => !localIds.includes(doc.id));
+                this.selectedAdditionalDocumentIds = this.selectedAdditionalDocumentIds.filter((id) => !localIds.includes(id));
+                this.confirmingDeleteAdditionalDocId = '';
+                if (!persistedIds.length) {
+                    this.additionalDocumentFeedback = localIds.length === 1 ? 'Removed 1 unsaved document.' : `Removed ${localIds.length} unsaved documents.`;
+                    return;
+                }
+            }
+
+            if (!persistedIds.length) return;
 
             const scope = this.isCompletedEntry ? 'all' : 'documents';
             this.isSubmitting = true;
-            this.additionalDocumentRemovalError = '';
             try {
                 const response = await fetch(this.additionalDocumentRemovalUrl, {
                     method: 'DELETE',
@@ -604,7 +708,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         Accept: 'application/json',
                         'X-CSRF-TOKEN': this.csrfToken,
                     },
-                    body: JSON.stringify({ ids, section_scope: scope, section_revision: this.sectionRevisions[scope] }),
+                    body: JSON.stringify({ ids: persistedIds, section_scope: scope, section_revision: this.sectionRevisions[scope] }),
                 });
                 const result = await response.json().catch(() => ({}));
                 if (!response.ok || !Array.isArray(result.additional_documents)) {
@@ -612,20 +716,21 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     return;
                 }
 
-                for (const id of ids) {
+                for (const id of persistedIds) {
                     const inputId = additionalDocumentFilePrefix + id;
                     this.revokeUploadedFile(inputId);
                     delete this.documentFileErrors[inputId];
                 }
                 this.documents.additional_documents = result.additional_documents;
+                this.selectedAdditionalDocumentIds = this.selectedAdditionalDocumentIds.filter((id) => !persistedIds.includes(id));
+                this.confirmingDeleteAdditionalDocId = '';
                 if (result.dealer_activity) this.dealerActivity = result.dealer_activity;
                 this.sectionRevisions.documents = result.section_revisions.documents;
                 if (scope === 'all') this.sectionRevisions.all = result.section_revisions.all;
                 if (this.editSnapshot) this.editSnapshot = this.captureSectionSnapshot();
-                this.$refs.additionalDocumentRemoveDialog.close();
-                this.$nextTick(() => this.$refs.addAdditionalDocumentButton?.focus());
-                this.showToast(ids.length === 1 ? 'Document removed' : 'Documents removed',
-                    result.files_cleaned ? '' : 'File cleanup did not finish.', result.files_cleaned ? 'success' : 'warning');
+                this.additionalDocumentFeedback = persistedIds.length === 1
+                    ? 'Removed 1 document.'
+                    : `Removed ${persistedIds.length} documents.`;
             } catch {
                 this.additionalDocumentRemovalError = 'Unable to remove the selected documents. Try again.';
             } finally {
@@ -641,9 +746,22 @@ export function registerDealerDevelopmentEntry(Alpine) {
             this.isDirty = true;
         },
 
+        requireDealerInfoForBusinessPlan() {
+            const input = document.getElementById('bp_final_file_input');
+            if (input) input.value = '';
+            this.documentFileErrors.bp_final_file_input = 'Please complete the required fields in Dealer Information before uploading the Business Plan.';
+            this.openSections['dealer-information'] = true;
+            this.validateDealerInformation();
+            this.validationSummary = 'Please complete the required fields in Dealer Information before uploading the Business Plan.';
+        },
+
         onDocumentFileSelected(group, fileField, event) {
             const files = event?.target?.files;
             if (!files || !files.length) return;
+            if (group === 'business_plan' && !this.isDealerInfoComplete) {
+                this.requireDealerInfoForBusinessPlan();
+                return;
+            }
             delete this.documentFileErrors[event.target.id];
             this.registerUploadedFile(event.target?.id, files[0]);
             this.documents[group][fileField] = files[0].name;
@@ -666,6 +784,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         clearDocumentFile(group, fileField, inputId) {
+            if (['business_plan', 'notice_of_award'].includes(group) && this.hasAnyPermitsDocumentUploaded) {
+                return;
+            }
             delete this.documentFileErrors[inputId];
             this.revokeUploadedFile(inputId);
             this.documents[group][fileField] = '';
@@ -1065,6 +1186,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
             return computeRenewalNotice(term?.start_date, this.applicableLeaseEndDate);
         },
 
+        get leaseDecisionReviewMeta() {
+            const term = this.pendingLeaseRenewal ? this.currentSignedTerm : this.lease;
+            return computeRenewalNotice(term?.start_date, this.applicableLeaseEndDate, 12);
+        },
+
         get leaseRentDisplay() {
             const rent = this.lease.monthly_rent;
             return rent == null || rent === '' ? '' : formatPhpCurrency(rent, '₱');
@@ -1314,6 +1440,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         get remainingProjectPlanMilestones() {
             const pp = this.projectPlan || {};
+            const isRenovation = pp.project_type === 'renovation';
             const remaining = [];
             if (!pp.project_type) remaining.push('Select Project Type.');
             if (pp.revised_target_date && !pp.target_revision_reason?.trim()) remaining.push('Enter the target revision reason.');
@@ -1321,21 +1448,23 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 || pp.turnover_date < pp.actual_end_date || !pp.punch_list_resolved) {
                 remaining.push('Record Project End Date, resolve the punch list, and enter Project Turnover Date.');
             }
-            if (!this.isOcularInspectionCompleted || !pp.ocular_inspection_report_file) {
+            if (!isRenovation && (!this.isOcularInspectionCompleted || !pp.ocular_inspection_report_file)) {
                 remaining.push('Record completed initial ocular inspection and upload the inspection report.');
             }
-            if (!this.isArchitecturalDesignApproved || !pp.final_architectural_plan_file) {
+            if (!isRenovation && (!this.isArchitecturalDesignApproved || !pp.final_architectural_plan_file)) {
                 remaining.push('Record architectural design approval and upload final plans.');
             }
             if (!this.hasCompleteBidAward) {
                 remaining.push('Complete each contractor’s bidding details, select one award, and enter the Total Project Cost. Upload the Bid Comparison Report for multiple bidders.');
             }
-            remaining.push(...Object.values(this.projectPermitErrors(['building'])));
-            if (this.missingEngineeringPlans.length) {
-                remaining.push('Upload the remaining engineering plans.');
-            }
-            if (!pp.certificate_of_completion_file) {
-                remaining.push('Upload the Certificate of Completion.');
+            if (!isRenovation) {
+                remaining.push(...Object.values(this.projectPermitErrors(['building'])));
+                if (this.missingEngineeringPlans.length) {
+                    remaining.push('Upload the remaining engineering plans.');
+                }
+                if (!pp.certificate_of_completion_file) {
+                    remaining.push('Upload the Certificate of Completion.');
+                }
             }
             if (this.soaRowIssues.length) {
                 remaining.push('Complete the required fields and payment details for each SOA.');
@@ -1409,6 +1538,17 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 return true;
             }
             return Boolean(this.companyByName(term));
+        },
+
+        get hasAnyPermitsDocumentUploaded() {
+            return this.corporateDocumentsList
+                .filter((doc) => doc.owner === 'Permits & Licenses')
+                .some((doc) => doc.available);
+        },
+
+        get hasAllPermitsDocumentsUploaded() {
+            const permitsDocs = this.corporateDocumentsList.filter((doc) => doc.owner === 'Permits & Licenses');
+            return permitsDocs.length > 0 && permitsDocs.every((doc) => doc.available);
         },
 
         get corporateDocumentsList() {
@@ -1944,18 +2084,86 @@ export function registerDealerDevelopmentEntry(Alpine) {
         openFacilityOptionDialog(field, label, model) {
             this.facilityOptionField = field;
             this.facilityOptionModel = model;
-            this.facilityOptionTitle = `Add ${label.toLowerCase()}`;
+            this.facilityOptionLabel = label;
+            this.facilityOptionTitle = `Manage ${label}`;
+            this.facilityOptionSearch = '';
+            this.facilityOptionFeedback = '';
+            this.renamingFacilityOption = '';
+            this.renameFacilityOptionValue = '';
+            this.confirmingDeleteFacilityOption = '';
+            this.selectedFacilityOptions = [];
             this.newFacilityOption = '';
             this.facilityOptionError = '';
             this.$refs.facilityOptionDialog.showModal();
+        },
+
+        get unifiedFacilityOptions() {
+            const field = this.facilityOptionField;
+            const inUse = this.facilityOptionsInUse[field] || [];
+            const currentVal = this.facilityOptionModel ? String(this[this.facilityOptionModel] || '') : '';
+            const defaults = Object.entries(this.defaultFacilityOptions[field] || {}).map(([value, label]) => ({
+                key: `default:${value}`,
+                name: value,
+                label,
+                isDefault: true,
+                inUse: false,
+                selected: currentVal === value,
+            }));
+            const custom = (this.customFacilityOptions[field] || []).map((name) => ({
+                key: `custom:${name}`,
+                name,
+                label: name,
+                isDefault: false,
+                inUse: inUse.includes(name),
+                selected: currentVal === name,
+            }));
+            return [...defaults, ...custom];
+        },
+
+        async saveAndCloseFacilityOptionDialog() {
+            if (this.renamingFacilityOption) {
+                await this.saveRenameFacilityOption();
+                if (this.facilityOptionError) return;
+            }
+            if (this.newFacilityOption.trim() !== '') {
+                await this.saveFacilityOption();
+                if (this.facilityOptionError) return;
+            }
+            this.$refs.facilityOptionDialog?.close();
+        },
+
+        get filteredCustomFacilityOptions() {
+            const field = this.facilityOptionField;
+            const query = this.facilityOptionSearch.trim().toLowerCase();
+            const inUse = this.facilityOptionsInUse[field] || [];
+            const currentVal = this.facilityOptionModel ? String(this[this.facilityOptionModel] || '') : '';
+            return (this.customFacilityOptions[field] || [])
+                .filter((name) => !query || name.toLowerCase().includes(query))
+                .map((name) => ({
+                    name,
+                    inUse: inUse.includes(name),
+                    selected: currentVal === name,
+                }));
+        },
+
+        get filteredDefaultFacilityOptions() {
+            const field = this.facilityOptionField;
+            const query = this.facilityOptionSearch.trim().toLowerCase();
+            return Object.entries(this.defaultFacilityOptions[field] || {})
+                .filter(([value, label]) => !query || label.toLowerCase().includes(query) || value.toLowerCase().includes(query))
+                .map(([value, label]) => ({ value, label }));
         },
 
         async saveFacilityOption() {
             if (this.isSavingFacilityOption) return;
 
             const field = this.facilityOptionField;
+            const candidate = this.newFacilityOption.trim();
+            if (!candidate) return;
+
             this.isSavingFacilityOption = true;
             this.facilityOptionError = '';
+            this.facilityOptionFeedback = '';
 
             try {
                 const response = await fetch(this.facilityOptionStoreUrl, {
@@ -1965,7 +2173,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         Accept: 'application/json',
                         'X-CSRF-TOKEN': this.csrfToken,
                     },
-                    body: JSON.stringify({ field, name: this.newFacilityOption.trim() }),
+                    body: JSON.stringify({ field, name: candidate }),
                 });
                 const result = await response.json();
                 if (!response.ok || typeof result.option !== 'string') {
@@ -1974,12 +2182,13 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 }
 
                 this.addedFacilityOptions[field].push(result.option);
-                this.customFacilityOptions[field].push(result.option);
+                this.customFacilityOptions[field] = [...(this.customFacilityOptions[field] || []), result.option]
+                    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+                this.newFacilityOption = '';
                 await this.$nextTick();
                 this[this.facilityOptionModel] = result.option;
                 this.onFieldChange(field, result.option);
-                this.$refs.facilityOptionDialog.close();
-                document.getElementById(field)?.focus();
+                this.facilityOptionFeedback = `Added "${result.option}" and selected it on the form.`;
             } catch {
                 this.facilityOptionError = 'Unable to add the option. Try again.';
             } finally {
@@ -1987,13 +2196,118 @@ export function registerDealerDevelopmentEntry(Alpine) {
             }
         },
 
-        openFacilityOptionRemoval(field, label, model) {
-            this.facilityOptionField = field;
-            this.facilityOptionModel = model;
-            this.facilityOptionTitle = `Remove ${label.toLowerCase()}`;
-            this.selectedFacilityOptions = [];
+        startRenameFacilityOption(name) {
+            this.confirmingDeleteFacilityOption = '';
             this.facilityOptionError = '';
-            this.$refs.facilityOptionRemoveDialog.showModal();
+            this.facilityOptionFeedback = '';
+            this.renamingFacilityOption = name;
+            this.renameFacilityOptionValue = name;
+        },
+
+        cancelRenameFacilityOption() {
+            this.renamingFacilityOption = '';
+            this.renameFacilityOptionValue = '';
+            this.facilityOptionError = '';
+        },
+
+        async saveRenameFacilityOption() {
+            if (this.isSavingFacilityOption || !this.renamingFacilityOption) return;
+
+            const field = this.facilityOptionField;
+            const currentName = this.renamingFacilityOption;
+            const nextName = this.renameFacilityOptionValue.trim();
+            if (!nextName) {
+                this.facilityOptionError = 'Enter a new name.';
+                return;
+            }
+            if (nextName === currentName) {
+                this.cancelRenameFacilityOption();
+                return;
+            }
+
+            this.isSavingFacilityOption = true;
+            this.facilityOptionError = '';
+            this.facilityOptionFeedback = '';
+
+            try {
+                const response = await fetch(this.facilityOptionUpdateUrl, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Accept: 'application/json',
+                        'X-CSRF-TOKEN': this.csrfToken,
+                    },
+                    body: JSON.stringify({ field, current_name: currentName, name: nextName }),
+                });
+                const result = await response.json();
+                if (!response.ok || typeof result.option !== 'string') {
+                    this.facilityOptionError = result.errors?.name?.[0] || result.message || 'Unable to rename the option. Try again.';
+                    return;
+                }
+
+                const renamed = result.option;
+                const select = document.getElementById(field);
+                for (const opt of Array.from(select?.options || [])) {
+                    if (opt.value === currentName) {
+                        opt.value = renamed;
+                        opt.textContent = renamed;
+                    }
+                }
+                this.addedFacilityOptions[field] = (this.addedFacilityOptions[field] || [])
+                    .map((item) => (item === currentName ? renamed : item));
+                this.customFacilityOptions[field] = (this.customFacilityOptions[field] || [])
+                    .map((item) => (item === currentName ? renamed : item))
+                    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+                this.facilityOptionsInUse[field] = (this.facilityOptionsInUse[field] || [])
+                    .map((item) => (item === currentName ? renamed : item));
+                this.selectedFacilityOptions = this.selectedFacilityOptions
+                    .map((item) => (item === currentName ? renamed : item));
+
+                const model = this.facilityOptionModel;
+                if (this[model] === currentName) {
+                    this[model] = renamed;
+                    if (field === 'facility_hub' && this.savedFacilityHub === currentName) {
+                        this.savedFacilityHub = renamed;
+                    }
+                }
+                if (this.editSnapshot) {
+                    const snapshot = JSON.parse(this.editSnapshot.values);
+                    if (snapshot[model] === currentName) {
+                        snapshot[model] = renamed;
+                        this.editSnapshot.values = JSON.stringify(snapshot);
+                    }
+                }
+
+                this.renamingFacilityOption = '';
+                this.renameFacilityOptionValue = '';
+                const updatedCount = Number(result.updated_sites || 0);
+                this.facilityOptionFeedback = updatedCount > 0
+                    ? `Renamed "${currentName}" to "${renamed}" (${updatedCount} ${updatedCount === 1 ? 'dealer' : 'dealers'} updated).`
+                    : `Renamed "${currentName}" to "${renamed}".`;
+            } catch {
+                this.facilityOptionError = 'Unable to rename the option. Try again.';
+            } finally {
+                this.isSavingFacilityOption = false;
+            }
+        },
+
+        requestSingleFacilityOptionDelete(name) {
+            this.renamingFacilityOption = '';
+            this.facilityOptionError = '';
+            this.facilityOptionFeedback = '';
+            this.confirmingDeleteFacilityOption = name;
+        },
+
+        cancelSingleFacilityOptionDelete() {
+            this.confirmingDeleteFacilityOption = '';
+        },
+
+        async confirmSingleFacilityOptionDelete(name) {
+            await this.deleteFacilityOptionNames([name]);
+        },
+
+        openFacilityOptionRemoval(field, label, model) {
+            this.openFacilityOptionDialog(field, label, model);
         },
 
         get facilityRemovalOptions() {
@@ -2008,12 +2322,17 @@ export function registerDealerDevelopmentEntry(Alpine) {
         },
 
         async removeFacilityOption() {
+            await this.deleteFacilityOptionNames([...this.selectedFacilityOptions]);
+        },
+
+        async deleteFacilityOptionNames(list) {
             const field = this.facilityOptionField;
-            const names = new Set(this.selectedFacilityOptions);
-            if (this.isSavingFacilityOption || !names.size) return;
+            const names = new Set(list.filter(Boolean));
+            if (this.isSavingFacilityOption || !names.size || !this.facilityOptionDeleteUrl) return;
 
             this.isSavingFacilityOption = true;
             this.facilityOptionError = '';
+            this.facilityOptionFeedback = '';
             try {
                 const response = await fetch(this.facilityOptionDeleteUrl, {
                     method: 'DELETE',
@@ -2026,7 +2345,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 });
                 if (!response.ok) {
                     const result = await response.json();
-                    this.facilityOptionError = result.errors?.names?.[0] || 'Unable to remove the selected options. Refresh the list and try again.';
+                    this.facilityOptionError = result.errors?.names?.[0] || result.errors?.name?.[0] || 'Unable to remove the selected options. Refresh the list and try again.';
                     return;
                 }
 
@@ -2036,6 +2355,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 }
                 this.addedFacilityOptions[field] = this.addedFacilityOptions[field].filter(option => !names.has(option));
                 this.customFacilityOptions[field] = this.customFacilityOptions[field].filter(option => !names.has(option));
+                this.selectedFacilityOptions = this.selectedFacilityOptions.filter(option => !names.has(option));
+                this.confirmingDeleteFacilityOption = '';
+
                 const model = this.facilityOptionModel;
                 if (names.has(this[model])) {
                     this[model] = '';
@@ -2048,10 +2370,9 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         this.editSnapshot.values = JSON.stringify(snapshot);
                     }
                 }
-                this.$refs.facilityOptionRemoveDialog.close();
-                select?.focus();
-                this.showToast(names.size === 1 ? 'Option removed' : 'Options removed',
-                    names.size === 1 ? '1 option was removed from the list.' : `${names.size} options were removed from the list.`);
+                this.facilityOptionFeedback = names.size === 1
+                    ? `Removed "${[...names][0]}" from the list.`
+                    : `Removed ${names.size} options from the list.`;
             } catch {
                 this.facilityOptionError = 'Unable to remove the selected options. Try again.';
             } finally {
@@ -2296,19 +2617,94 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
         companyRemovalIds: [],
         companyRemovalError: '',
+        confirmingDeleteCompanyId: '',
+        companyDirectoryAdding: false,
 
         openCompanyRemoval() {
-            this.companyDropdownOpen = false;
-            this.companyRemovalIds = [];
-            this.companyRemovalError = '';
-            this.$refs.removeCompaniesDialog.showModal();
+            this.openCompanyDirectory();
+        },
+
+        startDirectoryAddCompany() {
+            this.companyDirectoryAdding = true;
+            this.confirmingDeleteCompanyId = '';
+            this.newCompanyName = '';
+            this.newCompanyAddress = '';
+            this.newCompanyError = '';
+            this.newCompanyAddressError = '';
+            this.directoryNotice = '';
+            this.$nextTick(() => this.$refs.dirNewCompanyName?.focus());
+        },
+
+        cancelDirectoryAddCompany() {
+            this.companyDirectoryAdding = false;
+            this.newCompanyError = '';
+            this.newCompanyAddressError = '';
+        },
+
+        async saveDirectoryNewCompany() {
+            const trimmedName = this.newCompanyName.trim();
+            const trimmedAddress = this.newCompanyAddress.trim();
+            this.newCompanyError = '';
+            this.newCompanyAddressError = '';
+            if (!trimmedName) {
+                this.newCompanyError = 'Enter a company name.';
+                this.$refs.dirNewCompanyName?.focus();
+                return;
+            }
+            if (!trimmedAddress) {
+                this.newCompanyAddressError = 'Enter the registered corporate address.';
+                return;
+            }
+            if (this.companyByName(trimmedName)) {
+                this.newCompanyError = 'This company already exists in the list.';
+                this.$refs.dirNewCompanyName?.focus();
+                return;
+            }
+
+            this.isSavingCompany = true;
+            try {
+                const response = await fetch(this.companyStoreUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Accept: 'application/json',
+                        'X-CSRF-TOKEN': this.csrfToken,
+                    },
+                    body: JSON.stringify({ name: trimmedName, address: trimmedAddress }),
+                });
+                const payload = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    if (payload?.errors?.address?.[0]) {
+                        this.newCompanyAddressError = payload.errors.address[0];
+                        return;
+                    }
+                    this.newCompanyError = payload?.errors?.name?.[0] || payload?.message || 'Unable to register company.';
+                    return;
+                }
+                const created = payload.company || { id: `cmp-custom-${Date.now()}`, name: trimmedName, address: trimmedAddress, inUse: false };
+                this.companies = [...this.companies, created];
+                this.selectCompany(created);
+                this.companyDirectoryAdding = false;
+                this.newCompanyName = '';
+                this.newCompanyAddress = '';
+                this.directoryNotice = `Registered "${created.name}" and selected it on the form.`;
+            } catch {
+                this.newCompanyError = 'Network error while registering company. Please try again.';
+            } finally {
+                this.isSavingCompany = false;
+            }
         },
 
         async removeCompanies() {
-            const ids = this.companyRemovalIds.map(String);
+            await this.removeCompanyIds(this.companyRemovalIds);
+        },
+
+        async removeCompanyIds(rawIds) {
+            const ids = [...new Set(rawIds.map(String).filter(Boolean))];
             if (!config.companyRemoveUrl || !ids.length || this.isSavingCompany || ids.includes(String(this.companyId))) return;
             this.isSavingCompany = true;
             this.companyRemovalError = '';
+            this.directoryNotice = '';
             try {
                 const response = await fetch(config.companyRemoveUrl, {
                     method: 'DELETE',
@@ -2321,8 +2717,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     return;
                 }
                 this.companies = this.companies.filter(item => !ids.includes(String(item.id)));
-                this.$refs.removeCompaniesDialog.close();
-                this.showToast('Company list updated', 'Selected companies were deactivated.', 'success');
+                this.companyRemovalIds = this.companyRemovalIds.filter(id => !ids.includes(String(id)));
+                this.confirmingDeleteCompanyId = '';
+                this.directoryNotice = ids.length === 1
+                    ? 'Company deactivated and removed from active list.'
+                    : `${ids.length} companies deactivated and removed from active list.`;
             } catch {
                 this.companyRemovalError = 'Could not remove the selected companies. Please try again.';
             } finally {
@@ -2342,10 +2741,34 @@ export function registerDealerDevelopmentEntry(Alpine) {
             )).sort((a, b) => a.name.localeCompare(b.name));
         },
 
+        async saveAndCloseCompanyDirectory() {
+            if (this.newCompanyName.trim() !== '' || this.newCompanyAddress.trim() !== '') {
+                await this.saveDirectoryNewCompany();
+                if (this.newCompanyError || this.newCompanyAddressError) return;
+            }
+            this.$refs.editCompanyDialog?.close();
+        },
+
+        async saveAndCloseAdditionalDocumentDialog() {
+            if (this.renamingAdditionalDocId) {
+                const target = (this.documents.additional_documents || []).find((doc) => doc.id === this.renamingAdditionalDocId);
+                if (target) this.saveRenameAdditionalDocument(target);
+            }
+            if ((this.newAdditionalDocument.name || '').trim() !== '') {
+                this.addAdditionalDocument();
+                if (this.additionalDocumentNameError) return;
+            }
+            this.$refs.additionalDocumentDialog?.close();
+        },
+
         openCompanyDirectory() {
             if (!this.companyUpdateUrl || this.isSavingCompany) return;
             this.companyDropdownOpen = false;
             this.directoryQuery = '';
+            this.companyDirectoryAdding = false;
+            this.confirmingDeleteCompanyId = '';
+            this.companyRemovalIds = [];
+            this.companyRemovalError = '';
             this.returnToDirectory();
             this.$refs.editCompanyDialog.showModal();
         },
@@ -2621,6 +3044,498 @@ export function registerDealerDevelopmentEntry(Alpine) {
             this.leasePickerConfirmed = false;
         },
 
+        hasOwnershipData() {
+            const lease = this.lease || {};
+            const keys = [
+                'lease_contract_file', 'tax_declaration_file', 'rpt_file',
+                'site_address', 'lot_area', 'city', 'region',
+                'start_date', 'end_date', 'monthly_rent', 'annual_escalation',
+                'escalation_start_date', 'pretermination_date', 'pretermination_file',
+                'renewal_intent', 'renewal_duration_months', 'renewal_end_date',
+                'existing_lease_id',
+            ];
+            return keys.some((key) => String(lease[key] ?? '').trim() !== '');
+        },
+
+        requestPropertyTenureChange(event) {
+            const next = event?.target?.value;
+            if (!next || next === this.propertyTenure) return;
+
+            if (!this.hasOwnershipData()) {
+                this.propertyTenure = next;
+                this.onFieldChange('property_tenure', next);
+                return;
+            }
+
+            if (event?.target) event.target.value = this.propertyTenure;
+            this.pendingPropertyTenure = next;
+            this.$refs.ownershipChangeDialog?.showModal();
+        },
+
+        cancelPropertyTenureChange() {
+            this.pendingPropertyTenure = null;
+            const select = document.getElementById('property_tenure');
+            if (select) select.value = this.propertyTenure;
+            this.$refs.ownershipChangeDialog?.close();
+        },
+
+        confirmPropertyTenureChange() {
+            const next = this.pendingPropertyTenure;
+            this.pendingPropertyTenure = null;
+            this.$refs.ownershipChangeDialog?.close();
+            if (!next || next === this.propertyTenure) return;
+
+            this.propertyTenure = next;
+            this.confirmTenureReset = true;
+            ['lease_contract_file_input', 'tax_declaration_file_input', 'rpt_file_input', 'pretermination_file_input'].forEach((id) => {
+                this.revokeUploadedFile(id);
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+            Object.assign(this.lease, {
+                lease_source: 'new',
+                existing_lease_id: '',
+                address_verified: false,
+                shared_lease_confirmed: false,
+                lease_revision: '',
+                linked_dealers: [],
+                shared_lease_dealers: [],
+                primary_documents_available: true,
+                lease_contract_file: '',
+                tax_declaration_file: '',
+                rpt_file: '',
+                site_address: '',
+                lot_area: '',
+                city: '',
+                region: '',
+                start_date: '',
+                end_date: '',
+                monthly_rent: '',
+                annual_escalation: '',
+                escalation_start_date: '',
+                pretermination_date: '',
+                pretermination_file: '',
+                renewal_intent: '',
+                renewal_duration_months: '',
+                renewal_end_date: '',
+            });
+            Object.keys(this.leaseErrors || {}).forEach((key) => {
+                this.leaseErrors[key] = '';
+            });
+            this.leaseValidationSummary = '';
+            this.onFieldChange('property_tenure', next);
+            this.isDirty = true;
+            this.showToast(
+                'Facility Ownership updated',
+                'Existing ownership documents and fields were cleared. Click Save Changes to apply permanently.',
+                'warning'
+            );
+        },
+
+        get matchedCityPreset() {
+            const needle = String(this.lease?.city || '').trim().toLowerCase();
+            if (!needle) return null;
+            return this.cityPresets.find((item) => item.city.toLowerCase() === needle) || null;
+        },
+
+        get isRegionLockedByPreset() {
+            return !this.cityManualMode && Boolean(this.matchedCityPreset);
+        },
+
+        get filteredCityPresets() {
+            const q = this.cityQuery.trim().toLowerCase();
+            if (!q || q === 'other (specify manually)') return this.cityPresets;
+            return this.cityPresets.filter((item) =>
+                item.city.toLowerCase().includes(q) || item.region.toLowerCase().includes(q)
+            );
+        },
+
+        syncCityPresetState() {
+            const current = String(this.lease?.city || '').trim();
+            if (!current) {
+                this.cityManualMode = false;
+                this.cityQuery = '';
+                return;
+            }
+            const match = this.cityPresets.find((item) => item.city.toLowerCase() === current.toLowerCase());
+            if (match) {
+                this.cityManualMode = false;
+                this.cityQuery = match.city;
+                this.lease.city = match.city;
+                this.lease.region = match.region;
+            } else {
+                this.cityManualMode = true;
+                this.cityQuery = 'Other (specify manually)';
+            }
+        },
+
+        openCityDropdown() {
+            if (this.leaseFieldsLocked) return;
+            this.cityDropdownOpen = true;
+            if (this.cityManualMode) {
+                this.cityQuery = '';
+            }
+            this.cityHighlightedIndex = 0;
+        },
+
+        closeCityDropdown() {
+            this.cityDropdownOpen = false;
+            if (this.cityManualMode) {
+                this.cityQuery = 'Other (specify manually)';
+            } else if (this.matchedCityPreset) {
+                this.cityQuery = this.matchedCityPreset.city;
+            } else if (!String(this.lease?.city || '').trim()) {
+                this.cityQuery = '';
+            }
+        },
+
+        onCityQueryInput(value) {
+            this.cityQuery = value;
+            this.cityDropdownOpen = true;
+            this.cityHighlightedIndex = 0;
+            if (String(value || '').trim() === '') {
+                this.cityManualMode = false;
+                this.lease.city = '';
+                this.onLeaseFieldChange('city', '');
+            }
+        },
+
+        moveCityHighlight(delta) {
+            if (!this.cityDropdownOpen) {
+                this.openCityDropdown();
+                return;
+            }
+            const total = this.filteredCityPresets.length + 1;
+            this.cityHighlightedIndex = (this.cityHighlightedIndex + delta + total) % total;
+        },
+
+        selectHighlightedCity() {
+            if (!this.cityDropdownOpen) return;
+            const list = this.filteredCityPresets;
+            if (this.cityHighlightedIndex < list.length) {
+                this.selectCityPreset(list[this.cityHighlightedIndex]);
+            } else {
+                this.selectCityOther();
+            }
+        },
+
+        selectCityPreset(preset) {
+            this.cityManualMode = false;
+            this.cityQuery = preset.city;
+            this.lease.city = preset.city;
+            this.lease.region = preset.region;
+            this.cityDropdownOpen = false;
+            this.onLeaseFieldChange('city', preset.city);
+            this.onLeaseFieldChange('region', preset.region);
+        },
+
+        selectCityOther() {
+            const wasPreset = Boolean(this.matchedCityPreset);
+            this.cityManualMode = true;
+            this.cityQuery = 'Other (specify manually)';
+            if (wasPreset) {
+                this.lease.city = '';
+                this.onLeaseFieldChange('city', '');
+            }
+            this.cityDropdownOpen = false;
+            this.$nextTick(() => document.getElementById('lease_city_manual')?.focus());
+        },
+
+        clearCitySelection() {
+            this.cityManualMode = false;
+            this.cityQuery = '';
+            this.lease.city = '';
+            this.cityDropdownOpen = false;
+            this.onLeaseFieldChange('city', '');
+            this.$nextTick(() => document.getElementById('lease_city')?.focus());
+        },
+
+        onManualCityInput(value) {
+            const match = this.cityPresets.find((item) => item.city.toLowerCase() === String(value || '').trim().toLowerCase());
+            if (match && this.lease.region && this.lease.region !== match.region) {
+                this.leaseErrors.region = `${match.city} belongs to ${match.region}. Select the matching region or pick it from the preset list.`;
+            } else if (match && !this.lease.region) {
+                this.lease.region = match.region;
+                this.onLeaseFieldChange('region', match.region);
+            }
+            this.onLeaseFieldChange('city', value);
+        },
+
+        sortCityPresets(list) {
+            return [...list].sort((a, b) =>
+                String(a.city || '').localeCompare(String(b.city || ''), undefined, { sensitivity: 'base', numeric: true })
+            );
+        },
+
+        get filteredManageCityPresets() {
+            const q = this.cityPresetSearch.trim().toLowerCase();
+            if (!q) return this.cityPresets;
+            return this.cityPresets.filter((item) =>
+                String(item.city || '').toLowerCase().includes(q)
+                || String(item.region || '').toLowerCase().includes(q)
+            );
+        },
+
+        openCityPresetDialog() {
+            this.cityDropdownOpen = false;
+            this.newCityPresetName = '';
+            this.newCityPresetRegion = '';
+            this.cityPresetSearch = '';
+            this.cityPresetCityError = '';
+            this.cityPresetRegionError = '';
+            this.cityPresetError = '';
+            this.cityPresetFeedback = '';
+            this.editingCityPresetId = '';
+            this.editCityPresetName = '';
+            this.editCityPresetRegion = '';
+            this.confirmingDeleteCityPresetId = '';
+            this.selectedCityPresetIds = [];
+            this.$refs.cityPresetDialog?.showModal();
+            this.$nextTick(() => this.$refs.newCityPresetInput?.focus());
+        },
+
+        async saveAndCloseCityPresetDialog() {
+            if (this.editingCityPresetId !== '') {
+                await this.saveEditCityPreset();
+                if (this.cityPresetError) return;
+            }
+            if (this.newCityPresetName.trim() !== '' || this.newCityPresetRegion !== '') {
+                await this.saveCityPreset();
+                if (this.cityPresetCityError || this.cityPresetRegionError || this.cityPresetError) return;
+            }
+            this.$refs.cityPresetDialog?.close();
+        },
+
+        async saveCityPreset() {
+            if (this.isSavingCityPreset || !this.cityPresetStoreUrl) return;
+
+            const city = this.newCityPresetName.trim();
+            const region = this.newCityPresetRegion;
+            this.cityPresetCityError = '';
+            this.cityPresetRegionError = '';
+            this.cityPresetError = '';
+            this.cityPresetFeedback = '';
+
+            if (!city) {
+                this.cityPresetCityError = 'Enter a city or municipality.';
+            }
+            if (!region) {
+                this.cityPresetRegionError = 'Select a region.';
+            }
+            if (this.cityPresetCityError || this.cityPresetRegionError) return;
+
+            this.isSavingCityPreset = true;
+            try {
+                const response = await fetch(this.cityPresetStoreUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Accept: 'application/json',
+                        'X-CSRF-TOKEN': this.csrfToken,
+                    },
+                    body: JSON.stringify({ city, region }),
+                });
+                const result = await response.json();
+                if (!response.ok || !result.preset) {
+                    this.cityPresetCityError = result.errors?.city?.[0] || '';
+                    this.cityPresetRegionError = result.errors?.region?.[0] || '';
+                    if (!this.cityPresetCityError && !this.cityPresetRegionError) {
+                        this.cityPresetError = result.message || 'Unable to add the city or municipality. Try again.';
+                    }
+                    return;
+                }
+
+                this.cityPresets = this.sortCityPresets([...this.cityPresets, result.preset]);
+                this.newCityPresetName = '';
+                this.newCityPresetRegion = '';
+                this.selectCityPreset(result.preset);
+                this.cityPresetFeedback = `Added "${result.preset.city}" (${result.preset.region}) and selected it on the form.`;
+            } catch {
+                this.cityPresetError = 'Unable to add the city or municipality. Try again.';
+            } finally {
+                this.isSavingCityPreset = false;
+            }
+        },
+
+        startEditCityPreset(preset) {
+            this.confirmingDeleteCityPresetId = '';
+            this.cityPresetCityError = '';
+            this.cityPresetRegionError = '';
+            this.cityPresetError = '';
+            this.cityPresetFeedback = '';
+            this.editingCityPresetId = preset.id;
+            this.editCityPresetName = preset.city;
+            this.editCityPresetRegion = preset.region;
+        },
+
+        cancelEditCityPreset() {
+            this.editingCityPresetId = '';
+            this.editCityPresetName = '';
+            this.editCityPresetRegion = '';
+            this.cityPresetError = '';
+        },
+
+        async saveEditCityPreset() {
+            if (this.isSavingCityPreset || this.editingCityPresetId === '' || !this.cityPresetUpdateUrl) return;
+
+            const targetId = this.editingCityPresetId;
+            const current = this.cityPresets.find((item) => String(item.id) === String(targetId));
+            const nextCity = this.editCityPresetName.trim();
+            const nextRegion = this.editCityPresetRegion;
+
+            if (!nextCity) {
+                this.cityPresetError = 'Enter a city or municipality.';
+                return;
+            }
+            if (!nextRegion) {
+                this.cityPresetError = 'Select a region.';
+                return;
+            }
+            if (current && current.city === nextCity && current.region === nextRegion) {
+                this.cancelEditCityPreset();
+                return;
+            }
+
+            this.isSavingCityPreset = true;
+            this.cityPresetError = '';
+            this.cityPresetFeedback = '';
+
+            try {
+                const url = this.cityPresetUpdateUrl.replace('__preset__', encodeURIComponent(String(targetId)));
+                const response = await fetch(url, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Accept: 'application/json',
+                        'X-CSRF-TOKEN': this.csrfToken,
+                    },
+                    body: JSON.stringify({ city: nextCity, region: nextRegion }),
+                });
+                const result = await response.json();
+                if (!response.ok || !result.preset) {
+                    this.cityPresetError = result.errors?.city?.[0]
+                        || result.errors?.region?.[0]
+                        || result.message
+                        || 'Unable to update the city or municipality. Try again.';
+                    return;
+                }
+
+                const updated = result.preset;
+                const oldCity = String(result.old_city || current?.city || '');
+                this.cityPresets = this.sortCityPresets(
+                    this.cityPresets.map((item) => (String(item.id) === String(updated.id) ? updated : item))
+                );
+
+                if (oldCity && String(this.lease?.city || '').trim().toLowerCase() === oldCity.toLowerCase()) {
+                    this.cityManualMode = false;
+                    this.cityQuery = updated.city;
+                    this.lease.city = updated.city;
+                    this.lease.region = updated.region;
+                    if (this.editSnapshot) {
+                        const snapshot = JSON.parse(this.editSnapshot.values);
+                        if (snapshot.lease && String(snapshot.lease.city || '').trim().toLowerCase() === oldCity.toLowerCase()) {
+                            snapshot.lease.city = updated.city;
+                            snapshot.lease.region = updated.region;
+                            this.editSnapshot.values = JSON.stringify(snapshot);
+                        }
+                    }
+                }
+
+                this.editingCityPresetId = '';
+                this.editCityPresetName = '';
+                this.editCityPresetRegion = '';
+                const updatedCount = Number(result.updated_sites || 0);
+                this.cityPresetFeedback = updatedCount > 0
+                    ? `Updated "${updated.city}" (${updated.region}) — ${updatedCount} ${updatedCount === 1 ? 'dealer' : 'dealers'} synced.`
+                    : `Updated "${updated.city}" (${updated.region}).`;
+            } catch {
+                this.cityPresetError = 'Unable to update the city or municipality. Try again.';
+            } finally {
+                this.isSavingCityPreset = false;
+            }
+        },
+
+        requestSingleCityPresetDelete(id) {
+            this.editingCityPresetId = '';
+            this.cityPresetError = '';
+            this.cityPresetFeedback = '';
+            this.confirmingDeleteCityPresetId = id;
+        },
+
+        cancelSingleCityPresetDelete() {
+            this.confirmingDeleteCityPresetId = '';
+        },
+
+        async confirmSingleCityPresetDelete(id) {
+            await this.deleteCityPresetIds([id]);
+        },
+
+        async removeSelectedCityPresets() {
+            await this.deleteCityPresetIds([...this.selectedCityPresetIds]);
+        },
+
+        async deleteCityPresetIds(list) {
+            const ids = [...new Set(list.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0))];
+            if (this.isSavingCityPreset || !ids.length || !this.cityPresetDeleteUrl) return;
+
+            const idSet = new Set(ids);
+            const removedItems = this.cityPresets.filter((item) => idSet.has(Number(item.id)));
+            const removedCityLowers = new Set(removedItems.map((item) => String(item.city || '').toLowerCase()));
+
+            this.isSavingCityPreset = true;
+            this.cityPresetError = '';
+            this.cityPresetFeedback = '';
+
+            try {
+                const response = await fetch(this.cityPresetDeleteUrl, {
+                    method: 'DELETE',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Accept: 'application/json',
+                        'X-CSRF-TOKEN': this.csrfToken,
+                    },
+                    body: JSON.stringify({ ids }),
+                });
+                if (!response.ok) {
+                    const result = await response.json();
+                    this.cityPresetError = result.errors?.ids?.[0]
+                        || result.errors?.id?.[0]
+                        || result.message
+                        || 'Unable to remove the selected entries. Refresh the list and try again.';
+                    return;
+                }
+
+                this.cityPresets = this.cityPresets.filter((item) => !idSet.has(Number(item.id)));
+                this.selectedCityPresetIds = this.selectedCityPresetIds.filter((val) => !idSet.has(Number(val)));
+                this.confirmingDeleteCityPresetId = '';
+
+                if (removedCityLowers.has(String(this.lease?.city || '').trim().toLowerCase())) {
+                    this.cityManualMode = false;
+                    this.cityQuery = '';
+                    this.lease.city = '';
+                    this.lease.region = '';
+                    this.onLeaseFieldChange('city', '');
+                    this.onLeaseFieldChange('region', '');
+                    if (this.editSnapshot) {
+                        const snapshot = JSON.parse(this.editSnapshot.values);
+                        if (snapshot.lease && removedCityLowers.has(String(snapshot.lease.city || '').trim().toLowerCase())) {
+                            snapshot.lease.city = '';
+                            snapshot.lease.region = '';
+                            this.editSnapshot.values = JSON.stringify(snapshot);
+                        }
+                    }
+                }
+
+                this.cityPresetFeedback = removedItems.length === 1
+                    ? `Removed "${removedItems[0].city}" from the list.`
+                    : `Removed ${ids.length} entries from the list.`;
+            } catch {
+                this.cityPresetError = 'Unable to remove the selected entries. Try again.';
+            } finally {
+                this.isSavingCityPreset = false;
+            }
+        },
+
         resetLeasePickerSelection() {
             this.leasePickerPage = 1;
             this.leasePickerSelection = null;
@@ -2881,11 +3796,14 @@ export function registerDealerDevelopmentEntry(Alpine) {
 
             if (String(this.lease.city || '').trim() === '') {
                 this.leaseErrors.city = `City / Municipality is required before saving ${this.propertyTenure === 'owned' ? 'Site Details' : 'Lease Documents'}.`;
-                firstInvalidId = firstInvalidId || 'lease_city';
+                firstInvalidId = firstInvalidId || (this.cityManualMode ? 'lease_city_manual' : 'lease_city');
             }
 
             if (String(this.lease.region || '').trim() === '') {
                 this.leaseErrors.region = 'Please select a Region.';
+                firstInvalidId = firstInvalidId || 'lease_region';
+            } else if (this.matchedCityPreset && this.lease.region !== this.matchedCityPreset.region) {
+                this.leaseErrors.region = `${this.matchedCityPreset.city} belongs to ${this.matchedCityPreset.region}. Select the matching region.`;
                 firstInvalidId = firstInvalidId || 'lease_region';
             }
 
@@ -3570,6 +4488,12 @@ export function registerDealerDevelopmentEntry(Alpine) {
                     this.projectPlanErrors.soas = '';
                     this.soaLimitAttempt = null;
                     this.ensureFinalRetentionSoa();
+            this.syncCityPresetState();
+            this.$watch('lease.city', () => {
+                if (!this.cityDropdownOpen && !this.cityManualMode) {
+                    this.syncCityPresetState();
+                }
+            });
                 }
                 if (fieldKey === 'bid_comparison_file') delete this.biddingFieldErrors.pp_bid_comparison_input;
                 if (fieldKey === 'final_architectural_plan_file') this.projectPlan.architectural_approval_status = '';
@@ -4117,6 +5041,7 @@ export function registerDealerDevelopmentEntry(Alpine) {
                         dealer_name: this.dealerName.trim(),
                         facility_classification: this.facilityClassification.trim(),
                         property_tenure: this.propertyTenure,
+                        confirm_tenure_reset: this.confirmTenureReset,
                         facility_type: this.facilityType.trim(),
                         facility_hub: submittedFacilityHub,
                         remarks: this.remarks.trim(),
@@ -4336,8 +5261,11 @@ export function registerDealerDevelopmentEntry(Alpine) {
                 }
                 if (payload.dealer_activity) this.dealerActivity = payload.dealer_activity;
                 if (payload.section_revisions) {
-                    if (scope === 'all') this.sectionRevisions = payload.section_revisions;
+                    if (scope === 'all' || payload.tenure_reset_applied || payload.tenure_changed) this.sectionRevisions = payload.section_revisions;
                     else this.sectionRevisions[scope] = payload.section_revisions[scope];
+                }
+                if (payload.tenure_reset_applied) {
+                    this.confirmTenureReset = false;
                 }
                 if (payload.documents_after_company_change) {
                     this.documents = payload.documents_after_company_change;

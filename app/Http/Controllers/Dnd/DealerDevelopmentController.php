@@ -8,6 +8,7 @@ use App\Models\Company;
 use App\Models\CorporateDocument;
 use App\Models\DealerApplication;
 use App\Models\FacilityOption;
+use App\Models\LocationPreset;
 use App\Models\Site;
 use App\Models\SiteFile;
 use App\Models\SiteLease;
@@ -18,9 +19,11 @@ use App\Services\Dnd\DealerDevelopmentDeletion;
 use App\Services\Dnd\DealerDevelopmentPersistence;
 use App\Services\Dnd\DealerDevelopmentReport;
 use App\Services\Dnd\LeaseDirectory;
+use App\Services\Dnd\LeaseReminders;
 use App\Services\Dnd\LinkedLeases;
 use App\Services\PermitsLicenses\GreenPrerequisiteEvaluator;
 use App\Support\DndDashboard;
+use App\Support\PhilippineLocationPresets;
 use App\Support\TableSort;
 use App\Support\WorkflowPagination;
 use Carbon\CarbonImmutable;
@@ -65,7 +68,8 @@ class DealerDevelopmentController extends Controller
     private const DRAFT_SECTION_FIELDS = [
         'dealer-information' => [
             'company_id', 'company_name', 'dealer_name',
-            'facility_classification', 'property_tenure', 'facility_type', 'facility_hub', 'remarks',
+            'facility_classification', 'property_tenure', 'confirm_tenure_reset',
+            'facility_type', 'facility_hub', 'remarks',
         ],
         'documents' => ['documents', 'status_changed_at', 'corporate_dispatch_document_ids'],
         'lease-details' => ['lease'],
@@ -1404,16 +1408,19 @@ class DealerDevelopmentController extends Controller
             && $projectPlan['turnover_date'] >= $projectPlan['actual_end_date']
             && ! empty($projectPlan['punch_list_resolved']);
 
-        $hasBuildingPermit = filled($projectPlan['building_permit_number'] ?? '')
+        $isRenovation = ($projectPlan['project_type'] ?? '') === 'renovation';
+        $hasBuildingPermit = $isRenovation || (
+            filled($projectPlan['building_permit_number'] ?? '')
             && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($projectPlan['building_permit_date'] ?? '')) === 1
-            && filled($projectPlan['building_permit_file'] ?? '');
+            && filled($projectPlan['building_permit_file'] ?? '')
+        );
 
         return $hasScope
-            && $this->hasProjectInspectionAndDesign($projectPlan)
+            && ($isRenovation || $this->hasProjectInspectionAndDesign($projectPlan))
             && $this->hasCompleteProjectBidAward($projectPlan)
             && $hasBuildingPermit
-            && $this->projectPermitErrors($projectPlan) === []
-            && self::hasCompletionEvidence($projectPlan)
+            && ($isRenovation || $this->projectPermitErrors($projectPlan) === [])
+            && ($isRenovation || self::hasCompletionEvidence($projectPlan))
             && $this->soaBillingErrors($projectPlan) === []
             && $this->projectBillingComplete($projectPlan);
     }
@@ -1759,14 +1766,14 @@ class DealerDevelopmentController extends Controller
 
         $timezone = config('compliance.sla.timezone', 'Asia/Manila');
         $facilityOptionUsage = [];
-        if ($request->user()->isSystemAdministrator()) {
-            foreach (FacilityOption::FIELDS as $field) {
-                $customOptions = array_values(FacilityOption::choices($field));
-                $facilityOptionUsage[$field] = [
-                    'custom' => $customOptions,
-                    'inUse' => Site::withoutGlobalScopes()->whereIn($field, $customOptions)->distinct()->pluck($field)->all(),
-                ];
-            }
+        foreach (FacilityOption::FIELDS as $field) {
+            $customOptions = array_values(FacilityOption::choices($field));
+            $facilityOptionUsage[$field] = [
+                'custom' => $customOptions,
+                'inUse' => $customOptions === []
+                    ? []
+                    : Site::withoutGlobalScopes()->whereIn($field, $customOptions)->distinct()->pluck($field)->all(),
+            ];
         }
 
         return view('dnd.dealer-development.create', [
@@ -1808,6 +1815,7 @@ class DealerDevelopmentController extends Controller
             'facilityTypeOptions' => self::facilityTypeOptions(),
             'facilityHubOptions' => self::facilityHubOptions(),
             'facilityOptionUsage' => $facilityOptionUsage,
+            'cityPresets' => PhilippineLocationPresets::directoryOptions(),
             'regionOptions' => self::regionOptions(),
             'projectTypeOptions' => self::projectTypeOptions(),
             'ocularInspectionCompleted' => self::isOcularInspectionCompleted($projectPlanState['ocular_inspection_status']),
@@ -2255,6 +2263,16 @@ class DealerDevelopmentController extends Controller
         ] as $group => [$fileField, $inputId, $pending]) {
             $incoming = $input['documents'][$group] ?? [];
             $upload = $uploadedFiles[$inputId] ?? null;
+            if ($group === 'business_plan' && $upload) {
+                $facilityType = trim((string) ($validated['facility_type'] ?? $existingDraft['facility_type'] ?? ''));
+                $facilityHub = trim((string) ($validated['facility_hub'] ?? $existingDraft['facility_hub'] ?? ''));
+                $isLegacyCompletedHub = $dealerApplication?->status === 'completed' && trim((string) ($existingDraft['facility_hub'] ?? '')) === '';
+                if (! $hasDealerIdentity || $facilityClassification === '' || $facilityType === '' || ($facilityHub === '' && ! $isLegacyCompletedHub)) {
+                    throw ValidationException::withMessages([
+                        'files.bp_final_file_input' => 'Please complete the required fields in Dealer Information before uploading the Business Plan.',
+                    ]);
+                }
+            }
             $fileName = $this->projectEvidenceName($incoming, $fileField, $previousDocuments[$group][$fileField], $upload);
             $documentsState[$group][$fileField] = $fileName;
             if ($upload) {
@@ -2490,6 +2508,14 @@ class DealerDevelopmentController extends Controller
             'project_plan.gateway_acceptance_status' => ['required', Rule::in(['pending', 'accepted'])],
             'project_plan.certificate_of_completion_file' => ['nullable', 'string', 'max:255'],
         ], $messages);
+
+        $sectionValidator->after(function ($validator) use ($leaseState): void {
+            $mappedRegion = PhilippineLocationPresets::mappedRegionForCity($leaseState['city'] ?? null);
+            if ($mappedRegion !== null && filled($leaseState['region'] ?? null) && $leaseState['region'] !== $mappedRegion) {
+                $canonicalCity = PhilippineLocationPresets::canonicalCityName($leaseState['city']) ?? $leaseState['city'];
+                $validator->errors()->add('lease.region', "{$canonicalCity} belongs to {$mappedRegion}. Select the matching region.");
+            }
+        });
 
         $leaseDateFields = array_flip(['start_date', 'end_date', 'escalation_start_date', 'pretermination_date']);
         $leaseDatesChanged = array_intersect_key($leaseState, $leaseDateFields) !== array_intersect_key($previousLease, $leaseDateFields);
@@ -2740,6 +2766,40 @@ class DealerDevelopmentController extends Controller
         $hadPendingRenewal = $dealerApplication?->site->lease?->renewal_draft !== null;
         $documentRequestDepartments = [];
         $previousApplicantEvidence = $applicantChanged ? $dealerApplication->only(['sec_cert_file_id', 'da_file_id']) : [];
+        $previousTenure = (string) ($existingDraft['property_tenure'] ?? $dealerApplication?->site?->property_tenure ?? Site::TENURE_LEASED);
+        $confirmTenureReset = filter_var($input['confirm_tenure_reset'] ?? false, FILTER_VALIDATE_BOOL)
+            && $propertyTenure !== $previousTenure;
+        $previousLease = $confirmTenureReset ? $dealerApplication?->site?->lease : null;
+        if ($confirmTenureReset) {
+            $leaseState = [
+                'lease_source' => 'new',
+                'existing_lease_id' => '',
+                'address_verified' => false,
+                'shared_lease_confirmed' => false,
+                'lease_revision' => '',
+                'linked_dealers' => [],
+                'shared_lease_dealers' => [],
+                'primary_documents_available' => true,
+                'lease_contract_file' => '',
+                'tax_declaration_file' => '',
+                'rpt_file' => '',
+                'site_address' => '',
+                'lot_area' => '',
+                'city' => '',
+                'region' => '',
+                'start_date' => '',
+                'end_date' => '',
+                'monthly_rent' => '',
+                'annual_escalation' => '',
+                'escalation_start_date' => '',
+                'pretermination_date' => '',
+                'pretermination_file' => '',
+                'renewal_intent' => '',
+                'renewal_duration_months' => '',
+                'renewal_end_date' => '',
+            ];
+        }
+
         $savedApplication = $this->persistence->save(
             $dealerApplication,
             $company,
@@ -2769,11 +2829,39 @@ class DealerDevelopmentController extends Controller
             },
         );
 
+        $tenureChanged = $propertyTenure !== $previousTenure;
+        if ($confirmTenureReset) {
+            $savedSite = $savedApplication->site;
+            $savedSite->update([
+                'current_lease_id' => null,
+                'lease_reference_address' => null,
+                'city' => null,
+                'region' => null,
+            ]);
+            if ($previousLease !== null) {
+                $isSharedLease = $previousLease->linkedSites()->where('id', '!=', $savedSite->id)->exists();
+                if (! $isSharedLease) {
+                    $leaseFiles = $previousLease->files()->get();
+                    foreach ($leaseFiles as $leaseFile) {
+                        if (filled($leaseFile->file_path)) {
+                            Storage::disk('local')->delete($leaseFile->file_path);
+                        }
+                        $leaseFile->delete();
+                    }
+                    $previousLease->delete();
+                }
+            }
+            $savedSite->unsetRelation('lease');
+        }
+
         if ($dealerApplication === null) {
             $request->session()->forget(self::SESSION_DRAFT_KEY);
         }
 
         $savedApplication->load(['site.company', 'site.lease', 'site.projectPlan.contractors', 'site.files']);
+        if (! $confirmTenureReset && $propertyTenure !== Site::TENURE_OWNED && $savedApplication->site->lease !== null) {
+            app(LeaseReminders::class)->dispatch();
+        }
         $companyDocs = $this->persistence->corporateDocumentsForApplicant($savedApplication->site->company, $savedApplication->site);
         $savedEvidence = $this->persistence->toFormState($savedApplication, verifyEvidence: true);
         $completedSections = $this->completedSectionIds($savedEvidence, $companyDocs);
@@ -2845,6 +2933,8 @@ class DealerDevelopmentController extends Controller
                 'completion_url' => route('dnd.dealer-development.complete', $savedApplication),
                 'ready_to_complete' => $requirementsComplete && $savedApplication->status !== 'completed' && ! $savedApplication->site->isDealerClosed(),
                 'section_revisions' => $this->sectionRevisions($savedApplication),
+                'tenure_reset_applied' => $confirmTenureReset,
+                'tenure_changed' => $tenureChanged,
                 'lease_overview' => $savedLease ? LeaseDirectory::termOverview(
                     $savedLease, CarbonImmutable::today($timezone),
                 ) : null,
@@ -2977,6 +3067,95 @@ class DealerDevelopmentController extends Controller
         return response()->json(['option' => $option->name], 201);
     }
 
+    public function updateFacilityOption(Request $request): JsonResponse
+    {
+        if (is_string($request->input('name'))) {
+            $request->merge(['name' => Str::squish($request->input('name'))]);
+        }
+
+        $validated = $request->validate([
+            'field' => ['required', 'string', Rule::in(FacilityOption::FIELDS)],
+            'current_name' => ['required', 'string', 'max:30'],
+            'name' => ['required', 'string', 'max:30'],
+        ], ['name.required' => 'Enter a new name.']);
+
+        $field = $validated['field'];
+        $currentName = $validated['current_name'];
+        $name = $validated['name'];
+        $normalized = Str::lower($name);
+        $currentNormalized = Str::lower($currentName);
+
+        $defaults = match ($field) {
+            FacilityOption::CLASSIFICATION => [
+                ...array_keys(Site::CLASSIFICATIONS),
+                ...array_values(Site::CLASSIFICATIONS),
+                '4S',
+                Site::LEGACY_4S_CLASSIFICATION_LABEL,
+            ],
+            FacilityOption::TYPE => [
+                ...array_keys(Site::FACILITY_TYPES),
+                ...array_values(Site::FACILITY_TYPES),
+                ...array_keys(self::LEGACY_FACILITY_TYPE_LABELS),
+                ...array_values(self::LEGACY_FACILITY_TYPE_LABELS),
+            ],
+            FacilityOption::HUB => self::FACILITY_HUB_OPTIONS,
+        };
+        if (in_array($normalized, array_map(Str::lower(...), $defaults), true)) {
+            throw ValidationException::withMessages(['name' => 'This name conflicts with a built-in option. Choose another name.']);
+        }
+
+        [$option, $updatedSites] = DB::transaction(function () use ($request, $field, $currentName, $name, $normalized, $currentNormalized): array {
+            $option = FacilityOption::query()
+                ->where('field', $field)
+                ->where('name', $currentName)
+                ->lockForUpdate()
+                ->first();
+            abort_if($option === null, 404, 'This option is no longer available. Refresh the page and try again.');
+
+            if ($normalized !== $currentNormalized) {
+                $exists = FacilityOption::query()
+                    ->where('field', $field)
+                    ->where('normalized_name', $normalized)
+                    ->whereKeyNot($option->id)
+                    ->exists();
+                if ($exists) {
+                    throw ValidationException::withMessages(['name' => 'This name already exists. Choose another name.']);
+                }
+            }
+
+            if ($option->name === $name) {
+                return [$option, 0];
+            }
+
+            $option->update([
+                'name' => $name,
+                'normalized_name' => $normalized,
+            ]);
+
+            $updatedSites = Site::withoutGlobalScopes()
+                ->where($field, $currentName)
+                ->update([$field => $name]);
+
+            app(AuditLogger::class)->record(
+                action: 'facility_option_renamed',
+                module: AuditLog::MODULE_DEALER_DEVELOPMENT,
+                description: 'Renamed '.str_replace('_', ' ', $field)." option from {$currentName} to {$name}.",
+                subject: $option,
+                oldValues: ['field' => $field, 'name' => $currentName],
+                newValues: ['field' => $field, 'name' => $name, 'updated_sites' => $updatedSites],
+                request: $request,
+            );
+
+            return [$option, $updatedSites];
+        }, 3);
+
+        return response()->json([
+            'old' => $currentName,
+            'option' => $option->name,
+            'updated_sites' => $updatedSites,
+        ]);
+    }
+
     public function destroyFacilityOption(Request $request): Response
     {
         $single = ! $request->has('names') && $request->has('name');
@@ -3012,6 +3191,198 @@ class DealerDevelopmentController extends Controller
                     request: $request,
                 );
                 $option->delete();
+            }
+        }, 3);
+
+        return response()->noContent();
+    }
+
+    public function storeCityPreset(Request $request): JsonResponse
+    {
+        if (is_string($request->input('city'))) {
+            $request->merge(['city' => Str::squish($request->input('city'))]);
+        }
+
+        $validated = $request->validate([
+            'city' => ['required', 'string', 'max:120'],
+            'region' => ['required', 'string', Rule::in(array_keys(Site::REGIONS))],
+        ], [
+            'city.required' => 'Enter a city or municipality.',
+            'region.required' => 'Select a region.',
+        ]);
+
+        $city = $validated['city'];
+        $region = $validated['region'];
+        $normalized = LocationPreset::normalizeCity($city);
+        $duplicate = fn () => ValidationException::withMessages([
+            'city' => 'This city or municipality already exists. Select or edit it in the list.',
+        ]);
+
+        $preset = DB::transaction(function () use ($request, $city, $region, $normalized, $duplicate): LocationPreset {
+            $preset = LocationPreset::firstOrCreate(
+                ['normalized_city' => $normalized],
+                ['city' => $city, 'region' => $region],
+            );
+            if (! $preset->wasRecentlyCreated) {
+                throw $duplicate();
+            }
+
+            app(AuditLogger::class)->record(
+                action: 'location_preset_created',
+                module: AuditLog::MODULE_DEALER_DEVELOPMENT,
+                description: "Added city/municipality preset {$city} ({$region}).",
+                subject: $preset,
+                newValues: $preset->only(['city', 'region']),
+                request: $request,
+            );
+
+            return $preset;
+        }, 3);
+
+        return response()->json([
+            'preset' => [
+                'id' => (int) $preset->id,
+                'city' => $preset->city,
+                'region' => $preset->region,
+                'inUse' => false,
+            ],
+        ], 201);
+    }
+
+    public function updateCityPreset(Request $request, LocationPreset $locationPreset): JsonResponse
+    {
+        if (is_string($request->input('city'))) {
+            $request->merge(['city' => Str::squish($request->input('city'))]);
+        }
+
+        $validated = $request->validate([
+            'city' => ['required', 'string', 'max:120'],
+            'region' => ['required', 'string', Rule::in(array_keys(Site::REGIONS))],
+        ], [
+            'city.required' => 'Enter a city or municipality.',
+            'region.required' => 'Select a region.',
+        ]);
+
+        $city = $validated['city'];
+        $region = $validated['region'];
+        $normalized = LocationPreset::normalizeCity($city);
+
+        [$preset, $oldCity, $oldRegion, $updatedSites] = DB::transaction(function () use ($request, $locationPreset, $city, $region, $normalized): array {
+            $preset = LocationPreset::query()
+                ->whereKey($locationPreset->id)
+                ->lockForUpdate()
+                ->first();
+            abort_if($preset === null, 404, 'This city or municipality is no longer available. Refresh the page and try again.');
+
+            $oldCity = $preset->city;
+            $oldNormalized = $preset->normalized_city;
+            $oldRegion = $preset->region;
+
+            if ($normalized !== $oldNormalized) {
+                $exists = LocationPreset::query()
+                    ->where('normalized_city', $normalized)
+                    ->whereKeyNot($preset->id)
+                    ->exists();
+                if ($exists) {
+                    throw ValidationException::withMessages([
+                        'city' => 'This city or municipality already exists. Choose another name.',
+                    ]);
+                }
+            }
+
+            if ($oldCity === $city && $oldRegion === $region) {
+                return [$preset, $oldCity, $oldRegion, 0];
+            }
+
+            $preset->update([
+                'city' => $city,
+                'normalized_city' => $normalized,
+                'region' => $region,
+            ]);
+
+            $updatedSites = Site::withoutGlobalScopes()
+                ->whereRaw('LOWER(TRIM(city)) = ?', [$oldNormalized])
+                ->update(['city' => $city, 'region' => $region]);
+
+            $updatedLeases = SiteLease::query()
+                ->whereRaw('LOWER(TRIM(city)) = ?', [$oldNormalized])
+                ->update(['city' => $city, 'region' => $region]);
+
+            $affectedRecords = max($updatedSites, $updatedLeases);
+
+            app(AuditLogger::class)->record(
+                action: 'location_preset_updated',
+                module: AuditLog::MODULE_DEALER_DEVELOPMENT,
+                description: "Updated city/municipality preset from {$oldCity} ({$oldRegion}) to {$city} ({$region}).",
+                subject: $preset,
+                oldValues: ['city' => $oldCity, 'region' => $oldRegion],
+                newValues: [
+                    'city' => $city,
+                    'region' => $region,
+                    'updated_sites' => $updatedSites,
+                    'updated_leases' => $updatedLeases,
+                ],
+                request: $request,
+            );
+
+            return [$preset, $oldCity, $oldRegion, $affectedRecords];
+        }, 3);
+
+        return response()->json([
+            'old_city' => $oldCity,
+            'old_region' => $oldRegion,
+            'preset' => [
+                'id' => (int) $preset->id,
+                'city' => $preset->city,
+                'region' => $preset->region,
+                'inUse' => in_array($preset->normalized_city, LocationPreset::inUseNormalizedCities(), true),
+            ],
+            'updated_sites' => $updatedSites,
+        ]);
+    }
+
+    public function destroyCityPreset(Request $request): Response
+    {
+        $single = ! $request->has('ids') && $request->has('id');
+        $data = $request->validate([
+            ...($single ? ['id' => ['required', 'integer']] : [
+                'ids' => ['required', 'array', 'list', 'min:1'],
+                'ids.*' => ['required', 'integer', 'distinct'],
+            ]),
+        ]);
+
+        $ids = $single ? [(int) $data['id']] : array_map(static fn (mixed $id): int => (int) $id, $data['ids']);
+
+        DB::transaction(function () use ($ids, $single, $request): void {
+            $presets = LocationPreset::query()
+                ->whereIn('id', $ids)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+            abort_unless($presets->count() === count($ids), 404, 'A selected city or municipality is no longer available. Refresh the page and try again.');
+
+            $inUseLookup = array_flip(LocationPreset::inUseNormalizedCities());
+            $inUseCities = $presets
+                ->filter(static fn (LocationPreset $preset): bool => isset($inUseLookup[$preset->normalized_city]))
+                ->pluck('city')
+                ->all();
+
+            if ($inUseCities !== []) {
+                $message = 'Change the dealer location before removing '.Arr::join($inUseCities, ', ', ' and ').'.';
+                throw ValidationException::withMessages([$single ? 'id' : 'ids' => $message]);
+            }
+
+            $audit = app(AuditLogger::class);
+            foreach ($presets as $preset) {
+                $audit->record(
+                    action: 'location_preset_deleted',
+                    module: AuditLog::MODULE_DEALER_DEVELOPMENT,
+                    description: "Removed city/municipality preset {$preset->city} ({$preset->region}).",
+                    subject: $preset,
+                    oldValues: $preset->only(['city', 'region']),
+                    request: $request,
+                );
+                $preset->delete();
             }
         }, 3);
 

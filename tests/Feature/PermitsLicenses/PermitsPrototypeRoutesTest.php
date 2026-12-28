@@ -125,7 +125,7 @@ class PermitsPrototypeRoutesTest extends TestCase
             route('permits-licenses.dashboard') => 'Recent Activity',
             route('permits-licenses.company-documents.index') => 'Document file manager',
             route('permits-licenses.company-documents.show', $company) => 'Registered Company',
-            route('permits-licenses.dealer-compliance.index') => 'In-Scope Dealerships',
+            route('permits-licenses.dealer-compliance.index') => 'Showing 1 of 1 entry',
             route('permits-licenses.renewals.index') => 'Permits Directory',
         ];
 
@@ -138,9 +138,9 @@ class PermitsPrototypeRoutesTest extends TestCase
                 ->assertDontSee('pl-proto-bar', false)
                 ->assertDontSee('Fixture data controls', false)
                 ->assertSee('<span>Dashboard</span>', false)
-                ->assertSee('<span>Permits</span>', false)
-                ->assertSee('<span>Renewals</span>', false)
-                ->assertSee('<span>Documents</span>', false);
+                ->assertSee('<span>Compliance</span>', false)
+                ->assertSee('<span>Permits Directory</span>', false)
+                ->assertSee('<span>Documents Directory</span>', false);
         }
 
         $this->actingAs($permitsUser)
@@ -164,7 +164,7 @@ class PermitsPrototypeRoutesTest extends TestCase
             ->assertSee('name="status"', false)
             ->assertSee('Gateway Cebu Test')
             ->assertViewHas('filters', fn (array $filters) => $filters['search'] === 'Cebu')
-            ->assertSeeInOrder(['href="'.route('permits-licenses.dealer-compliance.index').'"', '<span>Permits</span>'], false);
+            ->assertSeeInOrder(['href="'.route('permits-licenses.dealer-compliance.index').'"', '<span>Compliance</span>'], false);
 
         $this->get(route('permits-licenses.dealer-compliance.index', ['search' => 'No matching site']))
             ->assertOk()->assertSee('No permit records match your current filters.');
@@ -237,13 +237,11 @@ class PermitsPrototypeRoutesTest extends TestCase
             $this->actingAs($permitsUser)
                 ->get($dashboardUrl)
                 ->assertOk()
-                ->assertSee('branch-summary-cols-5', false)
+                ->assertSee('branch-summary-cols-4', false)
                 ->assertDontSee('aria-label="All Activity"', false)
-                ->assertSeeInOrder(['Permits', 'Pending', 'Completed', 'Business Permit', 'Pending', 'Completed', 'Renewal', 'Expiring permits', 'Due permits', 'Submit Documents', 'To DND', 'To Sales Support', 'Receive Documents', 'From DND', 'Recent Activity'])
-                ->assertSee('href="'.e(route('permits-licenses.dealer-compliance.index', ['stage' => 'business-permit', 'status' => 'pending'])).'"', false)
-                ->assertSee('href="'.e(route('permits-licenses.dealer-compliance.index', ['stage' => 'business-permit', 'status' => 'completed'])).'"', false)
+                ->assertSeeInOrder(['Compliance', 'Pending', 'Completed', 'Permits Directory', 'Active', 'Expiring', 'Expired', 'Submit Documents', 'Receive Documents', 'Recent Activity'])
                 ->assertDontSee('Incomplete')
-                ->assertSee(route('permits-licenses.dealer-compliance.index', ['status' => 'not_started']), false)
+                ->assertSee(route('permits-licenses.dealer-compliance.index', ['status' => 'incomplete']), false)
                 ->assertSee(route('permits-licenses.dealer-compliance.index', ['status' => 'completed']), false)
                 ->assertDontSee('DND documents needed')
                 ->assertDontSee('Gateway MG Otis')

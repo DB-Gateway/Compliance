@@ -57,18 +57,21 @@
         <x-ui.table caption="Documents due for renewal">
             <x-slot:head>
                 <tr>
-                    <x-ui.sortable-column label="Dealer" column="dealer" :sort="$sort" />
+                    <x-ui.sortable-column :label="'Dealer & Company'" column="dealer" :sort="$sort" />
                     <x-ui.sortable-column label="Document" column="document" :sort="$sort" />
-                    <x-ui.sortable-column label="Status" column="status" :sort="$sort" />
-                    <x-ui.sortable-column label="Days Remaining" column="timing" :sort="$sort" />
                     <x-ui.sortable-column label="Expiry Date" column="expiry" :sort="$sort" />
+                    <x-ui.sortable-column label="Remaining Validity" column="timing" :sort="$sort" />
+                    <x-ui.sortable-column label="Status" column="status" :sort="$sort" />
                 </tr>
             </x-slot:head>
 
             @foreach ($rows as $row)
                 <tr class="cursor-pointer" data-row-href="{{ $row['url'] }}">
-                    <td data-label="Dealer">
-                        <span class="dd-dealer-name">{{ $row['site_name'] }}</span>
+                    <td data-label="Dealer &amp; Company">
+                        <div class="dd-dealer-cell">
+                            <a class="dd-dealer-name hover:underline" href="{{ $row['url'] }}">{{ $row['site_name'] }}</a>
+                            <span class="dd-dealer-company" title="{{ $row['company_name'] ?: 'Company not yet selected' }}">{{ $row['company_name'] ?: 'Company not yet selected' }}</span>
+                        </div>
                     </td>
 
                     <td data-label="Document">
@@ -76,18 +79,18 @@
                         <div class="text-xs text-[var(--ui-ink-muted)]">{{ $row['permit_number'] }}</div>
                     </td>
 
+                    <td data-label="Expiry Date">
+                        <div class="dd-updated-cell">{{ $row['expiry_date'] }}</div>
+                    </td>
+
+                    <td data-label="Remaining Validity">
+                        <div class="dd-updated-cell">{{ $row['renewal_timing'] }}</div>
+                    </td>
+
                     <td data-label="Status">
                         <x-ui.badge :variant="$row['badge_variant']" size="sm">
                             {{ $row['badge'] }}
                         </x-ui.badge>
-                    </td>
-
-                    <td data-label="Days Remaining">
-                        <span class="text-sm font-medium tabular-nums">{{ $row['renewal_timing'] }}</span>
-                    </td>
-
-                    <td data-label="Expiry Date">
-                        <span class="text-sm font-semibold text-[var(--ui-ink)]">{{ $row['expiry_date'] }}</span>
                     </td>
                 </tr>
             @endforeach

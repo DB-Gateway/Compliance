@@ -1,6 +1,6 @@
 <div id="permit-decision-{{ $doc['key'] }}" data-checklist-decision-region data-section="{{ $decisionReturnSection ?? 'business-permit' }}" class="inline-flex flex-wrap items-center gap-1">
     @unless ($dealerClosed)
-    <form class="inline-flex" @submit.prevent="saveChecklistDecision($event, $el.closest('[data-checklist-decision-region]'))" method="POST" action="{{ route('permits-licenses.sites.prerequisites.update', [$site, $doc['key']]) }}">
+    <form class="inline-flex" @submit.prevent="if (bpReady && !window.confirm('Changing this prerequisite while Business Permit is unlocked may change the Business Permit status. Continue?')) return; saveChecklistDecision($event, $el.closest('[data-checklist-decision-region]'))" method="POST" action="{{ route('permits-licenses.sites.prerequisites.update', [$site, $doc['key']]) }}">
         @csrf
         @method('PUT')
         <input type="hidden" name="return_section" value="{{ $decisionReturnSection ?? 'business-permit' }}">

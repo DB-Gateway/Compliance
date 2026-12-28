@@ -1,7 +1,9 @@
 @php
     $current = $crumbs[array_key_last($crumbs)];
     $parent = count($crumbs) > 1 ? $crumbs[count($crumbs) - 2] : null;
-    $searchLabel = $storage || $customFolder ? 'Search this folder' : ($year !== null ? "Search documents in {$year}" : "Search {$folderType} folders and files");
+    $searchLabel = $storage || $customFolder
+        ? 'Search this folder'
+        : ($year === 'photos' ? 'Search photos' : ($year !== null ? "Search documents in {$year}" : "Search {$folderType} folders and files"));
     $companyRoot = $folderType === 'company';
     $allSections ??= \App\Services\Dnd\DocumentDirectory::SECTIONS;
     $storageFoldersHeading ??= 'DND folders';
@@ -16,8 +18,11 @@
         'address' => $site->lease?->site_address,
     ] : null;
     $isDealerView = (bool) ($dealerApplication ?? ($dealerHeader !== null));
-    $folderCount = $companyRoot ? $folders->whereNotNull('dealer_count')->count() : $folders->count();
-    $customCount = $companyRoot ? $folders->count() - $folderCount : 0;
+    $permanentCount = $folders->filter(fn (array $item): bool => !empty($item['is_permanent']))->count();
+    $folderCount = $companyRoot
+        ? $folders->whereNotNull('dealer_count')->count()
+        : $folders->count() - $permanentCount;
+    $customCount = $companyRoot ? $folders->count() - $folderCount : $permanentCount;
     $sortOptions = [
         'name_asc' => [$isDealerView && !$year && !$storage ? 'Sort by year, oldest first' : 'Sort by name, A–Z', 'chevron-down', 'rotate-180'],
         'name_desc' => [$isDealerView && !$year && !$storage ? 'Sort by year, newest first' : 'Sort by name, Z–A', 'chevron-down', ''],
@@ -153,6 +158,11 @@
                             <span class="dr-site-chip" aria-label="Facility Ownership">
                                 {{ $dealerHeader['ownership'] }}
                             </span>
+                            @if (filled($dealerHeader['status_badge'] ?? null))
+                                <x-ui.badge :variant="$dealerHeader['status_variant'] ?? 'neutral'" size="sm">
+                                    {{ $dealerHeader['status_badge'] }}
+                                </x-ui.badge>
+                            @endif
                         </div>
                         <div class="dd-completed-overview-meta">
                             <span class="dr-company-name">{{ $dealerHeader['company_name'] }}</span>
@@ -175,7 +185,8 @@
                         <div class="mt-4">{{ $files->links() }}</div>
                     @endif
                 @endif
-                @if (!$files && $folders->isEmpty() && $storageFolders->isEmpty() && $storageFiles->isEmpty())
+                @php($hasPresetFolders = !empty($presetFolders) && $presetFolders->isNotEmpty())
+                @if (!$files && $folders->isEmpty() && $storageFolders->isEmpty() && $storageFiles->isEmpty() && !$hasPresetFolders)
                     <div class="pl-fm-empty">
                         <p class="pl-fm-empty-title">
                             @if (($customFolder || $storage) && $search === '')
@@ -198,7 +209,8 @@
                     <ul :class="viewMode === 'list' ? 'pl-fm-folder-list' : '{{ $parent ? 'pl-fm-subfolder-grid' : 'pl-fm-folder-grid' }}'">
                         @foreach ($rows as $folder)
                             @php($itemKey = 'folder-'.$folder['url'])
-                            @php($properties = $folder['storage'] ?? ['title' => $folder['name'], 'type' => ucfirst($folderType).' folder', 'company' => $folder['company'] ?? null, 'years' => $folder['year_span'] ?? null, 'dealers' => $folder['dealer_count'] ?? null])
+                            @php($properties = $folder['storage'] ?? ['title' => $folder['name'], 'type' => $folder['folder_type_label'] ?? ucfirst($folderType).' folder', 'company' => $folder['company'] ?? null, 'years' => $folder['year_span'] ?? null, 'dealers' => $folder['dealer_count'] ?? null])
+                            @php($folderIcon = $folder['icon'] ?? 'folder')
                             <li class="pl-fm-folder-item min-w-0 flex flex-col" data-directory-item="{{ json_encode($properties) }}" data-directory-key="{{ $itemKey }}"
                                 :class="{ 'is-selected': selected === @js($itemKey) }">
                                 <a href="{{ $folder['url'] }}" class="flex-1 select-none"
@@ -207,7 +219,7 @@
                                     @dblclick.prevent="window.location.assign($el.href)"
                                     :class="viewMode === 'list' ? 'pl-fm-folder-row min-w-0 flex-1' : '{{ $parent ? 'pl-fm-subfolder-tile' : 'pl-fm-folder-tile' }}'">
                                     <span class="{{ $parent ? 'pl-fm-subfolder-icon' : 'pl-fm-folder-icon' }}" aria-hidden="true">
-                                        <x-icons.folder :width="$parent ? 20 : 36" :height="$parent ? 20 : 36" />
+                                        <x-dynamic-component :component="'icons.'.$folderIcon" :width="$parent ? 20 : 36" :height="$parent ? 20 : 36" />
                                     </span>
                                     <span class="min-w-0 break-words">
                                         <span class="{{ $parent ? 'pl-fm-subfolder-name' : 'pl-fm-folder-name' }}">{{ $folder['name'] }}</span>
@@ -215,7 +227,15 @@
                                             <span class="block text-xs text-[var(--ui-ink-muted)]">{{ $folder['company'] }}</span>
                                         @endif
                                     </span>
-                                    @if (isset($folder['dealer_count']))
+                                    @if (filled($folder['status_badge'] ?? null))
+                                        <x-ui.badge :variant="$folder['status_variant'] ?? 'neutral'" size="sm" class="ml-auto shrink-0">
+                                            {{ $folder['status_badge'] }}
+                                        </x-ui.badge>
+                                    @elseif (isset($folder['item_count_label']))
+                                        <span class="ml-auto shrink-0 text-xs text-[var(--ui-ink-muted)]">
+                                            {{ $folder['item_count_label'] }}
+                                        </span>
+                                    @elseif (isset($folder['dealer_count']))
                                         <span class="shrink-0 text-xs text-[var(--ui-ink-muted)]"
                                             :class="viewMode === 'list' ? 'ml-auto' : ''">
                                             {{ $folder['dealer_count'] }} {{ Str::plural('dealer', $folder['dealer_count']) }}
@@ -229,6 +249,38 @@
                         @endforeach
                     </ul>
                     @endforeach
+                    @if ($hasPresetFolders)
+                        <div @class(['mt-6' => $folders->isNotEmpty() || $storageFolders->isNotEmpty() || $files])>
+                            <h2 class="mb-3 text-sm font-bold text-[var(--ui-ink-strong)]">{{ $presetSectionTitle ?? 'LTO Presets' }}</h2>
+                            <ul :class="viewMode === 'list' ? 'pl-fm-folder-list' : 'pl-fm-subfolder-grid'">
+                                @foreach ($presetFolders as $presetFolder)
+                                    @php($presetItemKey = 'preset-folder-'.$presetFolder['url'])
+                                    @php($presetProps = ['title' => $presetFolder['name'], 'type' => $presetFolder['folder_type_label'] ?? 'LTO Presets folder'])
+                                    @php($presetIcon = $presetFolder['icon'] ?? 'folder')
+                                    <li class="pl-fm-folder-item min-w-0 flex flex-col" data-directory-item="{{ json_encode($presetProps) }}" data-directory-key="{{ $presetItemKey }}"
+                                        :class="{ 'is-selected': selected === @js($presetItemKey) }">
+                                        <a href="{{ $presetFolder['url'] }}" class="flex-1 select-none"
+                                            @click="if ($event.detail && !$event.ctrlKey && !$event.metaKey && !$event.shiftKey) { $event.preventDefault(); selectItem(@js($presetItemKey)) }"
+                                            @keydown.space.prevent="selectItem(@js($presetItemKey))"
+                                            @dblclick.prevent="window.location.assign($el.href)"
+                                            :class="viewMode === 'list' ? 'pl-fm-folder-row min-w-0 flex-1' : 'pl-fm-subfolder-tile'">
+                                            <span class="pl-fm-subfolder-icon" aria-hidden="true">
+                                                <x-dynamic-component :component="'icons.'.$presetIcon" width="20" height="20" />
+                                            </span>
+                                            <span class="min-w-0 break-words">
+                                                <span class="pl-fm-subfolder-name">{{ $presetFolder['name'] }}</span>
+                                            </span>
+                                            @if (isset($presetFolder['item_count_label']))
+                                                <span class="ml-auto shrink-0 text-xs text-[var(--ui-ink-muted)]">
+                                                    {{ $presetFolder['item_count_label'] }}
+                                                </span>
+                                            @endif
+                                        </a>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
                     @if ($storageFiles->isNotEmpty())
                         <div @class(['mt-3' => $files || $folders->isNotEmpty() || $storageFolders->isNotEmpty()])>
                             @include('documents-directory.section', ['key' => 'storage', 'label' => $storagePanelTitle, 'sectionFiles' => $storageFiles])

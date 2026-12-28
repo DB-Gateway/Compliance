@@ -9,7 +9,9 @@ use App\Models\DocumentStorageItem;
 use App\Models\Site;
 use App\Services\AuditLogger;
 use App\Services\Dnd\DocumentDirectory as DndDocumentDirectory;
+use App\Services\DocumentDirectory\PrivateFileResponder;
 use App\Services\PermitsLicenses\PermitsDocumentDirectory;
+use App\Services\SalesSupport\SalesSupportDocumentDirectory;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -64,22 +66,28 @@ final class ArchivedDocumentController extends Controller
             ): void {
                 $lockedSite = Site::query()->lockForUpdate()->findOrFail($site->id);
                 abort_if($lockedSite->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its archives.');
+                if ($department === DocumentStorageItem::DEPARTMENT_SALES_SUPPORT
+                    && app(SalesSupportDocumentDirectory::class)->isLockedArchivedYear($lockedSite, (string) $year)) {
+                    throw ValidationException::withMessages([
+                        'document_year' => "Year {$year} is a locked LTO workflow archive and cannot be modified.",
+                    ]);
+                }
 
-                $extension = strtolower($upload->getClientOriginalExtension() ?: $upload->extension() ?: 'bin');
-                $filename = Str::uuid().'.'.preg_replace('/[^a-z0-9]/', '', $extension);
+                $extension = PrivateFileResponder::safeExtension($upload);
+                $filename = Str::uuid().'.'.$extension;
                 $directory = "document-archives/{$department}/site-{$lockedSite->id}/{$year}";
                 $storedPath = $disk->putFileAs($directory, $upload, $filename);
                 if (! $storedPath) {
                     throw ValidationException::withMessages(['attachment' => 'Could not save the archived file. Please retry.']);
                 }
-                DB::afterRollBack(fn () => $disk->delete($storedPath));
+                DB::afterRollBack(fn () => PrivateFileResponder::deleteConfined($disk, $storedPath, "document-archives/{$department}"));
 
                 $realPath = $upload->getRealPath();
                 $sha256 = is_string($realPath) && is_file($realPath)
                     ? (string) hash_file('sha256', $realPath)
                     : hash('sha256', (string) $disk->get($storedPath));
-                $originalName = Str::limit(basename(str_replace('\\', '/', $upload->getClientOriginalName())), 200, '');
-                $mimeType = (string) ($upload->getClientMimeType() ?: $upload->getMimeType() ?: 'application/octet-stream');
+                $originalName = PrivateFileResponder::sanitizeFilename($upload->getClientOriginalName(), 'archive');
+                $mimeType = (string) ($upload->getMimeType() ?: 'application/octet-stream');
                 $fileSize = (int) ($upload->getSize() ?: 0);
                 $referenceNumber = filled($data['reference_number'] ?? null) ? trim((string) $data['reference_number']) : null;
                 $validityDate = $data['validity_date'] ?? null;
@@ -121,7 +129,7 @@ final class ArchivedDocumentController extends Controller
                     );
 
                     if (filled($oldPath) && $oldPath !== $storedPath) {
-                        DB::afterCommit(fn () => $disk->delete($oldPath));
+                        DB::afterCommit(fn () => PrivateFileResponder::deleteConfined($disk, $oldPath, "document-archives/{$department}"));
                     }
                 } else {
                     $archive = ArchivedDocument::create([
@@ -154,7 +162,7 @@ final class ArchivedDocumentController extends Controller
             });
         } catch (\Throwable $error) {
             if ($storedPath !== null) {
-                $disk->delete($storedPath);
+                PrivateFileResponder::deleteConfined($disk, $storedPath, "document-archives/{$department}");
             }
 
             throw $error;
@@ -169,6 +177,10 @@ final class ArchivedDocumentController extends Controller
         $archive = ArchivedDocument::forDepartment($department)->with('site')->findOrFail($archivedDocument);
         $site = $archive->site;
         $this->authorizeSiteAccess($department, $site, requireActive: true);
+        if ($department === DocumentStorageItem::DEPARTMENT_SALES_SUPPORT
+            && app(SalesSupportDocumentDirectory::class)->isLockedArchivedYear($site, (string) $archive->document_year)) {
+            abort(403, 'Archived LTO year folders are read-only and cannot be modified.');
+        }
 
         $data = $request->validate([
             'confirm' => ['accepted'],
@@ -180,8 +192,15 @@ final class ArchivedDocumentController extends Controller
         $storedPath = null;
 
         try {
-            DB::transaction(function () use ($request, $audit, $archive, $site, $department, $data, $disk, &$storedPath): void {
+            DB::transaction(function () use ($request, $audit, $archive, $department, $data, $disk, &$storedPath): void {
+                $lockedSite = Site::query()->lockForUpdate()->findOrFail($archive->site_id);
+                abort_if($lockedSite->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its archives.');
+
                 $locked = ArchivedDocument::query()->lockForUpdate()->findOrFail($archive->id);
+                if ($department === DocumentStorageItem::DEPARTMENT_SALES_SUPPORT
+                    && app(SalesSupportDocumentDirectory::class)->isLockedArchivedYear($lockedSite, (string) $locked->document_year)) {
+                    abort(403, 'Archived LTO year folders are read-only and cannot be modified.');
+                }
 
                 if (! hash_equals($locked->revision(), $data['revision'])) {
                     throw ValidationException::withMessages([
@@ -190,14 +209,14 @@ final class ArchivedDocumentController extends Controller
                 }
 
                 $upload = $data['attachment'];
-                $extension = strtolower($upload->getClientOriginalExtension() ?: $upload->extension() ?: 'bin');
-                $filename = Str::uuid().'.'.preg_replace('/[^a-z0-9]/', '', $extension);
-                $directory = "document-archives/{$department}/site-{$site->id}/{$locked->document_year}";
+                $extension = PrivateFileResponder::safeExtension($upload);
+                $filename = Str::uuid().'.'.$extension;
+                $directory = "document-archives/{$department}/site-{$lockedSite->id}/{$locked->document_year}";
                 $storedPath = $disk->putFileAs($directory, $upload, $filename);
                 if (! $storedPath) {
                     throw ValidationException::withMessages(['attachment' => 'Could not save the replacement file. Please retry.']);
                 }
-                DB::afterRollBack(fn () => $disk->delete($storedPath));
+                DB::afterRollBack(fn () => PrivateFileResponder::deleteConfined($disk, $storedPath, "document-archives/{$department}"));
 
                 $oldPath = $locked->file_path;
                 $oldValues = $locked->only(['file_path', 'original_file_name', 'file_sha256']);
@@ -209,8 +228,8 @@ final class ArchivedDocumentController extends Controller
 
                 $locked->update([
                     'file_path' => $storedPath,
-                    'original_file_name' => Str::limit(basename(str_replace('\\', '/', $upload->getClientOriginalName())), 200, ''),
-                    'mime_type' => (string) ($upload->getClientMimeType() ?: $upload->getMimeType() ?: 'application/octet-stream'),
+                    'original_file_name' => PrivateFileResponder::sanitizeFilename($upload->getClientOriginalName(), 'archive'),
+                    'mime_type' => (string) ($upload->getMimeType() ?: 'application/octet-stream'),
                     'file_size' => (int) ($upload->getSize() ?: 0),
                     'file_sha256' => $sha256,
                     'updated_by' => $request->user()->id,
@@ -219,19 +238,19 @@ final class ArchivedDocumentController extends Controller
                 $audit->record(
                     'archived_document_replaced',
                     $this->auditModule($department),
-                    "Replaced archived {$locked->document_year} {$locked->title} for {$site->operating_name}.",
+                    "Replaced archived {$locked->document_year} {$locked->title} for {$lockedSite->operating_name}.",
                     $locked,
                     $oldValues,
                     $locked->only(['file_path', 'original_file_name', 'file_sha256']),
                 );
 
                 if (filled($oldPath) && $oldPath !== $storedPath) {
-                    DB::afterCommit(fn () => $disk->delete($oldPath));
+                    DB::afterCommit(fn () => PrivateFileResponder::deleteConfined($disk, $oldPath, "document-archives/{$department}"));
                 }
             });
         } catch (\Throwable $error) {
             if ($storedPath !== null) {
-                $disk->delete($storedPath);
+                PrivateFileResponder::deleteConfined($disk, $storedPath, "document-archives/{$department}");
             }
 
             throw $error;
@@ -246,6 +265,10 @@ final class ArchivedDocumentController extends Controller
         $archive = ArchivedDocument::forDepartment($department)->with('site')->findOrFail($archivedDocument);
         $site = $archive->site;
         $this->authorizeSiteAccess($department, $site, requireActive: true);
+        if ($department === DocumentStorageItem::DEPARTMENT_SALES_SUPPORT
+            && app(SalesSupportDocumentDirectory::class)->isLockedArchivedYear($site, (string) $archive->document_year)) {
+            abort(403, 'Archived LTO year folders are read-only and cannot be modified.');
+        }
 
         $data = $request->validate([
             'confirm' => ['accepted'],
@@ -254,8 +277,15 @@ final class ArchivedDocumentController extends Controller
 
         $disk = Storage::disk('local');
 
-        DB::transaction(function () use ($audit, $archive, $site, $department, $data, $disk): void {
+        DB::transaction(function () use ($audit, $archive, $department, $data, $disk): void {
+            $lockedSite = Site::query()->lockForUpdate()->findOrFail($archive->site_id);
+            abort_if($lockedSite->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing its archives.');
+
             $locked = ArchivedDocument::query()->lockForUpdate()->findOrFail($archive->id);
+            if ($department === DocumentStorageItem::DEPARTMENT_SALES_SUPPORT
+                && app(SalesSupportDocumentDirectory::class)->isLockedArchivedYear($lockedSite, (string) $locked->document_year)) {
+                abort(403, 'Archived LTO year folders are read-only and cannot be modified.');
+            }
 
             if (! hash_equals($locked->revision(), $data['revision'])) {
                 throw ValidationException::withMessages([
@@ -268,7 +298,7 @@ final class ArchivedDocumentController extends Controller
             $audit->record(
                 'archived_document_deleted',
                 $this->auditModule($department),
-                "Deleted archived {$locked->document_year} {$locked->title} for {$site->operating_name}.",
+                "Deleted archived {$locked->document_year} {$locked->title} for {$lockedSite->operating_name}.",
                 $locked,
                 $locked->only(['document_year', 'document_type', 'title', 'file_path', 'original_file_name']),
             );
@@ -276,7 +306,7 @@ final class ArchivedDocumentController extends Controller
             $locked->delete();
 
             if (filled($oldPath)) {
-                DB::afterCommit(fn () => $disk->delete($oldPath));
+                DB::afterCommit(fn () => PrivateFileResponder::deleteConfined($disk, $oldPath, "document-archives/{$department}"));
             }
         });
 
@@ -289,37 +319,23 @@ final class ArchivedDocumentController extends Controller
         $archive = ArchivedDocument::forDepartment($department)->with('site')->findOrFail($archivedDocument);
         $this->authorizeSiteAccess($department, $archive->site, requireActive: false);
 
-        $disk = Storage::disk('local');
-        abort_unless(filled($archive->file_path) && $disk->fileExists($archive->file_path), 404);
-
-        $safeName = Str::limit(basename(str_replace('\\', '/', $archive->original_file_name ?: 'archive')), 200, '');
-        $headers = [
-            'X-Content-Type-Options' => 'nosniff',
-            'Cache-Control' => 'no-store, private',
-        ];
-
-        if ($request->boolean('download')) {
-            if (filled($archive->mime_type)) {
-                $headers['Content-Type'] = $archive->mime_type;
-            }
-
-            return $disk->download($archive->file_path, $safeName, $headers);
-        }
-
-        $resolvedMime = $disk->mimeType($archive->file_path) ?: $archive->mime_type;
-        abort_unless(in_array($resolvedMime, ['application/pdf', 'image/jpeg', 'image/png'], true), 415);
-
-        return $disk->response($archive->file_path, $safeName, $headers + [
-            'Content-Security-Policy' => 'sandbox',
-            'Content-Type' => $resolvedMime,
-            'Content-Disposition' => 'inline; filename="'.$safeName.'"',
-        ], 'inline');
+        return PrivateFileResponder::stream(
+            $archive->file_path,
+            $archive->original_file_name ?: 'archive',
+            "document-archives/{$department}",
+            ! $request->boolean('download'),
+            fallbackDownloadMime: $archive->mime_type,
+        );
     }
 
     private function resolveDepartment(Request $request): string
     {
         $department = (string) $request->route('department');
-        abort_unless(in_array($department, [DocumentStorageItem::DEPARTMENT_PERMITS, DocumentStorageItem::DEPARTMENT_DND], true), 404);
+        abort_unless(in_array($department, [
+            DocumentStorageItem::DEPARTMENT_PERMITS,
+            DocumentStorageItem::DEPARTMENT_DND,
+            DocumentStorageItem::DEPARTMENT_SALES_SUPPORT,
+        ], true), 404);
 
         return $department;
     }
@@ -328,6 +344,8 @@ final class ArchivedDocumentController extends Controller
     {
         if ($department === DocumentStorageItem::DEPARTMENT_PERMITS) {
             abort_unless($site->isAvailableToPermits(), 404);
+        } elseif ($department === DocumentStorageItem::DEPARTMENT_SALES_SUPPORT) {
+            abort_unless(app(SalesSupportDocumentDirectory::class)->isSiteVisible($site), 404);
         } else {
             abort_unless($site->dealerApplication !== null, 404);
         }
@@ -340,15 +358,19 @@ final class ArchivedDocumentController extends Controller
     /** @return array<string, array{label: string, section_key: string, has_validity_hint: bool}> */
     private function archiveTypes(string $department): array
     {
-        return $department === DocumentStorageItem::DEPARTMENT_PERMITS
-            ? app(PermitsDocumentDirectory::class)->archiveDocumentTypes()
-            : app(DndDocumentDirectory::class)->archiveDocumentTypes();
+        return match ($department) {
+            DocumentStorageItem::DEPARTMENT_PERMITS => app(PermitsDocumentDirectory::class)->archiveDocumentTypes(),
+            DocumentStorageItem::DEPARTMENT_SALES_SUPPORT => app(SalesSupportDocumentDirectory::class)->archiveDocumentTypes(),
+            default => app(DndDocumentDirectory::class)->archiveDocumentTypes(),
+        };
     }
 
     private function auditModule(string $department): string
     {
-        return $department === DocumentStorageItem::DEPARTMENT_PERMITS
-            ? AuditLog::MODULE_PERMITS_LICENSES
-            : AuditLog::MODULE_DEALER_DEVELOPMENT;
+        return match ($department) {
+            DocumentStorageItem::DEPARTMENT_PERMITS => AuditLog::MODULE_PERMITS_LICENSES,
+            DocumentStorageItem::DEPARTMENT_SALES_SUPPORT => AuditLog::MODULE_SALES_SUPPORT,
+            default => AuditLog::MODULE_DEALER_DEVELOPMENT,
+        };
     }
 }

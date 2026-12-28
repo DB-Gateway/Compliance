@@ -4,7 +4,7 @@
         'not-started' => ['Not Started', 'neutral', null],
         'pending' => ['Pending', 'in-progress', null],
         'completed' => ['Completed', 'resolved', null],
-        'issued' => ['Issued', 'resolved', null],
+        'issued' => ['Completed', 'resolved', null],
         'optional' => ['Optional', 'neutral', 'circle-minus'],
     ];
     $states = in_array($visibleStatus, ['locked', 'not-started', 'pending'], true)

@@ -2,6 +2,7 @@
 
 namespace App\Services\Dnd;
 
+use App\Models\Site;
 use App\Models\SiteLease;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection as ModelCollection;
@@ -20,7 +21,8 @@ final class LeaseDirectory
 
         $end = SiteLease::APPLICABLE_END_SQL;
 
-        return SiteLease::query()->whereHas('activeDealerSites')
+        return SiteLease::query()
+            ->whereHas('activeDealerSites', fn ($query) => $query->where('property_tenure', '!=', Site::TENURE_OWNED))
             ->selectRaw("CASE WHEN start_date IS NULL OR end_date IS NULL THEN 'Not available'
                 WHEN DATE({$end}) < ? THEN 'Expired'
                 WHEN DATE(start_date) > ? THEN 'Active'
@@ -42,8 +44,13 @@ final class LeaseDirectory
         $todayDate = $today->toDateString();
         $noticeDate = SiteLease::noticeCutoff($today)->toDateString();
 
-        return SiteLease::query()->whereHas('activeDealerSites')
-            ->with(['activeDealerSites.dealerApplication', 'activeDealerSites.company'])
+        return SiteLease::query()
+            ->whereHas('activeDealerSites', fn ($query) => $query->where('property_tenure', '!=', Site::TENURE_OWNED))
+            ->with([
+                'activeDealerSites' => fn ($query) => $query->where('property_tenure', '!=', Site::TENURE_OWNED),
+                'activeDealerSites.dealerApplication',
+                'activeDealerSites.company',
+            ])
             ->when($includeProgress, fn ($query) => $query->with(['leaseContractFile', 'taxDeclarationFile', 'rptFile']))
             ->get()->map(function (SiteLease $lease) use ($today, $todayDate, $noticeDate, $includeProgress): array {
                 $start = $lease->start_date?->toDateString();

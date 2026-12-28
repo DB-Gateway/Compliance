@@ -99,7 +99,7 @@
                 href="{{ route('sales-support.documents.index') }}"
                 @if ($salesDocumentsActive) aria-current="page" @endif>
                 <span class="gateway-menu-icon"><x-icons.folder /></span>
-                <span>Documents</span>
+                <span>Documents Directory</span>
             </a>
         @endif
 
@@ -129,7 +129,7 @@
                 @if ($dealerComplianceActive) aria-current="page" @endif
             >
                 <span class="gateway-menu-icon"><x-icons.shield /></span>
-                <span>Permits</span>
+                <span>Compliance</span>
             </a>
 
             <a
@@ -175,7 +175,7 @@
 
         @if ($user->isSystemAdministrator())
             @php
-                $adminDocumentsActive = request()->routeIs('admin.documents.*', 'dnd.documents.*', 'permits-licenses.documents.*');
+                $adminDocumentsActive = request()->routeIs('admin.documents.*', 'dnd.documents.*', 'permits-licenses.documents.*', 'sales-support.documents.*');
             @endphp
             <a
                 class="gateway-menu-link {{ $adminDocumentsActive ? 'is-active' : '' }}"

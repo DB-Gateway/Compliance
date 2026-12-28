@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AuditLog;
 use App\Models\BusinessPermitApplication;
 use App\Models\BusinessPermitSubmission;
+use App\Models\DocumentStorageItem;
 use App\Models\LtoDraftItem;
 use App\Models\Site;
 use App\Models\SitePermit;
@@ -33,7 +34,7 @@ class DatabaseResetService
         ],
         'lto' => [
             'label' => 'LTO (Sales Support)',
-            'description' => 'Accreditations, renewals, all drafts and uploads. Linked worksheets require selecting Inventory.',
+            'description' => 'Accreditations, renewals, all drafts, Documents Directory storage, archived documents, and uploads. Linked worksheets require selecting Inventory.',
         ],
         'inventory' => [
             'label' => 'Inventory',
@@ -57,12 +58,12 @@ class DatabaseResetService
 
     private const STORAGE_DIRECTORIES = [
         'public' => ['compliance-attachments'],
-        'local' => ['compliance-records', 'compliance-exports', 'compliance-evidence', 'dnd-sites', 'dnd-storage', 'sales-support/lto'],
+        'local' => ['compliance-records', 'compliance-exports', 'compliance-evidence', 'dnd-sites', 'dnd-storage', 'sales-support/lto', 'sales-support-storage', 'document-archives'],
     ];
 
     private const CATEGORY_DIRECTORIES = [
         'dnd' => ['local' => ['dnd-sites', 'dnd-storage']],
-        'lto' => ['local' => ['sales-support/lto', 'compliance-evidence/lto-renewals']],
+        'lto' => ['local' => ['sales-support/lto', 'compliance-evidence/lto-renewals', 'sales-support-storage', 'document-archives/sales_support']],
         'inventory' => ['local' => ['compliance-evidence/lto-inventory']],
         'permits' => ['local' => [
             'compliance-evidence/site-permits', 'compliance-evidence/business-permits', 'compliance-evidence/samples',
@@ -106,6 +107,18 @@ class DatabaseResetService
                     }
                     if (isset($selected['lto']) || isset($selected['inventory'])) {
                         DB::table('lto_accreditations')->orderBy('id')->lockForUpdate()->pluck('id');
+                        if (isset($selected['lto'])) {
+                            DB::table('dnd_storage_items')
+                                ->where('department', DocumentStorageItem::DEPARTMENT_SALES_SUPPORT)
+                                ->orderBy('id')
+                                ->lockForUpdate()
+                                ->pluck('id');
+                            DB::table('archived_documents')
+                                ->where('department', DocumentStorageItem::DEPARTMENT_SALES_SUPPORT)
+                                ->orderBy('id')
+                                ->lockForUpdate()
+                                ->pluck('id');
+                        }
                         if (! isset($selected['inventory']) && DB::table('lto_inventory_tasks')->lockForUpdate()->first()) {
                             throw ValidationException::withMessages(['categories' => 'Select Inventory too. Its worksheets depend on these LTO accreditations.']);
                         }
@@ -115,6 +128,12 @@ class DatabaseResetService
                         DB::table('lto_inventory_tasks')->delete();
                     }
                     if (isset($selected['lto'])) {
+                        DB::table('dnd_storage_items')
+                            ->where('department', DocumentStorageItem::DEPARTMENT_SALES_SUPPORT)
+                            ->delete();
+                        DB::table('archived_documents')
+                            ->where('department', DocumentStorageItem::DEPARTMENT_SALES_SUPPORT)
+                            ->delete();
                         DB::table('lto_draft_items')->delete();
                         DB::table('lto_accreditations')->delete();
                     }
@@ -128,7 +147,9 @@ class DatabaseResetService
                         DB::table('corporate_documents')->delete();
                     }
                     if (isset($selected['dnd'])) {
-                        DB::table('dnd_storage_items')->delete();
+                        DB::table('dnd_storage_items')
+                            ->where('department', DocumentStorageItem::DEPARTMENT_DND)
+                            ->delete();
                         DB::table('dealer_applications')->delete();
                         DB::table('site_leases')->delete();
                         DB::table('site_project_plans')->delete();
@@ -256,7 +277,23 @@ class DatabaseResetService
 
         if (in_array('dnd', $categories, true)) {
             array_push($files, ...DB::table('site_files')->pluck('file_path')->all());
-            array_push($files, ...DB::table('dnd_storage_items')->whereNotNull('path')->pluck('path')->all());
+            array_push($files, ...DB::table('dnd_storage_items')
+                ->where('department', DocumentStorageItem::DEPARTMENT_DND)
+                ->whereNotNull('path')
+                ->pluck('path')
+                ->all());
+        }
+        if (in_array('lto', $categories, true)) {
+            array_push($files, ...DB::table('dnd_storage_items')
+                ->where('department', DocumentStorageItem::DEPARTMENT_SALES_SUPPORT)
+                ->whereNotNull('path')
+                ->pluck('path')
+                ->all());
+            array_push($files, ...DB::table('archived_documents')
+                ->where('department', DocumentStorageItem::DEPARTMENT_SALES_SUPPORT)
+                ->whereNotNull('file_path')
+                ->pluck('file_path')
+                ->all());
         }
         if (in_array('permits', $categories, true)) {
             array_push($files, ...DB::table('site_permits')->pluck('file_path')->all());
@@ -307,7 +344,7 @@ class DatabaseResetService
             foreach ($paths as $index => $path) {
                 // Older pending manifests can include evidence that now belongs to retained records.
                 if (! $operational && $disk === 'local' && is_string($path)
-                    && Str::startsWith($path, ['compliance-evidence/', 'dnd-sites/', 'dnd-storage/', 'sales-support/lto/'])) {
+                    && Str::startsWith($path, ['compliance-evidence/', 'dnd-sites/', 'dnd-storage/', 'sales-support/lto/', 'sales-support-storage/', 'document-archives/'])) {
                     unset($files[$disk][$index]);
 
                     continue;
@@ -335,7 +372,9 @@ class DatabaseResetService
         try {
             if ($files['local'] !== []) {
                 // Sample evidence and older uploads can be shared across workspaces.
-                $files['local'] = array_diff($files['local'], $this->referencedLocalFiles(['dnd', 'permits', 'company_documents']));
+                $files['local'] = array_diff($files['local'], $this->referencedLocalFiles(['dnd', 'permits', 'lto', 'company_documents']));
+                $files['local'] = array_diff($files['local'], DB::table('dnd_storage_items')->whereNotNull('path')->pluck('path')->all());
+                $files['local'] = array_diff($files['local'], DB::table('archived_documents')->whereNotNull('file_path')->pluck('file_path')->all());
                 if (array_any($files['local'], fn (string $path) => Str::startsWith($path, 'compliance-evidence/lto-inventory/'))) {
                     $files['local'] = array_diff($files['local'], $this->inventoryPaths(DB::table('lto_inventory_tasks')));
                 }

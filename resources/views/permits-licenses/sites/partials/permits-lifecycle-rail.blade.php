@@ -96,7 +96,7 @@
                             <ul>
                                 @foreach ($card['documents'] as $key => $file)
                                     <li id="rail-doc-business-permit-{{ $key }}" class="pl-rail-document" data-validity-state="{{ $file['validity']['state'] }}">
-                                        @include('permits-licenses.sites.partials.checklist-file-row', ['doc' => $file + ['label' => $file['title']]])
+                                        @include('permits-licenses.sites.partials.checklist-file-row', ['doc' => $file + ['key' => $key, 'label' => $file['title']]])
                                     </li>
                                 @endforeach
                             </ul>

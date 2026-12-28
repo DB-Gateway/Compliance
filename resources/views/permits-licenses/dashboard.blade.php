@@ -29,15 +29,16 @@
         @endif
 
         <x-ui.dashboard-cards :columns="4" aria-label="Permits and Licenses summary">
-            <x-ui.dashboard-card title="Permits" icon="clipboard-check" tone="review"
+            <x-ui.dashboard-card title="Compliance" icon="clipboard-check" tone="review"
                 :href="route('permits-licenses.dealer-compliance.index')"
                 :pending="['count' => $permitStatusCounts['not_started'] + $permitStatusCounts['pending'], 'href' => $permitStatusUrl('incomplete')]"
                 :completed="['count' => $permitStatusCounts['completed'], 'href' => $permitStatusUrl('completed')]" />
-            <x-ui.dashboard-card title="Permits Renewals" icon="calendar" tone="warning"
+            <x-ui.dashboard-card title="Permits Directory" icon="calendar" tone="warning"
                 :href="route('permits-licenses.renewals.index')"
                 :substats="[
-                    ['label' => 'Expiring Soon', 'count' => $metrics['expiring_total'] - $metrics['expired_total'], 'href' => route('permits-licenses.renewals.index', ['window' => 'expiring'])],
-                    ['label' => 'Expired', 'count' => $metrics['expired_total'], 'href' => route('permits-licenses.renewals.index', ['window' => 'expired']), 'state' => 'danger'],
+                    ['label' => 'Active', 'count' => $metrics['active_total'] ?? 0, 'href' => route('permits-licenses.renewals.index', ['window' => 'valid']), 'state' => 'completed', 'icon' => 'circle-check'],
+                    ['label' => 'Expiring', 'count' => $metrics['expiring_total'] - $metrics['expired_total'], 'href' => route('permits-licenses.renewals.index', ['window' => 'expiring']), 'state' => 'pending', 'icon' => 'clock'],
+                    ['label' => 'Expired', 'count' => $metrics['expired_total'], 'href' => route('permits-licenses.renewals.index', ['window' => 'expired']), 'state' => 'danger', 'icon' => 'triangle-alert'],
                 ]" />
             <x-ui.dashboard-card title="Submit Documents" icon="send" tone="current"
                 :substats="$receivedSubstats" />

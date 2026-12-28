@@ -8,6 +8,7 @@ use App\Models\DocumentStorageItem;
 use App\Models\Site;
 use App\Models\SitePermit;
 use App\Models\User;
+use App\Support\ChecklistValidity;
 use App\Support\TableSort;
 use App\Support\WorkflowPagination;
 use Carbon\CarbonImmutable;
@@ -459,6 +460,9 @@ class DocumentRenewalService
                 'branch' => $site->operating_name,
                 'expiry_date_label' => $expiryDate ? $expiryDate->format('F j, Y') : 'No expiry date',
                 'expiry_date_iso' => $expiryDate?->toDateString(),
+                'remaining_validity' => $expiryDate
+                    ? ChecklistValidity::formatRemaining($this->normalizeCalendarDate($expiryDate, $today), $today)
+                    : 'No expiry',
                 'issued_date_iso' => $issuedDate?->toDateString(),
                 'printed_address' => $printedAddress,
                 'version_label' => $versionLabel,
@@ -819,16 +823,10 @@ class DocumentRenewalService
     {
         $expiry = $row['expiry_date'] === null ? null
             : CarbonImmutable::createFromFormat('!Y-m-d', $row['expiry_date'], $today->getTimezone());
-        $days = $expiry === null ? null : (int) $today->diffInDays($expiry, false);
         $row['expiry_date'] = $expiry?->format('F j, Y') ?? 'No expiry';
-        $row['renewal_timing'] = match (true) {
-            $days === null => 'No expiry',
-            $days === 0 => 'Due today',
-            $days === 1 => '1 day left',
-            $days === -1 => '1 day overdue',
-            $days < 0 => abs($days).' days overdue',
-            default => $days.' days left',
-        };
+        $row['renewal_timing'] = $expiry === null
+            ? 'No expiry'
+            : ChecklistValidity::formatRemaining($expiry, $today);
         $row['url'] = route('permits-licenses.renewals.document.show', [
             'site' => $row['site_id'],
             'documentType' => $row['document_type'],

@@ -682,7 +682,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertJsonPath('additional_documents.2.document_number', '007-A')
             ->assertJsonPath('additional_documents.3.file_name', 'additional.pdf');
         $this->get($entry['edit_url'])->assertOk()
-            ->assertSeeInOrder(['Add Document', 'id="section-additional-documents"', 'Have you submitted all requirements to the distributor?'], false)
+            ->assertSeeInOrder(['Manage documents', 'id="section-additional-documents"', 'Have you submitted all requirements to the distributor?'], false)
             ->assertViewHas('formState', fn (array $state) => $state['documents']['additional_documents'][3]['file_name'] === 'additional.pdf');
 
         $application = DealerApplication::findOrFail($entry['dealer_application_id']);
@@ -695,7 +695,12 @@ class DealerDevelopmentCreateTest extends TestCase
     {
         $dnd = User::factory()->dnd()->create();
         $saved = $this->actingAs($dnd)->postJson(route('dnd.dealer-development.store'),
-            $this->identityPayload($this->createCompany()) + ['submit_action' => 'draft'])->assertOk();
+            $this->identityPayload($this->createCompany()) + [
+                'submit_action' => 'draft',
+                'facility_classification' => '3S (Sales, Service, Spare Parts)',
+                'facility_type' => 'Main Dealership',
+                'facility_hub' => 'Standalone',
+            ])->assertOk();
         Storage::fake('local');
         $this->actingAs($dnd)->post($saved->json('update_url'), [
             'payload' => json_encode([
@@ -744,7 +749,12 @@ class DealerDevelopmentCreateTest extends TestCase
     {
         $disk = Storage::fake('local');
         $entry = $this->actingAs(User::factory()->dnd()->create())->postJson(route('dnd.dealer-development.store'),
-            $this->identityPayload($this->createCompany()) + ['submit_action' => 'draft'])->assertOk()->json();
+            $this->identityPayload($this->createCompany()) + [
+                'submit_action' => 'draft',
+                'facility_classification' => '3S (Sales, Service, Spare Parts)',
+                'facility_type' => 'Main Dealership',
+                'facility_hub' => 'Standalone',
+            ])->assertOk()->json();
         $dealer = DealerApplication::findOrFail($entry['dealer_application_id']);
         $payload = ['submit_action' => 'progress', 'section' => 'documents'];
         $upload = fn () => $this->post($entry['update_url'], [
@@ -786,7 +796,12 @@ class DealerDevelopmentCreateTest extends TestCase
         $dnd = User::factory()->dnd()->create();
         $admin = User::factory()->admin()->create();
         $entry = $this->actingAs($dnd)->postJson(route('dnd.dealer-development.store'),
-            $this->identityPayload($this->createCompany()) + ['submit_action' => 'draft'])
+            $this->identityPayload($this->createCompany()) + [
+                'submit_action' => 'draft',
+                'facility_classification' => '3S (Sales, Service, Spare Parts)',
+                'facility_type' => 'Main Dealership',
+                'facility_hub' => 'Standalone',
+            ])
             ->assertOk()->json();
         $application = DealerApplication::findOrFail($entry['dealer_application_id']);
         $removedId = str_repeat('a', 32);
@@ -808,9 +823,8 @@ class DealerDevelopmentCreateTest extends TestCase
         $url = route('dnd.dealer-development.additional-documents.destroy', $application);
         $selection = ['ids' => [$removedId], 'section_revision' => $saved['section_revisions']['documents']];
 
-        $this->get($entry['edit_url'])->assertOk()->assertDontSee('Remove Document');
-        $this->deleteJson($url, $selection)->assertForbidden();
-        $this->actingAs($admin)->get($entry['edit_url'])->assertOk()->assertSeeInOrder(['Add Document', 'Remove Document']);
+        $this->get($entry['edit_url'])->assertOk()->assertSee('Manage documents');
+        $this->actingAs($admin)->get($entry['edit_url'])->assertOk()->assertSee('Manage documents');
         $this->deleteJson($url, array_replace($selection, ['ids' => [$removedId, str_repeat('c', 32)]]))
             ->assertJsonValidationErrors('ids');
         $disk->assertExists($removedPath);
@@ -930,7 +944,7 @@ class DealerDevelopmentCreateTest extends TestCase
         $response
             ->assertSeeInOrder([
                 'Company Name',
-                '<span>Add</span>',
+                '<span>Manage</span>',
                 'Dealer Name',
                 '<span>Facility Classification</span>',
                 '<span>Facility Type</span>',
@@ -1022,7 +1036,7 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSee('id="uploadedFilePreviewDialog"', false)
             ->assertSee('id="uploadedFilePreviewDialog-title"', false)
             ->assertSee('dd-preview-header-row', false)
-            ->assertSee('dd-preview-header-size', false)
+            ->assertSee('uploadedFilePreview.sizeLabel', false)
             ->assertSee('dd-file-preview-frame', false)
             ->assertSee('printUploadedFile()', false)
             ->assertSee('downloadUploadedFile()', false)
@@ -1276,18 +1290,26 @@ class DealerDevelopmentCreateTest extends TestCase
             ->assertSee('3S Plus')->assertSee('Service Center')->assertSee('North hub');
     }
 
-    public function test_only_system_admin_can_remove_unused_custom_facility_options(): void
+    public function test_dnd_and_system_admin_can_remove_unused_custom_facility_options(): void
     {
         $create = route('dnd.dealer-development.create');
         $store = route('dnd.dealer-development.facility-options.store');
         $remove = route('dnd.dealer-development.facility-options.destroy');
         $custom = ['field' => 'facility_hub', 'name' => 'North hub'];
-        $this->actingAs(User::factory()->dnd()->create())->postJson($store, $custom)->assertCreated();
-        $this->get($create)->assertDontSee('Remove facility hub');
-        $this->deleteJson($remove, $custom)->assertForbidden();
+
+        $dnd = User::factory()->dnd()->create();
+        $this->actingAs($dnd)->postJson($store, $custom)->assertCreated();
+        $this->get($create)->assertSee(['Manage facility classification', 'Manage facility type', 'Manage facility hub', 'Remove selected']);
+        $this->actingAs(User::factory()->bir()->create())->deleteJson($remove, $custom)->assertForbidden();
+
+        // DND can remove unused custom option.
+        $this->actingAs($dnd)->deleteJson($remove, $custom)->assertNoContent();
+        $this->assertDatabaseMissing('facility_options', $custom);
+        $this->postJson($store, $custom)->assertCreated();
 
         $admin = User::factory()->admin()->create();
-        $this->actingAs($admin)->get($create)->assertSee(['Remove facility classification', 'Remove facility type', 'Remove facility hub']);
+        $this->actingAs($admin)->get($create)->assertSee(['Manage facility classification', 'Manage facility type', 'Manage facility hub'])
+            ->assertSee('Remove selected');
         $this->postJson($store, ['field' => 'facility_hub', 'name' => 'South hub'])->assertCreated();
         $this->deleteJson($remove, ['field' => 'facility_hub', 'name' => 'Carmona hub'])->assertNotFound();
         $this->deleteJson($remove, ['field' => 'company', 'name' => 'North hub'])->assertJsonValidationErrors('field');
@@ -1298,7 +1320,7 @@ class DealerDevelopmentCreateTest extends TestCase
         $selected = ['field' => 'facility_hub', 'names' => ['North hub', 'South hub']];
         $this->deleteJson($remove, $selected)->assertJsonValidationErrors('names');
         $this->assertDatabaseHas('facility_options', ['field' => 'facility_hub', 'name' => 'South hub']);
-        $this->get($create)->assertOk()->assertSee('Options to remove')->assertSee('type="checkbox"', false);
+        $this->get($create)->assertOk()->assertSee('Manage Options')->assertSee('type="checkbox"', false);
 
         $this->postJson($saved->json('update_url'), ['submit_action' => 'progress', 'facility_hub' => 'Carmona hub'])->assertOk();
         $this->deleteJson($remove, $selected)->assertNoContent();
@@ -1307,6 +1329,43 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'facility_option_deleted', 'user_id' => $admin->id]);
         $this->get($create)->assertDontSee('North hub');
         $this->postJson(route('dnd.dealer-development.store'), $payload + ['facility_hub' => 'North hub'])->assertJsonValidationErrors('facility_hub');
+    }
+
+    public function test_dnd_and_admin_can_rename_custom_facility_options_and_sync_existing_sites(): void
+    {
+        $store = route('dnd.dealer-development.facility-options.store');
+        $update = route('dnd.dealer-development.facility-options.update');
+
+        $this->actingAs(User::factory()->bir()->create())
+            ->putJson($update, ['field' => 'facility_hub', 'current_name' => 'North hub', 'name' => 'Northern hub'])
+            ->assertForbidden();
+
+        $dnd = User::factory()->dnd()->create();
+        $this->actingAs($dnd);
+        $this->postJson($store, ['field' => 'facility_hub', 'name' => 'North hub'])->assertCreated();
+        $this->postJson($store, ['field' => 'facility_hub', 'name' => 'East hub'])->assertCreated();
+
+        // Assign custom option to a dealer site.
+        $payload = $this->identityPayload($this->createCompany()) + ['submit_action' => 'progress'];
+        $saved = $this->postJson(route('dnd.dealer-development.store'), $payload + ['facility_hub' => 'North hub'])->assertOk();
+        $dealer = DealerApplication::findOrFail($saved->json('dealer_application_id'));
+
+        // Cannot rename built-in default or collide with existing default/custom option.
+        $this->putJson($update, ['field' => 'facility_hub', 'current_name' => 'Carmona hub', 'name' => 'New hub'])->assertNotFound();
+        $this->putJson($update, ['field' => 'facility_hub', 'current_name' => 'North hub', 'name' => 'Carmona hub'])->assertJsonValidationErrors('name');
+        $this->putJson($update, ['field' => 'facility_hub', 'current_name' => 'North hub', 'name' => 'east hub'])->assertJsonValidationErrors('name');
+
+        // Renaming custom option updates facility_options, all assigned sites, and audit logs.
+        $this->putJson($update, ['field' => 'facility_hub', 'current_name' => 'North hub', 'name' => '  Northern Hub  '])
+            ->assertOk()
+            ->assertJsonPath('old', 'North hub')
+            ->assertJsonPath('option', 'Northern Hub')
+            ->assertJsonPath('updated_sites', 1);
+
+        $this->assertDatabaseMissing('facility_options', ['field' => 'facility_hub', 'name' => 'North hub']);
+        $this->assertDatabaseHas('facility_options', ['field' => 'facility_hub', 'name' => 'Northern Hub']);
+        $this->assertSame('Northern Hub', $dealer->site->fresh()->facility_hub);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'facility_option_renamed', 'user_id' => $dnd->id]);
     }
 
     public function test_4s_classification_is_only_available_to_retain_on_legacy_records(): void
@@ -1392,6 +1451,9 @@ class DealerDevelopmentCreateTest extends TestCase
             'submit_action' => 'progress', 'section' => 'dealer-information',
             'company_id' => (string) $company->id, 'company_name' => $company->legal_name,
             'dealer_name' => 'No Lease Yet Dealer',
+            'facility_classification' => '3S (Sales, Service, Spare Parts)',
+            'facility_type' => 'Main Dealership',
+            'facility_hub' => 'Standalone',
         ])->assertOk();
         $dealer = DealerApplication::findOrFail($response->json('dealer_application_id'));
         $this->assertNull($dealer->site->lease);
@@ -2330,6 +2392,9 @@ class DealerDevelopmentCreateTest extends TestCase
         $this->actingAs(User::factory()->dnd()->create());
         $saved = $this->postJson(route('dnd.dealer-development.store'), $this->identityPayload($this->createCompany()) + [
             'submit_action' => 'progress', 'section' => 'documents',
+            'facility_classification' => '3S (Sales, Service, Spare Parts)',
+            'facility_type' => 'Main Dealership',
+            'facility_hub' => 'Standalone',
             'documents' => ['business_plan' => ['status' => 'revise']],
         ])->assertOk();
         $this->get($saved->json('edit_url'))->assertOk()
@@ -2376,7 +2441,13 @@ class DealerDevelopmentCreateTest extends TestCase
         $company = $this->createCompany();
         $identity = $this->identityPayload($company);
         $url = route('dnd.dealer-development.store');
-        $base = $identity + ['submit_action' => 'continue', 'section' => 'documents'];
+        $base = $identity + [
+            'submit_action' => 'continue',
+            'section' => 'documents',
+            'facility_classification' => '3S (Sales, Service, Spare Parts)',
+            'facility_type' => 'Main Dealership',
+            'facility_hub' => 'Standalone',
+        ];
 
         $receipt = $this->post($url, [
             'payload' => json_encode($base),
@@ -2608,8 +2679,7 @@ class DealerDevelopmentCreateTest extends TestCase
         $url = route('dnd.dealer-development.companies.remove');
         $this->actingAs(User::factory()->dnd()->create())->postJson(route('dnd.dealer-development.store'),
             $this->identityPayload($used) + ['submit_action' => 'progress'])->assertOk();
-        $this->deleteJson($url, ['ids' => [$free->id]])->assertForbidden();
-        $this->actingAs(User::factory()->admin()->create())->deleteJson($url, ['ids' => [$used->id, $free->id]])->assertUnprocessable();
+        $this->deleteJson($url, ['ids' => [$used->id, $free->id]])->assertUnprocessable();
         $this->assertTrue($used->refresh()->is_active);
         $this->assertTrue($free->refresh()->is_active);
         $this->deleteJson($url, ['ids' => [$free->id]])->assertOk();
@@ -2627,12 +2697,12 @@ class DealerDevelopmentCreateTest extends TestCase
         $url = route('dnd.dealer-development.companies.update', $company);
         $changes = ['name' => 'Updated Legal Company', 'address' => '10 Main Street, Makati City'];
 
-        $this->get($saved->json('edit_url'))->assertDontSee('Modify Companies');
-        $this->putJson($url, $changes)->assertForbidden();
+        $this->get($saved->json('edit_url'))->assertOk()->assertSee('aria-controls="editCompanyDialog"', false);
+        $this->putJson($url, $changes)->assertOk();
 
         $admin = User::factory()->admin()->create();
         $this->actingAs($admin)->get($saved->json('edit_url'))->assertOk()
-            ->assertSee('Modify Companies')->assertSee('aria-controls="editCompanyDialog"', false);
+            ->assertSee('Manage')->assertSee('aria-controls="editCompanyDialog"', false);
         $this->putJson($url, ['name' => strtolower($other->legal_name), 'address' => $changes['address']])->assertJsonValidationErrors('name');
         $this->putJson($url, ['name' => $changes['name'], 'address' => ''])->assertJsonValidationErrors('address');
         $this->putJson($url, $changes)->assertOk()
@@ -2645,7 +2715,7 @@ class DealerDevelopmentCreateTest extends TestCase
             'document_acronym' => $company->document_acronym,
         ]);
         $this->assertSame($company->id, DealerApplication::sole()->site->company_id);
-        $this->assertDatabaseHas('audit_logs', ['action' => 'company_updated', 'user_id' => $admin->id, 'subject_id' => $company->id]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'company_updated', 'user_id' => $dnd->id, 'subject_id' => $company->id]);
         $this->get($saved->json('edit_url'))->assertOk()->assertSee($changes['name'])->assertSee($changes['address']);
     }
 

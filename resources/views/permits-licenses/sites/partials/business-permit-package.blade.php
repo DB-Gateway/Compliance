@@ -30,12 +30,20 @@
     x-data="{
         get packageReady() { return @js($issued) || this.bpReady },
         editing: @js(! $issued && ! $dealerClosed),
+        permitNumber: @js($previous('issued_permit_number')),
         validity: @js($validUntil),
         ctc: @js($initialCtc),
         savedFiles: @js($savedFiles),
         permitFile: @js($savedFiles['permit']['name'] ?? ''),
         receiptFile: @js($savedFiles['receipt']['name'] ?? ''),
         ctcFile: @js($savedFiles['ctc']['name'] ?? ''),
+        get businessPermitComplete() {
+            return Boolean(
+                String(this.permitNumber || '').trim()
+                && String(this.validity || '').trim()
+                && String(this.permitFile || '').trim()
+            );
+        },
     }">
     @csrf
     <input type="hidden" name="save_progress" value="1">
@@ -55,7 +63,6 @@
             <section class="pl-permit-subpart" id="bp-section-permit" aria-label="Business Permit">
                 <div class="pl-permit-subpart-head">
                     <h3 class="font-semibold">Business Permit</h3>
-                    @include('permits-licenses.sites.partials.business-permit-status-badge')
                 </div>
 
                 <div
@@ -71,10 +78,10 @@
                 <div class="pl-permit-form" x-show="packageReady" x-transition.opacity.duration.200ms @if ($locked) x-cloak @endif>
                     <div class="pl-permit-entry-row">
                         <x-ui.field label="Business Permit Number" for="bp-package-number" required>
-                            <x-ui.input id="bp-package-number" name="issued_permit_number" x-bind:disabled="!editing" maxlength="120" placeholder="BP-{{ $currentYear }}-XXXX" :value="$previous('issued_permit_number')" />
+                            <x-ui.input id="bp-package-number" name="issued_permit_number" x-model="permitNumber" x-bind:disabled="!editing" maxlength="120" placeholder="BP-{{ $currentYear }}-XXXX" :value="$previous('issued_permit_number')" />
                         </x-ui.field>
 
-                        <x-ui.field label="Validity Date" for="bp-package-validity">
+                        <x-ui.field label="Validity Date" for="bp-package-validity" required>
                             <x-ui.dnd-date-input id="bp-package-validity" name="printed_expiry_date" x-bind:disabled="!editing" :value="$validUntil" model="validity" />
                         </x-ui.field>
 
@@ -109,10 +116,19 @@
                     <span>Complete the Compliance checklist to unlock Business Permit Receipt fields.</span>
                 </div>
 
-                <div class="pl-permit-form" x-show="packageReady" x-transition.opacity.duration.200ms @if ($locked) x-cloak @endif>
+                <div
+                    class="pl-section-locked-line"
+                    x-show="packageReady && !businessPermitComplete"
+                    x-cloak
+                >
+                    <x-icons.lock-keyhole width="14" height="14" class="shrink-0" aria-hidden="true" />
+                    <span>Complete the Business Permit details above to unlock Receipt fields.</span>
+                </div>
+
+                <fieldset class="pl-permit-form min-w-0 border-0 p-0 m-0" x-show="packageReady" x-bind:disabled="!editing || !businessPermitComplete" x-transition.opacity.duration.200ms @if ($locked) x-cloak @endif>
                     <div class="pl-permit-entry-row">
-                        <x-ui.field label="Official Receipt Number" for="bp-package-receipt">
-                            <x-ui.input id="bp-package-receipt" name="receipt_number" x-bind:disabled="!editing" maxlength="120" placeholder="Optional OR #" :value="$previous('receipt_number')" />
+                        <x-ui.field label="Official Receipt Number" for="bp-package-receipt" :required="true">
+                            <x-ui.input id="bp-package-receipt" name="receipt_number" x-bind:disabled="!editing || !businessPermitComplete" maxlength="120" placeholder="OR #" :value="$previous('receipt_number')" />
                         </x-ui.field>
 
                         <x-permits-licenses.permit-file-field
@@ -121,12 +137,13 @@
                             name="receipt_file"
                             title="Upload Business Permit Receipt"
                             model="receiptFile"
+                            :required="true"
                             on-preview="previewPermitFile('bp-package-receipt-file', savedFiles.receipt?.url ? savedFiles.receipt.url + '?preview=1' : '', savedFiles.receipt?.url, 'Business Permit Receipt', receiptFile)"
                             on-change="if ($event.target.files.length) { receiptFile = $event.target.files[0].name; }"
                             on-remove="clearLocalPreview('bp-package-receipt-file'); receiptFile = ''; document.getElementById('bp-package-receipt-file').value = '';"
                         />
                     </div>
-                </div>
+                </fieldset>
             </section>
 
             {{-- Section 3: CTC Business Permit --}}
@@ -145,9 +162,22 @@
                     <span>Complete the Compliance checklist to unlock CTC Business Permit fields.</span>
                 </div>
 
-                <div class="pl-permit-form pl-permit-entry-row" x-show="packageReady" x-transition.opacity.duration.200ms @if ($locked) x-cloak @endif>
+                <div
+                    class="pl-section-locked-line"
+                    x-show="packageReady && !businessPermitComplete"
+                    x-cloak
+                >
+                    <x-icons.lock-keyhole width="14" height="14" class="shrink-0" aria-hidden="true" />
+                    <span>Complete the Business Permit details above to unlock CTC fields.</span>
+                </div>
+
+                <fieldset class="pl-permit-form pl-permit-entry-row min-w-0 border-0 p-0 m-0" x-show="packageReady" x-bind:disabled="!editing || !businessPermitComplete" x-transition.opacity.duration.200ms @if ($locked) x-cloak @endif>
                     <div id="bp-package-ctc" class="ui-field min-w-0" role="group" aria-labelledby="bp-ctc-question">
-                        <span id="bp-ctc-question" class="ui-field-label">Is CTC Business Permit Secured?</span>
+                        <span id="bp-ctc-question" class="ui-field-label">
+                            Is CTC Business Permit Secured?
+                            <span class="ui-field-required" aria-hidden="true">*</span>
+                            <span class="sr-only">(Required)</span>
+                        </span>
                         <input type="hidden" name="ctc_status" value="{{ $initialCtc }}" :value="ctc">
                         <div class="pl-ctc-choices flex items-center gap-2">
                             @foreach (['obtained' => 'Yes', 'pending' => 'No'] as $value => $label)
@@ -167,7 +197,7 @@
                         class="pl-permit-ctc-fieldset min-w-0"
                         data-bp-ctc-upload
                         @disabled($ctcLocked)
-                        @if ($dealerClosed) x-bind:disabled="!packageReady || !editing || ctc !== 'obtained'" @else x-bind:disabled="!packageReady || ctc !== 'obtained'" @endif
+                        @if ($dealerClosed) x-bind:disabled="!packageReady || !editing || !businessPermitComplete || ctc !== 'obtained'" @else x-bind:disabled="!packageReady || !businessPermitComplete || ctc !== 'obtained'" @endif
                     >
                         <x-permits-licenses.permit-file-field
                             label="CTC File"
@@ -175,16 +205,27 @@
                             name="ctc_file"
                             title="Upload CTC Business Permit"
                             model="ctcFile"
+                            :required="true"
                             on-preview="previewPermitFile('bp-package-ctc-file', savedFiles.ctc?.url ? savedFiles.ctc.url + '?preview=1' : '', savedFiles.ctc?.url, 'Certified True Copy (CTC)', ctcFile)"
                             on-change="if ($event.target.files.length) { ctcFile = $event.target.files[0].name; }"
                             on-remove="clearLocalPreview('bp-package-ctc-file'); ctcFile = ''; document.getElementById('bp-package-ctc-file').value = '';"
                         />
                     </fieldset>
-                </div>
+                </fieldset>
             </section>
         </div>
 
     </fieldset>
+
+    <div class="mt-3">
+        @include('permits-licenses.sites.partials.permit-document-history', [
+            'permitType' => 'business_permit',
+            'title' => 'Business Permit',
+            'versions' => collect(),
+            'permit' => null,
+            'showEmpty' => true,
+        ])
+    </div>
 
     @unless ($dealerClosed)
     <div class="pl-permit-actions-end pt-1" x-show="packageReady">

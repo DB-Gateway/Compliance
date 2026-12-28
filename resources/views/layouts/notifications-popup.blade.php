@@ -9,9 +9,16 @@
                 <h2>Notifications</h2>
                 <p id="gw-notification-summary">You're all caught up</p>
             </div>
-            <x-ui.button type="button" size="sm" variant="ghost" id="gw-notification-read-all" disabled>Mark all as read</x-ui.button>
+            <x-ui.button type="button" size="sm" variant="ghost" id="gw-notification-read-all" disabled>Mark all read</x-ui.button>
         </div>
-        <template id="gw-notification-icon"><x-icons.bell width="17" height="17" /></template>
+        <div class="gw-notification-tabs" role="tablist" aria-label="Filter notifications">
+            <button type="button" role="tab" class="gw-notification-tab is-active" id="gw-notification-tab-all" aria-selected="true">
+                All <span id="gw-notification-tab-all-count">0</span>
+            </button>
+            <button type="button" role="tab" class="gw-notification-tab" id="gw-notification-tab-unread" aria-selected="false">
+                Unread <span id="gw-notification-tab-unread-count">0</span>
+            </button>
+        </div>
         <div class="gw-notification-list" id="gw-notification-list" aria-live="polite">
             <p class="gw-notification-empty">No notifications yet.</p>
         </div>
@@ -34,11 +41,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const iconTemplate = document.getElementById('gw-notification-icon');
     const readAll = document.getElementById('gw-notification-read-all');
     const readItem = document.getElementById('gw-notification-read-item');
+    const tabAll = document.getElementById('gw-notification-tab-all');
+    const tabUnread = document.getElementById('gw-notification-tab-unread');
+    const tabAllCount = document.getElementById('gw-notification-tab-all-count');
+    const tabUnreadCount = document.getElementById('gw-notification-tab-unread-count');
 
     if (!root || !trigger || !panel) return;
 
     let refreshRequest;
     let renderedEntries;
+    let allEntries = [];
+    let activeTab = 'all';
     let markingAllRead = false;
     const sessionKey = root.dataset.sessionKey;
     const storageKey = 'gw-notification-panel-seen';
@@ -60,11 +73,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function renderEntries(entries) {
+        const visible = activeTab === 'unread' ? entries.filter(item => item.is_unread) : entries;
         const focusedId = document.activeElement?.dataset.notificationId;
-        if (!entries.length) {
+        if (!visible.length) {
             const empty = document.createElement('p');
             empty.className = 'gw-notification-empty';
-            empty.textContent = 'No notifications yet.';
+            empty.textContent = activeTab === 'unread' ? "You're all caught up." : 'No notifications yet.';
             list.replaceChildren(empty);
             if (focusedId) trigger.focus();
             return;
@@ -72,7 +86,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const fragment = document.createDocumentFragment();
         let focusTarget;
-        for (const item of entries) {
+        for (const item of visible) {
             const link = document.createElement('a');
             link.href = item.action_url || @json(route('notifications.index'));
             link.dataset.notificationId = item.id;
@@ -87,46 +101,64 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             link.className = item.is_unread ? 'gw-notification-item is-unread' : 'gw-notification-item';
 
-            const icon = document.createElement('span');
-            icon.className = 'gw-notification-item-icon';
-            icon.setAttribute('aria-hidden', 'true');
-            if (iconTemplate?.content) icon.append(iconTemplate.content.cloneNode(true));
+            const dot = document.createElement('span');
+            dot.className = item.is_unread ? 'gw-notification-dot is-active' : 'gw-notification-dot';
+            if (item.is_unread && item.severity) dot.dataset.severity = item.severity;
+            dot.setAttribute('aria-hidden', 'true');
 
             const content = document.createElement('div');
             content.className = 'gw-notification-item-content';
-            const meta = document.createElement('div');
-            meta.className = 'gw-notification-item-meta';
-            const category = document.createElement('span');
-            category.textContent = [item.category, item.dealer_name].filter(Boolean).join(' · ');
+
+            const head = document.createElement('div');
+            head.className = 'gw-notification-item-head';
+            const title = document.createElement('strong');
+            title.className = 'gw-notification-item-event';
+            title.textContent = item.title || 'Compliance Notification';
             const time = document.createElement('time');
             time.setAttribute('datetime', item.created_at_iso || '');
             time.title = item.created_at_human || '';
             time.textContent = item.created_at_relative || item.created_at_human || '';
-            meta.append(category, time);
-
-            const title = document.createElement('strong');
-            title.className = 'gw-notification-item-event';
-            title.textContent = item.title || 'Compliance Notification';
-            if (item.is_unread) {
-                const dot = document.createElement('span');
-                dot.className = 'gw-notification-item-unread';
-                dot.setAttribute('role', 'img');
-                dot.setAttribute('aria-label', 'Unread');
-                title.append(dot);
-            }
+            head.append(title, time);
 
             const msg = document.createElement('div');
             msg.className = 'gw-notification-item-record';
             msg.textContent = item.message || '';
 
-            content.append(title, msg, meta);
-            link.append(icon, content);
+            const meta = document.createElement('div');
+            meta.className = 'gw-notification-item-meta';
+            if (item.category) {
+                const chip = document.createElement('span');
+                chip.className = 'gw-notification-chip';
+                chip.textContent = item.category;
+                meta.append(chip);
+            }
+            if (item.dealer_name) {
+                const dealer = document.createElement('span');
+                dealer.className = 'gw-notification-dealer';
+                dealer.textContent = item.dealer_name;
+                meta.append(dealer);
+            }
+
+            content.append(head, msg, meta);
+            link.append(dot, content);
             fragment.append(link);
         }
 
         list.replaceChildren(fragment);
         if (focusedId) (focusTarget || trigger).focus({ preventScroll: true });
     }
+
+    function setTab(next) {
+        activeTab = next;
+        tabAll?.classList.toggle('is-active', next === 'all');
+        tabAll?.setAttribute('aria-selected', String(next === 'all'));
+        tabUnread?.classList.toggle('is-active', next === 'unread');
+        tabUnread?.setAttribute('aria-selected', String(next === 'unread'));
+        renderEntries(allEntries);
+    }
+
+    tabAll?.addEventListener('click', () => setTab('all'));
+    tabUnread?.addEventListener('click', () => setTab('unread'));
 
     const context = () => document.querySelector?.('[data-dnd-record]');
     const channelName = 'gateway-notifications:' + sessionKey + ':' + (context()?.dataset.dndRecord ?? '');
@@ -207,6 +239,9 @@ document.addEventListener('DOMContentLoaded', () => {
         readAll.disabled = count === 0;
 
         const entries = Array.isArray(data.notifications) ? data.notifications : [];
+        allEntries = entries;
+        if (tabAllCount) tabAllCount.textContent = String(entries.length);
+        if (tabUnreadCount) tabUnreadCount.textContent = String(count);
         const snapshot = JSON.stringify(entries);
         if (snapshot !== renderedEntries) {
             renderEntries(entries);

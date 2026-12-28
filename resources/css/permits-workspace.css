@@ -156,12 +156,12 @@
 
     @keyframes pl-edit-highlight-pulse {
         0%, 100% {
-            box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.35), 0 0 0 1px #d97706;
+            box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.25);
             border-color: #d97706;
         }
         50% {
-            box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.25), 0 0 0 2px #2563eb;
-            border-color: #2563eb;
+            box-shadow: 0 0 0 5px rgba(217, 119, 6, 0.35);
+            border-color: #d97706;
         }
     }
 
@@ -603,7 +603,22 @@
         white-space: nowrap;
     }
     .pl-lto-workspace .dd-document-upload-action svg { color: var(--ui-crimson-500); }
+    .pl-lto-workspace .dd-replaceable-upload .dd-attached-file.dd-document-style,
+    .pl-lto-workspace .pl-permit-form.is-readonly .dd-attached-file.dd-document-style {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-auto-flow: column;
+        grid-auto-columns: auto;
+        align-items: center;
+        gap: 4px 6px;
+    }
+    .pl-lto-workspace .pl-permit-form.is-readonly .dd-attached-file.dd-document-style .dd-document-view-action {
+        display: inline-flex;
+    }
     .pl-lto-workspace .dd-document-style :is(.dd-inline-action-link, .dd-dropzone-remove) {
+        position: relative;
+        z-index: 1;
+        grid-column: auto;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -612,6 +627,9 @@
         padding: 0;
         border-radius: 8px;
         color: var(--ui-cobalt-600);
+    }
+    .pl-lto-workspace .dd-document-style :is(.dd-inline-action-link, .dd-dropzone-remove):hover {
+        background: color-mix(in srgb, currentColor 12%, transparent);
     }
     .pl-lto-workspace .lto-document-panel .dd-document-style .dd-dropzone-title { font-weight: 600; color: var(--ui-ink-strong); }
     .pl-lto-workspace .dd-document-style .dd-document-view-action { color: var(--ui-status-done); }
@@ -622,6 +640,182 @@
     .pl-lto-workspace .dd-document-entry .dd-attached-file:hover:not(:focus-within) {
         background: var(--ui-status-done-bg);
         border-color: var(--ui-status-done-accent);
+    }
+
+    /* Upload Signed & Notarized Form modal (matches existing stacked modal upload design) */
+    dialog.lto-signed-upload-dialog[open] {
+        width: min(520px, calc(100vw - 32px));
+    }
+
+    .lto-modal-dropzone {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-height: 148px;
+        padding: 24px 20px;
+        border: 1.5px dashed var(--ui-input-border, #cbd5e1);
+        border-radius: 10px;
+        background: var(--ui-surface-subtle);
+        text-align: center;
+        cursor: pointer;
+        transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+    }
+
+    .lto-modal-dropzone:hover,
+    .lto-modal-dropzone.is-dragging {
+        border-color: var(--ui-cobalt-600);
+        background: var(--ui-cobalt-soft);
+    }
+
+    .lto-modal-dropzone.has-error {
+        border-color: var(--ui-crimson-500);
+        background: color-mix(in srgb, var(--ui-crimson-soft) 45%, var(--ui-surface));
+    }
+
+    .lto-signed-file-input:focus-visible + .lto-modal-dropzone {
+        outline: 2px solid var(--ui-focus-outline);
+        outline-offset: 2px;
+        border-color: var(--ui-cobalt-600);
+    }
+
+    .lto-modal-dropzone-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 42px;
+        height: 42px;
+        margin-bottom: 2px;
+        border: 1px solid var(--ui-border);
+        border-radius: 50%;
+        background: var(--ui-surface);
+        color: var(--ui-ink-strong);
+        transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
+    }
+
+    .lto-modal-dropzone:hover .lto-modal-dropzone-icon,
+    .lto-modal-dropzone.is-dragging .lto-modal-dropzone-icon {
+        border-color: color-mix(in srgb, var(--ui-cobalt-600) 30%, transparent);
+        background: var(--ui-surface);
+        color: var(--ui-cobalt-700);
+    }
+
+    .lto-modal-dropzone-title {
+        font-size: 0.875rem;
+        font-weight: 600;
+        color: var(--ui-ink-strong);
+        line-height: 1.35;
+    }
+
+    .lto-modal-dropzone-hint {
+        font-size: 0.75rem;
+        color: var(--ui-ink-muted);
+        line-height: 1.35;
+    }
+
+    .lto-modal-file-card {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 64px;
+        padding: 10px 12px;
+        border: 1px solid var(--ui-status-done-border);
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--ui-status-done-bg) 50%, var(--ui-surface));
+    }
+
+    .lto-modal-file-trigger {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+        flex: 1 1 auto;
+        padding: 2px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        cursor: pointer;
+    }
+
+    .lto-modal-file-trigger:focus-visible {
+        outline: 2px solid var(--ui-focus-outline);
+        outline-offset: 2px;
+    }
+
+    .lto-modal-file-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 38px;
+        height: 38px;
+        flex: 0 0 38px;
+        border-radius: 8px;
+        background: var(--ui-status-done-bg);
+        color: var(--ui-status-done);
+    }
+
+    .lto-modal-file-actions {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .lto-modal-file-actions :is(.dd-inline-action-link, .dd-dropzone-remove) {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 34px;
+        height: 34px;
+        min-height: 34px;
+        padding: 0;
+        border-radius: 8px;
+        color: var(--ui-cobalt-600);
+        text-decoration: none;
+    }
+
+    .lto-modal-file-actions .lto-modal-action-view {
+        color: var(--ui-status-done);
+    }
+
+    .lto-modal-file-actions .lto-modal-action-remove {
+        color: var(--ui-crimson-500);
+    }
+
+    .lto-modal-file-actions :is(.dd-inline-action-link, .dd-dropzone-remove):hover {
+        background: color-mix(in srgb, currentColor 12%, transparent);
+    }
+
+    .lto-modal-confirm-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 11px 13px;
+        border: 1px solid var(--ui-input-border, #cbd5e1);
+        border-radius: 9px;
+        background: var(--ui-surface-subtle);
+        cursor: pointer;
+        transition: border-color 150ms ease, background-color 150ms ease;
+    }
+
+    .lto-modal-confirm-row:hover {
+        border-color: var(--ui-input-hover-border, #94a3b8);
+    }
+
+    .lto-modal-confirm-row.is-checked {
+        border-color: var(--ui-status-done-accent);
+        background: var(--ui-status-done-bg);
+    }
+
+    .lto-modal-confirm-row.is-override {
+        background: var(--ui-surface);
+        padding: 10px 12px;
+    }
+
+    .lto-modal-confirm-row.is-override.is-checked {
+        border-color: var(--ui-status-done-accent);
+        background: var(--ui-status-done-bg);
     }
 
     /* One-row permit entry and compact attachment controls */

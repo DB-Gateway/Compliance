@@ -99,6 +99,7 @@
             <x-ui.workspace-divider controls="lto-form-panel" label="Resize LTO application form and lifecycle panels" />
             @include('sales-support.applications.partials.lifecycle-rail', ['showAccreditationStep' => true])
         </div>
+        @include('sales-support.applications.partials.secretary-preset-picker')
         <x-ui.dialog
             id="cancelEntryDialog"
             x-ref="cancelEntryDialog"

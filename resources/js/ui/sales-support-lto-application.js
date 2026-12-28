@@ -194,56 +194,418 @@ export function registerSalesSupportLtoApplication(Alpine) {
         },
     }));
 
-    Alpine.data('ltoItem', (key, initial, defaults, presetUrl = '/sales-support/lto-representative-presets') => ({
+    Alpine.data('ltoItem', (key, initial, defaults, presetUrl = '/sales-support/lto-representative-presets', directoryPresets = []) => ({
         editing: FORM_ITEM_KEYS.includes(key) ? !(initial?.files?.length) : !initial,
-        busy: false, error: '', selectedFiles: [], removedIndices: [], notarizedConfirmed: false,
+        busy: false, error: '', selectedFiles: [], removedIndices: [], notarizedConfirmed: false, isDragging: false,
+        stagedPresetId: null, stagedPresetFiles: [],
         hasMismatch: false, mismatchReasons: [], manualOverride: false,
         values: itemValues(key, defaults, initial?.fields),
-        representativePresets: [{ id: 'default', representative: 'Corazon G. Ortega', designation: 'VP Sales Support', residential_address: '2280 Chino Roces Avenue Extension Magallanes Makati City' }],
-        presetError: '', presetSaving: false,
+        representativePresets: Array.isArray(directoryPresets) && directoryPresets.length
+            ? [...directoryPresets]
+            : [{ id: 'default', is_directory: false, is_default: true, representative: 'Corazon G. Ortega', designation: 'VP Sales Support', residential_address: '2280 Chino Roces Avenue Extension Magallanes Makati City', id_documents: [] }],
+        presetError: '', presetFeedback: '', presetSaving: false,
+        repModalView: 'list',
+        editingRepPreset: null,
+        repFormName: '', repFormDesignation: '', repFormAddress: '',
+        repFormExistingIds: [], repFormRemovedIdKeys: [], repFormStagedIds: [],
+        confirmingDeletePresetId: null,
+        pendingRemoveSignedForm: null,
+        bypassSecretaryPicker: false,
 
         async init() {
-            if (key !== 'signed-form') return;
+            if (key === 'authorized_signatory_ids') {
+                window.addEventListener('lto-apply-representative-preset', (event) => {
+                    const detail = event.detail || {};
+                    if (detail.presetId && Array.isArray(detail.files) && detail.files.length) {
+                        this.stagePresetFiles(detail.presetId, detail.files);
+                        this.showToast('success', `Authorized Signatory ID(s) populated from ${detail.representative || 'preset'}. Click Save & Upload when ready.`);
+                    }
+                });
+            }
+            if (key === 'secretary_certificate') {
+                window.addEventListener('lto-apply-secretary-preset', (event) => {
+                    const { preset } = event.detail || {};
+                    if (preset?.secretary_certificate) {
+                        this.stagePresetFiles(preset.id, [preset.secretary_certificate]);
+                    }
+                });
+                window.addEventListener('lto-secretary-custom-upload', () => {
+                    const input = document.getElementById('lto-secretary_certificate');
+                    if (!input) return;
+                    this.bypassSecretaryPicker = true;
+                    input.click();
+                    setTimeout(() => { this.bypassSecretaryPicker = false; }, 100);
+                });
+            }
+            if (key === 'corporate_secretary_ids') {
+                window.addEventListener('lto-apply-secretary-preset', (event) => {
+                    const { preset } = event.detail || {};
+                    if (preset?.id_documents?.length) {
+                        this.stagePresetFiles(preset.id, preset.id_documents);
+                    }
+                });
+            }
+            if (!FORM_ITEM_KEYS.includes(key)) return;
             try {
                 const response = await fetch(presetUrl, { headers: { Accept: 'application/json' } });
-                if (response.ok) this.representativePresets.push(...await response.json());
+                if (response.ok) {
+                    const saved = await response.json();
+                    for (const item of saved) {
+                        if (!this.representativePresets.some(existing => existing.representative.toLowerCase() === String(item.representative || '').toLowerCase())) {
+                            this.representativePresets.push(item);
+                        }
+                    }
+                }
             } catch { this.presetError = 'Could not load saved presets.'; }
         },
 
+        stagePresetFiles(presetId, files) {
+            const panelId = Object.keys(this.sections || {}).find(id => (this.sections[id] ?? []).includes(key));
+            if (panelId) {
+                this.editedPanels[panelId] = true;
+            }
+            this.selectedFiles = [];
+            this.removedIndices = [];
+            this.stagedPresetId = presetId;
+            this.stagedPresetFiles = files.map((doc, index) => ({
+                id: doc.id,
+                name: doc.name,
+                preview_url: doc.preview_url,
+                download_url: doc.download_url,
+                preset: true,
+                index,
+            }));
+            const input = this.$root?.querySelector('input[type=file]');
+            if (input) input.value = '';
+            this.error = '';
+            this.dirty[key] = true;
+        },
+
+        interceptSecretaryPicker(event, isLocked) {
+            if (key !== 'secretary_certificate' || isLocked || this.bypassSecretaryPicker) return;
+            const clickedDropzone = event.target.closest('label.dd-dropzone');
+            const clickedReplace = event.target.closest('button[title="Replace"]');
+            if (!clickedDropzone && !clickedReplace) return;
+            event.preventDefault();
+            event.stopPropagation();
+            window.dispatchEvent(new CustomEvent('lto-open-secretary-preset-picker'));
+        },
+
+        isPresetSelected(preset) {
+            const current = String(this.values.representative || '').trim().toLowerCase();
+            return current !== '' && current === String(preset?.representative || '').trim().toLowerCase();
+        },
+
+        revokeRepStagedUrls() {
+            this.repFormStagedIds.forEach(item => { if (item.objectUrl) URL.revokeObjectURL(item.objectUrl); });
+        },
+
+        formatRepFileSize(bytes) {
+            if (!bytes) return '';
+            if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+            if (bytes >= 1024) return Math.round(bytes / 1024) + ' KB';
+            return bytes + ' B';
+        },
+
+        repFormRequiresIds() {
+            return this.repModalView === 'create' || Boolean(this.editingRepPreset?.is_directory);
+        },
+
+        repFormActiveExistingIdCount() {
+            return this.repFormExistingIds.filter(doc => !this.repFormRemovedIdKeys.includes(doc.id)).length;
+        },
+
+        repFormTotalIdCount() {
+            return this.repFormActiveExistingIdCount() + this.repFormStagedIds.length;
+        },
+
+        openRepresentativePresetDialog() {
+            if (this.hasSignedFile || !this.editing || this.busy) return;
+            this.resetRepresentativePresetDialogState();
+            const dialog = this.$refs?.representativePresetDialog || document.getElementById('ltoRepresentativePresetDialog');
+            dialog?.showModal();
+        },
+
+        resetRepresentativePresetDialogState() {
+            this.revokeRepStagedUrls();
+            this.repModalView = 'list';
+            this.editingRepPreset = null;
+            this.repFormName = '';
+            this.repFormDesignation = '';
+            this.repFormAddress = '';
+            this.repFormExistingIds = [];
+            this.repFormRemovedIdKeys = [];
+            this.repFormStagedIds = [];
+            this.confirmingDeletePresetId = null;
+            this.presetError = '';
+            this.presetFeedback = '';
+        },
+
+        openCreateRepresentativePreset() {
+            if (this.presetSaving) return;
+            this.revokeRepStagedUrls();
+            this.repModalView = 'create';
+            this.editingRepPreset = null;
+            this.repFormName = '';
+            this.repFormDesignation = '';
+            this.repFormAddress = '';
+            this.repFormExistingIds = [];
+            this.repFormRemovedIdKeys = [];
+            this.repFormStagedIds = [];
+            this.confirmingDeletePresetId = null;
+            this.presetError = '';
+            this.presetFeedback = '';
+            this.$nextTick(() => this.$refs?.newPresetRepresentativeInput?.focus());
+        },
+
+        openEditRepresentativePreset(preset) {
+            if (this.presetSaving || !preset) return;
+            this.revokeRepStagedUrls();
+            this.repModalView = 'edit';
+            this.editingRepPreset = preset;
+            this.repFormName = preset.representative || '';
+            this.repFormDesignation = preset.designation || '';
+            this.repFormAddress = preset.residential_address || '';
+            this.repFormExistingIds = Array.isArray(preset.id_documents) ? [...preset.id_documents] : [];
+            this.repFormRemovedIdKeys = [];
+            this.repFormStagedIds = [];
+            this.confirmingDeletePresetId = null;
+            this.presetError = '';
+            this.presetFeedback = '';
+            this.$nextTick(() => this.$refs?.newPresetRepresentativeInput?.focus());
+        },
+
+        returnToRepresentativePresetList() {
+            if (this.presetSaving) return;
+            this.revokeRepStagedUrls();
+            this.repModalView = 'list';
+            this.editingRepPreset = null;
+            this.repFormName = '';
+            this.repFormDesignation = '';
+            this.repFormAddress = '';
+            this.repFormExistingIds = [];
+            this.repFormRemovedIdKeys = [];
+            this.repFormStagedIds = [];
+            this.presetError = '';
+        },
+
+        triggerRepAddIds() {
+            const picker = this.$refs?.repIdPicker;
+            if (picker) {
+                picker.value = '';
+                picker.click();
+            }
+        },
+
+        handleRepIdPick(event) {
+            const files = Array.from(event.target.files || []);
+            this.presetError = '';
+            for (const file of files) {
+                if (this.repFormTotalIdCount() >= 10) {
+                    this.presetError = 'You can attach up to 10 ID documents per preset.';
+                    break;
+                }
+                const isImage = file.type ? /^image\/(jpeg|png)$/i.test(file.type) : /\.(jpe?g|png)$/i.test(file.name);
+                const isPdf = file.type ? file.type === 'application/pdf' : /\.pdf$/i.test(file.name);
+                if (!isImage && !isPdf) {
+                    this.presetError = 'Only PDF, JPG, and PNG files are accepted.';
+                    continue;
+                }
+                if (Number(file.size || 0) > 10 * 1024 * 1024) {
+                    this.presetError = 'Each ID document must be 10 MB or smaller.';
+                    continue;
+                }
+                this.repFormStagedIds.push({
+                    uid: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+                    file,
+                    name: file.name,
+                    sizeLabel: this.formatRepFileSize(file.size),
+                    isImage,
+                    isPdf,
+                    objectUrl: isImage && typeof URL !== 'undefined' ? URL.createObjectURL(file) : null,
+                });
+            }
+        },
+
+        removeRepStagedId(uid) {
+            const idx = this.repFormStagedIds.findIndex(item => item.uid === uid);
+            if (idx === -1) return;
+            const [removed] = this.repFormStagedIds.splice(idx, 1);
+            if (removed?.objectUrl && typeof URL !== 'undefined') URL.revokeObjectURL(removed.objectUrl);
+        },
+
+        toggleRemoveRepExistingId(docId) {
+            if (this.repFormRemovedIdKeys.includes(docId)) {
+                this.repFormRemovedIdKeys = this.repFormRemovedIdKeys.filter(id => id !== docId);
+            } else {
+                this.repFormRemovedIdKeys = [...this.repFormRemovedIdKeys, docId];
+            }
+            this.presetError = '';
+        },
+
         selectRepresentative(name) {
+            if (this.hasSignedFile) return;
             if (!name) {
                 this.values.representative = '';
                 this.values.designation = '';
                 this.values['residential-address'] = '';
                 return;
             }
-            const preset = this.representativePresets.find(item => item.representative === name);
+            const normalized = String(name).trim().toLowerCase();
+            const preset = this.representativePresets.find(item => String(item.representative || '').trim().toLowerCase() === normalized);
             if (!preset) return;
             this.values.representative = preset.representative;
             this.values.designation = preset.designation.toUpperCase();
             this.values['residential-address'] = preset.residential_address.toUpperCase();
+            if (preset.preset_id && Array.isArray(preset.id_documents) && preset.id_documents.length) {
+                window.dispatchEvent(new CustomEvent('lto-apply-representative-preset', {
+                    detail: {
+                        presetId: preset.preset_id,
+                        representative: preset.representative,
+                        files: preset.id_documents,
+                    },
+                }));
+            }
         },
 
-        async saveRepresentativePreset(form) {
-            if (!form.reportValidity() || this.presetSaving) return;
+        async submitRepresentativePresetForm() {
+            if (this.presetSaving) return;
+            const name = this.repFormName.trim();
+            const designation = this.repFormDesignation.trim();
+            const residential_address = this.repFormAddress.trim();
+            if (!name || !designation || !residential_address) {
+                this.presetError = 'Complete all required representative fields.';
+                return;
+            }
+            if (this.repFormRequiresIds() && this.repFormTotalIdCount() < 1) {
+                this.presetError = 'Upload at least one ID document (PDF, JPG, or PNG).';
+                return;
+            }
+
+            const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+            const isEdit = this.repModalView === 'edit' && this.editingRepPreset;
+            const isDirectoryEdit = isEdit && Boolean(this.editingRepPreset.is_directory && this.editingRepPreset.update_url);
+            const directoryStoreUrl = document.getElementById('lto-representative-preset-form')?.dataset.directoryStoreUrl
+                || '/sales-support/documents/presets/authorized-representatives';
+
             this.presetSaving = true;
             this.presetError = '';
+            this.presetFeedback = '';
+
             try {
-                const response = await fetch(presetUrl, {
-                    method: 'POST', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content }, body: new FormData(form),
-                });
-                const data = await response.json();
-                if (!response.ok) throw new Error(Object.values(data.errors ?? {}).flat().join(' ') || 'Could not save the preset.');
-                this.representativePresets.push(data);
-                this.selectRepresentative(data.representative);
-                form.reset();
-                document.getElementById('ltoRepresentativePresetDialog').close();
-            } catch (error) { this.presetError = error.message || 'Could not save the preset.'; }
-            finally { this.presetSaving = false; }
+                let response;
+                if (this.repModalView === 'create' || isDirectoryEdit) {
+                    const payload = new FormData();
+                    if (isDirectoryEdit) payload.set('_method', 'PATCH');
+                    payload.set('name', name);
+                    payload.set('designation', designation);
+                    payload.set('residential_address', residential_address);
+                    if (isDirectoryEdit) {
+                        this.repFormRemovedIdKeys.forEach(id => payload.append('remove_id_document_ids[]', id));
+                    }
+                    this.repFormStagedIds.forEach(item => payload.append('id_documents[]', item.file));
+
+                    response = await fetch(isDirectoryEdit ? this.editingRepPreset.update_url : directoryStoreUrl, {
+                        method: 'POST',
+                        headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+                        body: payload,
+                    });
+                } else {
+                    response = await fetch(`${presetUrl}/${this.editingRepPreset.id}`, {
+                        method: 'PUT',
+                        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
+                        body: JSON.stringify({ representative: name, designation, residential_address }),
+                    });
+                }
+
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    throw new Error(Object.values(data.errors ?? {}).flat().join(' ') || data.message || 'Could not save the preset.');
+                }
+
+                const wasSelected = isEdit && this.isPresetSelected(this.editingRepPreset);
+                if (isEdit) {
+                    const idx = this.representativePresets.findIndex(p => String(p.id) === String(this.editingRepPreset.id));
+                    if (idx !== -1) this.representativePresets.splice(idx, 1, data);
+                } else {
+                    this.representativePresets.push(data);
+                }
+
+                if ((this.repModalView === 'create' || wasSelected) && !this.hasSignedFile) {
+                    this.selectRepresentative(data.representative);
+                }
+
+                const feedback = isEdit
+                    ? `Updated "${data.representative}".`
+                    : `Added "${data.representative}".`;
+                this.returnToRepresentativePresetList();
+                this.presetFeedback = feedback;
+            } catch (error) {
+                this.presetError = error.message || 'Could not save the preset.';
+            } finally {
+                this.presetSaving = false;
+            }
+        },
+
+        requestDeleteRepresentativePreset(id) {
+            if (this.presetSaving) return;
+            this.presetError = '';
+            this.presetFeedback = '';
+            this.confirmingDeletePresetId = id;
+        },
+
+        cancelDeleteRepresentativePreset() {
+            this.confirmingDeletePresetId = null;
+        },
+
+        async confirmDeleteRepresentativePreset(id) {
+            if (this.presetSaving) return;
+            const target = this.representativePresets.find(p => String(p.id) === String(id));
+            if (!target) return;
+            const wasSelected = this.isPresetSelected(target);
+            const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+
+            this.presetSaving = true;
+            this.presetError = '';
+            this.presetFeedback = '';
+            try {
+                let response;
+                if (target.is_directory && target.delete_url) {
+                    const payload = new FormData();
+                    payload.set('_method', 'DELETE');
+                    payload.set('confirm', '1');
+                    response = await fetch(target.delete_url, {
+                        method: 'POST',
+                        headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+                        body: payload,
+                    });
+                } else {
+                    response = await fetch(`${presetUrl}/${target.id}`, {
+                        method: 'DELETE',
+                        headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+                    });
+                }
+
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    throw new Error(Object.values(data.errors ?? {}).flat().join(' ') || data.message || 'Could not delete the preset.');
+                }
+
+                this.representativePresets = this.representativePresets.filter(p => String(p.id) !== String(target.id));
+                this.confirmingDeletePresetId = null;
+                if (wasSelected && !this.hasSignedFile) {
+                    this.selectRepresentative('');
+                }
+                this.presetFeedback = `Deleted "${target.representative}".`;
+            } catch (error) {
+                this.presetError = error.message || 'Could not delete the preset.';
+            } finally {
+                this.presetSaving = false;
+            }
         },
 
         get hasSignedFile() {
-            return Boolean(this.saved[key]?.files?.length);
+            return Boolean(this.saved?.[key]?.files?.length);
         },
 
         resetMismatch() {
@@ -276,9 +638,47 @@ export function registerSalesSupportLtoApplication(Alpine) {
             return this.selectedFiles.map(file => file.name).join(', ');
         },
 
+        get selectedFileMeta() {
+            const file = this.selectedFiles[0];
+            if (!file) return 'Ready to upload';
+            const bytes = Number(file.size || 0);
+            if (bytes >= 1048576) return `Ready to upload · ${(bytes / 1048576).toFixed(1)} MB`;
+            if (bytes >= 1024) return `Ready to upload · ${Math.round(bytes / 1024)} KB`;
+            return bytes > 0 ? `Ready to upload · ${bytes} B` : 'Ready to upload';
+        },
+
+        handleSignedDrop(event) {
+            if (this.busy) return;
+            const dropped = Array.from(event.dataTransfer?.files || []);
+            if (!dropped.length) return;
+            const file = dropped[0];
+            const validType = /\.(pdf|jpe?g|png)$/i.test(file.name)
+                || ['application/pdf', 'image/jpeg', 'image/png'].includes(file.type);
+            if (!validType) {
+                this.error = 'Upload a PDF, JPG, or PNG file.';
+                return;
+            }
+            if (Number(file.size || 0) > 10 * 1024 * 1024) {
+                this.error = 'The file must not be greater than 10 MB.';
+                return;
+            }
+            const input = typeof document !== 'undefined' ? document.getElementById('lto-' + key) : null;
+            if (input && typeof DataTransfer !== 'undefined') {
+                const transfer = new DataTransfer();
+                transfer.items.add(file);
+                input.files = transfer.files;
+                this.selectAttachment(input);
+                return;
+            }
+            this.selectAttachment({ files: [file] });
+        },
+
         get attachmentRows() {
             if (this.selectedFiles.length) {
                 return this.selectedFiles.map((file, index) => ({ name: file.name, file, index }));
+            }
+            if (this.stagedPresetFiles.length) {
+                return this.stagedPresetFiles.map((doc, index) => ({ ...doc, index }));
             }
             return (this.saved[key]?.files ?? []).map((file, index) => ({ ...file, index: file.index ?? index }))
                 .filter(row => !this.removedIndices.includes(row.index));
@@ -289,7 +689,7 @@ export function registerSalesSupportLtoApplication(Alpine) {
         },
 
         uploadTime(row) {
-            if (row?.file) return 'Ready to upload';
+            if (row?.file || row?.preset) return 'Ready to upload';
             if (!row?.uploaded_at) return 'Upload date unavailable';
             const date = new Date(row.uploaded_at);
             if (Number.isNaN(date.getTime())) return 'Upload date unavailable';
@@ -299,6 +699,8 @@ export function registerSalesSupportLtoApplication(Alpine) {
         selectAttachment(input) {
             if (!input.files?.length) return;
             this.selectedFiles = Array.from(input.files);
+            this.stagedPresetId = null;
+            this.stagedPresetFiles = [];
             this.removedIndices = [];
             this.error = '';
             if (FORM_ITEM_KEYS.includes(key)) {
@@ -316,21 +718,29 @@ export function registerSalesSupportLtoApplication(Alpine) {
                 if (!this.selectedFiles.length) {
                     this.removedIndices = (this.saved[key]?.files ?? []).map((file, index) => file.index ?? index);
                 }
+            } else if (this.stagedPresetFiles.length) {
+                this.stagedPresetFiles.splice(row.index, 1);
+                if (!this.stagedPresetFiles.length) {
+                    this.stagedPresetId = null;
+                    this.removedIndices = (this.saved[key]?.files ?? []).map((file, index) => file.index ?? index);
+                }
             } else {
                 this.removedIndices.push(row.index);
             }
             const input = this.$root?.querySelector('input[type=file]');
             if (input) input.value = '';
             this.error = '';
-            this.dirty[key] = Boolean(this.selectedFiles.length || this.removedIndices.length);
+            this.dirty[key] = Boolean(this.selectedFiles.length || this.stagedPresetFiles.length || this.removedIndices.length);
         },
 
         clearAttachment() {
             this.selectedFiles = [];
+            this.stagedPresetId = null;
+            this.stagedPresetFiles = [];
             this.removedIndices = [];
             this.error = '';
             this.resetMismatch();
-            const input = document.getElementById('lto-' + key);
+            const input = typeof document !== 'undefined' ? document.getElementById('lto-' + key) : null;
             if (input) input.value = '';
             if (key === 'lto_accreditation') {
                 const savedValidity = this.saved[key]?.fields?.['validity-date'] ?? '';
@@ -338,8 +748,33 @@ export function registerSalesSupportLtoApplication(Alpine) {
             }
         },
 
-        async removeSignedFormFile(form) {
+        requestRemoveSignedForm(form) {
             if (this.busy || !this.hasSignedFile) return;
+            this.pendingRemoveSignedForm = form;
+            const dialog = this.$refs?.removeSignedFormDialog || document.getElementById('ltoRemoveSignedFormDialog');
+            dialog?.showModal();
+        },
+
+        cancelRemoveSignedForm() {
+            if (this.busy) return;
+            this.pendingRemoveSignedForm = null;
+            const dialog = this.$refs?.removeSignedFormDialog || document.getElementById('ltoRemoveSignedFormDialog');
+            dialog?.close();
+        },
+
+        async confirmRemoveSignedForm() {
+            const form = this.pendingRemoveSignedForm;
+            if (!form || this.busy) return;
+            const removed = await this.removeSignedFormFile(form);
+            if (removed) {
+                this.pendingRemoveSignedForm = null;
+                const dialog = this.$refs?.removeSignedFormDialog || document.getElementById('ltoRemoveSignedFormDialog');
+                dialog?.close();
+            }
+        },
+
+        async removeSignedFormFile(form) {
+            if (this.busy || !this.hasSignedFile) return false;
             const payload = new FormData();
             payload.set('_token', form.elements._token.value);
             payload.set('version', this.saved[key]?.version ?? 0);
@@ -355,7 +790,7 @@ export function registerSalesSupportLtoApplication(Alpine) {
                     const message = Object.values(data.errors ?? {}).flat().join(' ') ||
                         ([403, 409].includes(response.status) && data.message ? data.message : 'Could not remove the uploaded form.');
                     this.showToast(response.status === 422 ? 'warning' : 'error', message);
-                    return;
+                    return false;
                 }
                 this.saved[key] = data;
                 this.values = itemValues(key, defaults, {});
@@ -364,8 +799,10 @@ export function registerSalesSupportLtoApplication(Alpine) {
                 this.editing = true;
                 this.dirty[key] = false;
                 this.showToast('success', 'Signed form removed. Complete the fields to export or upload a new form.');
+                return true;
             } catch {
                 this.showToast('error', 'Could not reach the server. Please try again.');
+                return false;
             } finally {
                 this.busy = false;
             }
@@ -375,7 +812,11 @@ export function registerSalesSupportLtoApplication(Alpine) {
             if (!row) return;
             this.$dispatch('company-document-preview', {
                 title, file_name: row.name,
-                ...(row.file ? { blob: row.file } : { preview_url: row.url + '&preview=1', download_url: row.url }),
+                ...(row.file
+                    ? { blob: row.file }
+                    : (row.preview_url
+                        ? { preview_url: row.preview_url, download_url: row.download_url || row.preview_url }
+                        : { preview_url: row.url + '&preview=1', download_url: row.url })),
             });
         },
 
@@ -425,8 +866,15 @@ export function registerSalesSupportLtoApplication(Alpine) {
             const signedUpload = FORM_ITEM_KEYS.includes(key);
             const payload = new FormData(form);
             payload.delete('attachments[]');
-            this.selectedFiles.forEach(file => payload.append('attachments[]', file));
-            this.removedIndices.forEach(index => payload.append('remove_indices[]', index));
+            if (this.stagedPresetId && this.stagedPresetFiles.length) {
+                payload.set('preset_id', String(this.stagedPresetId));
+                this.stagedPresetFiles.forEach(doc => {
+                    if (doc.id) payload.append('preset_file_ids[]', String(doc.id));
+                });
+            } else {
+                this.selectedFiles.forEach(file => payload.append('attachments[]', file));
+                this.removedIndices.forEach(index => payload.append('remove_indices[]', index));
+            }
             payload.set('version', this.saved[key]?.version ?? 0);
             if (signedUpload && this.manualOverride) {
                 payload.set('manual_override', '1');
@@ -498,6 +946,8 @@ export function registerSalesSupportLtoApplication(Alpine) {
                     const input = form.querySelector('input[type=file]');
                     if (input) input.value = '';
                     this.selectedFiles = [];
+                    this.stagedPresetId = null;
+                    this.stagedPresetFiles = [];
                     this.removedIndices = [];
                     this.editing = false;
                     this.dirty[key] = false;
@@ -515,6 +965,34 @@ export function registerSalesSupportLtoApplication(Alpine) {
                 if (progressTimer) clearInterval(progressTimer);
                 this.busy = false;
             }
+        },
+    }));
+
+    Alpine.data('ltoSecretaryPresetPicker', (presets = []) => ({
+        presets,
+        applyingId: null,
+
+        init() {
+            window.addEventListener('lto-open-secretary-preset-picker', () => {
+                document.getElementById('ltoSecretaryPresetPickerDialog')?.showModal();
+            });
+        },
+
+        applyPreset(preset) {
+            window.dispatchEvent(new CustomEvent('lto-apply-secretary-preset', {
+                detail: { preset },
+            }));
+            document.getElementById('ltoSecretaryPresetPickerDialog')?.close();
+
+            const msg = preset.secretary_certificate
+                ? `Secretary's Certificate and Corporate Secretary IDs populated from ${preset.name}. Click Save & Upload when ready.`
+                : `Corporate Secretary IDs populated from ${preset.name}. Upload a Secretary's Certificate and click Save & Upload when ready.`;
+            this.showToast('success', msg);
+        },
+
+        chooseCustomFile() {
+            document.getElementById('ltoSecretaryPresetPickerDialog')?.close();
+            window.dispatchEvent(new CustomEvent('lto-secretary-custom-upload'));
         },
     }));
 }

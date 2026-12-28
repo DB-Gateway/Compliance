@@ -38,3 +38,10 @@ Laravel 12, Blade, Alpine.js and Gateway UI for compliance workflows.
 - Follow [verification tiers](docs/specs/_template.md#11-verification-checklist). Run focused tests then relevant regressions. Use in-memory SQLite for PHPUnit, `node --test` for affected `tests/js/`, Pint for PHP and `npm run build` for changed frontend assets.
 - Verify database changes on isolated MariaDB. Never run destructive commands on unidentified or shared databases.
 - Exercise affected roles, interactions and validation in a desktop browser and capture screenshots. Review the diff and report results, gaps and risks.
+
+## Output Style (Caveman)
+
+- Default to terse caveman replies to cut output tokens; switch off when user says `normal mode` or `stop caveman`.
+- Answer first, then reason, then next step. Drop greetings, hedging, recaps, closers, and filler.
+- Keep sentences short and clear (one idea per sentence). Never drop `not`/`never`/`no`/`only`, or alter code, commands, paths, numbers, or error strings.
+- Use normal full prose for security warnings, irreversible confirmations, complex ordered steps, user questions, and anything written outside chat (code, comments, commits, docs, PRs).

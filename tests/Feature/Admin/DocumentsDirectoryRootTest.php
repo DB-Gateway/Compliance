@@ -76,19 +76,19 @@ class DocumentsDirectoryRootTest extends TestCase
             ->assertOk()
             ->assertHeader('Cache-Control', 'no-store, private')
             ->assertSee('Documents Directory')
-            ->assertSeeInOrder(['Dealer Development', '2 dealers', 'Permits &amp; Licenses', '1 dealer'], false);
+            ->assertSeeInOrder(['Dealer Development', '2 dealers', 'Permits &amp; Licenses', '1 dealer', 'Sales Support', '0 dealers'], false);
 
-        // Sort name_desc puts Permits & Licenses before Dealer Development
+        // Sort name_desc puts Sales Support, Permits & Licenses, then Dealer Development
         $this->actingAs($admin)
             ->get(route('admin.documents.index', ['sort' => 'name_desc']))
             ->assertOk()
-            ->assertSeeInOrder(['Permits &amp; Licenses', 'Dealer Development'], false);
+            ->assertSeeInOrder(['Sales Support', 'Permits &amp; Licenses', 'Dealer Development'], false);
 
         // Sort updated_desc puts Permits & Licenses (site2 updated today) before Dealer Development (app1 updated 1 day ago)
         $this->actingAs($admin)
             ->get(route('admin.documents.index', ['sort' => 'updated_desc']))
             ->assertOk()
-            ->assertSeeInOrder(['Permits &amp; Licenses', 'Dealer Development'], false);
+            ->assertSeeInOrder(['Permits &amp; Licenses', 'Dealer Development', 'Sales Support'], false);
 
         // Search filters account folders case-insensitively
         $this->actingAs($admin)
@@ -96,7 +96,8 @@ class DocumentsDirectoryRootTest extends TestCase
             ->assertOk()
             ->assertSee('Permits &amp; Licenses', false)
             ->assertSee('1 account')
-            ->assertDontSee('href="'.route('dnd.documents.index').'"', false);
+            ->assertDontSee('href="'.route('dnd.documents.index').'"', false)
+            ->assertDontSee('href="'.route('sales-support.documents.index').'"', false);
     }
 
     public function test_drilling_into_department_as_system_admin_preserves_root_breadcrumb_and_group_select(): void
@@ -118,9 +119,16 @@ class DocumentsDirectoryRootTest extends TestCase
             ->assertSee('href="'.$rootUrl.'"', false)
             ->assertSeeInOrder(['Documents Directory', 'Permits &amp; Licenses'], false)
             ->assertSee('id="dnd-documents-group"', false);
+
+        $this->actingAs($admin)
+            ->get(route('sales-support.documents.index'))
+            ->assertOk()
+            ->assertSee('href="'.$rootUrl.'"', false)
+            ->assertSeeInOrder(['Documents Directory', 'Sales Support'], false)
+            ->assertSee('id="dnd-documents-group"', false);
     }
 
-    public function test_disabling_permits_licenses_feature_hides_permits_account_folder(): void
+    public function test_disabling_permits_licenses_or_sales_support_feature_hides_its_account_folder(): void
     {
         $this->withoutVite();
         config(['compliance.features.permits_licenses' => false]);
@@ -130,8 +138,17 @@ class DocumentsDirectoryRootTest extends TestCase
             ->get(route('admin.documents.index'))
             ->assertOk()
             ->assertSee('Dealer Development')
-            ->assertSee('1 account')
+            ->assertSee('Sales Support')
+            ->assertSee('2 accounts')
             ->assertDontSee('href="'.route('permits-licenses.documents.index').'"', false);
+
+        config(['compliance.features.sales_support' => false]);
+        $this->actingAs($admin)
+            ->get(route('admin.documents.index'))
+            ->assertOk()
+            ->assertSee('Dealer Development')
+            ->assertSee('1 account')
+            ->assertDontSee('href="'.route('sales-support.documents.index').'"', false);
     }
 
     public function test_non_admin_roles_receive_403_on_admin_documents_root(): void
@@ -165,6 +182,7 @@ class DocumentsDirectoryRootTest extends TestCase
 
         $this->assertSame(1, substr_count($html, 'href="'.$adminRootUrl.'"'));
         $response->assertDontSee('href="'.route('dnd.documents.index').'"', false)
-            ->assertDontSee('href="'.route('permits-licenses.documents.index').'"', false);
+            ->assertDontSee('href="'.route('permits-licenses.documents.index').'"', false)
+            ->assertDontSee('href="'.route('sales-support.documents.index').'"', false);
     }
 }

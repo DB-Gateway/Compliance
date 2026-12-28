@@ -23,12 +23,6 @@
                     x-text="uploadedFilePreview.name || 'Uploaded File'"
                 >Uploaded File</h2>
             </div>
-            <span
-                class="dd-preview-header-size"
-                x-show="uploadedFilePreview.sizeLabel"
-                x-text="uploadedFilePreview.sizeLabel"
-                x-cloak
-            ></span>
         </div>
     </x-slot:header>
 
@@ -72,6 +66,7 @@
     </div>
 
     <x-slot:footer>
+        <span class="mr-auto text-xs font-normal text-[var(--ui-ink-muted)]" x-show="uploadedFilePreview.sizeLabel" x-text="uploadedFilePreview.sizeLabel" x-cloak></span>
         <x-ui.button type="button" variant="secondary" x-on:click="closeUploadedFileModal()">
             Cancel
         </x-ui.button>

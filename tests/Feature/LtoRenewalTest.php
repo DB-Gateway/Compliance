@@ -86,9 +86,7 @@ class LtoRenewalTest extends TestCase
         $this->actingAs(User::factory()->create(['system_role' => 'sales_support']));
         $this->get(route('dashboard'))->assertOk()->assertViewHas('expiredCount', 1)->assertViewHas('expiringCount', 2)
             ->assertViewHas('activityCounts', ['all' => 3, 'applications' => 0, 'renewals' => 3])
-            ->assertViewHas('workflowCounts.renewals', ['pending' => 4, 'completed' => 0])
-            ->assertSee(route('sales-support.renewals.index', ['status' => 'expiring']))
-            ->assertSee(route('sales-support.renewals.index', ['status' => 'expired']));
+            ->assertViewHas('workflowCounts.renewals', ['pending' => 4, 'completed' => 0]);
         $due = LtoAccreditation::where('accreditation_number', 'ACC-DATE-60-END')->sole();
         $checklist = route('sales-support.renewals.show', $due);
         $this->get(route('dashboard', ['activity' => 'renewals']))->assertOk()
@@ -101,7 +99,7 @@ class LtoRenewalTest extends TestCase
                 'ACC-DATE-60-END', 'Expiring Soon',
                 'ACC-DATE-61-END', 'Up to date',
             ]);
-        foreach (['reference', 'dealer', 'number', 'expiry', 'status', 'progress'] as $column) {
+        foreach (['dealer_status', 'dealer', 'number', 'expiry', 'status', 'progress'] as $column) {
             $this->get(route('sales-support.renewals.index', ['sort_by' => $column, 'sort' => 'desc']))
                 ->assertOk()->assertSee('aria-sort="descending"', false);
         }
@@ -314,11 +312,14 @@ class LtoRenewalTest extends TestCase
 
         $this->completeInventoryTask($due, $owner);
 
-        // Signed renewal form prohibits remove_indices.
+        // Removing the signed renewal form file clears files and saved fields so the form resets.
         $this->postJson($formSaveUrl, [
             'version' => 1,
             'remove_indices' => [0],
-        ])->assertUnprocessable()->assertJsonValidationErrors('remove_indices');
+        ])->assertOk()
+            ->assertJsonPath('version', 2)
+            ->assertJsonPath('files', [])
+            ->assertJsonPath('fields', []);
 
         // Business Permit section is read-only and auto-reflects Permits & Licenses uploads.
         $this->postJson(route('sales-support.renewals.save', [$due, 'business_permit_ctc']), [
@@ -528,14 +529,14 @@ class LtoRenewalTest extends TestCase
             ->assertJsonPath('fields.accreditation-number', 'ACC-Original-104')
             ->assertJsonPath('fields.prior-expiry-date', '2026-12-31')
             ->assertJsonPath('fields.validity-date', '2027-12-31')
-            ->assertJsonPath('validity', ['date' => '2027-12-31', 'state' => 'current', 'label' => '12.9 mos. left'])
+            ->assertJsonPath('validity', ['date' => '2027-12-31', 'state' => 'current', 'label' => '1 year 22 days left'])
             ->assertJsonPath('renewal_overview.status', 'active')
             ->assertJsonPath('renewal_overview.label', 'Active · Dec 31, 2027');
         $this->get($issued->json('files.0.url').'&preview=1')->assertOk()
             ->assertHeader('Content-Disposition', 'inline; filename=renewed.pdf');
         $this->get($show)->assertOk()
             ->assertSee('data-lto-accreditation-status="issued"', false)
-            ->assertSeeInOrder(['data-lto-accreditation-validity', 'datetime="2027-12-31"', '12.9 mos. left'], false)
+            ->assertSeeInOrder(['data-lto-accreditation-validity', 'datetime="2027-12-31"', '1 year 22 days left'], false)
             ->assertDontSeeText(['Prior Accreditation Number', 'Prior Expiry Date', 'Application Form Date', '2026-12-31', '2026-12-09']);
         $this->assertSame($original->fields, $original->fresh()->fields);
         Storage::disk('local')->assertExists('original.pdf');
@@ -658,8 +659,12 @@ class LtoRenewalTest extends TestCase
             ->assertSee($ctcArchive)->assertSee($receiptArchive)
             ->assertSeeInOrder(['data-lto-accreditation-validity', 'datetime="2028-01-15"', 'Jan 15, 2028'], false)
             ->assertDontSee('datetime="2029-01-15"', false);
-        $this->get(route('sales-support.documents.show', $company))->assertOk()
-            ->assertSee('renewed.pdf')->assertSee('second-renewal.pdf')->assertSee('cycle=2', false);
+        $this->get(route('sales-support.documents.index', [$company, $site]))->assertOk()
+            ->assertSee('2028')->assertSee('2029')->assertSee('Photos');
+        $this->get(route('sales-support.documents.index', [$company, $site, '2028']))->assertOk()
+            ->assertSee('Renewed LTO Accreditation')->assertSee('renewed.pdf')->assertDontSee('second-renewal.pdf');
+        $this->get(route('sales-support.documents.index', [$company, $site, '2029']))->assertOk()
+            ->assertSee('Renewed LTO Accreditation')->assertSee('second-renewal.pdf')->assertDontSee('renewed.pdf');
 
         $firstTask = $accreditation->inventoryTask(1)->firstOrFail();
         Storage::disk('local')->delete($firstTask->signed_path);

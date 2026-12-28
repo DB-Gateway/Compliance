@@ -76,17 +76,34 @@ class StoreDocumentRenewalRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
-            if ((string) $this->route('documentType', '') !== DocumentRenewalService::TYPE_BUSINESS_PERMIT) {
-                return;
-            }
-
             if (! filled($this->input('expiry_date'))) {
                 return;
             }
 
             try {
-                $expiry = CarbonImmutable::parse((string) $this->input('expiry_date'));
+                $expiry = CarbonImmutable::parse((string) $this->input('expiry_date'))->startOfDay();
             } catch (\Throwable) {
+                return;
+            }
+
+            /** @var Site|null $site */
+            $site = $this->route('site');
+            $documentType = (string) $this->route('documentType', '');
+            if ($site !== null) {
+                $service = app(DocumentRenewalService::class);
+                $currentExpiry = $documentType === DocumentRenewalService::TYPE_BUSINESS_PERMIT
+                    ? $service->latestIssuedBusinessPermit($site)?->confirmed_expiry_date
+                    : $site->currentPermits()->where('permit_type', $documentType)->first()?->expiry_date;
+
+                if ($currentExpiry !== null && $expiry->lt(CarbonImmutable::parse($currentExpiry->toDateString())->startOfDay())) {
+                    $validator->errors()->add(
+                        'expiry_date',
+                        'The new expiry date cannot be before the current expiry date ('.$currentExpiry->format('F j, Y').').'
+                    );
+                }
+            }
+
+            if ($documentType !== DocumentRenewalService::TYPE_BUSINESS_PERMIT) {
                 return;
             }
 

@@ -87,8 +87,8 @@
                     </div>
 
                     <div class="dr-info-item">
-                        <dt>Status</dt>
-                        <dd><x-ui.badge :variant="match ($status['state']) { 'expired', 'missing' => 'danger', 'expiring' => 'in-progress', default => 'resolved' }" size="sm">{{ $status['badge'] }}</x-ui.badge></dd>
+                        <dt>Remaining Validity</dt>
+                        <dd class="{{ $expiryToneClass }}">{{ $info['remaining_validity'] }}</dd>
                     </div>
 
                     <div class="dr-info-item">
@@ -128,7 +128,7 @@
                             <button
                                 type="button"
                                 class="dd-view-pdf-btn dr-icon-action dr-icon-view"
-                                @click="$dispatch('company-document-preview', @js(['title' => $info['document_type'].' — '.$site->operating_name, 'file_name' => $file['name'], 'preview_url' => $file['inline_url'], 'download_url' => $file['download_url']]))"
+                                @click="$dispatch('company-document-preview', @js(['title' => $info['document_type'].' — '.$site->operating_name, 'file_name' => $file['name'], 'size_label' => $file['size_label'], 'preview_url' => $file['inline_url'], 'download_url' => $file['download_url']]))"
                                 aria-label="View File {{ $file['name'] }}"
                                 title="View file"
                             >
@@ -172,7 +172,7 @@
                             <td><span class="pl-permit-history-file"><x-icons.file-text width="16" height="16" />
                                 @if ($available)
                                     <a href="{{ $version['preview'] }}" title="{{ $version['name'] }}" aria-label="Preview {{ $version['name'] }}"
-                                        @click.prevent="$dispatch('company-document-preview', @js(['title' => $previewTitle, 'file_name' => $version['name'], 'reference_number' => $version['reference_number'] ?? null, 'preview_url' => $version['preview'], 'download_url' => $version['download']]))">{{ $version['name'] }}</a>
+                                        @click.prevent="$dispatch('company-document-preview', @js(['title' => $previewTitle, 'file_name' => $version['name'], 'reference_number' => $version['reference_number'] ?? null, 'size_label' => $version['size_label'] ?? null, 'preview_url' => $version['preview'], 'download_url' => $version['download']]))">{{ $version['name'] }}</a>
                                 @else
                                     <span>{{ $version['name'] }} (file unavailable)</span>
                                 @endif
@@ -309,6 +309,7 @@
                                 name="expiry_date"
                                 model="expiryDate"
                                 :value="old('expiry_date', $renewal['default_new_expiry'])"
+                                :min="$info['expiry_date_iso'] ?: null"
                                 error-bag="renewalUpload"
                                 :aria-describedby="$expiryDateError ? 'dr-expiry-date-error' : null"
                                 :disabled="! $renewal['can_renew']"

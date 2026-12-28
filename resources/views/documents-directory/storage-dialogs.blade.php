@@ -9,7 +9,7 @@
         $retry = old('kind') === $kind && $errors->any();
     @endphp
     <x-ui.dialog :id="$id" :title="$kind === 'folder' ? 'New folder' : $label" size="md" variant="info" :open="$retry"
-        description="Saved in {{ $storagePanelTitle }} only. Dealer Development stays unchanged.">
+        description="Saved in {{ $storagePanelTitle }} only. {{ $workflowScopeLabel ?? 'Dealer Development' }} stays unchanged.">
         <x-slot:icon><x-dynamic-component :component="'icons.'.$icon" width="19" height="19" /></x-slot:icon>
         <form id="{{ $id }}-form" action="{{ $storageStoreUrl }}"
             method="post" enctype="multipart/form-data" class="grid gap-3.5">

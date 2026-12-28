@@ -1,5 +1,5 @@
 @php
-    $types = ['all' => 'All', 'permits' => 'Permits', 'renewals' => 'Permits Renewals'];
+    $types = ['all' => 'All', 'permits' => 'Compliance', 'renewals' => 'Permits Directory'];
     $dashboardRoute = request()->routeIs('permits-licenses.dashboard') ? 'permits-licenses.dashboard' : 'dashboard';
     $activityUrl = fn (array $query = []) => route($dashboardRoute, array_filter($query, fn ($value) => $value !== '')).'#recent-activity';
 @endphp
@@ -15,7 +15,7 @@
         :options="$activity['regions']->mapWithKeys(fn ($region) => [$region => $region])->all()" :value="$activity['region']"
         :highlighted="$activity['region'] !== ''" icon="map-pin" select-aria-label="Region" />
     <x-ui.filter-select id="activity-filter-type" name="activity" :label="null" all-label="All types"
-        :options="['permits' => 'Permits', 'renewals' => 'Permits Renewals']" :value="$activity['filter'] === 'all' ? '' : $activity['filter']"
+        :options="['permits' => 'Compliance', 'renewals' => 'Permits Directory']" :value="$activity['filter'] === 'all' ? '' : $activity['filter']"
         :highlighted="$activity['filter'] !== 'all'" icon="filter" select-aria-label="Activity type" />
     <div class="relative min-w-0" @change="if ($event.target.value === 'custom') openRange(); else period = $event.target.value">
         <x-ui.filter-select id="activity-filter-updated" name="updated" :label="null" all-label="Any time" :options="$activity['updated_options']" :value="$activity['updated']" :highlighted="$activity['updated'] !== ''" icon="calendar" select-aria-label="Last updated" />

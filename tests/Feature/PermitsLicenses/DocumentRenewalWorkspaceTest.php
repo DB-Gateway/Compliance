@@ -43,7 +43,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
         }
 
         $this->get(route('permits-licenses.dashboard'))->assertOk()
-            ->assertSee('Expiring Soon')->assertSee('Expired')
+            ->assertSee('Expiring')->assertDontSee('Expiring Soon')->assertSee('Expired')
             ->assertViewHas('metrics', fn ($metrics) => $metrics['expiring_total'] === 2 && $metrics['expired_total'] === 1);
         foreach (['expiring', 'expired'] as $status) {
             $this->get(route('permits-licenses.renewals.index', ['window' => $status]))->assertOk()
@@ -211,16 +211,15 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->get(route('permits-licenses.renewals.index'))
             ->assertOk()
             ->assertSee('Permits Directory')
-            ->assertSeeInOrder(['>Status</span>', '>Days Remaining</span>', '>Expiry Date</span>'], false)
-            ->assertSee('data-label="Days Remaining"', false)
+            ->assertSeeInOrder(['>Dealer &amp; Company</span>', '>Document</span>', '>Expiry Date</span>', '>Remaining Validity</span>', '>Status</span>'], false)
+            ->assertSee('data-label="Remaining Validity"', false)
             ->assertDontSee('>Action</th>', false)
             ->assertDontSee('data-label="Action"', false)
             ->assertSee('5 days overdue')
             ->assertDontSee('Documents Needing Renewal')
             ->assertDontSee('Click any document below to view its current file and submit a renewal.')
             ->assertDontSee('ui-panel-header', false)
-            ->assertSeeInOrder(['>Dealer</span>', 'data-label="Dealer"', 'Gateway Fairview Motors (Quezon City)'], false)
-            ->assertDontSee('Gateway Fairview Motors Corp.')
+            ->assertSeeInOrder(['>Dealer &amp; Company</span>', 'data-label="Dealer &amp; Company"', 'Gateway Fairview Motors (Quezon City)', 'Gateway Fairview Motors Corp.'], false)
             ->assertSee('Gateway Cebu North')
             ->assertSee('data-row-href="'.e($renewalUrl).'"', false)
             ->assertSeeInOrder(['data-label="Document"', 'href="'.e($renewalUrl).'"', 'no-underline', 'Business Permit</a>'], false)
@@ -259,14 +258,14 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ], false)
             ->assertDontSee('Lease Reference Address')
             ->assertDontSee('Quezon City, NCR District 2')
-            ->assertSee('Expired')
+            ->assertSee('Remaining Validity')
             ->assertSee('Secretarys_Certificate_Gateway_Fairview.pdf')
             ->assertSee('View File')
             ->assertSee('Download')
             ->assertSeeInOrder([
                 'Current Business Permit',
-                'Status',
-                'Expired',
+                'Remaining Validity',
+                '5 days overdue',
                 'Expiry Date',
                 'Prerequisites',
                 'Sanitary Permit',
@@ -310,14 +309,13 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ], false)
             ->assertDontSee('Lease Reference Address')
             ->assertDontSee('Cebu City, Visayas')
-            ->assertSee('Expiring')
+            ->assertSee('Remaining Validity')
             ->assertSee('Secretarys_Certificate_Sanitary_Cebu_North.pdf')
             ->assertSee('SP-2025-01904')
             ->assertDontSee('Prerequisites')
             ->assertSeeInOrder([
                 'Current Sanitary Permit',
-                'Status',
-                'Expiring',
+                'Remaining Validity',
                 'Expiry Date',
                 'Secretarys_Certificate_Sanitary_Cebu_North.pdf',
                 'Renew Sanitary Permit',
@@ -495,7 +493,7 @@ class DocumentRenewalWorkspaceTest extends TestCase
                 'documentType' => 'business_permit',
             ]))
             ->assertOk()
-            ->assertSee('Active')
+            ->assertSee('Remaining Validity')
             ->assertSee('BP-2027-09001')
             ->assertSee('bp-2027.pdf');
     }

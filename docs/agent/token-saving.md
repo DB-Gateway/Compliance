@@ -50,7 +50,7 @@ PowerShell 7 is optional. Windows PowerShell can run `tools/graphify-callers.ps1
 - Workflow skill: `.agents/skills/gw-cms-token-workflow/`
 - Engineering workflow skills: `.agents/skills/` from `addyosmani/agent-skills`, tracked in `skills-lock.json`
 - Caveman skills: `~/.agents/skills` and `~/.grok/skills`
-- Caveman always-on rules: `~/.grok/AGENTS.md`
+- Caveman always-on rules: `AGENTS.md` (GW-CMS workspace) and `~/.grok/AGENTS.md`
 
 Restore the engineering skills with `npx skills install`. Update them with `npx skills update -p`. Start a new chat after installing or changing skills.
 

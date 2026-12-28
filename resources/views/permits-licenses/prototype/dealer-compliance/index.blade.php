@@ -14,7 +14,7 @@
 
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header>
-        <h1 class="gateway-topbar-title">Permits</h1>
+        <h1 class="gateway-topbar-title">Compliance</h1>
     </x-slot:topbar-header>
 
     <div class="dd-index-page">
@@ -111,16 +111,13 @@
             <x-ui.table caption="Existing permit records" class="dd-entries-table workflow-activity" data-dealer-report x-data="dealerReport('permits-report')">
                 <x-slot:toolbar>
                     <div class="dd-table-header-bar">
-                        <div class="dd-table-header-title-wrap">
-                            <h2 class="dd-table-header-title">In-Scope Dealerships</h2>
-                            <span class="dd-table-count-pill">
-                                {{ number_format($pagination->total()) }}
-                                @if ($filterQuery)
-                                    of {{ number_format($total) }}
-                                @endif
-                                {{ \Illuminate\Support\Str::plural('record', $pagination->total()) }}
-                            </span>
-                        </div>
+                        <p class="shrink-0 text-xs font-medium text-[var(--ui-ink-subtle)]">
+                            @if ($pagination->hasPages())
+                                Showing {{ $pagination->firstItem() }}–{{ $pagination->lastItem() }} of {{ number_format($pagination->total()) }} matching entries
+                            @else
+                                Showing {{ number_format($pagination->count()) }} of {{ number_format($total) }} {{ \Illuminate\Support\Str::plural('entry', $total) }}
+                            @endif
+                        </p>
                         <x-ui.dealer-report-export />
                     </div>
                 </x-slot:toolbar>
@@ -133,7 +130,7 @@
                         <x-ui.sortable-column label="Submit Documents" column="received" :sort="$sort" />
                         <x-ui.sortable-column label="Receive Documents" column="sent" :sort="$sort" />
                         <x-ui.sortable-column label="Last Updated" column="updated" :sort="$sort" />
-                        <x-ui.sortable-column label="Permits Progress" column="progress" :sort="$sort" class="branch-progress-column" />
+                        <x-ui.sortable-column label="Compliance Progress" column="progress" :sort="$sort" class="branch-progress-column" />
                     </tr>
                 </x-slot:head>
 
@@ -216,10 +213,10 @@
                             </div>
                         </td>
 
-                        <td data-label="Permits Progress" class="branch-progress-column">
+                        <td data-label="Compliance Progress" class="branch-progress-column">
                             <x-ui.branch-progress
                                 :progress="$entry['progress']"
-                                label="Permits Progress"
+                                label="Compliance Progress"
                                 :pending-is-current="true"
                             />
                         </td>

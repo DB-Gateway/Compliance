@@ -14,6 +14,9 @@ trait ConfirmsDealerAward
     private function awardDocuments(): array
     {
         return [
+            'facility_classification' => '3S (Sales, Service, Spare Parts)',
+            'facility_type' => 'Main Dealership',
+            'facility_hub' => 'Standalone',
             'documents' => [
                 'business_plan' => ['status' => 'approved'],
                 'notice_of_award' => ['status' => 'signed_and_notarized'],

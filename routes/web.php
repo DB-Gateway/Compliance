@@ -27,9 +27,12 @@ use App\Http\Controllers\PermitsLicenses\DocumentsController as PermitsDocuments
 use App\Http\Controllers\PermitsLicenses\SitePermitWorkspaceController;
 use App\Http\Controllers\PermitsLicenses\StorageController as PermitsStorageController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SalesSupport\DocumentEvidenceController as SalesSupportDocumentEvidenceController;
 use App\Http\Controllers\SalesSupport\DocumentsController as SalesSupportDocumentsController;
+use App\Http\Controllers\SalesSupport\LtoPresetController as SalesSupportLtoPresetController;
 use App\Http\Controllers\SalesSupport\LtoRepresentativePresetController;
 use App\Http\Controllers\SalesSupport\LtoWorkspaceController;
+use App\Http\Controllers\SalesSupport\StorageController as SalesSupportStorageController;
 use App\Http\Middleware\BlockClosedDealerPermitChanges;
 use App\Http\Middleware\BlockClosedDealerRequestChanges;
 use App\Http\Middleware\DocumentUploadResponse;
@@ -170,15 +173,25 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('store');
             Route::post('/facility-options', [DealerDevelopmentController::class, 'storeFacilityOption'])
                 ->name('facility-options.store');
+            Route::put('/facility-options', [DealerDevelopmentController::class, 'updateFacilityOption'])
+                ->name('facility-options.update');
             Route::delete('/facility-options', [DealerDevelopmentController::class, 'destroyFacilityOption'])
-                ->middleware('role:system_admin')->name('facility-options.destroy');
+                ->name('facility-options.destroy');
+
+            Route::post('/city-presets', [DealerDevelopmentController::class, 'storeCityPreset'])
+                ->name('city-presets.store');
+            Route::put('/city-presets/{locationPreset}', [DealerDevelopmentController::class, 'updateCityPreset'])
+                ->whereNumber('locationPreset')
+                ->name('city-presets.update');
+            Route::delete('/city-presets', [DealerDevelopmentController::class, 'destroyCityPreset'])
+                ->name('city-presets.destroy');
 
             Route::post('/companies', [DealerDevelopmentController::class, 'storeCompany'])
                 ->name('companies.store');
             Route::delete('/companies', [DealerDevelopmentController::class, 'removeCompanies'])
-                ->middleware('role:system_admin')->name('companies.remove');
+                ->name('companies.remove');
             Route::put('/companies/{company}', [DealerDevelopmentController::class, 'updateCompany'])
-                ->whereNumber('company')->middleware('role:system_admin')->name('companies.update');
+                ->whereNumber('company')->name('companies.update');
             Route::get('/companies/{company}/documents/{dealerApplication?}', [DealerDevelopmentController::class, 'companyDocuments'])
                 ->middleware('feature:permits_licenses')
                 ->whereNumber(['company', 'dealerApplication'])->name('companies.documents');
@@ -188,7 +201,6 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
                 ->name('update');
             Route::delete('/{dealerApplication}/additional-documents', [DealerDevelopmentController::class, 'destroyAdditionalDocuments'])
                 ->whereNumber('dealerApplication')
-                ->middleware('role:system_admin')
                 ->name('additional-documents.destroy');
 
             Route::get('/files/{siteFile}/download', [DealerDevelopmentController::class, 'downloadFile'])
@@ -416,20 +428,118 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->get('/corporate-documents/{corporateDocument}/download', [CorporateDocumentController::class, 'download'])
         ->name('corporate-documents.download');
 
+    Route::middleware(['feature:sales_support', 'role:sales_support,system_admin'])
+        ->prefix('sales-support')
+        ->name('sales-support.')
+        ->group(function () {
+            Route::get('/documents/storage/files/{item}', [SalesSupportStorageController::class, 'file'])
+                ->whereNumber('item')
+                ->name('documents.storage.file');
+
+            Route::post('/documents/storage/{company?}/{site?}', [SalesSupportStorageController::class, 'store'])
+                ->whereNumber(['company', 'site'])
+                ->name('documents.storage.store');
+
+            Route::patch('/documents/storage/items/{item}', [SalesSupportStorageController::class, 'rename'])
+                ->whereNumber('item')
+                ->name('documents.storage.rename');
+
+            Route::delete('/documents/storage/items/{item}', [SalesSupportStorageController::class, 'destroy'])
+                ->whereNumber('item')
+                ->name('documents.storage.destroy');
+
+            Route::patch('/documents/storage/items/{item}/file', [SalesSupportStorageController::class, 'replace'])
+                ->whereNumber('item')
+                ->name('documents.storage.replace');
+
+            Route::patch('/documents/evidence/{site}/draft/{draft}/{index}', [SalesSupportDocumentEvidenceController::class, 'replace'])
+                ->whereNumber(['site', 'draft', 'index'])
+                ->name('documents.evidence.replace');
+
+            Route::delete('/documents/evidence/{site}/draft/{draft}/{index}', [SalesSupportDocumentEvidenceController::class, 'destroy'])
+                ->whereNumber(['site', 'draft', 'index'])
+                ->name('documents.evidence.destroy');
+
+            Route::get('/documents/files/{site}/draft/{draft}/{index}', [SalesSupportDocumentsController::class, 'draftFile'])
+                ->whereNumber(['site', 'draft', 'index'])
+                ->name('documents.files.draft');
+
+            Route::get('/documents/files/{site}/permit/{fileType}', [SalesSupportDocumentsController::class, 'permitFile'])
+                ->whereNumber('site')
+                ->whereIn('fileType', ['ctc', 'receipt'])
+                ->name('documents.files.permit');
+
+            Route::get('/documents/files/{site}/permit-snapshot/{draft}/{fileType}', [SalesSupportDocumentsController::class, 'permitSnapshotFile'])
+                ->whereNumber(['site', 'draft'])
+                ->whereIn('fileType', ['ctc', 'receipt'])
+                ->name('documents.files.permit-snapshot');
+
+            Route::get('/documents/files/{site}/inventory/{task}', [SalesSupportDocumentsController::class, 'inventoryFile'])
+                ->whereNumber(['site', 'task'])
+                ->name('documents.files.inventory');
+
+            Route::get('/documents/archives/{archivedDocument}/file', [ArchivedDocumentController::class, 'file'])
+                ->whereNumber('archivedDocument')
+                ->defaults('department', 'sales_support')
+                ->name('documents.archives.file');
+
+            Route::post('/documents/archives/sites/{site}', [ArchivedDocumentController::class, 'store'])
+                ->whereNumber('site')
+                ->defaults('department', 'sales_support')
+                ->name('documents.archives.store');
+
+            Route::patch('/documents/archives/{archivedDocument}/file', [ArchivedDocumentController::class, 'replace'])
+                ->whereNumber('archivedDocument')
+                ->defaults('department', 'sales_support')
+                ->name('documents.archives.replace');
+
+            Route::delete('/documents/archives/{archivedDocument}', [ArchivedDocumentController::class, 'destroy'])
+                ->whereNumber('archivedDocument')
+                ->defaults('department', 'sales_support')
+                ->name('documents.archives.destroy');
+
+            Route::get('/documents/presets/{category}', [SalesSupportLtoPresetController::class, 'index'])
+                ->whereIn('category', ['authorized-representatives', 'corporate-secretaries'])
+                ->name('documents.presets.index');
+
+            Route::post('/documents/presets/{category}', [SalesSupportLtoPresetController::class, 'store'])
+                ->whereIn('category', ['authorized-representatives', 'corporate-secretaries'])
+                ->name('documents.presets.store');
+
+            Route::patch('/documents/presets/{category}/{preset}', [SalesSupportLtoPresetController::class, 'update'])
+                ->whereIn('category', ['authorized-representatives', 'corporate-secretaries'])
+                ->whereNumber('preset')
+                ->name('documents.presets.update');
+
+            Route::delete('/documents/presets/{category}/{preset}', [SalesSupportLtoPresetController::class, 'destroy'])
+                ->whereIn('category', ['authorized-representatives', 'corporate-secretaries'])
+                ->whereNumber('preset')
+                ->name('documents.presets.destroy');
+
+            Route::get('/documents/presets/{preset}/files/{kind}/{fileId}', [SalesSupportLtoPresetController::class, 'file'])
+                ->whereNumber('preset')
+                ->whereIn('kind', ['id', 'certificate'])
+                ->name('documents.presets.file');
+
+            Route::get('/documents/{company?}/{site?}/{year?}', SalesSupportDocumentsController::class)
+                ->whereNumber(['company', 'site'])
+                ->where('year', '[0-9]{4}|photos')
+                ->name('documents.index');
+        });
+
     Route::middleware(['feature:sales_support', 'role:sales_support'])
         ->prefix('sales-support')
         ->name('sales-support.')
         ->group(function () {
-            Route::get('/documents', SalesSupportDocumentsController::class)->name('documents.index');
-            Route::get('/documents/{company}', SalesSupportDocumentsController::class)
-                ->whereNumber('company')->name('documents.show');
-
             Route::get('/lto-application', [LtoWorkspaceController::class, 'applications'])
                 ->name('applications.index');
             Route::get('/lto-application/create', [LtoWorkspaceController::class, 'createApplication'])
                 ->name('applications.create');
             Route::get('/lto-representative-presets', [LtoRepresentativePresetController::class, 'index'])->name('representative-presets.index');
             Route::post('/lto-representative-presets', [LtoRepresentativePresetController::class, 'store'])->name('representative-presets.store');
+            Route::put('/lto-representative-presets/{preset}', [LtoRepresentativePresetController::class, 'update'])->whereNumber('preset')->name('representative-presets.update');
+            Route::delete('/lto-representative-presets/{preset}', [LtoRepresentativePresetController::class, 'destroy'])->whereNumber('preset')->name('representative-presets.destroy');
+            Route::delete('/lto-representative-presets', [LtoRepresentativePresetController::class, 'destroyMany'])->name('representative-presets.destroy-many');
             Route::post('/lto-application/printable-form', [LtoWorkspaceController::class, 'printableForm'])
                 ->name('applications.printable-form');
             Route::post('/lto-application/items/{item}', [LtoWorkspaceController::class, 'save'])

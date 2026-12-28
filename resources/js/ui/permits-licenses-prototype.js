@@ -126,15 +126,34 @@ export function registerPermitsLicensesPrototype(Alpine) {
             if (file.blob instanceof Blob) {
                 this.previewObjectUrl = URL.createObjectURL(file.blob);
             }
+            const formatSize = (bytes) => {
+                const value = Number(bytes);
+                if (!Number.isFinite(value) || value <= 0) return '';
+                if (value >= 1048576) return `${(value / 1048576).toFixed(1)} MB`;
+                return `${Math.max(1, Math.round(value / 1024))} KB`;
+            };
+            const previewUrl = this.previewObjectUrl ?? file.preview_url;
+            const sizeLabel = file.size_label || formatSize(file.file_size ?? file.blob?.size);
             this.uploadedFilePreview = {
                 title: file.title,
                 name: file.file_name,
                 referenceNumber: file.reference_number || '',
-                url: this.previewObjectUrl ?? file.preview_url,
+                sizeLabel,
+                url: previewUrl,
                 downloadUrl: this.previewObjectUrl ?? file.download_url,
                 kind: /\.(png|jpe?g)$/i.test(file.file_name) ? 'image' : 'pdf',
             };
             openNativeDialog('viewCurrentFileDialog');
+            if (!sizeLabel && previewUrl && !this.previewObjectUrl) {
+                const targetUrl = previewUrl;
+                fetch(targetUrl, { method: 'HEAD', credentials: 'same-origin' })
+                    .then((response) => {
+                        if (!response.ok || this.uploadedFilePreview.url !== targetUrl) return;
+                        const label = formatSize(response.headers.get('content-length'));
+                        if (label) this.uploadedFilePreview.sizeLabel = label;
+                    })
+                    .catch(() => {});
+            }
         },
         closePreview() {
             const url = this.previewObjectUrl;

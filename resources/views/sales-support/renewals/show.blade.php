@@ -190,6 +190,7 @@
             ])
         </div>
         @endif
+        @include('sales-support.applications.partials.secretary-preset-picker')
         <x-ui.dialog
             id="cancelEntryDialog"
             x-ref="cancelEntryDialog"

@@ -306,24 +306,158 @@
                 </div>
 
                 <div class="ui-field">
-                    <label for="lease_city" class="ui-field-label">
-                        <span>City / Municipality</span>
-                        <span class="ui-field-required" aria-hidden="true">*</span>
-                        <span class="sr-only">(Required)</span>
-                    </label>
-                    <x-ui.input
-                        id="lease_city"
-                        name="lease[city]"
-                        type="text"
-                        placeholder="e.g., Lipa City"
-                        :value="$formState['lease']['city']"
-                        :disabled="$readOnlyDnd" x-bind:disabled="leaseFieldsLocked"
-                        x-model="lease.city"
-                        x-on:input="onLeaseFieldChange('city', lease.city)"
-                        x-bind:aria-invalid="leaseErrors.city ? 'true' : null"
-                        aria-describedby="lease_city-error"
-                        required
-                    />
+                    <div class="dd-field-label-row">
+                        <label for="lease_city" class="ui-field-label">
+                            <span>City / Municipality</span>
+                            <span class="ui-field-required" aria-hidden="true">*</span>
+                            <span class="sr-only">(Required)</span>
+                        </label>
+                        @unless ($readOnlyDnd || ($completedView ?? false))
+                            <div class="flex shrink-0 items-center" x-show="!leaseFieldsLocked" x-cloak>
+                                <button
+                                    type="button"
+                                    class="dd-manage-trigger"
+                                    aria-label="Manage city or municipality"
+                                    aria-haspopup="dialog"
+                                    aria-controls="manageCityPresetDialog"
+                                    @click="openCityPresetDialog()"
+                                >
+                                    <x-icons.settings width="12" height="12" aria-hidden="true" />
+                                    <span>Manage</span>
+                                </button>
+                            </div>
+                        @endunless
+                    </div>
+                    <div class="ui-combobox" @click.outside="closeCityDropdown()" @keydown.escape.prevent="closeCityDropdown()">
+                        <div class="ui-combobox-control">
+                            <span class="ui-combobox-search-icon" aria-hidden="true">
+                                <x-icons.search width="15" height="15" />
+                            </span>
+                            <input
+                                id="lease_city"
+                                type="text"
+                                class="ui-input ui-combobox-input"
+                                role="combobox"
+                                autocomplete="off"
+                                aria-autocomplete="list"
+                                aria-controls="lease_city_listbox"
+                                :aria-expanded="cityDropdownOpen ? 'true' : 'false'"
+                                placeholder="Search city or municipality..."
+                                :value="cityQuery"
+                                :disabled="$readOnlyDnd"
+                                x-bind:disabled="leaseFieldsLocked"
+                                x-bind:aria-invalid="leaseErrors.city ? 'true' : null"
+                                aria-describedby="lease_city-error"
+                                @focus="openCityDropdown()"
+                                @input="onCityQueryInput($event.target.value)"
+                                @keydown.arrow-down.prevent="moveCityHighlight(1)"
+                                @keydown.arrow-up.prevent="moveCityHighlight(-1)"
+                                @keydown.enter.prevent="selectHighlightedCity()"
+                            >
+                            <div class="ui-combobox-actions" x-show="!leaseFieldsLocked" x-cloak>
+                                <button
+                                    type="button"
+                                    class="ui-combobox-icon-btn"
+                                    aria-label="Clear city or municipality"
+                                    x-show="cityQuery !== '' || lease.city !== ''"
+                                    @click="clearCitySelection()"
+                                    x-cloak
+                                >
+                                    <x-icons.x width="14" height="14" />
+                                </button>
+                                <button
+                                    type="button"
+                                    class="ui-combobox-icon-btn"
+                                    aria-label="Toggle city options"
+                                    :aria-expanded="cityDropdownOpen ? 'true' : 'false'"
+                                    @click="cityDropdownOpen ? closeCityDropdown() : openCityDropdown()"
+                                >
+                                    <span class="ui-combobox-chevron" :class="{ 'is-open': cityDropdownOpen }">
+                                        <x-icons.chevron-down width="15" height="15" />
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div
+                            id="lease_city_listbox"
+                            class="ui-combobox-menu"
+                            role="listbox"
+                            aria-label="City or Municipality presets"
+                            x-show="cityDropdownOpen"
+                            x-transition.opacity.duration.120ms
+                            x-cloak
+                        >
+                            <ul class="ui-combobox-list">
+                                <template x-for="(preset, idx) in filteredCityPresets" :key="preset.id ?? preset.city">
+                                    <li role="presentation">
+                                        <button
+                                            type="button"
+                                            role="option"
+                                            class="ui-combobox-option"
+                                            :aria-selected="!cityManualMode && lease.city === preset.city ? 'true' : 'false'"
+                                            :class="{
+                                                'is-highlighted': cityHighlightedIndex === idx,
+                                                'is-selected': !cityManualMode && lease.city === preset.city
+                                            }"
+                                            @mouseenter="cityHighlightedIndex = idx"
+                                            @mousedown.prevent="selectCityPreset(preset)"
+                                        >
+                                            <span style="min-width: 0; flex: 1 1 auto;">
+                                                <span class="block text-[13.5px] font-semibold leading-snug text-[var(--ui-ink-strong)]" x-text="preset.city"></span>
+                                                <span class="block text-[11px] font-normal leading-tight text-[var(--ui-ink-subtle)]" x-text="preset.region"></span>
+                                            </span>
+                                            <span
+                                                class="ui-combobox-option-check"
+                                                x-show="!cityManualMode && lease.city === preset.city"
+                                                x-cloak
+                                            >
+                                                <x-icons.check width="14" height="14" />
+                                            </span>
+                                        </button>
+                                    </li>
+                                </template>
+                                <li role="presentation" class="border-t border-[var(--ui-divider)]">
+                                    <button
+                                        type="button"
+                                        role="option"
+                                        class="ui-combobox-option"
+                                        :aria-selected="cityManualMode ? 'true' : 'false'"
+                                        :class="{
+                                            'is-highlighted': cityHighlightedIndex === filteredCityPresets.length,
+                                            'is-selected': cityManualMode
+                                        }"
+                                        @mouseenter="cityHighlightedIndex = filteredCityPresets.length"
+                                        @mousedown.prevent="selectCityOther()"
+                                    >
+                                        <span style="min-width: 0; flex: 1 1 auto;">
+                                            <span class="block text-[13.5px] font-semibold leading-snug text-[var(--ui-ink-strong)]">Other (specify manually)</span>
+                                            <span class="block text-[11px] font-normal leading-tight text-[var(--ui-ink-subtle)]" x-show="filteredCityPresets.length === 0">No preset match — enter manually</span>
+                                        </span>
+                                        <span class="ui-combobox-option-check" x-show="cityManualMode" x-cloak>
+                                            <x-icons.check width="14" height="14" />
+                                        </span>
+                                    </button>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <div class="mt-2" x-show="cityManualMode" x-cloak>
+                        <x-ui.input
+                            id="lease_city_manual"
+                            type="text"
+                            placeholder="Enter city or municipality manually"
+                            :disabled="$readOnlyDnd"
+                            x-bind:disabled="leaseFieldsLocked || !cityManualMode"
+                            x-model="lease.city"
+                            x-on:input="onManualCityInput(lease.city)"
+                            x-bind:aria-invalid="leaseErrors.city ? 'true' : null"
+                            aria-describedby="lease_city-error"
+                            aria-label="Manual City or Municipality"
+                        />
+                    </div>
+                    <input type="hidden" name="lease[city]" :value="lease.city">
                     <p
                         id="lease_city-error"
                         class="ui-field-error"
@@ -343,7 +477,8 @@
                     <x-ui.select
                         id="lease_region"
                         name="lease[region]"
-                        :disabled="$readOnlyDnd" x-bind:disabled="leaseFieldsLocked"
+                        :disabled="$readOnlyDnd"
+                        x-bind:disabled="leaseFieldsLocked || isRegionLockedByPreset"
                         x-model="lease.region"
                         x-on:change="onLeaseFieldChange('region', lease.region)"
                         x-bind:aria-invalid="leaseErrors.region ? 'true' : null"
@@ -357,6 +492,9 @@
                             </option>
                         @endforeach
                     </x-ui.select>
+                    <p class="ui-field-hint" x-show="isRegionLockedByPreset && !leaseFieldsLocked" x-cloak>
+                        Auto-populated from the selected city preset.
+                    </p>
                     <p
                         id="lease_region-error"
                         class="ui-field-error"
@@ -380,7 +518,7 @@
                 x-data="{ panelSelected: false }" :class="{ 'is-selected': panelSelected }"
                 @click="panelSelected = true" @click.outside="panelSelected = false" @focusin="panelSelected = true">
                 @if (! $readOnlyDnd)
-                    <template x-if="leaseRenewalNoticeMeta && todayDate >= leaseRenewalNoticeMeta.dueDateIso">
+                    <template x-if="leaseDecisionReviewMeta && todayDate >= leaseDecisionReviewMeta.dueDateIso">
                         <x-ui.alert variant="warning" class="dd-lease-decision-alert" :toast-duration="0" :toast-dismissible="false">
                             <div class="dd-lease-decision-row">
                                 <x-icons.triangle-alert width="18" height="18" aria-hidden="true" />

@@ -11,7 +11,7 @@
     $canChangeDealerStatus = $dealerStatusEnabled && $dealerApplicationId && ! $completedView;
     $sectionPanelVariant = 'dossier';
     $isSystemAdministrator = auth()->user()->isSystemAdministrator();
-    $canRemoveFacilityOptions = $isSystemAdministrator;
+    $canRemoveFacilityOptions = ! $completedView;
     $stepsById = array_column($steps, null, 'id');
     $lifecycleSteps = [];
     foreach (\App\Models\DealerApplication::LIFECYCLE_SECTIONS as $id => $label) {
@@ -34,6 +34,10 @@
         'savedCompleteSections' => $savedCompleteSections,
         'savedFacilityHub' => $savedFacilityHub,
         'companies' => $companies,
+        'cityPresets' => $cityPresets ?? \App\Support\PhilippineLocationPresets::directoryOptions(),
+        'cityPresetStoreUrl' => route('dnd.dealer-development.city-presets.store'),
+        'cityPresetUpdateUrl' => route('dnd.dealer-development.city-presets.update', ['locationPreset' => '__preset__']),
+        'cityPresetDeleteUrl' => ! $completedView ? route('dnd.dealer-development.city-presets.destroy') : null,
         'selectedInactiveCompany' => $selectedInactiveCompany ?? null,
         'distributors' => $distributors,
         'companyDocumentsByCompany' => $companyDocumentsByCompany ?? [],
@@ -45,25 +49,27 @@
         'dealerReference' => $dealerReference,
         'dealerApplicationId' => $dealerApplicationId ?? null,
         'editUrl' => $dealerApplicationId ? route('dnd.dealer-development.edit', $dealerApplicationId) : null,
-        'additionalDocumentRemovalUrl' => $isSystemAdministrator && $dealerApplicationId
+        'additionalDocumentRemovalUrl' => ! $completedView && $dealerApplicationId
             ? route('dnd.dealer-development.additional-documents.destroy', $dealerApplicationId) : null,
         'sectionRevisions' => $sectionRevisions,
         'storeUrl' => $storeUrl ?? route('dnd.dealer-development.store'),
         'completionUrl' => $dealerApplicationId ? route('dnd.dealer-development.complete', $dealerApplicationId) : null,
         'readyToComplete' => $dealerApplicationId && $initialCompletedCount === count($steps) && $formState['status'] !== 'completed' && !$errors->any(),
         'companyStoreUrl' => route('dnd.dealer-development.companies.store'),
-        'companyRemoveUrl' => $isSystemAdministrator && ! $completedView ? route('dnd.dealer-development.companies.remove') : null,
-        'companyUpdateUrl' => $isSystemAdministrator && ! $completedView
+        'companyRemoveUrl' => ! $completedView ? route('dnd.dealer-development.companies.remove') : null,
+        'companyUpdateUrl' => ! $completedView
             ? route('dnd.dealer-development.companies.update', ['company' => '__company__']) : null,
         'facilityOptionStoreUrl' => route('dnd.dealer-development.facility-options.store'),
+        'facilityOptionUpdateUrl' => route('dnd.dealer-development.facility-options.update'),
         'facilityOptionDeleteUrl' => $canRemoveFacilityOptions ? route('dnd.dealer-development.facility-options.destroy') : null,
+        'canRemoveFacilityOptions' => $canRemoveFacilityOptions,
         'customFacilityOptions' => array_map(fn (array $usage) => $usage['custom'], $facilityOptionUsage),
         'facilityOptionsInUse' => array_map(fn (array $usage) => $usage['inUse'], $facilityOptionUsage),
-        'defaultFacilityOptions' => $canRemoveFacilityOptions ? [
+        'defaultFacilityOptions' => [
             'facility_classification' => array_diff_key($facilityClassificationOptions, array_flip($facilityOptionUsage['facility_classification']['custom'])),
             'facility_type' => array_diff_key($facilityTypeOptions, array_flip($facilityOptionUsage['facility_type']['custom'])),
             'facility_hub' => array_diff_key(array_combine($facilityHubOptions, $facilityHubOptions), array_flip($facilityOptionUsage['facility_hub']['custom'])),
-        ] : [],
+        ],
         'cancelUrl' => $dealerDevelopmentIndexRoute,
         'initial' => $formState,
         'statusDates' => $statusDates,
@@ -232,31 +238,13 @@
                                 <span class="sr-only">(Required)</span>
                             </label>
                             @unless ($completedView)
-                                <div class="flex flex-wrap items-center justify-end gap-2" x-show="!sectionLocked" x-cloak>
-                                    @if ($isSystemAdministrator)
-                                        <button type="button" class="dd-inline-action-link" x-ref="editCompanyButton"
-                                            data-company-edit aria-haspopup="dialog" aria-controls="editCompanyDialog"
-                                            x-bind:disabled="isSavingCompany" x-on:click="openCompanyDirectory()">
-                                            <x-icons.pencil width="13" height="13" />
-                                            Modify Companies
-                                        </button>
-                                    @endif
-                                    <button
-                                        type="button"
-                                        class="dd-inline-action-link"
-                                        x-bind:disabled="sectionLocked" @disabled(in_array('dealer-information', $savedCompleteSections, true))
-                                        @click="openAddCompanyModal()"
-                                    >
-                                        <x-icons.plus width="13" height="13" />
-                                        <span>Add</span>
+                                <div class="flex shrink-0 items-center" x-show="!sectionLocked" x-cloak>
+                                    <button type="button" class="dd-manage-trigger" x-ref="editCompanyButton"
+                                        data-company-edit aria-label="Manage companies" aria-haspopup="dialog" aria-controls="editCompanyDialog"
+                                        x-bind:disabled="sectionLocked || isSavingCompany" x-on:click="openCompanyDirectory()">
+                                        <x-icons.settings width="12" height="12" aria-hidden="true" />
+                                        <span>Manage</span>
                                     </button>
-                                    @if ($isSystemAdministrator)
-                                        <button type="button" class="dd-inline-action-link dd-remove-facility-option" data-company-edit
-                                            aria-label="Remove companies" aria-haspopup="dialog" aria-controls="removeCompaniesDialog"
-                                            @click="openCompanyRemoval()">
-                                            <x-icons.circle-minus width="13" height="13" /> Remove
-                                        </button>
-                                    @endif
                                 </div>
                             @endunless
                         </div>
@@ -445,7 +433,7 @@
 
                         <div class="ui-field">
                             <label for="property_tenure" class="ui-field-label">Facility Ownership</label>
-                            <x-ui.select id="property_tenure" name="property_tenure" x-model="propertyTenure" x-on:change="onFieldChange('property_tenure', propertyTenure)">
+                            <x-ui.select id="property_tenure" name="property_tenure" :value="$formState['property_tenure'] ?? 'leased'" x-bind:value="propertyTenure" x-on:change="requestPropertyTenureChange($event)">
                                 <option value="leased">Lease</option>
                                 <option value="owned">Owned</option>
                             </x-ui.select>
@@ -622,13 +610,8 @@
                 <x-ui.button type="button" variant="danger" @click="acceptDocumentConfirmationRemoval()">Remove Confirmation</x-ui.button>
             </x-slot:footer>
         </x-ui.dialog>
-        @if ($isSystemAdministrator)
-            @include('dnd.dealer-development.partials.additional-document-remove-dialog')
-        @endif
         @include('dnd.dealer-development.partials.facility-option-dialog')
-        @if ($canRemoveFacilityOptions)
-            @include('dnd.dealer-development.partials.facility-option-remove-dialog')
-        @endif
+        @include('dnd.dealer-development.partials.city-preset-dialog')
 
         @unless ($completedView)
             <x-ui.dialog
@@ -725,10 +708,9 @@
             </form>
         </x-ui.dialog>
 
-        @if ($isSystemAdministrator && ! $completedView)
+        @unless ($completedView)
             @include('dnd.dealer-development.partials.edit-company-dialog')
-            @include('dnd.dealer-development.partials.remove-companies-dialog')
-        @endif
+        @endunless
 
         <x-ui.dialog
             id="cancelEntryDialog"
@@ -766,6 +748,76 @@
                     data-save-dialog x-bind:disabled="savingBeforeExit || isSubmitting" @click="confirmPageExit(true)">
                     <span x-text="savingBeforeExit ? 'Saving…' : 'Save Changes'">Save Changes</span>
                 </x-ui.button>
+            </x-slot:footer>
+        </x-ui.dialog>
+
+        <x-ui.dialog
+            id="ownershipChangeDialog"
+            x-ref="ownershipChangeDialog"
+            aria-labelledby="ownershipChangeDialog-title"
+            aria-describedby="ownershipChangeDialog-description"
+            size="md"
+            variant="danger"
+            :dismissible="false"
+            @cancel.prevent="cancelPropertyTenureChange()"
+        >
+            <x-slot:icon>
+                <x-icons.triangle-alert width="19" height="19" />
+            </x-slot:icon>
+            <x-slot:header>
+                <h2 id="ownershipChangeDialog-title" class="ui-dialog-title">Change Facility Ownership?</h2>
+                <p id="ownershipChangeDialog-description" class="ui-dialog-description"
+                    x-text="propertyTenure === 'leased' ? 'Switching from Lease to Owned' : 'Switching from Owned to Lease'">
+                    Switching facility ownership
+                </p>
+            </x-slot:header>
+            <x-slot:close>
+                <button type="button" class="ui-dialog-close" aria-label="Cancel ownership change" @click="cancelPropertyTenureChange()">
+                    <x-icons.x width="20" height="20" aria-hidden="true" />
+                </button>
+            </x-slot:close>
+
+            <div class="grid gap-3 text-left text-sm text-[var(--ui-ink)]">
+                <p class="leading-relaxed">
+                    The following data attached to the current
+                    <strong x-text="propertyTenure === 'leased' ? 'Lease' : 'Owned'"></strong>
+                    record will be <strong class="text-[var(--ui-status-danger,#b91c1c)]">permanently deleted</strong>
+                    and reset to blank:
+                </p>
+
+                <ul class="grid gap-2 rounded-[var(--ui-radius-md)] border border-red-200 bg-red-50/70 px-4 py-3 text-xs leading-relaxed text-[var(--ui-ink-strong)]">
+                    <template x-if="propertyTenure === 'leased'">
+                        <li class="flex items-start gap-2">
+                            <span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" aria-hidden="true"></span>
+                            <span>Attached <strong>Lease Contract</strong>, <strong>Tax Declaration</strong>, and <strong>Real Property Tax (RPT)</strong> documents</span>
+                        </li>
+                    </template>
+                    <template x-if="propertyTenure === 'leased'">
+                        <li class="flex items-start gap-2">
+                            <span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" aria-hidden="true"></span>
+                            <span><strong>Lease terms</strong>, monthly rent, escalation schedule, and renewal details</span>
+                        </li>
+                    </template>
+                    <template x-if="propertyTenure !== 'leased'">
+                        <li class="flex items-start gap-2">
+                            <span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" aria-hidden="true"></span>
+                            <span>Attached <strong>Tax Declaration</strong> and <strong>Real Property Tax (RPT)</strong> documents</span>
+                        </li>
+                    </template>
+                    <li class="flex items-start gap-2">
+                        <span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" aria-hidden="true"></span>
+                        <span><strong>Site address</strong>, lot area, city, and region fields</span>
+                    </li>
+                </ul>
+
+                <p class="text-xs text-[var(--ui-ink-muted)]">
+                    This cannot be undone once you click <strong>Save Changes</strong>.
+                </p>
+            </div>
+
+            <x-slot:footer>
+                <x-ui.button type="button" variant="secondary" @click="cancelPropertyTenureChange()">Cancel</x-ui.button>
+                <x-ui.button type="button" variant="danger" @click="confirmPropertyTenureChange()">Change &amp; Delete Data</x-ui.button>
             </x-slot:footer>
         </x-ui.dialog>
 

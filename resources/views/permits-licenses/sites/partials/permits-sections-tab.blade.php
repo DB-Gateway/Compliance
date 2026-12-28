@@ -93,15 +93,6 @@
                 <div id="bp-record-controls" data-ready="{{ (int) $evaluation['ready_for_business_permit'] }}">
                     @include('permits-licenses.sites.partials.business-permit-package', ['locked' => ! $evaluation['ready_for_business_permit']])
                 </div>
-                <div class="mt-3">
-                    @include('permits-licenses.sites.partials.permit-document-history', [
-                        'permitType' => 'business_permit',
-                        'title' => 'Business Permit',
-                        'versions' => collect(),
-                        'permit' => null,
-                        'showEmpty' => true,
-                    ])
-                </div>
             </x-ui.panel>
 
             {{-- Sections 2 to 8: BFP, Sanitary, Building Inspection, DTI, Insurance, BIR, DENR --}}

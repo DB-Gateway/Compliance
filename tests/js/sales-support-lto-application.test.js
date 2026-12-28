@@ -20,6 +20,116 @@ test('representative preset fills the application details and uploaded files sho
     assert.equal(item.uploadTime({ file: {} }), 'Ready to upload');
 });
 
+test('uploaded signed form locks preset selection and confirmed removal clears contact through residential address', async t => {
+    const defaults = {
+        date: '2026-12-28',
+        'business-name': 'GATEWAY MOTORS (CEBU) INC.',
+        'business-address': '123 SUCAT ROAD, PARANAQUE',
+        'contact-number': '',
+        email: '',
+        representative: '',
+        designation: '',
+        'residential-address': '',
+    };
+    const savedRecord = {
+        version: 1,
+        files: [file('signed-form.pdf')],
+        fields: {
+            date: '2026-12-28',
+            'business-name': 'GATEWAY MOTORS (CEBU) INC.',
+            'business-address': '123 SUCAT ROAD, PARANAQUE',
+            'contact-number': '098967856',
+            email: 'fdgfd@mhgj.vb',
+            representative: 'CORAZON G. ORTEGA',
+            designation: 'VP SALES SUPPORT',
+            'residential-address': '2280 CHINO ROCES AVENUE EXTENSION MAGALLANES MAKATI CITY',
+        },
+    };
+    const item = components.ltoItem('signed-form', savedRecord, defaults);
+    Object.assign(item, { saved: { 'signed-form': savedRecord }, dirty: {}, showToast() {} });
+
+    // While a signed form is uploaded, preset selection is blocked even in edit mode
+    item.editing = true;
+    item.selectRepresentative('');
+    assert.equal(item.values.representative, 'CORAZON G. ORTEGA');
+    assert.equal(item.values.designation, 'VP SALES SUPPORT');
+
+    // Confirming removal clears fields from contact-number through residential-address while keeping DND fields
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ version: 2, files: [], fields: {} }));
+    const mockForm = { action: '/save/signed-form', elements: { _token: { value: 'tok' } } };
+    const closed = [];
+    item.$refs = { removeSignedFormDialog: { showModal() {}, close() { closed.push(true); } } };
+
+    item.requestRemoveSignedForm(mockForm);
+    await item.confirmRemoveSignedForm();
+
+    assert.equal(closed.length, 1);
+    assert.equal(item.hasSignedFile, false);
+    assert.equal(item.editing, true);
+    assert.equal(item.values['business-name'], 'GATEWAY MOTORS (CEBU) INC.');
+    assert.equal(item.values['business-address'], '123 SUCAT ROAD, PARANAQUE');
+    assert.equal(item.values['contact-number'], '');
+    assert.equal(item.values.email, '');
+    assert.equal(item.values.representative, '');
+    assert.equal(item.values.designation, '');
+    assert.equal(item.values['residential-address'], '');
+});
+
+test('signed form drag-and-drop validates file type/size and formats selected file meta', () => {
+    const item = components.ltoItem('signed-form', null, {});
+    Object.assign(item, { saved: {}, dirty: {}, signedUploadToast: null });
+
+    item.handleSignedDrop({ dataTransfer: { files: [new File(['bad'], 'script.exe', { type: 'application/octet-stream' })] } });
+    assert.equal(item.error, 'Upload a PDF, JPG, or PNG file.');
+    assert.equal(item.picked, '');
+
+    item.handleSignedDrop({ dataTransfer: { files: [new File([new Uint8Array(2048)], 'signed-copy.pdf', { type: 'application/pdf' })] } });
+    assert.equal(item.error, '');
+    assert.equal(item.picked, 'signed-copy.pdf');
+    assert.equal(item.selectedFileMeta, 'Ready to upload · 2 KB');
+});
+
+test('representative preset modal manages directory presets with multi-id validation', () => {
+    const dirPreset = {
+        id: 'dir-1',
+        preset_id: 1,
+        is_directory: true,
+        is_default: true,
+        representative: 'Corazon G. Ortega',
+        designation: 'VP Sales Support',
+        residential_address: '2280 Chino Roces Ave',
+        id_documents: [{ id: 'doc-1', name: 'id.pdf', is_pdf: true, is_image: false }],
+        update_url: '/sales-support/documents/presets/authorized-representatives/1',
+        delete_url: '/sales-support/documents/presets/authorized-representatives/1',
+    };
+    const item = components.ltoItem('signed-form', null, { representative: '', designation: '', 'residential-address': '' }, '/presets', [dirPreset]);
+    item.editing = true;
+    item.$nextTick = fn => fn();
+
+    item.openEditRepresentativePreset(dirPreset);
+    assert.equal(item.repModalView, 'edit');
+    assert.equal(item.repFormName, 'Corazon G. Ortega');
+    assert.equal(item.repFormTotalIdCount(), 1);
+
+    // Rejects invalid file type in multi-ID picker
+    item.handleRepIdPick({ target: { files: [new File(['x'], 'bad.html', { type: 'text/html' })] } });
+    assert.equal(item.presetError, 'Only PDF, JPG, and PNG files are accepted.');
+    assert.equal(item.repFormStagedIds.length, 0);
+
+    // Accepts valid PDF and updates total count
+    item.handleRepIdPick({ target: { files: [new File(['%PDF'], 'second.pdf', { type: 'application/pdf' })] } });
+    assert.equal(item.presetError, '');
+    assert.equal(item.repFormTotalIdCount(), 2);
+
+    // Toggle removing existing ID keeps staged ID
+    item.toggleRemoveRepExistingId('doc-1');
+    assert.equal(item.repFormTotalIdCount(), 1);
+
+    item.returnToRepresentativePresetList();
+    assert.equal(item.repModalView, 'list');
+    assert.equal(item.repFormStagedIds.length, 0);
+});
+
 test('signed renewal scans without form data and includes manual edits on approval', async t => {
     const key = 'renewal-signed-form';
     const item = components.ltoItem(key, null, { email: '' });

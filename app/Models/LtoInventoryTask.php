@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\DocumentDirectory\PrivateFileResponder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Storage;
@@ -32,11 +33,13 @@ class LtoInventoryTask extends Model
     {
         abort_unless($this->hasSignedFile(), 404);
 
-        return Storage::disk('local')->response($this->signed_path, $this->signed_name, [
-            'Content-Type' => 'application/pdf',
-            'Cache-Control' => 'private, no-store',
-            'X-Content-Type-Options' => 'nosniff',
-        ], $preview ? 'inline' : 'attachment');
+        return PrivateFileResponder::stream(
+            $this->signed_path,
+            $this->signed_name ?: basename((string) $this->signed_path),
+            'compliance-evidence/lto-inventory',
+            $preview,
+            fallbackDownloadMime: 'application/pdf',
+        );
     }
 
     public function hasSignedFile(): bool

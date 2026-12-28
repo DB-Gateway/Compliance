@@ -9,7 +9,7 @@
 
 <x-app-layout :page-title="$pageTitle">
     <x-slot:topbar-header>
-        <h1 class="gateway-topbar-title">Permits</h1>
+        <h1 class="gateway-topbar-title">Compliance</h1>
     </x-slot:topbar-header>
 
     <div class="pl-permit-page grid w-full max-w-none gap-4">

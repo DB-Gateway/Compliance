@@ -23,19 +23,12 @@
     <x-slot:actions>
         <div @class(['pl-permit-panel-badges' => ! $readOnlyDnd])>
             @unless ($readOnlyDnd || $dealerClosed)
-                <button type="button" class="dd-inline-action-link" x-ref="addAdditionalDocumentButton" aria-haspopup="dialog" aria-controls="addDealerDocumentDialog" x-show="!readOnlyDnd"
-                    x-bind:disabled="isSubmitting" @click="openAdditionalDocumentDialog()">
-                    <x-icons.plus width="13" height="13" />
-                    Add Document
+                <button type="button" class="dd-manage-trigger" x-ref="addAdditionalDocumentButton"
+                    aria-label="Manage documents" aria-haspopup="dialog" aria-controls="addDealerDocumentDialog"
+                    x-show="!readOnlyDnd" x-bind:disabled="isSubmitting" @click="openAdditionalDocumentDialog()">
+                    <x-icons.settings width="12" height="12" aria-hidden="true" />
+                    <span>Manage</span>
                 </button>
-                @if ($isSystemAdministrator ?? false)
-                    <button type="button" class="dd-inline-action-link dd-remove-facility-option" aria-haspopup="dialog" aria-controls="removeDealerDocumentDialog" x-show="!readOnlyDnd"
-                        disabled x-bind:disabled="isSubmitting || !additionalDocumentRemovalUrl || !documents.additional_documents.length"
-                        @click="openAdditionalDocumentRemovalDialog()">
-                        <x-icons.circle-minus width="13" height="13" />
-                        Remove Document
-                    </button>
-                @endif
             @endunless
             @include('dnd.dealer-development.partials.section-status', ['complete' => 'isDocumentsComplete', 'started' => 'hasDocumentsActivity'])
         </div>
@@ -76,7 +69,9 @@
                     </div>
                 @endif
 
+                <div @click.capture="if (!readOnlyDnd && !sectionLocked && !isDealerInfoComplete && $event.target.closest('label[for=bp_final_file_input], #bp_final_file_input')) { $event.preventDefault(); $event.stopPropagation(); requireDealerInfoForBusinessPlan(); }">
                 <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                    :remove-when="$readOnlyDnd ? null : '!hasAnyPermitsDocumentUploaded'"
                     replaceable :document-style="! $readOnlyDnd"
                     class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" download-icon-only :download-when-locked="! $readOnlyDnd"
                     id="bp_final_file_input"
@@ -93,11 +88,12 @@
                         <x-slot:icon><x-icons.file-text /></x-slot:icon>
                     @endunless
                 </x-ui.file-dropzone>
+                </div>
                 @unless ($readOnlyDnd)
                     <div class="ui-confirmation-row bg-transparent border-0">
                         <input type="checkbox" id="bp_confirmed" class="rounded border-slate-400" data-dd-document-confirmation
                             aria-labelledby="bp-confirmation-text"
-                            :checked="isBusinessPlanApproved" :disabled="sectionLocked || !hasBusinessPlanFile"
+                            :checked="isBusinessPlanApproved" :disabled="sectionLocked || !hasBusinessPlanFile || (isBusinessPlanApproved && hasAllPermitsDocumentsUploaded)"
                             @change="requestDocumentConfirmationChange('business_plan', $event)">
                         <span id="bp-confirmation-text">I confirm that the Business Plan for <strong x-text="dealerName.trim() || 'this dealer'">{{ $confirmationDealerName }}</strong> is final and approved.</span>
                     </div>
@@ -145,6 +141,7 @@
                         aria-label="Notice of Award upload" @disabled(($formState['documents']['business_plan']['status'] ?? '') !== 'approved' || blank($formState['documents']['business_plan']['final_plan_file'] ?? null))>
                 @endunless
                     <x-ui.file-dropzone confirm-removal :locked-when="$readOnlyDnd ? null : 'sectionLocked'"
+                        :remove-when="$readOnlyDnd ? null : '!hasAnyPermitsDocumentUploaded'"
                         replaceable :document-style="! $readOnlyDnd"
                         class="dd-dealer-document-upload" :view-action="! $readOnlyDnd" download-icon-only :download-when-locked="! $readOnlyDnd"
                         id="noa_award_file_input"
@@ -166,7 +163,7 @@
                     <div class="ui-confirmation-row bg-transparent border-0">
                         <input type="checkbox" id="noa_confirmed" class="rounded border-slate-400" data-dd-document-confirmation
                             aria-labelledby="noa-confirmation-text"
-                            :checked="isNoticeOfAwardComplete" :disabled="sectionLocked || !isNoticeOfAwardUnlocked || !hasNoticeOfAwardFile"
+                            :checked="isNoticeOfAwardComplete" :disabled="sectionLocked || !isNoticeOfAwardUnlocked || !hasNoticeOfAwardFile || (isNoticeOfAwardComplete && hasAllPermitsDocumentsUploaded)"
                             @change="requestDocumentConfirmationChange('notice_of_award', $event)">
                         <span id="noa-confirmation-text">I confirm receipt of the signed Notice of Award for <strong x-text="dealerName.trim() || 'this dealer'">{{ $confirmationDealerName }}</strong>.</span>
                     </div>

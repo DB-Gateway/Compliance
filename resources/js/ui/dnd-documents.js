@@ -107,4 +107,213 @@ export function registerDndDocuments(Alpine) {
             }
         },
     }));
+
+    const MAX_PRESET_FILE_BYTES = 10 * 1024 * 1024;
+    const isAllowedImage = (file) => file.type
+        ? /^image\/(jpeg|png)$/i.test(file.type)
+        : /\.(jpe?g|png)$/i.test(file.name);
+    const isAllowedPdf = (file) => file.type
+        ? file.type === 'application/pdf'
+        : /\.pdf$/i.test(file.name);
+
+    Alpine.data('ltoPresetModal', (storeUrl, initial = {}) => ({
+        mode: initial.mode === 'edit' && initial.preset ? 'edit' : 'create',
+        storeUrl,
+        formAction: initial.mode === 'edit' && initial.preset?.update_url ? initial.preset.update_url : storeUrl,
+        editingPresetId: initial.mode === 'edit' && initial.preset ? initial.preset.id : null,
+        presetName: initial.name || '',
+        designation: initial.designation || '',
+        residentialAddress: initial.residentialAddress || '',
+        existingCertificate: initial.mode === 'edit' ? (initial.preset?.secretary_certificate || null) : null,
+        removeCertificate: Boolean(initial.removeCertificate),
+        stagedCertificate: null,
+        existingIds: initial.mode === 'edit' && Array.isArray(initial.preset?.id_documents) ? initial.preset.id_documents : [],
+        removedIdKeys: Array.isArray(initial.removedIdKeys) ? initial.removedIdKeys : [],
+        stagedIds: [],
+        clientError: '',
+        deleteTarget: null,
+
+        revokeStagedUrls() {
+            this.stagedIds.forEach(item => { if (item.objectUrl) URL.revokeObjectURL(item.objectUrl); });
+            if (this.stagedCertificate?.objectUrl) URL.revokeObjectURL(this.stagedCertificate.objectUrl);
+        },
+
+        openCreate() {
+            this.revokeStagedUrls();
+            this.mode = 'create';
+            this.formAction = this.storeUrl;
+            this.editingPresetId = null;
+            this.presetName = '';
+            this.designation = '';
+            this.residentialAddress = '';
+            this.existingCertificate = null;
+            this.removeCertificate = false;
+            this.stagedCertificate = null;
+            this.existingIds = [];
+            this.removedIdKeys = [];
+            this.stagedIds = [];
+            this.clientError = '';
+            this.syncFileInputs();
+            document.getElementById('lto-preset-modal')?.showModal();
+        },
+
+        openEdit(preset) {
+            this.revokeStagedUrls();
+            this.mode = 'edit';
+            this.formAction = preset.update_url;
+            this.editingPresetId = preset.id ?? null;
+            this.presetName = preset.name || '';
+            this.designation = preset.designation || '';
+            this.residentialAddress = preset.residential_address || '';
+            this.existingCertificate = preset.secretary_certificate || null;
+            this.removeCertificate = false;
+            this.stagedCertificate = null;
+            this.existingIds = Array.isArray(preset.id_documents) ? preset.id_documents : [];
+            this.removedIdKeys = [];
+            this.stagedIds = [];
+            this.clientError = '';
+            this.syncFileInputs();
+            document.getElementById('lto-preset-modal')?.showModal();
+        },
+
+        openDelete(preset) {
+            this.deleteTarget = preset;
+            document.getElementById('lto-preset-delete-modal')?.showModal();
+        },
+
+        formatSize(bytes) {
+            if (!bytes) return '';
+            if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+            if (bytes >= 1024) return Math.round(bytes / 1024) + ' KB';
+            return bytes + ' B';
+        },
+
+        activeExistingIdCount() {
+            return this.existingIds.filter(doc => !this.removedIdKeys.includes(doc.id)).length;
+        },
+
+        totalIdCount() {
+            return this.activeExistingIdCount() + this.stagedIds.length;
+        },
+
+        triggerAddIds() {
+            const picker = this.$refs.idPicker;
+            if (picker) {
+                picker.value = '';
+                picker.click();
+            }
+        },
+
+        handleIdPick(event) {
+            const files = Array.from(event.target.files || []);
+            this.clientError = '';
+            for (const file of files) {
+                if (this.totalIdCount() >= 10) {
+                    this.clientError = 'You can attach up to 10 ID documents per preset.';
+                    break;
+                }
+                const isImage = isAllowedImage(file);
+                const isPdf = isAllowedPdf(file);
+                if (!isImage && !isPdf) {
+                    this.clientError = 'Only PDF, JPG, and PNG files are accepted.';
+                    continue;
+                }
+                if (file.size > MAX_PRESET_FILE_BYTES) {
+                    this.clientError = 'Each ID document must be 10 MB or smaller.';
+                    continue;
+                }
+                this.stagedIds.push({
+                    uid: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+                    file,
+                    name: file.name,
+                    sizeLabel: this.formatSize(file.size),
+                    isImage,
+                    isPdf,
+                    objectUrl: isImage ? URL.createObjectURL(file) : null,
+                });
+            }
+            this.syncFileInputs();
+        },
+
+        removeStagedId(uid) {
+            const idx = this.stagedIds.findIndex(item => item.uid === uid);
+            if (idx === -1) return;
+            const [removed] = this.stagedIds.splice(idx, 1);
+            if (removed?.objectUrl) URL.revokeObjectURL(removed.objectUrl);
+            this.syncFileInputs();
+        },
+
+        toggleRemoveExistingId(docId) {
+            if (this.removedIdKeys.includes(docId)) {
+                this.removedIdKeys = this.removedIdKeys.filter(id => id !== docId);
+            } else {
+                this.removedIdKeys = [...this.removedIdKeys, docId];
+            }
+            this.clientError = '';
+        },
+
+        triggerCertificatePick() {
+            const picker = this.$refs.certPicker;
+            if (picker) {
+                picker.value = '';
+                picker.click();
+            }
+        },
+
+        handleCertificatePick(event) {
+            const file = (event.target.files || [])[0];
+            if (!file) return;
+            this.clientError = '';
+            const isImage = isAllowedImage(file);
+            const isPdf = isAllowedPdf(file);
+            if (!isImage && !isPdf) {
+                this.clientError = 'Secretary Certificate must be a PDF, JPG, or PNG file.';
+                return;
+            }
+            if (file.size > MAX_PRESET_FILE_BYTES) {
+                this.clientError = 'Secretary Certificate must be 10 MB or smaller.';
+                return;
+            }
+            if (this.stagedCertificate?.objectUrl) URL.revokeObjectURL(this.stagedCertificate.objectUrl);
+            this.stagedCertificate = {
+                file,
+                name: file.name,
+                sizeLabel: this.formatSize(file.size),
+                isImage,
+                isPdf,
+                objectUrl: isImage ? URL.createObjectURL(file) : null,
+            };
+            this.removeCertificate = false;
+            this.syncFileInputs();
+        },
+
+        clearStagedCertificate() {
+            if (this.stagedCertificate?.objectUrl) URL.revokeObjectURL(this.stagedCertificate.objectUrl);
+            this.stagedCertificate = null;
+            this.syncFileInputs();
+        },
+
+        syncFileInputs() {
+            if (this.$refs.idSubmitInput && typeof DataTransfer !== 'undefined') {
+                const dt = new DataTransfer();
+                this.stagedIds.forEach(item => dt.items.add(item.file));
+                this.$refs.idSubmitInput.files = dt.files;
+            }
+            if (this.$refs.certSubmitInput && typeof DataTransfer !== 'undefined') {
+                const dt = new DataTransfer();
+                if (this.stagedCertificate?.file) dt.items.add(this.stagedCertificate.file);
+                this.$refs.certSubmitInput.files = dt.files;
+            }
+        },
+
+        handleSubmit(event) {
+            this.clientError = '';
+            if (this.totalIdCount() < 1) {
+                event.preventDefault();
+                this.clientError = 'Upload at least one ID document (PDF, JPG, or PNG).';
+                return;
+            }
+            this.syncFileInputs();
+        },
+    }));
 }

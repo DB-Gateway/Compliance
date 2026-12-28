@@ -44,6 +44,11 @@ final class DocumentStorageItem extends Model
         return 'site:'.$site->id.($year ? ':year:'.$year : '');
     }
 
+    public static function sitePhotosLocation(Site $site): string
+    {
+        return 'site:'.$site->id.':photos';
+    }
+
     public static function folder(string $department, string $scope, int $id): self
     {
         return self::where('department', $department)

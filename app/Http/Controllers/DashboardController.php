@@ -199,6 +199,7 @@ class DashboardController extends Controller
         $businessPermitStatusCounts = ['pending' => 0, 'completed' => 0];
         $readyCount = 0;
         $blockedCount = 0;
+        $activePermitsCount = 0;
         $expiringCount = 0;
         $expiredCount = 0;
         $pendingAppsCount = 0;
@@ -233,6 +234,17 @@ class DashboardController extends Controller
             }
 
             $dueBySite[$site->id] = $site->expiringPermits($today);
+            $issuedBp = $site->latestIssuedBusinessPermit();
+            if ($issuedBp !== null && ! $dueBySite[$site->id]->containsStrict($issuedBp)) {
+                $activePermitsCount++;
+            }
+            foreach ($site->currentPermits as $permit) {
+                $isTracked = in_array($permit->permit_type, SitePermit::EXPIRING_TYPES_REQUIRING_DATE, true)
+                    || ($permit->permit_type === SitePermit::TYPE_BUILDING_INSPECTION && $permit->expiry_date !== null);
+                if ($isTracked && ! $dueBySite[$site->id]->containsStrict($permit)) {
+                    $activePermitsCount++;
+                }
+            }
             foreach ($dueBySite[$site->id] as $permit) {
                 if ($permit instanceof SitePermit && ! in_array($permit->permit_type, SitePermit::EXPIRING_TYPES_REQUIRING_DATE, true)) {
                     continue;
@@ -255,6 +267,7 @@ class DashboardController extends Controller
                 'sites_total' => $sites->count(),
                 'sites_ready' => $readyCount,
                 'sites_blocked' => $blockedCount,
+                'active_total' => $activePermitsCount,
                 'expiring_total' => $expiringCount,
                 'expired_total' => $expiredCount,
                 'active_applications' => $pendingAppsCount,
@@ -267,5 +280,4 @@ class DashboardController extends Controller
             'businessPermitStatusCounts' => $businessPermitStatusCounts,
         ]);
     }
-
 }
