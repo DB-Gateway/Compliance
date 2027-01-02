@@ -64,9 +64,8 @@
     </template>
 
     <x-ui.document-reads section="handoff" :record="$site->id" />
-    <div class="pl-permits-workspace pl-site-permits-workspace pl-resizable-workspace" data-panel-width-key="permits:{{ auth()->id() }}">
+    <x-ui.resizable-workspace class="pl-site-permits-workspace" :storage-key="'permits:'.auth()->id()" main-id="site-permits-form-panel" divider-label="Resize Site Permits form and lifecycle panels" @click="if ($event.target.closest('#site-permits-form-panel')) handleReadonlyClick($event)">
         {{-- Left / Main Column: Compact Existing GW-CMS Dossier Panels --}}
-        <div class="pl-permits-main" id="site-permits-form-panel" @click="handleReadonlyClick($event)">
             <x-ui.panel variant="dossier"
                 id="section-business-permit"
                 class="dd-section-panel"
@@ -86,7 +85,7 @@
 
                 @foreach (['startBusinessPermit', 'recordBusinessPermit'] as $bag)
                     @if ($errors->getBag($bag)->any())
-                        <x-ui.alert data-business-permit-error variant="error" title="Business Permit could not be saved" :messages="$errors->getBag($bag)->all()" class="mb-3" />
+                        <x-ui.validation-banner data-business-permit-error title="Business Permit could not be saved" :messages="$errors->getBag($bag)->all()" class="mt-0 mb-3" />
                     @endif
                 @endforeach
 
@@ -257,7 +256,7 @@
                                         <input type="hidden" name="keep_existing_file" :value="keepExisting ? '1' : '0'">
 
                                         @if ($isMatchingError)
-                                            <x-ui.alert variant="error" title="Please fix the following" :messages="$uploadErrors->all()" />
+                                            <x-ui.validation-banner title="Please fix the following" :messages="$uploadErrors->all()" class="mt-0" />
                                         @endif
 
                                         <div class="pl-permit-entry-row">
@@ -366,34 +365,26 @@
                                         @include('permits-licenses.sites.partials.permit-document-history', $historyData)
 
                                         @unless ($groupedSave)
-                                        <div class="pl-permit-actions-end" x-show="editing" x-cloak>
-                                            <x-ui.button
-                                                type="button"
-                                                variant="secondary"
-                                                size="sm"
-                                                class="w-40"
-                                                x-show="hasSavedPermit"
-                                                @click="resetPermitForm($el.form)"
-                                            >
-                                                <x-slot:icon><x-icons.x width="14" height="14" /></x-slot:icon>
-                                                Cancel
-                                            </x-ui.button>
+                                        <div class="pl-permit-actions-row ui-sticky-section-actions mt-4" x-show="editing" x-cloak>
+                                            <div class="pl-permit-actions-end">
+                                                <x-ui.button
+                                                    type="button"
+                                                    variant="secondary"
+                                                    size="sm"
+                                                    x-show="hasSavedPermit"
+                                                    @click="resetPermitForm($el.form)"
+                                                >
+                                                    Cancel
+                                                </x-ui.button>
 
-                                            <x-ui.button
-                                                type="submit"
-                                                variant="primary"
-                                                size="sm"
-                                                class="w-40"
-                                            >
-                                                <x-slot:icon>
-                                                    @if ($permit)
-                                                        <x-icons.save width="14" height="14" />
-                                                    @else
-                                                        <x-icons.upload width="14" height="14" />
-                                                    @endif
-                                                </x-slot:icon>
-                                                {{ $permit ? 'Save Changes' : 'Save & Upload' }}
-                                            </x-ui.button>
+                                                <x-ui.button
+                                                    type="submit"
+                                                    variant="primary"
+                                                    size="sm"
+                                                >
+                                                    {{ $permit ? 'Save Changes' : 'Save & Upload' }}
+                                                </x-ui.button>
+                                            </div>
                                         </div>
                                         @endunless
                                     </form>
@@ -404,39 +395,36 @@
                         @endforeach
                     </div>
                     @if ($groupedSave && ! $dealerClosed)
-                        <div class="pl-permit-actions-end pl-denr-actions mt-2">
-                            <x-ui.button type="button" variant="secondary" size="sm" class="w-40"
+                        <div class="pl-permit-actions-end pl-denr-actions ui-sticky-section-actions mt-2">
+                            <x-ui.button type="button" variant="secondary" size="sm"
                                 x-bind:disabled="savingDenr" @click="cancelDenrEdits($el.closest('.ui-panel'))">
-                                <x-slot:icon><x-icons.x width="14" height="14" /></x-slot:icon>
                                 Cancel
                             </x-ui.button>
-                            <x-ui.button type="button" variant="primary" size="sm" class="w-40"
+                            <x-ui.button type="button" variant="primary" size="sm"
                                 x-bind:disabled="savingDenr || Boolean(savingPermitKey)"
                                 x-bind:aria-busy="savingDenr" @click="submitDenrPanel($el.closest('.ui-panel'))">
-                                <x-slot:icon><x-icons.upload width="14" height="14" /></x-slot:icon>
                                 <span x-text="savingDenr ? 'Saving…' : 'Save &amp; Upload'">Save &amp; Upload</span>
                             </x-ui.button>
                         </div>
                     @endif
                     @unless ($dealerClosed)
-                    <div class="pl-permit-actions-end pl-permit-panel-edit mt-2">
-                        <x-ui.button type="button" variant="secondary" size="sm" class="w-40"
+                    <div class="pl-permit-actions-end pl-permit-panel-edit ui-sticky-section-actions mt-2">
+                        <x-ui.button type="button" variant="secondary" size="md"
                             aria-label="Edit {{ $section['title'] }}"
                             x-bind:disabled="savingDenr"
                             @click="editPermitPanel($el.closest('.ui-panel'))">
-                            <x-slot:icon><x-icons.pencil width="14" height="14" /></x-slot:icon>
+                            <x-slot:icon><x-icons.pencil width="15" height="15" /></x-slot:icon>
                             Edit
                         </x-ui.button>
                     </div>
                     @endunless
                 </x-ui.panel>
             @endforeach
-        </div>
-
         {{-- Right Sticky Processing Lifecycle Rail (Synced with Live Backend & Documents) --}}
-        <x-ui.workspace-divider controls="site-permits-form-panel" label="Resize Site Permits form and lifecycle panels" />
-        @include('permits-licenses.sites.partials.permits-lifecycle-rail')
-    </div>
+        <x-slot:rail>
+            @include('permits-licenses.sites.partials.permits-lifecycle-rail')
+        </x-slot:rail>
+    </x-ui.resizable-workspace>
 
     {{-- Confirm Same Site Address Override Dialog --}}
     <x-ui.dialog id="confirmAddressDialog" title="Confirm Same-Site Address Discrepancy" size="md">
@@ -553,17 +541,7 @@
     @endunless
 
     {{-- DND-Consistent Floating Toast Stack (No-Reload Feedback) --}}
-    <div
-        class="dd-toast-stack"
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        x-show="toast.visible"
-        x-transition.opacity.duration.180ms
-        x-cloak
-    >
-        <x-ui.workflow-toast-card tone="toast.tone" title="toast.title" message="toast.message" dismiss="dismissToast()" />
-    </div>
+    <x-ui.feedback-toast source="toast" dismiss="dismissToast()" />
 </div>
 
 @include('permits-licenses.corporate-documents.preview')

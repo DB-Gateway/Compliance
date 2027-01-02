@@ -32,43 +32,25 @@
 
     <div class="dr-page" x-data="{}">
         @if ($dealerClosed)
-            <div class="ui-alert ui-alert-warning" role="status"><div class="ui-alert-content">Dealer closed. Permit work and requests are paused; existing records remain available.</div></div>
+            <x-ui.alert variant="warning" role="status">Dealer closed. Permit work and requests are paused; existing records remain available.</x-ui.alert>
         @endif
-        <header class="dr-overview pl-dealer-overview">
-            <div class="flex min-w-0 flex-wrap items-center gap-2">
-                <h1>{{ $site->operating_name }}</h1>
-                @if ($site->reference_code)
-                    <span class="dr-site-chip pl-dealer-reference">{{ $site->reference_code }}</span>
-                @endif
-                @if ($site->facility_classification)
-                    <span class="dr-site-chip">
-                        {{ $site->facility_classification }}{{ in_array($site->facility_classification, ['1S', '2S', '3S'], true) ? ' Dealership' : '' }}
-                    </span>
-                @endif
-                @if (filled($site->region))
+        <x-ui.dealer-overview
+            :title="$site->operating_name"
+            :reference="$site->reference_code"
+            :classification="$site->facility_classification ? $site->facility_classification.(in_array($site->facility_classification, ['1S', '2S', '3S'], true) ? ' Dealership' : '') : null"
+            :company="$site->company?->legal_name ?: 'Company not recorded'"
+            :location="$site->lease_reference_address ?: 'Address not recorded'"
+        >
+            @if (filled($site->region))
+                <x-slot:chips>
                     <span class="dr-site-chip">
                         <x-icons.map-pin width="12" height="12" aria-hidden="true" /> {{ $site->region }}
                     </span>
-                @endif
-            </div>
-            <div class="flex flex-wrap items-baseline gap-x-4 gap-y-2">
-                <p class="dr-company-name">{{ $site->company?->legal_name ?: 'Company not recorded' }}</p>
-                <p class="flex min-w-0 items-start gap-1.5">
-                    <x-icons.map-pin width="14" height="14" class="mt-0.5 shrink-0" aria-hidden="true" />
-                    <span>{{ $site->lease_reference_address ?: 'Address not recorded' }}</span>
-                </p>
-            </div>
-        </header>
+                </x-slot:chips>
+            @endif
+        </x-ui.dealer-overview>
 
-        @if (session('success'))
-            <x-ui.alert variant="success" :title="'Renewal Saved — '.$status['badge']" :dismissible="true" class="dr-alert">
-                {{ session('success') }}
-            </x-ui.alert>
-        @elseif (session('warning'))
-            <x-ui.alert variant="warning" title="Attention Needed" :dismissible="true" class="dr-alert">
-                {{ session('warning') }}
-            </x-ui.alert>
-        @endif
+        <x-ui.flash-alerts :dismissible="true" class="dr-alert" />
 
         {{-- Equal-Height Two-Column Workspace Fitted to Desktop Viewport --}}
         <div class="dr-grid">
@@ -264,18 +246,18 @@
                     @endunless
 
                     @if ($hasUploadErrors)
-                        <x-ui.alert variant="error" title="Please check the details below" :messages="$renewalErrors->all()" class="dr-alert" />
+                        <x-ui.validation-banner title="Please check the details below" :messages="$renewalErrors->all()" class="dr-alert mt-0" />
                     @endif
 
                     @if (! $renewal['can_renew'])
-                        <div class="dr-blocker-box" role="alert">
+                        <x-ui.validation-banner class="dr-alert mt-0">
                             <p class="dr-blocker-text">{{ $renewal['renew_blocked_reason'] }}</p>
                             @if ($renewal['renew_blocker_action_url'])
                                 <a href="{{ $renewal['renew_blocker_action_url'] }}" class="dr-prereq-link">
                                     {{ $renewal['renew_blocker_action_label'] }} &rarr;
                                 </a>
                             @endif
-                        </div>
+                        </x-ui.validation-banner>
                     @endif
 
                     <x-ui.field
@@ -337,7 +319,7 @@
                                 <span>The expiry date printed on this permit is not December 31, and I confirm that printed date is correct. Receipt and CTC are recorded separately after issuance.</span>
                             </label>
                             @if ($expiryOverrideError)
-                                <p id="dr-expiry-override-confirmed-error" class="ui-field-error" role="alert">{{ $expiryOverrideError }}</p>
+                                <x-ui.field-error id="dr-expiry-override-confirmed-error" :message="$expiryOverrideError" />
                             @endif
                         </div>
                     @endif
@@ -357,7 +339,7 @@
                             </div>
                             <span id="dr-dti-rating-hint" class="sr-only">Double-click a star or press Delete to clear the rating.</span>
                             @if ($renewalErrors->first('dti_star_rating'))
-                                <p class="ui-field-error" role="alert">{{ $renewalErrors->first('dti_star_rating') }}</p>
+                                <x-ui.field-error :message="$renewalErrors->first('dti_star_rating')" />
                             @endif
                         </div>
                     @endif
@@ -429,7 +411,7 @@
                         </div>
 
                         @if ($permitFileError)
-                            <p id="dr-permit-file-error" class="ui-field-error" role="alert">{{ $permitFileError }}</p>
+                            <x-ui.field-error id="dr-permit-file-error" :message="$permitFileError" />
                         @endif
                     </div>
 

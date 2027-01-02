@@ -6,7 +6,7 @@
     <form method="POST" action="{{ route('permits-licenses.sites.store') }}" class="grid gap-4">
         @csrf
         @if ($siteErrors->any())
-            <x-ui.alert variant="error" title="Please fix the following" :messages="$siteErrors->all()" />
+            <x-ui.validation-banner title="Please fix the following" :messages="$siteErrors->all()" />
         @endif
 
         <div class="grid gap-4 sm:grid-cols-2">
@@ -71,10 +71,7 @@
             </x-ui.field>
         </div>
 
-        <label class="flex items-center gap-2 text-sm text-[var(--ui-ink)]">
-            <input type="checkbox" name="has_workshop" value="1" @checked(old('has_workshop')) class="rounded border-slate-400">
-            <span>Site has a service workshop (triggers DTI permit requirement for non-3S sites)</span>
-        </label>
+        <x-ui.checkbox id="site_has_workshop" name="has_workshop" value="1" :checked="old('has_workshop')" label="Site has a service workshop (triggers DTI permit requirement for non-3S sites)" />
 
         @if (auth()->user()->isSystemAdministrator())
             <x-ui.field label="Record Origin (Admin)" for="site_origin_type" error-bag="createSite">

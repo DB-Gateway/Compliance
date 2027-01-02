@@ -6,7 +6,7 @@
     <x-ui.dnd-reads record="files" />
     <div class="pl-proto-page">
         <div class="pl-proto-nav-row">
-            <x-ui.button variant="secondary" :href="route('permits-licenses.company-documents.index', ['company' => $company->id])">Back to company folder</x-ui.button>
+            <x-ui.button variant="secondary" :href="auth()->user()->isSystemAdministrator() ? route('admin.documents.index') : route('dnd.documents.index', ['company' => $company->id])">Back to Documents Directory</x-ui.button>
             @if ($canUpload)
                 <x-ui.button data-dialog-open="uploadCorporateDocDialog">Upload document</x-ui.button>
             @endif

@@ -158,6 +158,13 @@ export function registerSitePermitsWorkspace(Alpine) {
             state.keepExisting = state.hasStoredFile;
             state.editing = editing;
             form.querySelector('[data-permit-validation]')?.remove();
+            for (const err of form.querySelectorAll('[data-client-field-error]')) err.remove();
+            for (const field of form.elements) {
+                if (field.willValidate) {
+                    field.setAttribute('aria-invalid', 'false');
+                    this.syncFieldErrorDescribedBy(field, null, false);
+                }
+            }
         },
 
         cancelDenrEdits(panel) {
@@ -459,30 +466,90 @@ export function registerSitePermitsWorkspace(Alpine) {
         confirmTitle: '',
         confirmPrintedAddress: '',
 
+        fieldErrorId(field) {
+            return `${field.id || field.name || 'field'}-client-error`;
+        },
+
+        syncFieldErrorDescribedBy(field, errorId, shown) {
+            const targetId = errorId || this.fieldErrorId(field);
+            const ids = (field.getAttribute('aria-describedby') || '')
+                .split(/\s+/)
+                .filter(id => id && id !== targetId);
+            if (shown) ids.push(targetId);
+            if (ids.length) field.setAttribute('aria-describedby', ids.join(' '));
+            else field.removeAttribute('aria-describedby');
+        },
+
+        fieldErrorMessage(field) {
+            const labelledBy = document.getElementById(field.getAttribute('aria-labelledby'));
+            const labelEl = labelledBy || field.labels?.[0];
+            const label = (labelEl?.textContent || field.name || 'This field')
+                .replace(/\(Required\)|\*/gi, '')
+                .replace(/\s+/g, ' ')
+                .trim();
+            if (field.validity.valueMissing) {
+                return field.type === 'file' ? `Upload ${label}.` : `${label} is required.`;
+            }
+            return field.validationMessage || `Check ${label}.`;
+        },
+
         showPermitValidation(form) {
             if (!form) return;
-            if (!form.querySelector('[data-permit-validation]')) {
-                form.prepend(this.$refs.validationToast.content.cloneNode(true));
+            form.dataset.validationActive = 'true';
+            const invalid = this.updatePermitValidation(form);
+            if (invalid.length) {
+                invalid[0].focus?.();
             }
-            this.updatePermitValidation(form);
         },
 
         updatePermitValidation(form) {
-            const toast = form?.querySelector('[data-permit-validation]');
-            if (!toast) return;
-            const invalid = Array.from(form.elements).filter(field => field.willValidate && !field.validity.valid);
-            if (!invalid.length) {
-                toast.remove();
-                return;
+            if (!form || form.dataset.validationActive !== 'true') return [];
+            const fields = Array.from(form.elements).filter(field => field.willValidate);
+            const invalid = fields.filter(field => !field.validity.valid);
+
+            for (const field of fields) {
+                const container = field.closest('.ui-field') || field.parentElement;
+                const errorId = this.fieldErrorId(field);
+                let errorEl = container?.querySelector(`[data-client-field-error][id="${CSS.escape(errorId)}"]`);
+
+                if (!field.validity.valid) {
+                    field.setAttribute('aria-invalid', 'true');
+                    if (container && !errorEl) {
+                        errorEl = document.createElement('p');
+                        errorEl.id = errorId;
+                        errorEl.className = 'ui-field-error';
+                        errorEl.setAttribute('role', 'alert');
+                        errorEl.setAttribute('data-client-field-error', '');
+                        container.appendChild(errorEl);
+                    }
+                    if (errorEl) {
+                        const msg = this.fieldErrorMessage(field);
+                        if (errorEl.textContent !== msg) errorEl.textContent = msg;
+                        this.syncFieldErrorDescribedBy(field, errorId, true);
+                    }
+                } else {
+                    field.setAttribute('aria-invalid', 'false');
+                    errorEl?.remove();
+                    this.syncFieldErrorDescribedBy(field, errorId, false);
+                }
             }
-            const labels = invalid.map(field => {
-                const labelledBy = document.getElementById(field.getAttribute('aria-labelledby'));
-                const label = labelledBy || field.labels?.[0];
-                return (label?.textContent || field.name).replace(/\(Required\)|\*/gi, '').replace(/\s+/g, ' ').trim();
-            });
-            const message = 'Complete or correct these fields: ' + labels.join(', ') + '.';
-            const text = toast.querySelector('[data-validation-message]');
-            if (text.textContent !== message) text.textContent = message;
+
+            const existingToast = form.querySelector('[data-permit-validation]');
+            if (invalid.length < 2) {
+                existingToast?.remove();
+                if (invalid.length === 0) delete form.dataset.validationActive;
+                return invalid;
+            }
+
+            let toast = existingToast;
+            if (!toast) {
+                form.prepend(this.$refs.validationToast.content.cloneNode(true));
+                toast = form.querySelector('[data-permit-validation]');
+            }
+            const message = `Fix ${invalid.length} fields before saving.`;
+            const text = toast?.querySelector('[data-validation-message]');
+            if (text && text.textContent !== message) text.textContent = message;
+            return invalid;
         },
 
         get completedCount() {

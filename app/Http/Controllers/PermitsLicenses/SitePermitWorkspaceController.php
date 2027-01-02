@@ -155,7 +155,7 @@ class SitePermitWorkspaceController extends Controller
         $dealerClosed = config('compliance.features.dealer_operational_status') && $site->isDealerClosed();
         $showEditDialog = $canManageBaseline && ! $dealerClosed;
 
-        return view('permits-licenses.sites.show', [
+        return view('permits-licenses.compliance.show', [
             'pageTitle' => "{$site->operating_name} — Permits",
             'site' => $site,
             'evaluation' => $evaluation,

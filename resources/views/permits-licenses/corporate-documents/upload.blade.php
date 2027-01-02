@@ -2,7 +2,7 @@
         <form method="POST" action="{{ $uploadAction }}" enctype="multipart/form-data" data-document-upload class="grid gap-4">
             @csrf
             @if ($uploadErrors->any())
-                <x-ui.alert variant="error" title="Please fix the following" :messages="$uploadErrors->all()" />
+                <x-ui.validation-banner title="Please fix the following" :messages="$uploadErrors->all()" />
             @endif
 
             @isset($fixedCompany)

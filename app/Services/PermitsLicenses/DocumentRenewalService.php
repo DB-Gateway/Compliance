@@ -44,7 +44,7 @@ class DocumentRenewalService
             return 'BFP Certificate';
         }
         if ($documentType === self::TYPE_BUSINESS_PERMIT) {
-            return "Mayor's / Business Permit";
+            return 'Business Permit';
         }
 
         return SitePermit::TYPES[$documentType] ?? $documentType;

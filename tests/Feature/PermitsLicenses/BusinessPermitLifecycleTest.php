@@ -59,7 +59,7 @@ class BusinessPermitLifecycleTest extends TestCase
         $this->actingAs($sales)->get($salesList)->assertOk()->assertSeeInOrder(['2 Pending', 'Business Permit for LTO']);
         $this->get(route('dashboard'))->assertViewHas('sentRequestCounts', ['permits' => 1, 'inventory' => 0, 'completed' => 0]);
         $this->get(route('dashboard', ['activity' => 'request_permits']))->assertSee($site->operating_name);
-        $this->actingAs($permits)->get($permitsList)->assertOk()->assertSeeInOrder(['2 Pending', 'To Sales Support']);
+        $this->actingAs($permits)->get($permitsList)->assertOk()->assertSeeInOrder(['5 Pending', 'To DND', 'To Sales Support']);
         $this->get($dashboard)->assertViewHas('documentRequestCounts', fn ($counts) => $counts['lto_received'] === 1);
         $this->get($dashboard)->assertViewHas('completedDocumentRequestCounts', ['received' => 0, 'sent' => 1]);
 
@@ -82,7 +82,7 @@ class BusinessPermitLifecycleTest extends TestCase
         $salesDom->loadHTML($salesComplete->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $salesXpath = new \DOMXPath($salesDom);
         $this->assertSame(1, $salesXpath->query('//td[@data-label="Receive Documents"]//button[contains(@class, "ui-badge-resolved")]')->length);
-        $permitComplete = $this->actingAs($permits)->get($permitsList)->assertSeeInOrder(['<span>Completed</span>', 'To Sales Support', '<span>Completed</span>', 'From DND'], false)->assertDontSee('0 files');
+        $permitComplete = $this->actingAs($permits)->get($permitsList)->assertSeeInOrder(['<span>3 Pending</span>', 'To DND', 'To Sales Support', '<span>Completed</span>', 'From DND'], false)->assertDontSee('0 files');
         $this->get($dashboard)->assertViewHas('completedDocumentRequestCounts', ['received' => 1, 'sent' => 1]);
         $this->get(route('permits-licenses.dealer-compliance.index', ['document_request' => 'received_completed']))->assertSee($site->operating_name);
         foreach (['', SitePermit::TYPE_BFP_FSIC] as $type) {
@@ -94,7 +94,10 @@ class BusinessPermitLifecycleTest extends TestCase
         $permitDom = new \DOMDocument;
         $permitDom->loadHTML($permitComplete->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $permitXpath = new \DOMXPath($permitDom);
-        $this->assertSame(2, $permitXpath->query('//td[@data-label="Submit Documents" or @data-label="Receive Documents"]//*[contains(@class, "ui-badge-resolved")]')->length);
+        $this->assertSame(1, $permitXpath->query('//td[@data-label="Submit Documents"]//*[@data-permit-request-trigger]')->length);
+        $this->assertSame(1, $permitXpath->query('//td[@data-label="Submit Documents"]//p[normalize-space(.)="To DND"]')->length);
+        $this->assertSame(1, $permitXpath->query('//td[@data-label="Submit Documents"]//p[normalize-space(.)="To Sales Support"]')->length);
+        $this->assertSame(1, $permitXpath->query('//td[@data-label="Submit Documents" or @data-label="Receive Documents"]//*[contains(@class, "ui-badge-resolved")]')->length);
         $this->actingAs($sales);
         $task = $accreditation->inventoryTask()->sole();
         Storage::disk('local')->put('signed-unsold.pdf', 'signed');
@@ -212,7 +215,7 @@ class BusinessPermitLifecycleTest extends TestCase
         $bfp->update(['expiry_date' => now('Asia/Manila')->subDay()]);
         $this->get($show)->assertOk()
             ->assertSee('early.pdf')->assertSee('name="draft_id"', false)
-            ->assertSeeInOrder(['data-lifecycle-step="business-permit"', 'data-bp-locked-card', 'No validity date', 'data-lifecycle-step="bfp"'], false)
+            ->assertSeeInOrder(['data-lifecycle-step="bfp"', 'data-lifecycle-step="business-permit"', 'data-bp-locked-card', 'No validity date'], false)
             ->assertDontSee('datetime="'.$plannedExpiry.'"', false)
             ->assertDontSee('Planned validity');
         $bfp->update(['expiry_date' => $bfpExpiry]);
@@ -361,7 +364,7 @@ class BusinessPermitLifecycleTest extends TestCase
             ->assertSee('<fieldset class="pl-permit-fieldset"  :disabled="!packageReady">', false)
             ->assertSee('id="bp-package-number"', false)
             ->assertSee('data-bp-ctc-upload', false)
-            ->assertSee('x-bind:disabled="!packageReady || ctc !== \'obtained\'"', false);
+            ->assertSee('x-bind:disabled="!packageReady || !businessPermitComplete || ctc !== \'obtained\'"', false);
         $this->put($update, ['applicability' => 'applicable', 'return_section' => 'business-permit'])
             ->assertSessionHasNoErrors()->assertRedirect($show);
         $this->get($show)->assertOk()
@@ -380,7 +383,7 @@ class BusinessPermitLifecycleTest extends TestCase
         // Locked state: all three sections show a single-line locked notice while fields stay hidden until checklist completes.
         $this->actingAs($user)->get($show)->assertOk()
             ->assertSee('data-bp-locked="true"', false)
-            ->assertSeeInOrder(['data-lifecycle-step="business-permit"', 'data-bp-locked-card', 'No validity date', 'data-lifecycle-step="bfp"'], false)
+            ->assertSeeInOrder(['data-lifecycle-step="bfp"', 'data-lifecycle-step="business-permit"', 'data-bp-locked-card', 'No validity date'], false)
             ->assertDontSee('Planned validity')
             ->assertSee('<fieldset class="pl-permit-fieldset" disabled :disabled="!packageReady">', false)
             ->assertSee('id="bp-section-permit"', false)
@@ -424,7 +427,7 @@ class BusinessPermitLifecycleTest extends TestCase
             ->assertSee('id="bp-package-number"', false)
             ->assertSee('Is CTC Business Permit Secured?')
             ->assertSee('Select Yes to unlock the upload.')
-            ->assertSee('x-bind:disabled="!packageReady || ctc !== \'obtained\'"', false);
+            ->assertSee('x-bind:disabled="!packageReady || !businessPermitComplete || ctc !== \'obtained\'"', false);
     }
 
     public function test_expiring_business_permit_appears_in_dashboard_and_filtered_sites(): void
@@ -886,12 +889,12 @@ class BusinessPermitLifecycleTest extends TestCase
         $permit = $site->currentPermits()->where('permit_type', SitePermit::TYPE_DTI_PERMIT)->firstOrFail();
         $bytes = "%PDF-1.4\nDTI permit\n%%EOF";
         Storage::disk('local')->put($permit->file_path, $bytes);
-        $folders = $this->actingAs(User::factory()->dnd()->create())
-            ->get(route('permits-licenses.company-documents.index'))->assertOk()->viewData('folders');
-        $files = collect($folders[0]['files'])->keyBy('id');
-        $this->get($files["permit-{$permit->id}"]['preview_url'])->assertOk()->assertStreamedContent($bytes);
+        $this->actingAs(User::factory()->dnd()->create())
+            ->get(route('permits-licenses.sites.permits.download', [$site, $permit, 'preview' => 1]))
+            ->assertOk()->assertStreamedContent($bytes);
         foreach (['permit', 'receipt', 'ctc'] as $type) {
-            $this->get($files["business-{$app->id}-{$type}"]['download_url'])->assertOk()->assertDownload();
+            $this->get(route('permits-licenses.sites.business-permits.download', [$site, $app, $type]))
+                ->assertOk()->assertDownload();
         }
         $this->post(route('permits-licenses.sites.permits.store', $site), [])->assertForbidden();
     }

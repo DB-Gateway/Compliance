@@ -78,18 +78,14 @@ class CorporateDocumentsTest extends TestCase
         Storage::disk('local')->assertMissing($v1->file_path);
         $dnd = User::factory()->dnd()->create();
 
-        $folders = $this->actingAs($dnd)->get(route('permits-licenses.company-documents.index'))
-            ->assertOk()->assertSee('View document history')->viewData('folders');
-        $folder = collect($folders)->sole();
-        $this->assertSame([$v2->downloadName()], array_column($folder['files'], 'file_name'));
+        $this->actingAs($dnd)->get('/company-documents')->assertNotFound();
         $this->get(route('dnd.dealer-development.create'))->assertOk()->assertViewHas('companyDocumentsByCompany', []);
         $dealerFiles = $this->getJson(route('dnd.dealer-development.companies.documents', $company))->assertOk()->json('documents');
         $this->assertSame([(string) $v2->id], array_column($dealerFiles, 'id'));
-        $this->assertSame($folder['files'][0]['download_url'], $dealerFiles[0]['download_url']);
-        $this->get($folder['details_url'])->assertOk()
+        $this->get(route('permits-licenses.company-documents.show', $company))->assertOk()
             ->assertSee($v1->document_label)->assertSee($v2->document_label)
             ->assertSee('printUploadedFile()')->assertDontSee('Upload document');
-        $this->get($folder['files'][0]['preview_url'])->assertOk()
+        $this->get($dealerFiles[0]['preview_url'])->assertOk()
             ->assertHeader('Content-Type', 'application/pdf');
         $this->post(route('permits-licenses.company-documents.store', $company), [])->assertForbidden();
 

@@ -145,7 +145,7 @@
         <form method="POST" action="{{ route('permits-licenses.corporate-documents.companies.store') }}" class="grid gap-4">
             @csrf
             @if ($companyErrors->any())
-                <x-ui.alert variant="error" title="Please fix the following" :messages="$companyErrors->all()" />
+                <x-ui.validation-banner title="Please fix the following" :messages="$companyErrors->all()" />
             @endif
 
             <x-ui.field label="Legal Company Name" for="legal_name" error-bag="createCompany" required>

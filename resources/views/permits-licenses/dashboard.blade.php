@@ -24,9 +24,7 @@
                 No dealerships are available to start permit work.
             </x-ui.toast>
         @endif
-        @if (session('success'))
-            <x-ui.alert variant="success" :dismissible="true">{{ session('success') }}</x-ui.alert>
-        @endif
+        <x-ui.flash-alerts :dismissible="true" />
 
         <x-ui.dashboard-cards :columns="4" aria-label="Permits and Licenses summary">
             <x-ui.dashboard-card title="Compliance" icon="clipboard-check" tone="review"

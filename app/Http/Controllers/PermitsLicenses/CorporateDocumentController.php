@@ -7,11 +7,8 @@ use App\Http\Requests\PermitsLicenses\StoreCompanyRequest;
 use App\Http\Requests\PermitsLicenses\StoreCorporateDocumentRequest;
 use App\Models\Company;
 use App\Models\CorporateDocument;
-use App\Models\DealerApplication;
-use App\Models\User;
 use App\Notifications\DndSupportingDocumentNotification;
-use App\Services\Dnd\CompletedDealerDossier;
-use App\Services\PermitsLicenses\CompanyDocumentDirectory;
+use App\Services\Dnd\DeferredDealerNotifications;
 use App\Services\PermitsLicenses\CorporateDocumentRepository;
 use App\Services\PermitsLicenses\PermitComplianceStorage;
 use App\Services\PermitsLicenses\PermitsAuditLogger;
@@ -23,30 +20,6 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CorporateDocumentController extends Controller
 {
-    public function directory(Request $request, CompanyDocumentDirectory $directory): View
-    {
-        $filters = [];
-        foreach (['search', 'status', 'category', 'sort', 'view', 'company', 'folder'] as $key) {
-            $value = $request->query($key);
-            $filters[$key] = is_string($value) ? trim($value) : '';
-        }
-
-        $showCompletedDealers = $request->user()->hasRole(User::ROLE_SYSTEM_ADMIN, User::ROLE_PERMITS_LICENSES);
-
-        if ($showCompletedDealers) {
-            $filters['folder'] = '';
-            $filters['category'] = '';
-        }
-
-        return view('permits-licenses.prototype.company-documents.index', [
-            'pageTitle' => 'Documents',
-            'readOnly' => $request->user()->isDnd(),
-            'folders' => $directory->folders($showCompletedDealers),
-            'showCompletedDealers' => $showCompletedDealers,
-            'initialFilters' => $filters,
-        ]);
-    }
-
     public function show(Request $request, Company $company): View
     {
         $types = CorporateDocument::TYPES;
@@ -55,61 +28,6 @@ class CorporateDocumentController extends Controller
             'company' => $company->load(['corporateDocuments' => fn ($query) => $query->whereIn('document_type', array_keys($types))]),
             'documentTypes' => $types,
             'canUpload' => ! $request->user()->isDnd() && $company->is_active,
-        ]);
-    }
-
-    public function completedDealerFolder(
-        Request $request,
-        Company $company,
-        DealerApplication $dealerApplication,
-        CompletedDealerDossier $dossiers,
-        CompanyDocumentDirectory $directory,
-        ?string $section = null,
-    ): View {
-        abort_unless($dealerApplication->status === 'completed'
-            && (int) $dealerApplication->site?->company_id === (int) $company->id, 404);
-
-        $sections = [
-            'dealer-information' => 'Dealer Information',
-            'documents' => 'Documents',
-            'lease-details' => 'Lease Documents',
-            'project-plan-billing' => 'Project Plan & Billing',
-        ];
-        abort_unless($section === null || isset($sections[$section]), 404);
-
-        $files = [];
-        if (in_array($section, ['documents', 'lease-details', 'project-plan-billing'], true)) {
-            $dossier = $dossiers->build($dealerApplication);
-            $rows = match ($section) {
-                'documents' => $dossier['documents']['rows'],
-                'lease-details' => $dossier['lease']['files'],
-                'project-plan-billing' => $dossier['project']['files'],
-            };
-            foreach (collect($rows)->pluck('files')->collapse()->where('available', true) as $file) {
-                if ($request->user()->isPermitsLicenses() && isset($file['site_file_id'])) {
-                    $params = [$dealerApplication->site, $file['site_file_id']];
-                    $file['preview_url'] = route('permits-licenses.sites.files.download', [...$params, 'preview' => 1]);
-                    $file['download_url'] = route('permits-licenses.sites.files.download', $params);
-                }
-                $files[] = $file;
-            }
-        }
-
-        if ($section === 'documents') {
-            foreach ($directory->siteFiles($dealerApplication->site) as $file) {
-                if ($file['available']) {
-                    $files[] = $file + ['name' => $file['file_name'], 'label' => $file['title']];
-                }
-            }
-        }
-
-        return view('permits-licenses.company-documents.completed-dealer', [
-            'company' => $company,
-            'application' => $dealerApplication,
-            'dealerName' => $dealerApplication->site->operating_name,
-            'sections' => $sections,
-            'section' => $section,
-            'files' => $files,
         ]);
     }
 
@@ -231,7 +149,7 @@ class CorporateDocumentController extends Controller
             : $storage->download($corporateDocument->file_path, $corporateDocument->downloadName(), $corporateDocument->mime_type);
 
         if ($request->isMethod('GET') && $request->user()->isDnd()) {
-            \App\Services\Dnd\DeferredDealerNotifications::excludePaused($request->user()->unreadNotifications())->where('type', DndSupportingDocumentNotification::class)
+            DeferredDealerNotifications::excludePaused($request->user()->unreadNotifications())->where('type', DndSupportingDocumentNotification::class)
                 ->whereJsonContains('data->document_ids', $corporateDocument->id)
                 ->update(['read_at' => now()]);
         }

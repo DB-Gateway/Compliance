@@ -22,7 +22,6 @@
         <div data-filter-region="permits-directory" class="grid min-w-0 gap-4">
             {{-- Filter Panel --}}
             <x-ui.panel footer-class="ui-panel-footer-compact">
-                <div x-data="directoryRange(@js($filters['updated']), @js($filters['updated_from']), @js($filters['updated_to']))">
                 <x-ui.filter-toolbar
                     :action="route('permits-licenses.dealer-compliance.index')"
                     :reset-url="route('permits-licenses.dealer-compliance.index')"
@@ -66,25 +65,22 @@
                     @endforeach
                     <x-ui.filter-select id="pl-filter-status" name="status" label="Progress" icon="filter" all-label="All"
                         :options="$statusOptions" :value="$filters['status']" :highlighted="$filters['status'] !== ''" />
-                    <div class="relative min-w-0" @change="if ($event.target.value === 'custom') openRange(); else period = $event.target.value">
-                        <x-ui.filter-select id="pl-filter-updated" name="updated" label="Last Updated" icon="calendar" all-label="Any time"
-                            :options="$updatedOptions" :value="$filters['updated']" :highlighted="$filters['updated'] !== ''" />
-                        <button type="button" x-cloak x-show="period === 'custom'" @click="openRange()" class="absolute top-0 right-0 text-xs font-semibold text-blue-700 underline">Edit</button>
-                    </div>
-                    <input type="hidden" name="updated_from" :value="from" :disabled="period !== 'custom'">
-                    <input type="hidden" name="updated_to" :value="to" :disabled="period !== 'custom'">
+                    <x-ui.date-range-filter
+                        id="pl-filter-updated"
+                        name="updated"
+                        label="Last Updated"
+                        all-label="Any time"
+                        :options="$updatedOptions"
+                        :value="$filters['updated']"
+                        :from="$filters['updated_from']"
+                        :to="$filters['updated_to']"
+                        :highlighted="$filters['updated'] !== ''"
+                        dialog-id="pl-updated-range"
+                    />
                     @if ($filters['document_request'] !== '')
                         <input type="hidden" name="document_request" value="{{ $filters['document_request'] }}">
                     @endif
                 </x-ui.filter-toolbar>
-                <x-ui.dialog id="pl-updated-range" title="Last Updated" x-ref="range" @close="document.getElementById('pl-filter-updated').value = period">
-                    <form id="pl-range-form" class="grid grid-cols-2 gap-4" @submit.prevent="from = start; to = end; period = 'custom'; $refs.range.close()">
-                        <x-ui.field label="Start date" for="pl-range-start" required><x-ui.dnd-date-input id="pl-range-start" model="start" short-month required autofocus /></x-ui.field>
-                        <x-ui.field label="End date" for="pl-range-end" required><x-ui.dnd-date-input id="pl-range-end" model="end" short-month required x-bind:min="start" /></x-ui.field>
-                    </form>
-                    <x-slot:footer><x-ui.button type="button" variant="secondary" @click="$refs.range.close()">Cancel</x-ui.button><x-ui.button type="submit" form="pl-range-form">Set range</x-ui.button></x-slot:footer>
-                </x-ui.dialog>
-                </div>
 
                 @if ($filterQuery)
                     <x-slot:footer>
@@ -169,26 +165,22 @@
                         </td>
 
                         <td data-label="Submit Documents" @class(['dd-request-highlight-'.$filters['submit_documents'] => $filters['submit_documents'] !== ''])>
-                            @if ($received['documents'] !== [] || $ltoReceived['documents'] !== [])
-                                <div data-request-preview-stack class="flex w-fit flex-col items-start gap-1">
-                                    @if ($received['documents'] !== [])
-                                        <x-ui.document-request-preview
-                                            :id="'permits-received-request-'.$site->id"
-                                            label="To DND"
-                                            :href="route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']).'#supporting-other-docs-upload'"
-                                            :documents="$received['documents']"
-                                            empty-message="No applicable Dealer Development documents."
-                                        />
-                                    @endif
-                                    @if ($ltoReceived['documents'] !== [])
-                                        <x-ui.document-request-preview
-                                            :id="'permits-lto-request-'.$site->id"
-                                            label="To Sales Support"
-                                            :documents="$ltoReceived['documents']"
-                                            empty-message="No applicable Business Permit for LTO documents."
-                                        />
-                                    @endif
-                                </div>
+                            @php
+                                $submitDocuments = array_merge($received['documents'], $ltoReceived['documents']);
+                                $submitGroups = array_filter([
+                                    'To DND' => $received['documents'],
+                                    'To Sales Support' => $ltoReceived['documents'],
+                                ]);
+                            @endphp
+                            @if ($submitDocuments !== [])
+                                <x-ui.document-request-preview
+                                    :id="'permits-received-request-'.$site->id"
+                                    label="Submit Documents"
+                                    :href="$received['documents'] !== [] ? route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']).'#supporting-other-docs-upload' : null"
+                                    :documents="$submitDocuments"
+                                    :document-groups="$submitGroups"
+                                    empty-message="No applicable document requests."
+                                />
                             @else
                                 <span class="text-xs text-[var(--ui-ink-subtle)]">—</span>
                             @endif
@@ -225,16 +217,15 @@
 
                 @if ($rows->isEmpty())
                     <x-slot:empty>
-                        <div class="dd-empty-state">
-                            <p class="dd-empty-title">{{ $filterQuery ? 'No permit records match your current filters.' : 'No permit records yet.' }}</p>
+                        <x-ui.empty-state :title="$filterQuery ? 'No permit records match your current filters.' : 'No permit records yet.'">
                             @if ($filterQuery)
-                                <div class="dd-empty-actions">
+                                <x-slot:actions>
                                     <x-ui.button :href="route('permits-licenses.dealer-compliance.index')" variant="secondary" size="sm">
                                         Reset Filters
                                     </x-ui.button>
-                                </div>
+                                </x-slot:actions>
                             @endif
-                        </div>
+                        </x-ui.empty-state>
                     </x-slot:empty>
                 @endif
                 @if ($pagination->hasPages())

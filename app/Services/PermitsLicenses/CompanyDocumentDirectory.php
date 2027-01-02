@@ -69,7 +69,7 @@ class CompanyDocumentDirectory
                         'key' => (string) $site->dealerApplication->id,
                         'name' => $site->operating_name,
                         'reference' => $site->dealerApplication->reference_code,
-                        'url' => route('permits-licenses.company-documents.dealer', [$company, $site->dealerApplication]),
+                        'url' => route('dnd.dealer-development.completed', $site->dealerApplication),
                     ])->values()->all() : [],
             ];
         })->all();

@@ -11,7 +11,6 @@
                 :reset-url="route('permits-licenses.renewals.index')"
                 submit-label="Apply"
                 aria-label="Filter renewals"
-                class="!flex-nowrap"
             >
                 <x-ui.sort-inputs :sort="$sort" />
                 <x-ui.filter-search

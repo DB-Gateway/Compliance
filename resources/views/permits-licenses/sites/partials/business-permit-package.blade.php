@@ -77,11 +77,11 @@
 
                 <div class="pl-permit-form" x-show="packageReady" x-transition.opacity.duration.200ms @if ($locked) x-cloak @endif>
                     <div class="pl-permit-entry-row">
-                        <x-ui.field label="Business Permit Number" for="bp-package-number" required>
-                            <x-ui.input id="bp-package-number" name="issued_permit_number" x-model="permitNumber" x-bind:disabled="!editing" maxlength="120" placeholder="BP-{{ $currentYear }}-XXXX" :value="$previous('issued_permit_number')" />
+                        <x-ui.field label="Business Permit Number" for="bp-package-number" name="issued_permit_number" error-bag="recordBusinessPermit" required>
+                            <x-ui.input id="bp-package-number" name="issued_permit_number" x-model="permitNumber" x-bind:disabled="!editing" maxlength="120" placeholder="BP-{{ $currentYear }}-XXXX" error-bag="recordBusinessPermit" :value="$previous('issued_permit_number')" />
                         </x-ui.field>
 
-                        <x-ui.field label="Validity Date" for="bp-package-validity" required>
+                        <x-ui.field label="Validity Date" for="bp-package-validity" name="printed_expiry_date" error-bag="recordBusinessPermit" required>
                             <x-ui.dnd-date-input id="bp-package-validity" name="printed_expiry_date" x-bind:disabled="!editing" :value="$validUntil" model="validity" />
                         </x-ui.field>
 
@@ -127,8 +127,8 @@
 
                 <fieldset class="pl-permit-form min-w-0 border-0 p-0 m-0" x-show="packageReady" x-bind:disabled="!editing || !businessPermitComplete" x-transition.opacity.duration.200ms @if ($locked) x-cloak @endif>
                     <div class="pl-permit-entry-row">
-                        <x-ui.field label="Official Receipt Number" for="bp-package-receipt" :required="true">
-                            <x-ui.input id="bp-package-receipt" name="receipt_number" x-bind:disabled="!editing || !businessPermitComplete" maxlength="120" placeholder="OR #" :value="$previous('receipt_number')" />
+                        <x-ui.field label="Official Receipt Number" for="bp-package-receipt" name="receipt_number" error-bag="recordBusinessPermit" :required="true">
+                            <x-ui.input id="bp-package-receipt" name="receipt_number" x-bind:disabled="!editing || !businessPermitComplete" maxlength="120" placeholder="OR #" error-bag="recordBusinessPermit" :value="$previous('receipt_number')" />
                         </x-ui.field>
 
                         <x-permits-licenses.permit-file-field
@@ -228,31 +228,31 @@
     </div>
 
     @unless ($dealerClosed)
-    <div class="pl-permit-actions-end pt-1" x-show="packageReady">
-        @if ($issued)
-            <x-ui.button type="button" variant="secondary" size="sm" class="w-40" data-permit-edit-button x-show="!editing" @click="editing = true; resetReadonlyClicks()" x-cloak>
-                <x-slot:icon><x-icons.pencil width="14" height="14" /></x-slot:icon>
-                Edit
+    <div class="pl-permit-actions-row ui-sticky-section-actions mt-4" x-show="packageReady">
+        <div class="pl-permit-actions-end">
+            @if ($issued)
+                <x-ui.button type="button" variant="secondary" size="md" data-permit-edit-button x-show="!editing" @click="editing = true; resetReadonlyClicks()" x-cloak>
+                    <x-slot:icon><x-icons.pencil width="15" height="15" /></x-slot:icon>
+                    Edit
+                </x-ui.button>
+                <x-ui.button type="button" variant="secondary" size="sm" x-show="editing" x-cloak
+                    @click="
+                        $el.form.reset();
+                        validity = {{ \Illuminate\Support\Js::from($validUntil) }};
+                        ctc = {{ \Illuminate\Support\Js::from($initialCtc) }};
+                        for (const input of $el.form.querySelectorAll('input[type=file]')) clearLocalPreview(input.id);
+                        permitFile = savedFiles.permit?.name || '';
+                        receiptFile = savedFiles.receipt?.name || '';
+                        ctcFile = savedFiles.ctc?.name || '';
+                        editing = false;
+                    ">
+                    Cancel
+                </x-ui.button>
+            @endif
+            <x-ui.button type="submit" variant="primary" size="sm" x-show="editing" x-cloak>
+                {{ $issued ? 'Save Changes' : 'Save' }}
             </x-ui.button>
-            <x-ui.button type="button" variant="secondary" size="sm" class="w-40" x-show="editing" x-cloak
-                @click="
-                    $el.form.reset();
-                    validity = {{ \Illuminate\Support\Js::from($validUntil) }};
-                    ctc = {{ \Illuminate\Support\Js::from($initialCtc) }};
-                    for (const input of $el.form.querySelectorAll('input[type=file]')) clearLocalPreview(input.id);
-                    permitFile = savedFiles.permit?.name || '';
-                    receiptFile = savedFiles.receipt?.name || '';
-                    ctcFile = savedFiles.ctc?.name || '';
-                    editing = false;
-                ">
-                <x-slot:icon><x-icons.x width="14" height="14" /></x-slot:icon>
-                Cancel
-            </x-ui.button>
-        @endif
-        <x-ui.button type="submit" variant="primary" size="sm" class="w-40" x-show="editing" x-cloak>
-            <x-slot:icon><x-icons.save width="14" height="14" /></x-slot:icon>
-            {{ $issued ? 'Save Changes' : 'Save Business Permit' }}
-        </x-ui.button>
+        </div>
     </div>
     @endunless
 </form>

@@ -223,6 +223,8 @@ class DocumentRenewalWorkspaceTest extends TestCase
             ->assertSee('Gateway Cebu North')
             ->assertSee('data-row-href="'.e($renewalUrl).'"', false)
             ->assertSeeInOrder(['data-label="Document"', 'href="'.e($renewalUrl).'"', 'no-underline', 'Business Permit</a>'], false)
+            ->assertDontSee("Mayor's / Business Permit", false)
+            ->assertViewHas('permitTypeOptions', fn (array $options) => ($options['business_permit'] ?? null) === 'Business Permit')
             ->assertSee('BP-2025-04821')
             ->assertSee('SP-2025-01904');
 

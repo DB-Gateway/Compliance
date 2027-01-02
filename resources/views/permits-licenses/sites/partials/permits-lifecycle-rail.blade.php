@@ -18,19 +18,17 @@
     $percent = $evaluation['total_count'] ? round(100 * $evaluation['resolved_count'] / $evaluation['total_count']) : 0;
 @endphp
 
-<aside id="permits-lifecycle-rail" class="pl-lifecycle-rail" aria-labelledby="permit-checklist-title">
-    <div class="pl-lifecycle-head">
-        <h2 id="permit-checklist-title" class="pl-lifecycle-title">Compliance checklist</h2>
-        <div class="pl-lifecycle-sub">
-            <span>{{ $evaluation['resolved_count'] }} of {{ $evaluation['total_count'] }} prerequisites ready</span>
-            <strong>{{ $percent }}%</strong>
-        </div>
-        <div class="pl-lifecycle-bar" role="progressbar" aria-label="Business Permit prerequisites ready" aria-valuenow="{{ $percent }}" aria-valuemin="0" aria-valuemax="100">
-            <div class="pl-lifecycle-bar-fill {{ $evaluation['ready_for_business_permit'] ? 'is-complete' : '' }}" style="width: {{ $percent }}%"></div>
-        </div>
-    </div>
-
-    <ul class="pl-lifecycle-list">
+<x-ui.lifecycle-rail
+    id="permits-lifecycle-rail"
+    title="Compliance checklist"
+    title-id="permit-checklist-title"
+    progress-label="Business Permit prerequisites ready"
+    :completed="$evaluation['resolved_count']"
+    :total="$evaluation['total_count']"
+    :percent="$percent"
+    summary-noun="prerequisites ready"
+    :complete="(bool) $evaluation['ready_for_business_permit']"
+>
         @foreach ($cards as $card)
             @php
                 $id = $card['id'];
@@ -167,5 +165,4 @@
                 </div>
             </li>
         @endforeach
-    </ul>
-</aside>
+</x-ui.lifecycle-rail>

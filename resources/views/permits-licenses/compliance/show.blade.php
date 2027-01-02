@@ -1,3 +1,4 @@
+{{-- Compliance Page (Dealer Compliance Workspace) --}}
 @php
     $updateSiteErrors = $errors->getBag('updateSite');
     $dealerLocation = trim((string) ($site->isDndProposal() ? $site->lease?->site_address : $site->lease_reference_address));
@@ -12,32 +13,30 @@
         <h1 class="gateway-topbar-title">Compliance</h1>
     </x-slot:topbar-header>
 
-    <div class="pl-permit-page grid w-full max-w-none gap-4">
+    <div class="compliance-page pl-permit-page grid w-full max-w-none gap-4" data-page="compliance">
         @if ($dealerClosed)
-            <div class="ui-alert ui-alert-warning" role="status"><div class="ui-alert-content">Dealer closed. Permit work and requests are paused; existing records remain available.</div></div>
+            <x-ui.alert variant="warning" role="status">Dealer closed. Permit work and requests are paused; existing records remain available.</x-ui.alert>
         @endif
-        <header class="dr-overview pl-dealer-overview">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex min-w-0 flex-wrap items-center gap-2">
-                        <h1>{{ $site->operating_name }}</h1>
-                        @if ($dealerRef)
-                            <span class="dr-site-chip pl-dealer-reference">{{ $dealerRef }}</span>
+        <x-ui.dealer-overview
+            :title="$site->operating_name"
+            :reference="$dealerRef"
+            :classification="$site->facility_classification ? $site->facility_classification.(in_array($site->facility_classification, ['1S', '2S', '3S'], true) ? ' Dealership' : '') : null"
+            :company="$site->company?->legal_name"
+            :location="$dealerLocation"
+        >
+            @if (config('compliance.features.dealer_operational_status'))
+                <x-slot:chips>
+                    <span @class(['dr-site-chip dd-dealer-status-chip', 'is-closed' => $dealerClosed])>
+                        @if ($dealerClosed)
+                            <x-icons.lock-keyhole width="14" height="14" aria-hidden="true" /> Closed
+                        @else
+                            <x-icons.circle-check width="14" height="14" aria-hidden="true" /> Active
                         @endif
-                        @if ($site->facility_classification)
-                            <span class="dr-site-chip">
-                                {{ $site->facility_classification }}{{ in_array($site->facility_classification, ['1S', '2S', '3S'], true) ? ' Dealership' : '' }}
-                            </span>
-                        @endif
-                        @if (config('compliance.features.dealer_operational_status'))
-                            <span @class(['dr-site-chip dd-dealer-status-chip', 'is-closed' => $dealerClosed])>
-                                @if ($dealerClosed)
-                                    <x-icons.lock-keyhole width="14" height="14" aria-hidden="true" /> Closed
-                                @else
-                                    <x-icons.circle-check width="14" height="14" aria-hidden="true" /> Active
-                                @endif
-                            </span>
-                        @endif
-                    </div>
+                    </span>
+                </x-slot:chips>
+            @endif
+
+            <x-slot:actions>
                 <nav aria-label="Dealership compliance sections" class="ml-auto flex flex-wrap items-center justify-end gap-2">
                     <a
                         href="{{ route('permits-licenses.sites.show', ['site' => $site, 'tab' => 'supporting-documents']) }}"
@@ -61,27 +60,17 @@
                         </x-ui.badge>
                     </a>
                 </nav>
-                </div>
-                <div class="flex items-center justify-between gap-2">
-                    <div class="dd-completed-overview-meta">
-                        @if (filled($site->company?->legal_name))
-                            <span class="dr-company-name">{{ $site->company->legal_name }}</span>
-                        @endif
-                        @if ($dealerLocation !== '')
-                            <span class="dd-completed-overview-location">
-                                <x-icons.map-pin width="14" height="14" aria-hidden="true" />
-                                <span>{{ $dealerLocation }}</span>
-                            </span>
-                        @endif
-                    </div>
-                    @if ($canManageBaseline && ! $dealerClosed)
-                        <x-ui.button type="button" variant="secondary" size="sm" class="ml-auto shrink-0" data-dialog-open="editSiteDialog" aria-controls="editSiteDialog">
-                            <x-slot:icon><x-icons.pencil width="14" height="14" /></x-slot:icon>
-                            Edit Site Details
-                        </x-ui.button>
-                    @endif
-                </div>
-        </header>
+            </x-slot:actions>
+
+            @if ($canManageBaseline && ! $dealerClosed)
+                <x-slot:metaActions>
+                    <x-ui.button type="button" variant="secondary" size="sm" class="ml-auto shrink-0" data-dialog-open="editSiteDialog" aria-controls="editSiteDialog">
+                        <x-slot:icon><x-icons.pencil width="14" height="14" /></x-slot:icon>
+                        Edit Site Details
+                    </x-ui.button>
+                </x-slot:metaActions>
+            @endif
+        </x-ui.dealer-overview>
 
         @if (session('business_permit_unlocked'))
             <x-ui.toast variant="success" title="Business Permit unlocked">All checklist requirements are complete. You can now fill out and upload the Business Permit.</x-ui.toast>
@@ -91,9 +80,7 @@
         @if (session('warning'))
             <x-ui.toast variant="warning">{{ session('warning') }}</x-ui.toast>
         @endif
-        @if ($errors->getBag('default')->any())
-            <x-ui.toast variant="error" title="Action Could Not Be Completed" :messages="$errors->getBag('default')->all()" :duration="0" />
-        @endif
+        <x-ui.form-errors :toast="true" />
 
         {{-- Active Split Content --}}
         @if ($activeTab === 'supporting-documents')
@@ -109,7 +96,7 @@
                     @csrf
                     @method('PUT')
                     @if ($updateSiteErrors->any())
-                        <x-ui.alert variant="error" title="Please fix the following" :messages="$updateSiteErrors->all()" />
+                        <x-ui.validation-banner title="Please fix the following" :messages="$updateSiteErrors->all()" />
                     @endif
 
                     <div class="grid gap-4 sm:grid-cols-2">
@@ -173,10 +160,7 @@
                         </x-ui.field>
                     </div>
 
-                    <label class="flex items-center gap-2 text-sm text-[var(--ui-ink)]">
-                        <input type="checkbox" name="has_workshop" value="1" @checked(old('has_workshop', $site->has_workshop)) class="rounded border-slate-400">
-                        <span>Site has a service workshop</span>
-                    </label>
+                    <x-ui.checkbox id="edit_has_workshop" name="has_workshop" value="1" :checked="old('has_workshop', $site->has_workshop)" label="Site has a service workshop" />
 
                     <x-ui.field label="Lease Reference Address" for="edit_lease_address" error-bag="updateSite" required hint="Changing this address automatically re-checks all active site permits against the updated reference.">
                         <x-ui.textarea id="edit_lease_address" name="lease_reference_address" :value="old('lease_reference_address', $site->lease_reference_address)" error-bag="updateSite" required />

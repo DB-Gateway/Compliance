@@ -14,5 +14,5 @@
         </button>
     </form>
     @endunless
-    <span x-cloak x-show="decisionErrorRow === $el.parentElement.id" x-text="decisionError" role="alert" class="w-full text-xs text-red-700"></span>
+    <x-ui.field-error class="w-full" x-cloak x-show="decisionErrorRow === $el.parentElement.id" x-text="decisionError" />
 </div>
