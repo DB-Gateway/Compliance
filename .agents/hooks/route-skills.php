@@ -34,18 +34,23 @@ if ($prompt === '' || strlen($prompt) < 8 || str_starts_with($prompt, '/')) {
 }
 
 $lower = strtolower($prompt);
+$normalized = ltrim((string) preg_replace('/^[\s\d\.\)\-\*#]+/', '', $lower));
 
-// Skip pure read-only / informational questions with no implementation, fix, review, or audit action.
+// Skip read-only / informational questions with no edit, fix, or audit action.
 $hasActionIntent = (bool) preg_match(
-    '/\b(add|build|create|implement|update|change|replace|remove|delete|fix|debug|refactor|simplify|review|audit|optimize|redesign|polish|restyle|setup|set up|write|test|migrate|commit|split|wire)\b/i',
+    '/\b(add|build|create|implement|update|change|replace|remove|delete|fix|debug|refactor|simplify|audit|optimize|redesign|polish|restyle|setup|set up|write|test|migrate|commit|split|wire|harden)\b/i',
+    $lower
+);
+$hasConcreteEditIntent = (bool) preg_match(
+    '/\b(add|build|create|implement|update|change|replace|remove|delete|fix|debug|refactor|redesign|polish|restyle|migrate|wire|harden)\b/i',
     $lower
 );
 $startsAsQuestion = (bool) preg_match(
-    '/^(what|why|how|where|when|who|which|did you|do you|does|is |are |can you explain|explain|tell me|diff of|difference|compare)\b/i',
-    $lower
+    '/^(what|why|how|where|when|who|which|did you|do you|does|is|are|can you explain|explain|tell me|diff of|difference|compare|should we|would you)\b/i',
+    $normalized
 );
 
-if ($startsAsQuestion && ! $hasActionIntent) {
+if (($startsAsQuestion && ! $hasConcreteEditIntent) || (str_contains($prompt, '?') && ! $hasConcreteEditIntent) || (! $hasActionIntent && ! preg_match('/\b(bug|broken|error|exception|stack trace|500|422|403|404|failing|failed|fails|crash|not working|doesn\'t work|regression)\b/i', $lower))) {
     echo '{}';
     exit(0);
 }
@@ -57,11 +62,9 @@ $add = static function (string $skill) use (&$matched): void {
     }
 };
 
-// 1. Visual polish / redesign vs general frontend UI engineering (mutually exclusive to save tokens).
+// 1. Visual design / redesign / polish (explicit verbs only; AGENTS.md + DESIGN.md cover routine UI edits).
 if (preg_match('/\b(redesign|polish|restyle|visual hierarchy|typography|bolder|quieter|critique|design system)\b/i', $lower)) {
     $add('impeccable');
-} elseif (preg_match('/\b(ui|ux|ui-ux|modal|dialog|blade|css|tailwind|alpine|frontend|layout|sidebar|badge|button|form|card|table|thumbnail|dropzone|screen|page|widget)\b/i', $lower)) {
-    $add('frontend-ui-engineering');
 }
 
 // 2. Debugging / failing tests / runtime errors.
@@ -74,40 +77,9 @@ if (preg_match('/\b(wcag|a11y|accessibility|screen reader|contrast|aria|axe|pa11
     $add('accessibility-engineering');
 }
 
-// 4. Security / auth / uploads / roles / PII.
-if (preg_match('/\b(auth|login|password|session|csrf|xss|sql injection|role|permission|access control|upload|uploads|pdf|attachment|authorized id|secretary|pii|owasp|harden|vulnerability|security)\b/i', $lower)) {
+// 4. Security / auth / RBAC / PII (tightened to avoid false positives on bare "pdf", "upload", or "security").
+if (preg_match('/\b(auth|login|password|session|csrf|xss|sql injection|role|permission|access control|authorized id|secretary|pii|owasp|harden|vulnerability|security audit|security review|security fix|security check)\b/i', $lower)) {
     $add('security-and-hardening');
-}
-
-// 5. Code review / diff review.
-if (preg_match('/\b(code review|review my|review the diff|review diff|pr review|pull request|before commit|before merging)\b/i', $lower)) {
-    $add('code-review-and-quality');
-}
-
-// 6. Performance optimization.
-if (preg_match('/\b(slow|performance|n\+1|optimize|latency|query count|core web vitals|bottleneck)\b/i', $lower)) {
-    $add('performance-optimization');
-}
-
-// 7. Git workflow / commits / releases.
-if (preg_match('/\b(commit message|split commits|atomic commits|changelog|merge conflict|rebase|release tag|version bump)\b/i', $lower)) {
-    $add('git-workflow-and-versioning');
-}
-
-// 8. Code simplification.
-if (preg_match('/\b(simplify|clean up|reduce nesting|refactor for clarity)\b/i', $lower)) {
-    $add('code-simplification');
-}
-
-// 9. Spec / PRD drafting.
-if (preg_match('/\b(write a spec|create spec|draft a spec|prd|requirements doc)\b/i', $lower)) {
-    $add('spec-driven-development');
-}
-
-// 10. TDD for implementation / logic / feature / fix tasks (when a slot remains).
-$nonTddOnly = array_intersect($matched, ['code-review-and-quality', 'git-workflow-and-versioning', 'spec-driven-development']);
-if (count($matched) < 2 && $nonTddOnly === [] && preg_match('/\b(implement|build|create|add|replace|fix|migrate|endpoint|controller|service|model|feature|crud)\b/i', $lower)) {
-    $add('test-driven-development');
 }
 
 // Cap at 2 skills max per turn to keep token cost low.

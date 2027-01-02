@@ -2,6 +2,9 @@
 
 ## 1. Status
 Draft | In Review | Approved | Implemented | Verified
+- Updated: YYYY-MM-DD
+- Updates / Supersedes: <canonical spec or doc path, e.g. `docs/agent/business-rules.md`, `DESIGN.md`, or None>
+- Canonical rules merged: Yes | No | N/A
 
 ## 2. Summary
 - Business problem and purpose.
@@ -65,6 +68,11 @@ Follow the existing design system and reusable components.
 
 Reference the applicable business rules.
 
+## Implementation Slices
+Break multi-file work into thin, verifiable slices so the main agent or subagents can execute without overlapping edits.
+- [ ] Slice 1: <short goal> — Files: `<path>`, `<path>` — Verify: `<targeted test/command>`
+- [ ] Slice 2: <short goal> — Files: `<path>` — Verify: `<targeted test/command>`
+
 ## 11. Verification Checklist
 
 ### Tier 1 — Automated Tests
@@ -84,6 +92,10 @@ Reference the applicable business rules.
 - [ ] Role-specific interactions verified.
 - [ ] Desktop responsiveness verified.
 - [ ] UI states and validation feedback verified.
+
+### Canonical Sync (Delta Merge-Back)
+- [ ] Settled rule/UI/workflow deltas folded back into canonical spec or docs (`docs/agent/business-rules.md`, `DESIGN.md`, etc.), or marked N/A.
+- [ ] `docs/specs/README.md` status and date updated.
 
 ## 12. Open Questions & Decisions
 - Unresolved business requirements.

@@ -57,10 +57,30 @@ Confirm Laravel `app(...)` calls with a scoped `rg` search, because Graphify mis
 - Load an `addyosmani/agent-skills` workflow only when the current task matches that skill. Do not load `using-agent-skills` unless routing is unclear.
 - Read a spec, controller, or test by the needed section, not the whole file, unless the task requires the whole file.
 
-## 3. Reply short
+## 3. Run verification quietly on pass
+
+Use native quiet flags for focused checks (fewer tokens, ~300 ms faster, keeps Pint failure JSON):
+
+```powershell
+php artisan test --compact --no-ansi path/to/Test.php
+php vendor/bin/pint --test path/to/File.php
+node --test --test-reporter=dot path/to/file.test.mjs
+npx.cmd vite build --logLevel warn
+```
+
+Use `tools/quiet-run.ps1` for large suites (50+ tests, where dot output grows) or exit-code-only checks (prints 1 summary line on pass, full raw output and original exit code on failure):
+
+```powershell
+powershell -NoProfile -File .\tools\quiet-run.ps1 test
+powershell -NoProfile -File .\tools\quiet-run.ps1 js
+powershell -NoProfile -File .\tools\quiet-run.ps1 pint
+powershell -NoProfile -File .\tools\quiet-run.ps1 build
+```
+
+## 4. Reply short
 
 Keep every technical fact, path, command, and error string exact. Drop greetings, recaps, and restated plans. Say `normal mode` when a full audit or design write-up needs ordinary prose.
 
-## 4. Verify in source
+## 5. Verify in source
 
 A graph hit is a lead. Check the cited source and the focused test before treating it as fact.

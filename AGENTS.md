@@ -35,9 +35,11 @@ Laravel 12, Blade, Alpine.js and Gateway UI for compliance workflows.
 
 - Check `User::ROLES` in `app/Models/User.php`. Enforce authentication, active accounts, required password changes, role and record scope, and validation server-side.
 - Limit account creation to admins and bootstrap seeders. Preserve CSRF, password-change session revocation, organization master data isolation and auditability. Gate new modules in `config/compliance.php` pending approval.
-- Follow [verification tiers](docs/specs/_template.md#11-verification-checklist). Run focused tests then relevant regressions. Use in-memory SQLite for PHPUnit, `node --test` for affected `tests/js/`, Pint for PHP and `npm run build` for changed frontend assets.
+- Follow [verification tiers](docs/specs/_template.md#11-verification-checklist). Run focused tests then relevant regressions. Use in-memory SQLite for PHPUnit, `node --test` for affected `tests/js/`, Pint for PHP and `npm run build` for changed frontend assets. Use native quiet flags (`--compact --no-ansi`, `pint --test`, `node --test --test-reporter=dot`, `vite build --logLevel warn`) for focused checks, or `tools/quiet-run.ps1` for large suites (50+ tests), keeping full failures visible.
 - Verify database changes on isolated MariaDB. Never run destructive commands on unidentified or shared databases.
 - Exercise affected roles, interactions and validation in a desktop browser and capture screenshots. Review the diff and report results, gaps and risks.
+- Simplicity ladder before writing code: skip unneeded work, reuse existing repo helpers and `<x-ui.*>` components, prefer PHP/Laravel built-ins and native HTML, use installed packages, and write the minimal change. Keep validation, security, error handling, and accessibility intact.
+- Browser support: target modern desktop and tablet browsers (latest Chrome, Edge, Firefox, Safari) with lightweight CSS/JS fallback only when `<= 20` lines and no new packages.
 
 ## Output Style (Caveman)
 

@@ -136,6 +136,13 @@
       "source": "addyosmani/agent-skills",
       "sourceType": "github"
     },
+    "modern-web-guidance": {
+      "commit": "f86bda736bdb4cf7391e097b74adb0c2c8b700d0",
+      "computedHash": "cea4e1fd92b904de76fde0c8509b57ee371872d132aedcf67ba343579371d5f9",
+      "skillPath": "skills/modern-web-guidance/SKILL.md",
+      "source": "GoogleChrome/modern-web-guidance",
+      "sourceType": "github"
+    },
     "observability-and-instrumentation": {
       "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
       "computedHash": "3720071b84c8ee80bd5649dbc66da14a5a7b94262c672ca56bcb5b7480b463c4",
@@ -197,14 +204,6 @@
       "computedHash": "638503f5e035f15f4828a49a3fa4b1441f053e165392e76df547cb0ac8c24438",
       "installMode": "copy",
       "skillPath": "skills/test-driven-development/SKILL.md",
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github"
-    },
-    "using-agent-skills": {
-      "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
-      "computedHash": "741fa4facdd7970231184d621f4c5eaa5c52dedc3cf53e87b25f9daf4873d2cc",
-      "installMode": "copy",
-      "skillPath": "skills/using-agent-skills/SKILL.md",
       "source": "addyosmani/agent-skills",
       "sourceType": "github"
     }
