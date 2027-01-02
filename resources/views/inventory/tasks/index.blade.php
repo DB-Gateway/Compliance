@@ -69,9 +69,7 @@
                 </tr>
             @empty
                 <x-slot:empty>
-                    <div class="dd-empty-state">
-                        <p class="dd-empty-title">{{ $hasFilters ? 'No renewal tasks match your filters.' : 'No renewal unsold-unit tasks yet.' }}</p>
-                    </div>
+                    <x-ui.empty-state :title="$hasFilters ? 'No renewal tasks match your filters.' : 'No renewal unsold-unit tasks yet.'" />
                 </x-slot:empty>
             @endforelse
 

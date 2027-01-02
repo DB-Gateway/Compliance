@@ -49,6 +49,6 @@
     @endif
 
     @if ($resolvedError)
-        <p @if ($errorId) id="{{ $errorId }}" @endif class="ui-field-error" role="alert">{{ $resolvedError }}</p>
+        <x-ui.field-error :id="$errorId" :message="$resolvedError" />
     @endif
 </div>

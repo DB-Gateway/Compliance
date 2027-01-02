@@ -34,7 +34,8 @@
         @if ($user->hasRole(\App\Models\User::ROLE_DND, \App\Models\User::ROLE_SYSTEM_ADMIN))
             @php
                 $leasesActive = request()->routeIs('dnd.dealer-development.leases.index', 'dnd.dealer-development.leases.show');
-                $dealerDevActive = request()->routeIs('dnd.dealer-development.*') && ! $leasesActive;
+                $dndReportsActive = request()->routeIs('dnd.dealer-development.reports.*');
+                $dealerDevActive = request()->routeIs('dnd.dealer-development.*') && ! $leasesActive && ! $dndReportsActive;
                 $dndDocumentsActive = request()->routeIs('dnd.documents.*');
             @endphp
            
@@ -50,6 +51,11 @@
             <a class="gateway-menu-link {{ $leasesActive ? 'is-active' : '' }}" href="{{ route('dnd.dealer-development.leases.index') }}" @if ($leasesActive) aria-current="page" @endif>
                 <span class="gateway-menu-icon"><x-icons.file-text /></span><span>Lease Directory</span>
             </a>
+            @if (config('compliance.features.dnd_reports'))
+                <a class="gateway-menu-link {{ $dndReportsActive ? 'is-active' : '' }}" href="{{ route('dnd.dealer-development.reports.index') }}" @if ($dndReportsActive) aria-current="page" @endif>
+                    <span class="gateway-menu-icon"><x-icons.layout-grid /></span><span>Reports</span>
+                </a>
+            @endif
             @if ($user->isDnd())
                 <a class="gateway-menu-link {{ $dndDocumentsActive ? 'is-active' : '' }}" href="{{ route('dnd.documents.index') }}" @if ($dndDocumentsActive) aria-current="page" @endif>
                     <span class="gateway-menu-icon"><x-icons.folder /></span><span>{{ \App\Http\Controllers\Dnd\DocumentsController::TITLE }}</span>
@@ -155,20 +161,6 @@
                 </a>
             @endif
 
-        @endif
-
-        @if (config('compliance.features.permits_licenses', true) && $user->isSystemAdministrator())
-            @php
-                $companyDocsActive = request()->routeIs('permits-licenses.company-documents.*', 'permits-licenses.corporate-documents.*');
-            @endphp
-            <a
-                class="gateway-menu-link {{ $companyDocsActive ? 'is-active' : '' }}"
-                href="{{ route('permits-licenses.company-documents.index') }}"
-                @if ($companyDocsActive) aria-current="page" @endif
-            >
-                <span class="gateway-menu-icon"><x-icons.scroll-text /></span>
-                <span>Documents</span>
-            </a>
         @endif
 
        

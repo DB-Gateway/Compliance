@@ -12,7 +12,7 @@
         <div class="flex min-w-0 items-center gap-3">
             <x-ui.back-button :href="route('bir.supporting-documents.index')" label="BIR Documents" />
             <h1 class="gateway-topbar-title truncate">{{ $dealerName }}</h1>
-            <x-ui.badge variant="info" size="sm">{{ $dealerApplication->reference_code }}</x-ui.badge>
+            <x-ui.badge variant="info" size="sm" class="shrink-0">{{ $dealerApplication->reference_code }}</x-ui.badge>
         </div>
     </x-slot:topbar-header>
 
@@ -65,15 +65,6 @@
                     <x-ui.badge :variant="$savedFile ? 'resolved' : 'pending'" size="sm">
                         {{ $savedFile ? 'On File · v'.$savedFile['version'] : 'Pending' }}
                     </x-ui.badge>
-                    @if ($canUpload && $savedFile)
-                        <x-ui.button type="button" size="sm" variant="secondary" class="ml-auto"
-                            data-bir-statement-edit x-ref="editStatement" x-show="!editing" x-cloak
-                            aria-controls="financial-statement-upload-form"
-                            @click="editing = true; $nextTick(() => $refs.uploadForm.querySelector('[title=Replace]')?.focus())">
-                            <x-slot:icon><x-icons.pencil width="15" height="15" /></x-slot:icon>
-                            Edit
-                        </x-ui.button>
-                    @endif
                 </x-slot:actions>
 
                 @unless ($canUpload)
@@ -117,13 +108,19 @@
                     </x-ui.file-dropzone>
 
                     @if ($canUpload)
-                        <div class="flex justify-end gap-2 border-t border-[var(--ui-divider)] pt-3" x-show="!saved || editing" x-cloak>
+                        <div class="ui-sticky-section-actions mt-4">
                             @if ($savedFile)
-                                <x-ui.button type="button" variant="secondary" size="sm" @click="cancelEdit()">Cancel</x-ui.button>
+                                <x-ui.button type="button" variant="secondary" size="md"
+                                    data-bir-statement-edit x-ref="editStatement" x-show="!editing" x-cloak
+                                    aria-controls="financial-statement-upload-form"
+                                    @click="editing = true; $nextTick(() => $refs.uploadForm.querySelector('[title=Replace]')?.focus())">
+                                    <x-slot:icon><x-icons.pencil width="15" height="15" /></x-slot:icon>
+                                    Edit
+                                </x-ui.button>
+                                <x-ui.button type="button" variant="secondary" size="sm" x-show="editing" x-cloak @click="cancelEdit()">Cancel</x-ui.button>
                             @endif
-                            <x-ui.button type="submit" variant="primary" size="sm" disabled x-bind:disabled="!picked">
-                                <x-slot:icon><x-icons.upload width="14" height="14" /></x-slot:icon>
-                                Upload Financial Statement
+                            <x-ui.button type="submit" variant="primary" size="sm" x-show="!saved || editing" x-cloak disabled x-bind:disabled="!picked">
+                                Save &amp; Upload
                             </x-ui.button>
                         </div>
                     @endif

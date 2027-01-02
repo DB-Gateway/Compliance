@@ -1,6 +1,8 @@
 @props([
     'id' => null,
+    'title' => null,
     'message' => null,
+    'messages' => [],
     'hidden' => false,
 ])
 
@@ -28,6 +30,20 @@
             color: #dc2626;
             display: inline-flex;
             align-items: center;
+        }
+        .ui-validation-banner-body {
+            display: grid;
+            gap: 2px;
+            min-width: 0;
+        }
+        .ui-validation-banner-title {
+            font-weight: 700;
+        }
+        .ui-validation-banner-list {
+            margin: 2px 0 0;
+            padding-left: 18px;
+            font-weight: 500;
+            list-style: disc;
         }
     </style>
     <script>
@@ -120,9 +136,20 @@
     {{ $attributes->merge(['class' => 'ui-validation-banner']) }}
 >
     <span class="ui-validation-banner-icon" aria-hidden="true"><x-icons.triangle-alert /></span>
-    <span data-validation-message>
+    <span class="ui-validation-banner-body" data-validation-message>
+        @if ($title)
+            <span class="ui-validation-banner-title">{{ $title }}</span>
+        @endif
         @if ($message)
-            {{ $message }}
+            <span>{{ $message }}</span>
+        @elseif (count($messages) > 1)
+            <ul class="ui-validation-banner-list">
+                @foreach ($messages as $item)
+                    <li>{{ $item }}</li>
+                @endforeach
+            </ul>
+        @elseif (count($messages) === 1)
+            <span>{{ $messages[0] }}</span>
         @else
             {{ $slot }}
         @endif

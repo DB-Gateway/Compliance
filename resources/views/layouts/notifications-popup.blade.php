@@ -11,11 +11,11 @@
             </div>
             <x-ui.button type="button" size="sm" variant="ghost" id="gw-notification-read-all" disabled>Mark all read</x-ui.button>
         </div>
-        <div class="gw-notification-tabs" role="tablist" aria-label="Filter notifications">
-            <button type="button" role="tab" class="gw-notification-tab is-active" id="gw-notification-tab-all" aria-selected="true">
+        <div class="gw-notification-tabs" role="tablist" aria-label="Filter notifications" data-ui-tablist>
+            <button type="button" role="tab" class="gw-notification-tab is-active" id="gw-notification-tab-all" aria-selected="true" tabindex="0">
                 All <span id="gw-notification-tab-all-count">0</span>
             </button>
-            <button type="button" role="tab" class="gw-notification-tab" id="gw-notification-tab-unread" aria-selected="false">
+            <button type="button" role="tab" class="gw-notification-tab" id="gw-notification-tab-unread" aria-selected="false" tabindex="-1">
                 Unread <span id="gw-notification-tab-unread-count">0</span>
             </button>
         </div>
@@ -152,8 +152,10 @@ document.addEventListener('DOMContentLoaded', () => {
         activeTab = next;
         tabAll?.classList.toggle('is-active', next === 'all');
         tabAll?.setAttribute('aria-selected', String(next === 'all'));
+        tabAll?.setAttribute('tabindex', next === 'all' ? '0' : '-1');
         tabUnread?.classList.toggle('is-active', next === 'unread');
         tabUnread?.setAttribute('aria-selected', String(next === 'unread'));
+        tabUnread?.setAttribute('tabindex', next === 'unread' ? '0' : '-1');
         renderEntries(allEntries);
     }
 

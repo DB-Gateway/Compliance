@@ -3,7 +3,6 @@
     'title' => '',
     'reference' => '',
     'dismissLabel' => 'Dismiss notification',
-    'borderColor' => null,
     'variant' => 'success',
     'duration' => 5000,
     'dismissible' => true,
@@ -11,20 +10,34 @@
 ])
 
 @php
-    $urgent = in_array($variant, ['error', 'warning'], true);
-    $borderColor ??= match ($variant) {
-        'error' => 'var(--ui-crimson-500)',
-        'warning' => 'var(--ui-status-current-accent)',
-        'info' => 'var(--ui-cobalt-700)',
-        default => 'var(--ui-success, #16a34a)',
+    $normalized = strtolower(trim((string) $variant));
+    $resolvedVariant = match ($normalized) {
+        'danger' => 'error',
+        'error', 'warning', 'info' => $normalized,
+        default => 'success',
     };
+    $urgent = in_array($resolvedVariant, ['error', 'warning'], true);
+    $toneClass = match ($resolvedVariant) {
+        'info' => 'is-info',
+        'warning' => 'is-warning',
+        'error' => 'is-error',
+        default => '',
+    };
+    $defaultTitle = match ($resolvedVariant) {
+        'error' => 'Action could not be completed',
+        'warning' => 'Action required',
+        'info' => 'Update',
+        default => 'Changes saved',
+    };
+    $resolvedTitle = filled($title) ? $title : $defaultTitle;
+    $resolvedReference = filled($reference) ? ' · '.$reference : '';
 @endphp
 
 <div
     @if ($id) id="{{ $id }}" @endif
-    {{ $attributes->merge(['class' => 'gw-notification-toast']) }}
+    {{ $attributes->merge(['class' => trim('ui-toast-card dd-toast-card '.$toneClass)]) }}
     data-ui-toast
-    data-toast-variant="{{ $variant }}"
+    data-toast-variant="{{ $resolvedVariant }}"
     role="{{ $urgent ? 'alert' : 'status' }}"
     aria-live="{{ $urgent ? 'assertive' : 'polite' }}"
     aria-atomic="true"
@@ -34,30 +47,38 @@
     x-on:mouseleave="scheduleClose()"
     x-on:focusin="pauseClose()"
     x-on:focusout="scheduleClose()"
-    style="border-left-color: {{ $borderColor }};"
 >
-    <div style="display: flex; align-items: start; gap: 12px;">
-        <div class="min-w-0 break-words" data-toast-content>
-            @if (filled($title) || filled($reference))
-                <strong>{{ $title }}@if (filled($title) && filled($reference)) · @endif{{ $reference }}</strong>
-            @endif
-            @if ($messages)
-                <ul class="mt-1 list-disc pl-4">
-                    @foreach ($messages as $message)
-                        <li>{{ $message }}</li>
-                    @endforeach
-                </ul>
-            @elseif (trim((string) $slot) !== '')
-                <div class="mt-1">{{ $slot }}</div>
-            @endif
-        </div>
-        @if ($dismissible)
-            <button
-                type="button"
-                x-on:click="close()"
-                aria-label="{{ $dismissLabel }}"
-                style="margin-left: auto; border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 20px; line-height: 1;"
-            >&times;</button>
+    <span class="ui-toast-icon dd-toast-icon" aria-hidden="true">
+        @if ($resolvedVariant === 'success')
+            <x-icons.circle-check width="19" height="19" />
+        @elseif ($resolvedVariant === 'info')
+            <x-icons.bell width="19" height="19" />
+        @else
+            <x-icons.triangle-alert width="19" height="19" />
+        @endif
+    </span>
+
+    <div class="ui-toast-content dd-toast-content" data-toast-content>
+        <strong>{{ $resolvedTitle }}{{ $resolvedReference }}</strong>
+        @if ($messages)
+            <ul class="mt-1 list-disc pl-4">
+                @foreach ($messages as $message)
+                    <li>{{ $message }}</li>
+                @endforeach
+            </ul>
+        @elseif (trim((string) $slot) !== '')
+            <p>{{ $slot }}</p>
         @endif
     </div>
+
+    @if ($dismissible)
+        <button
+            type="button"
+            class="ui-toast-dismiss dd-toast-dismiss"
+            x-on:click="close()"
+            aria-label="{{ $dismissLabel }}"
+        >
+            <x-icons.x width="17" height="17" aria-hidden="true" />
+        </button>
+    @endif
 </div>

@@ -38,7 +38,7 @@
 
 <x-app-layout :page-title="$crumbs[0]['name']">
     <x-slot:topbar-header>
-        <h1 class="ui-page-header-title">{{ $crumbs[0]['name'] }}</h1>
+        <h1 class="gateway-topbar-title">{{ $crumbs[0]['name'] }}</h1>
     </x-slot:topbar-header>
 
     <div class="pl-proto-page grid gap-4" x-data="dndDocuments"
@@ -151,10 +151,15 @@
 
             <div class="pl-fm-body">
                 @if ($dealerHeader)
-                    <header class="dr-overview pl-dealer-overview mb-4">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <h2 class="pl-overview-title">{{ $dealerHeader['name'] }}</h2>
-                            <span class="dr-site-chip pl-dealer-reference">{{ $dealerHeader['reference'] }}</span>
+                    <x-ui.dealer-overview
+                        heading-tag="h2"
+                        class="mb-4"
+                        :title="$dealerHeader['name']"
+                        :reference="$dealerHeader['reference']"
+                        :company="$dealerHeader['company_name']"
+                        :location="$dealerHeader['address'] ?? null"
+                    >
+                        <x-slot:chips>
                             <span class="dr-site-chip" aria-label="Facility Ownership">
                                 {{ $dealerHeader['ownership'] }}
                             </span>
@@ -163,17 +168,8 @@
                                     {{ $dealerHeader['status_badge'] }}
                                 </x-ui.badge>
                             @endif
-                        </div>
-                        <div class="dd-completed-overview-meta">
-                            <span class="dr-company-name">{{ $dealerHeader['company_name'] }}</span>
-                            @if ($address = $dealerHeader['address'] ?? null)
-                                <span class="dd-completed-overview-location">
-                                    <x-icons.map-pin width="14" height="14" aria-hidden="true" />
-                                    <span>{{ $address }}</span>
-                                </span>
-                            @endif
-                        </div>
-                    </header>
+                        </x-slot:chips>
+                    </x-ui.dealer-overview>
                 @endif
                 @if ($files)
                     <div class="grid gap-3">

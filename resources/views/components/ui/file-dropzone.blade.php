@@ -75,7 +75,9 @@
                         <x-icons.upload width="20" height="20" />
                     @endif
                 </span>
-                <span x-show="Boolean({{ $model }})" x-cloak><x-icons.circle-check width="20" height="20" /></span>
+                @unless ($replaceable)
+                    <span x-show="Boolean({{ $model }})" x-cloak><x-icons.circle-check width="20" height="20" /></span>
+                @endunless
             </span>
             <span @if ($indexed) :id="{{ $inputId }} + '-title'" @else id="{{ $id }}-title" @endif class="dd-dropzone-title"@if ($documentTitleExpression) x-text="{{ $documentTitleExpression }}"@endif>{{ $uploadLabel ?? ($documentStyle ? $attachedTitle : $title) }}{{ $documentStatus ?? '' }}</span>
             <span @if ($indexed) :id="{{ $inputId }} + '-hint'" @else id="{{ $id }}-hint" @endif class="dd-dropzone-sub">{{ $hintText }}</span>
@@ -176,6 +178,10 @@
         </template>
     @endif
     @if ($fileError)
-        <p @if ($indexed) :id="{{ $inputId }} + '-error'" @else id="{{ $id }}-error" @endif class="ui-field-error" role="alert" x-show="{{ $fileError }}" x-text="{{ $fileError }}" x-cloak></p>
+        @if ($indexed)
+            <x-ui.field-error x-bind:id="{{ $inputId }} + '-error'" x-show="{{ $fileError }}" x-text="{{ $fileError }}" x-cloak />
+        @else
+            <x-ui.field-error :id="$id.'-error'" x-show="{{ $fileError }}" x-text="{{ $fileError }}" x-cloak />
+        @endif
     @endif
 </div>

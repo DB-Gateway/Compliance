@@ -1,9 +1,4 @@
-<x-ui.panel class="inventory-worksheet-panel" flush aria-labelledby="inventory-form-title">
-    <x-slot:header>
-        <div class="flex w-full justify-end">
-            <x-ui.button type="submit" form="inventory-worksheet" size="sm">Save Changes</x-ui.button>
-        </div>
-    </x-slot:header>
+<x-ui.panel class="inventory-worksheet-panel" flush footer-class="ui-sticky-section-actions" aria-labelledby="inventory-form-title">
 
     <form id="inventory-worksheet" class="inventory-worksheet"
         method="POST" action="{{ route('inventory.tasks.save', $taskParameters) }}"
@@ -103,10 +98,10 @@
                                         </button>
                                     </div>
                                 @endif
-                                <p class="ui-field-error inventory-worksheet-error" x-cloak
+                                <x-ui.field-error class="inventory-worksheet-error" :role="null" x-cloak
                                     x-bind:id="'inventory-unit-' + index + '-{{ $key }}-error'"
                                     x-show="fieldError('units.' + index + '.{{ $key }}')"
-                                    x-text="fieldError('units.' + index + '.{{ $key }}')"></p>
+                                    x-text="fieldError('units.' + index + '.{{ $key }}')" />
                             </td>
                         @endforeach
                     </tr>
@@ -140,8 +135,8 @@
                         x-bind:aria-describedby="fieldError('submitter_name') ? 'inventory-name-hint inventory-name-error' : 'inventory-name-hint'" />
                     <label for="inventory-name">Name and Signature</label>
                     <p id="inventory-name-hint" class="sr-only">Required to export. Sign the exported PDF.</p>
-                    <p id="inventory-name-error" class="ui-field-error inventory-worksheet-error" x-cloak
-                        x-show="fieldError('submitter_name')" x-text="fieldError('submitter_name')"></p>
+                    <x-ui.field-error id="inventory-name-error" class="inventory-worksheet-error" :role="null" x-cloak
+                        x-show="fieldError('submitter_name')" x-text="fieldError('submitter_name')" />
                 </div>
                 <div>
                     <x-ui.input id="inventory-designation" name="designation" class="inventory-worksheet-input inventory-worksheet-required"
@@ -151,10 +146,14 @@
                         x-bind:aria-invalid="Boolean(fieldError('designation'))"
                         x-bind:aria-describedby="fieldError('designation') ? 'inventory-designation-error' : null" />
                     <label for="inventory-designation">Designation</label>
-                    <p id="inventory-designation-error" class="ui-field-error inventory-worksheet-error" x-cloak
-                        x-show="fieldError('designation')" x-text="fieldError('designation')"></p>
+                    <x-ui.field-error id="inventory-designation-error" class="inventory-worksheet-error" :role="null" x-cloak
+                        x-show="fieldError('designation')" x-text="fieldError('designation')" />
                 </div>
             </div>
         </fieldset>
     </form>
+
+    <x-slot:footer>
+        <x-ui.button type="submit" form="inventory-worksheet" size="sm">Save Changes</x-ui.button>
+    </x-slot:footer>
 </x-ui.panel>

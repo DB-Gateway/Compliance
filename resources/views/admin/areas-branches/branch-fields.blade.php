@@ -35,14 +35,11 @@
         <legend class="ui-field-label mb-2">Brands <span class="ui-field-required" aria-hidden="true">*</span><span class="sr-only">(Required)</span></legend>
         <div class="grid max-h-48 gap-2 overflow-y-auto rounded-lg border border-slate-200 p-3 sm:grid-cols-2">
             @foreach ($brands as $brand)
-                <label class="flex items-start gap-2 text-sm">
-                    <input type="checkbox" name="brand_ids[]" value="{{ $brand->id }}" @checked(in_array($brand->id, $selectedBrandIds)) class="mt-0.5 rounded border-slate-300 text-[var(--ui-cobalt-600)]">
-                    <span>{{ $brand->name }}</span>
-                </label>
+                <x-ui.checkbox name="brand_ids[]" :value="$brand->id" :checked="in_array($brand->id, $selectedBrandIds)" :label="$brand->name" />
             @endforeach
         </div>
         @if ($brandError)
-            <p id="{{ $fieldPrefix }}-brands-error" class="ui-field-error" role="alert">{{ $brandError }}</p>
+            <x-ui.field-error :id="$fieldPrefix.'-brands-error'" :message="$brandError" />
         @endif
     </fieldset>
 

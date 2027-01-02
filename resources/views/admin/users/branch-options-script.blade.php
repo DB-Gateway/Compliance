@@ -66,7 +66,7 @@
             const checkbox = document.createElement('input');
             checkbox.type = 'checkbox';
             checkbox.checked = option.selected;
-            checkbox.className = 'mt-0.5 rounded border-slate-400 text-[var(--ui-cobalt-600)]';
+            checkbox.className = 'ui-checkbox';
             if (additional.getAttribute('aria-invalid') === 'true') {
                 checkbox.setAttribute('aria-describedby', 'additional-branch-error');
             }

@@ -31,19 +31,17 @@
 
         <x-ui.table id="recent-activity" caption="Recent Activity" class="workflow-activity">
             <x-slot:toolbar>
-                <div class="branch-activity-heading">
-                    <div class="branch-activity-controls">
-                        <h2>Recent Activity</h2>
-                        <nav class="branch-filters" aria-label="Activity status">
-                            @foreach ($activityTabs as $key => $label)
-                                <a @class(['req-tab-btn', 'is-active' => $activity === $key])
-                                    href="{{ $url($key) }}"
-                                    @if ($activity === $key) aria-current="page" @endif>{{ $label }} ({{ $activityCounts[$key] }})</a>
-                            @endforeach
-                        </nav>
-                    </div>
-                    <a class="branch-view-all" href="{{ $url('all') }}">View All Activity</a>
-                </div>
+                <x-ui.activity-toolbar
+                    title="Recent Activity"
+                    tabs-label="Activity status"
+                    :tabs="collect($activityTabs)->map(fn ($label, $key) => [
+                        'label' => $label,
+                        'href' => $url($key),
+                        'active' => $activity === $key,
+                        'count' => $activityCounts[$key],
+                    ])->values()->all()"
+                    :view-all-url="$url('all')"
+                />
             </x-slot:toolbar>
             <x-slot:head>
                 <tr>

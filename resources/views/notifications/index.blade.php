@@ -82,7 +82,6 @@
                     </p>
                 </div>
 
-                <div x-data="directoryRange(@js($filters['received']), @js($filters['received_from']), @js($filters['received_to']))">
                 <x-ui.filter-toolbar
                     :action="route('notifications.index')"
                     :reset-url="route('notifications.index')"
@@ -115,74 +114,48 @@
                         icon="filter"
                     />
 
-                    <div class="relative min-w-0 flex-[1_1_9.5rem] lg:flex-[1_1_0%]" @change="if ($event.target.value === 'custom') openRange(); else period = $event.target.value">
-                        <x-ui.filter-select
-                            id="notif-filter-received"
-                            name="received"
-                            label="Date Received"
-                            all-label="Any time"
-                            :options="$receivedOptions"
-                            :value="$filters['received']"
-                            :highlighted="$filters['received'] !== ''"
-                            icon="calendar"
-                        />
-                        <button type="button" x-cloak x-show="period === 'custom'" @click="openRange()" class="absolute right-0 top-0 text-xs font-semibold text-blue-700 underline">Edit</button>
-                    </div>
-                    <input type="hidden" name="received_from" :value="from" :disabled="period !== 'custom'">
-                    <input type="hidden" name="received_to" :value="to" :disabled="period !== 'custom'">
+                    <x-ui.date-range-filter
+                        id="notif-filter-received"
+                        name="received"
+                        label="Date Received"
+                        :options="$receivedOptions"
+                        :value="$filters['received']"
+                        :from="$filters['received_from']"
+                        :to="$filters['received_to']"
+                        dialog-id="notif-received-range"
+                        dialog-title="Date Received"
+                        class="flex-[1_1_9.5rem] lg:flex-[1_1_0%]"
+                    />
                 </x-ui.filter-toolbar>
-
-                <x-ui.dialog id="notif-received-range" title="Date Received" x-ref="range" @close="document.getElementById('notif-filter-received').value = period">
-                    <form id="notif-range-form" class="grid grid-cols-2 gap-4" @submit.prevent="from = start; to = end; period = 'custom'; $refs.range.close()">
-                        <x-ui.field label="Start date" for="notif-range-start" required>
-                            <x-ui.dnd-date-input id="notif-range-start" model="start" short-month required autofocus />
-                        </x-ui.field>
-                        <x-ui.field label="End date" for="notif-range-end" required>
-                            <x-ui.dnd-date-input id="notif-range-end" model="end" short-month required x-bind:min="start" />
-                        </x-ui.field>
-                    </form>
-                    <x-slot:footer>
-                        <x-ui.button type="button" variant="secondary" @click="$refs.range.close()">Cancel</x-ui.button>
-                        <x-ui.button type="submit" form="notif-range-form">Set range</x-ui.button>
-                    </x-slot:footer>
-                </x-ui.dialog>
-                </div>
             </div>
         </x-ui.panel>
 
         {{-- Clean, Grouped Notification Feed --}}
         <x-ui.panel class="overflow-hidden !p-0">
             @if ($notifications->isEmpty())
-                <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-                    <span class="mb-3 inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--ui-surface-subtle)] text-[var(--ui-ink-subtle)]" aria-hidden="true">
-                        <x-icons.bell width="20" height="20" />
-                    </span>
-                    <p class="text-sm font-semibold text-[var(--ui-ink-strong)]">
-                        @if ($hasActiveFilter)
-                            No notifications match your filters.
-                        @elseif ($workflowNotificationsEnabled)
-                            You are all caught up.
-                        @else
-                            No notifications yet.
-                        @endif
-                    </p>
-                    <p class="mt-1 max-w-md text-xs text-[var(--ui-ink-muted)]">
-                        @if ($hasActiveFilter)
-                            Try clearing your search or selecting another status or category.
-                        @elseif ($workflowNotificationsEnabled)
-                            New compliance updates and document requests will appear here.
-                        @else
-                            Automated compliance alerts will appear here once workflow notification rules are activated.
-                        @endif
-                    </p>
+                @php
+                    $emptyTitle = $hasActiveFilter
+                        ? 'No notifications match your filters.'
+                        : ($workflowNotificationsEnabled ? 'You are all caught up.' : 'No notifications yet.');
+                    $emptyDescription = $hasActiveFilter
+                        ? 'Try clearing your search or selecting another status or category.'
+                        : ($workflowNotificationsEnabled
+                            ? 'New compliance updates and document requests will appear here.'
+                            : 'Automated compliance alerts will appear here once workflow notification rules are activated.');
+                @endphp
+                <x-ui.empty-state
+                    icon="bell"
+                    :title="$emptyTitle"
+                    :description="$emptyDescription"
+                >
                     @if ($hasActiveFilter)
-                        <div class="mt-4">
+                        <x-slot:actions>
                             <x-ui.button :href="route('notifications.index')" variant="secondary" size="sm">
                                 Reset Filters
                             </x-ui.button>
-                        </div>
+                        </x-slot:actions>
                     @endif
-                </div>
+                </x-ui.empty-state>
             @else
                 <div class="divide-y divide-[var(--ui-divider)]">
                     @foreach ($groupedNotifications as $groupLabel => $groupItems)

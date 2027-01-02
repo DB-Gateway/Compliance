@@ -33,7 +33,7 @@
             <div id="database-reset-options" class="database-reset-options">
                 <div role="group" aria-labelledby="reset-dealer-label">
                     <label class="database-reset-option database-reset-group">
-                        <input type="checkbox" aria-controls="reset-dealer-options"
+                        <input type="checkbox" class="ui-checkbox" aria-controls="reset-dealer-options"
                             x-bind:checked="dealerOptions.every(option => selected.includes(option))"
                             x-effect="$el.indeterminate = dealerOptions.some(option => selected.includes(option)) && !dealerOptions.every(option => selected.includes(option))"
                             x-on:change="selected = $el.checked ? [...new Set([...selected, ...dealerOptions])] : selected.filter(option => !dealerOptions.includes(option))"
@@ -53,7 +53,7 @@
                 @endforeach
             </div>
             @if ($categoryError)
-                <p id="reset-categories-error" class="ui-field-error mt-2" role="alert">{{ $categoryError }}</p>
+                <x-ui.field-error id="reset-categories-error" class="mt-2" :message="$categoryError" />
             @endif
         </fieldset>
 

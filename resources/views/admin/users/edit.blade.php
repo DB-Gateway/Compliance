@@ -39,12 +39,12 @@
 
             @include('admin.users.form-fields', ['errorBag' => 'default'])
 
-            <div class="mt-5 flex flex-wrap justify-end gap-2">
-                <x-ui.button :href="route('admin.users.index', $directoryQuery)" variant="secondary">Cancel</x-ui.button>
+            <div class="ui-sticky-section-actions mt-5">
+                <x-ui.button :href="route('admin.users.index', $directoryQuery)" variant="secondary" size="sm">Cancel</x-ui.button>
                 @if ($stale)
-                    <x-ui.button :href="route('admin.users.edit', $accountRoute)" variant="secondary">Reload User</x-ui.button>
+                    <x-ui.button :href="route('admin.users.edit', $accountRoute)" variant="secondary" size="sm">Reload User</x-ui.button>
                 @endif
-                <x-ui.button :disabled="$stale">Save Changes</x-ui.button>
+                <x-ui.button size="sm" :disabled="$stale">Save Changes</x-ui.button>
             </div>
         </form>
     </x-ui.panel>

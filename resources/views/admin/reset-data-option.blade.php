@@ -1,5 +1,5 @@
 <label class="database-reset-option">
-    <input type="checkbox" name="categories[]" value="{{ $key }}" x-model="selected"
+    <input type="checkbox" class="ui-checkbox" name="categories[]" value="{{ $key }}" x-model="selected"
         aria-labelledby="reset-{{ $key }}-label" aria-describedby="reset-{{ $key }}-description"
         @checked(in_array($key, $selectedCategories, true))>
     <span>

@@ -21,10 +21,11 @@
         <p class="break-words">Permanently delete <strong x-text="actionItem.filename || actionItem.title"></strong>?</p>
         <p class="mt-2" x-show="actionItem.evidenceUrl">The attachment will be removed from <span x-text="actionItem.workflowLabel || 'Dealer Development'"></span> and the Documents Directory.</p>
         <p class="mt-2">This action cannot be undone.</p>
-        <label x-show="actionItem.sharedLease" class="mt-3 flex items-start gap-2 text-sm">
-            <input type="checkbox" name="confirm_shared" value="1" :required="!!actionItem.sharedLease">
-            <span>I understand this removes the attachment for every dealer linked to this lease.</span>
-        </label>
+        <div x-show="actionItem.sharedLease" class="mt-3">
+            <x-ui.checkbox name="confirm_shared" value="1" x-bind:required="!!actionItem.sharedLease">
+                I understand this removes the attachment for every dealer linked to this lease.
+            </x-ui.checkbox>
+        </div>
     </form>
     <x-slot:footer>
         <x-ui.button type="button" variant="secondary" autofocus @click="$el.closest('dialog').close()">Cancel</x-ui.button>
@@ -44,18 +45,21 @@
                 on-change="replacementFile = $event.target.files[0]?.name || ''; replacementConfirmed = false"
                 accept=".pdf,.jpg,.jpeg,.png" formats="PDF, PNG or JPEG up to 10 MB" :preview="false" :replaceable="true" :required="true" />
         </div>
-        <label x-show="replacementFile" x-cloak class="flex items-start gap-2.5 text-sm">
-            <input type="checkbox" name="confirm" value="1" x-model="replacementConfirmed" required class="mt-0.5">
-            <span>I understand that replacing this file permanently deletes the current attachment. This action cannot be undone.</span>
-        </label>
-        <label x-show="actionItem.sharedLease" class="flex items-start gap-2.5 text-sm">
-            <input type="checkbox" name="confirm_shared" value="1" :required="!!actionItem.sharedLease" class="mt-0.5">
-            <span>I understand this replaces the attachment for every dealer linked to this lease.</span>
-        </label>
-        <label x-show="actionItem.sharedCompany" class="flex items-start gap-2.5 text-sm">
-            <input type="checkbox" name="confirm_shared" value="1" :required="!!actionItem.sharedCompany" class="mt-0.5">
-            <span>I understand this replaces this corporate document for every dealer under this legal company.</span>
-        </label>
+        <div x-show="replacementFile" x-cloak>
+            <x-ui.checkbox name="confirm" value="1" x-model="replacementConfirmed" :required="true">
+                I understand that replacing this file permanently deletes the current attachment. This action cannot be undone.
+            </x-ui.checkbox>
+        </div>
+        <div x-show="actionItem.sharedLease">
+            <x-ui.checkbox name="confirm_shared" value="1" x-bind:required="!!actionItem.sharedLease">
+                I understand this replaces the attachment for every dealer linked to this lease.
+            </x-ui.checkbox>
+        </div>
+        <div x-show="actionItem.sharedCompany">
+            <x-ui.checkbox name="confirm_shared" value="1" x-bind:required="!!actionItem.sharedCompany">
+                I understand this replaces this corporate document for every dealer under this legal company.
+            </x-ui.checkbox>
+        </div>
     </form>
     <x-slot:footer>
         <x-ui.button type="button" variant="secondary" @click="$el.closest('dialog').close()">Cancel</x-ui.button>

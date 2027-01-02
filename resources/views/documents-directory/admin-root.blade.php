@@ -9,7 +9,7 @@
 
 <x-app-layout page-title="Documents Directory">
     <x-slot:topbar-header>
-        <h1 class="ui-page-header-title">Documents Directory</h1>
+        <h1 class="gateway-topbar-title">Documents Directory</h1>
     </x-slot:topbar-header>
 
     <div class="pl-proto-page grid gap-4" x-data="dndDocuments"

@@ -2,6 +2,8 @@
     width: min(100%, 210mm);
     min-height: 297mm;
     margin-inline: auto;
+    container-type: inline-size;
+    overflow-x: auto;
 }
 
 .inventory-worksheet {
@@ -225,4 +227,22 @@
     height: 24px;
     border-bottom: 2px solid #000;
     text-align: center;
+}
+
+@media (hover: none), (pointer: coarse) {
+    .inventory-worksheet-remove {
+        opacity: 1;
+        width: 32px;
+    }
+}
+
+@container (max-width: 640px) {
+    .inventory-worksheet-signatures {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+
+    .inventory-worksheet-signatures div + div {
+        grid-column: auto;
+    }
 }

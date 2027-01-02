@@ -71,18 +71,17 @@
 
                 @if ($entries->isEmpty())
                     <x-slot:empty>
-                        <div class="dd-empty-state">
-                            @if ($totalCount === 0)
-                                <p class="dd-empty-title">No dealers have been created in Dealer Development yet.</p>
-                            @else
-                                <p class="dd-empty-title">No supporting document records match your current filters.</p>
-                                <div class="dd-empty-actions">
+                        <x-ui.empty-state :title="$totalCount === 0
+                            ? 'No dealers have been created in Dealer Development yet.'
+                            : 'No supporting document records match your current filters.'">
+                            @if ($totalCount !== 0)
+                                <x-slot:actions>
                                     <x-ui.button :href="route('bir.supporting-documents.index')" variant="secondary" size="sm">
                                         Reset Filters
                                     </x-ui.button>
-                                </div>
+                                </x-slot:actions>
                             @endif
-                        </div>
+                        </x-ui.empty-state>
                     </x-slot:empty>
                 @endif
                 @if ($entries->hasPages())

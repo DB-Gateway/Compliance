@@ -3,6 +3,7 @@
 @import './dashboard-cards.css';
 @import './ui.css';
 @import './workspace-feedback.css';
+@import './dnd-reports.css';
 
 @tailwind base;
 @tailwind components;

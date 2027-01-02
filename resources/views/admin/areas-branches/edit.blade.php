@@ -19,9 +19,9 @@
                 'selectedBrandIds' => $errors->any() ? (array) old('brand_ids', []) : $branch->brands->modelKeys(),
             ])
 
-            <div class="mt-5 flex flex-wrap justify-end gap-2">
-                <x-ui.button :href="route('admin.branches.show', $branch)" variant="secondary">Cancel</x-ui.button>
-                <x-ui.button>Save Changes</x-ui.button>
+            <div class="ui-sticky-section-actions mt-5">
+                <x-ui.button :href="route('admin.branches.show', $branch)" variant="secondary" size="sm">Cancel</x-ui.button>
+                <x-ui.button size="sm">Save Changes</x-ui.button>
             </div>
         </form>
     </x-ui.panel>

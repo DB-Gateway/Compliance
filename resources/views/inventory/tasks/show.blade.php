@@ -44,28 +44,27 @@
         @if ($dealerClosed)
             <div class="ui-alert ui-alert-warning" role="status"><div class="ui-alert-content">Dealer closed. This request is paused; existing records remain available.</div></div>
         @endif
-        <header class="dr-overview pl-dealer-overview">
-            <div class="flex items-center justify-between gap-4">
-                <div class="flex min-w-0 items-center gap-3">
-                    <x-ui.button :href="route('inventory.tasks.index')" variant="secondary" size="sm" :icon-only="true"
-                        aria-label="Back to Unsold Units" title="Back to Unsold Units">
-                        <x-icons.arrow-left width="16" height="16" aria-hidden="true" />
-                    </x-ui.button>
-                    <div class="min-w-0">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <h2 class="pl-overview-title">{{ $site->operating_name }}</h2>
-                            <span class="dr-site-chip">{{ $site->reference_code }}</span>
-                            @if ($task->renewal_cycle > 1 || $historicalTask)
-                                <span class="dr-site-chip">Renewal cycle {{ $task->renewal_cycle }}</span>
-                            @endif
-                            <x-ui.badge :variant="$completed ? 'approved' : 'in-progress'" size="sm" dot>{{ $completed ? 'Completed' : 'Pending' }}</x-ui.badge>
-                        </div>
-                        <p>{{ $site->company?->legal_name }}</p>
-                    </div>
-                </div>
-
-                @if (! $completed && ! $dealerClosed)
-                    <div class="flex shrink-0 items-center gap-2">
+        <x-ui.dealer-overview
+            heading-tag="h2"
+            :title="$site->operating_name"
+            :company="$site->company?->legal_name"
+        >
+            <x-slot:leading>
+                <x-ui.button :href="route('inventory.tasks.index')" variant="secondary" size="sm" :icon-only="true"
+                    aria-label="Back to Unsold Units" title="Back to Unsold Units">
+                    <x-icons.arrow-left width="16" height="16" aria-hidden="true" />
+                </x-ui.button>
+            </x-slot:leading>
+            <x-slot:chips>
+                <span class="dr-site-chip">{{ $site->reference_code }}</span>
+                @if ($task->renewal_cycle > 1 || $historicalTask)
+                    <span class="dr-site-chip">Renewal cycle {{ $task->renewal_cycle }}</span>
+                @endif
+                <x-ui.badge :variant="$completed ? 'approved' : 'in-progress'" size="sm" dot>{{ $completed ? 'Completed' : 'Pending' }}</x-ui.badge>
+            </x-slot:chips>
+            @if (! $completed && ! $dealerClosed)
+                <x-slot:actions>
+                    <div class="flex shrink-0 flex-wrap items-center gap-2">
                         <x-ui.button type="button" variant="secondary" data-dialog-open="inventory-import"
                             aria-haspopup="dialog" x-bind:disabled="dirty">
                             <x-slot:icon><x-icons.upload width="15" height="15" /></x-slot:icon>
@@ -87,18 +86,20 @@
                             Upload Signed Form
                         </x-ui.button>
                     </div>
-                @elseif ($canRestoreFile && ! $dealerClosed)
+                </x-slot:actions>
+            @elseif ($canRestoreFile && ! $dealerClosed)
+                <x-slot:actions>
                     <x-ui.button type="button" variant="secondary" data-dialog-open="inventory-upload-signed" aria-haspopup="dialog">
                         Restore Signed PDF
                     </x-ui.button>
-                @endif
-            </div>
+                </x-slot:actions>
+            @endif
             @unless ($completed || $dealerClosed)
                 <div role="status">
                     <p class="text-right" x-cloak x-show="dirty">Save your changes before importing, exporting, or uploading.</p>
                 </div>
             @endunless
-        </header>
+        </x-ui.dealer-overview>
 
         @if (session('success'))
             <x-ui.toast variant="success">{{ session('success') }}</x-ui.toast>
@@ -136,7 +137,7 @@
                     Upload the signed PDF again to restore the completed document.
                 </x-ui.alert>
             @endif
-            @include('sales-support.applications.partials.feedback-toast', ['toastSource' => 'pageToast'])
+            <x-ui.feedback-toast />
             @include('inventory.tasks.worksheet')
 
             <x-ui.dialog id="inventory-import" title="Import Data">
@@ -164,10 +165,7 @@
                         <label class="ui-field-label" for="inventory-signed">Signed document (PDF, up to 10 MB)</label>
                         <x-ui.input type="file" id="inventory-signed" name="signed_pdf" accept=".pdf,application/pdf" required />
                     </div>
-                    <label class="flex items-start gap-2">
-                        <input class="ui-checkbox" type="checkbox" name="signed_confirmation" value="1" required />
-                        I confirm this is the signed PDF for the current worksheet.
-                    </label>
+                    <x-ui.checkbox id="inventory-signed-confirmation" name="signed_confirmation" value="1" :required="true" label="I confirm this is the signed PDF for the current worksheet." />
                 </form>
                 <x-slot:footer>
                     <x-ui.button type="button" variant="secondary" data-dialog-close>Cancel</x-ui.button>

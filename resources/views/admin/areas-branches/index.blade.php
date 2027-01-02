@@ -29,12 +29,7 @@
             </x-slot:actions>
         </x-ui.page-header>
 
-        @if (session('success'))
-            <x-ui.alert variant="success">{{ session('success') }}</x-ui.alert>
-        @endif
-        @if (session('error'))
-            <x-ui.alert variant="error">{{ session('error') }}</x-ui.alert>
-        @endif
+        <x-ui.flash-alerts />
         @unless ($canAddBranch)
             <p class="ui-field-hint">Add an area and a brand before adding a branch.</p>
         @endunless

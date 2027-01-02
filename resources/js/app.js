@@ -1,5 +1,6 @@
 import './ui/desktop-notifications';
 import { initUiDialogs } from './ui/dialog';
+import { initUiPrimitives } from './ui/primitives';
 import { directoryRange, initPageFilters } from './ui/page-filters';
 import { initClickableRows } from './ui/clickable-rows';
 import { initDocumentRequestPreviews } from './ui/document-request-previews';
@@ -33,6 +34,8 @@ async function start() {
             && dealerEntry().then(module => module.registerDealerDevelopmentEntry(Alpine)),
         uses('dndDocuments')
             && import('./ui/dnd-documents').then(module => module.registerDndDocuments(Alpine)),
+        uses('dndReports')
+            && import('./ui/dnd-reports').then(module => module.registerDndReports(Alpine)),
         uses('companyDocumentPreview', 'companyFolderView', 'plCompanyDocsIndex')
             && import('./ui/permits-licenses-prototype').then(module => module.registerPermitsLicensesPrototype(Alpine)),
         uses('sitePermitsWorkspace')
@@ -51,6 +54,7 @@ async function start() {
     initDndReads();
     initUsersAndRoles();
     initUiDialogs();
+    initUiPrimitives();
     initPageFilters();
     initClickableRows();
     initDocumentRequestPreviews();

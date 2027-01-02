@@ -33,10 +33,7 @@
                 'permits-licenses.renewals.index',
                 'permits-licenses.dealer-compliance.index',
             );
-        if (($workspace && ! request()->routeIs(
-            'permits-licenses.company-documents.index',
-            'permits-licenses.company-documents.dealer',
-        )) || request()->routeIs('permits-licenses.renewals.index', 'permits-licenses.dealer-compliance.index', 'dnd.*', 'inventory.*', 'admin.documents.*') || (request()->routeIs('dashboard') && auth()->user()->isInventory())) {
+        if ($workspace || request()->routeIs('permits-licenses.renewals.index', 'permits-licenses.dealer-compliance.index', 'dnd.*', 'inventory.*', 'admin.documents.*') || (request()->routeIs('dashboard') && auth()->user()->isInventory())) {
             $assets[] = 'resources/css/dealer.css';
         }
         if ($workspace) {
@@ -86,6 +83,7 @@
         }
     </style>
     @vite([...$assets, 'resources/css/utilities.css', 'resources/js/app.js'])
+    @stack('head')
 </head>
 
 <body>
@@ -94,7 +92,7 @@
         $userRoleLabel = $user->role_display_name;
     @endphp
 
-    @if (request()->routeIs('dnd.*', 'permits-licenses.*', 'admin.documents.*') || ($user->isDnd() || $user->isPermitsLicenses()) && request()->routeIs('dashboard'))
+    @if (request()->routeIs('dnd.*', 'permits-licenses.*', 'sales-support.*', 'admin.documents.*') || ($user->isDnd() || $user->isPermitsLicenses()) && request()->routeIs('dashboard'))
         <x-ui.workspace-feedback />
     @else
         <div id="gw-navigation" class="gw-feedback" data-navigating>

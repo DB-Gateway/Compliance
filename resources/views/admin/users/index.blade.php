@@ -6,32 +6,6 @@
         $importResult = session('import_result');
     @endphp
 
-    <style>
-        dialog.user-drawer {
-            inset: 0 0 0 auto;
-            margin: 0;
-            width: min(100%, 41rem);
-            max-width: none;
-            height: 100dvh;
-            max-height: none;
-            border-radius: 0;
-            overflow: auto;
-        }
-
-        dialog.user-drawer-import {
-            width: min(100%, 35rem);
-        }
-
-        body:has(dialog.user-drawer[open]) {
-            overflow: hidden;
-        }
-
-        .user-drawer .ui-dialog-body {
-            max-height: none;
-            overflow: visible;
-        }
-    </style>
-
     <x-ui.page-header title="Users">
         <x-slot:actions>
             <x-ui.export-button :href="route('admin.users.export-credentials')" size="md">
@@ -53,9 +27,7 @@
     @include('admin.users.section-nav', ['active' => 'users'])
     @endfragment
 
-    @if (session('success'))
-        <x-ui.toast id="users-success-toast" :title="session('success')" />
-    @endif
+    <x-ui.flash-alerts :toast="true" id="users-success-toast" />
 
     <div class="mt-4 grid gap-4">
         @if (session('temporary_credentials'))
@@ -93,9 +65,7 @@
             </x-ui.alert>
         @endif
 
-        @if ($pageErrors->any())
-            <x-ui.alert variant="error" title="Action Could Not Be Completed" :messages="$pageErrors->all()" />
-        @endif
+        <x-ui.form-errors bag="default" />
 
         @php
             $statusScope = array_diff_key($filters, ['status' => true]);
@@ -224,7 +194,7 @@
         @endfragment
     </div>
 
-    <x-ui.dialog id="createUserModal" title="Create User" :open="$createErrors->any()" class="user-drawer">
+    <x-ui.dialog id="createUserModal" title="Create User" :open="$createErrors->any()" drawer size="lg">
         <form method="POST" action="{{ route('admin.users.store', $directoryQuery) }}" data-user-form data-user-directory-action
             data-user-pending="Creating user…">
             @csrf
@@ -245,7 +215,7 @@
         </form>
     </x-ui.dialog>
 
-    <x-ui.dialog id="importUsersModal" title="Import CSV" :open="$importErrors->any()" class="user-drawer user-drawer-import">
+    <x-ui.dialog id="importUsersModal" title="Import CSV" :open="$importErrors->any()" drawer size="md">
         <form method="POST" action="{{ route('admin.users.import', $directoryQuery) }}" enctype="multipart/form-data"
             data-user-directory-action data-user-pending="Importing users…">
             @csrf

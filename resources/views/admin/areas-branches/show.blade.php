@@ -6,9 +6,7 @@
         </x-slot:actions>
     </x-ui.page-header>
 
-    @if (session('success'))
-        <x-ui.alert variant="success" class="mb-4">{{ session('success') }}</x-ui.alert>
-    @endif
+    <x-ui.flash-alerts class="mb-4" />
 
     <x-ui.panel title="Branch Information">
         <dl class="grid gap-4 sm:grid-cols-2">

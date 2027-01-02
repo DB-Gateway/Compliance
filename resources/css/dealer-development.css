@@ -6100,18 +6100,7 @@ a.dd-lease-dealer:focus-visible { outline: 2px solid var(--ui-focus-outline); ou
     min-width: 104px;
 }
 
-.dd-dealer-form .dd-sticky-section-actions {
-    position: sticky;
-    bottom: 0;
-    z-index: 4;
-    padding-block: 10px;
-    border-top: 1px solid var(--ui-divider);
-    background: var(--ui-surface);
-}
-
-.dd-dealer-form .dd-section-panel :is(input, textarea, select, button) {
-    scroll-margin-bottom: 76px;
-}
+/* Sticky section actions and scroll-margin-bottom live in shared resources/css/ui.css. */
 
 .dd-activity-panel {
     flex: none;

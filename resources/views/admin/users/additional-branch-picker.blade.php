@@ -26,6 +26,6 @@
     @endif
 
     @if ($assignmentError)
-        <p id="additional-branch-error" class="ui-field-error" role="alert">{{ $assignmentError }}</p>
+        <x-ui.field-error id="additional-branch-error" :message="$assignmentError" />
     @endif
 </fieldset>

@@ -293,13 +293,6 @@
 }
 
 .branch-substat-menu {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 100%;
-    margin-top: 4px;
-    z-index: 30;
-    display: none;
     gap: 2px;
     padding: 6px;
     border: 1px solid #cbd8ea;
@@ -308,7 +301,17 @@
     box-shadow: 0 10px 24px rgba(11, 36, 71, 0.14);
 }
 
-.branch-substat-menu::before {
+.branch-substat-menu:not([popover]) {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    margin-top: 4px;
+    z-index: 30;
+    display: none;
+}
+
+.branch-substat-menu:not([popover])::before {
     content: '';
     position: absolute;
     left: 0;
@@ -318,7 +321,8 @@
 }
 
 .branch-substat-wrap:not(.branch-substat-click):is(:hover, :focus-within) .branch-substat-menu,
-.branch-substat-click .branch-substat-menu {
+.branch-substat-click .branch-substat-menu:not([popover]),
+.branch-substat-click .branch-substat-menu[popover]:is(:popover-open, .\:popover-open) {
     display: grid;
 }
 
@@ -533,4 +537,504 @@
 .permits-dashboard-filters > .ui-field { min-width: 0; }
 .permits-dashboard-filters :is(.ui-input, .ui-select) { width: 100%; min-width: 0; }
 .workflow-dashboard .permits-dashboard-filters { display: grid; }
-.workflow-dashboard .dnd-dashboard-filters { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) auto; }
+.workflow-dashboard .dnd-dashboard-filters { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) auto; overflow: visible; }
+
+/* DND Dashboard: side-by-side Recent Activity + Leases card */
+.dnd-dashboard-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 388px);
+    gap: 14px;
+    align-items: start;
+    min-width: 0;
+}
+
+.dnd-dashboard-main .workflow-activity {
+    min-width: 0;
+}
+
+.dnd-dashboard-main #recent-activity .ui-table th,
+.dnd-dashboard-main #recent-activity .ui-table td {
+    padding-inline: 12px;
+}
+
+.dnd-dashboard-main #recent-activity .ui-table th:first-child,
+.dnd-dashboard-main #recent-activity .ui-table td:first-child {
+    width: 40%;
+}
+
+.dnd-dashboard-main .workflow-activity .branch-type {
+    width: 18%;
+}
+
+.dnd-dashboard-main .workflow-activity .branch-updated-column {
+    width: 24%;
+    white-space: normal;
+}
+
+.dnd-dashboard-main .workflow-activity .branch-progress-column {
+    width: 18%;
+}
+
+.dnd-dashboard-main .workflow-activity .branch-activity-heading h2 {
+    font-weight: 700;
+}
+
+.dnd-dashboard-main .workflow-activity .branch-subject {
+    margin: 5px 0;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.dnd-dashboard-main .workflow-activity .branch-activity-heading {
+    gap: 10px 14px;
+}
+
+.workflow-dashboard .branch-summary-stack {
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.workflow-dashboard .branch-card-small .branch-total {
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.15;
+}
+
+.dnd-leases-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: visible;
+}
+
+.dnd-leases-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--ui-divider);
+}
+
+.dnd-leases-title {
+    margin: 0;
+    color: var(--ui-ink-strong);
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.dnd-leases-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.dnd-leases-pill {
+    border: 0;
+    border-radius: var(--ui-radius-md);
+    padding: 5px 9px;
+    background: transparent;
+    color: var(--ui-ink-muted);
+    font-family: var(--ui-font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+    transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.dnd-leases-pill:hover {
+    background: var(--ui-surface-subtle);
+    color: var(--ui-ink-strong);
+}
+
+.dnd-leases-pill.is-active {
+    background: var(--ui-cobalt-soft);
+    color: var(--ui-cobalt-700);
+}
+
+.dnd-leases-pill:focus-visible {
+    outline: 2px solid var(--ui-focus-outline);
+    outline-offset: 2px;
+}
+
+.dnd-leases-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    background: var(--ui-surface-subtle);
+    border-bottom: 1px solid var(--ui-divider);
+}
+
+.dnd-leases-metric {
+    padding: 13px 16px;
+    min-width: 0;
+}
+
+.dnd-leases-metric + .dnd-leases-metric {
+    border-left: 1px solid var(--ui-divider);
+}
+
+.dnd-leases-metric-label {
+    margin: 0 0 4px;
+    color: var(--ui-ink-muted);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.3;
+}
+
+.dnd-leases-metric-value {
+    margin: 0;
+    color: var(--ui-ink-strong);
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+    font-variant-numeric: tabular-nums;
+}
+
+.dnd-leases-section {
+    padding: 14px 18px 8px;
+}
+
+.dnd-leases-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.dnd-leases-section-title {
+    margin: 0;
+    color: var(--ui-ink-strong);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+
+.dnd-leases-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.dnd-leases-clear-btn {
+    border: 0;
+    padding: 4px 6px;
+    border-radius: var(--ui-radius-sm);
+    background: transparent;
+    color: var(--ui-cobalt-700);
+    font-family: var(--ui-font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.dnd-leases-clear-btn:hover {
+    background: var(--ui-cobalt-soft);
+}
+
+.dnd-leases-clear-btn:focus-visible {
+    outline: 2px solid var(--ui-focus-outline);
+    outline-offset: 2px;
+}
+
+.dnd-leases-filters {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.dnd-leases-substat {
+    width: 100%;
+    min-width: 0;
+    padding: 5px 8px;
+    gap: 4px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: var(--ui-font-sans);
+}
+
+.dnd-leases-substat > span {
+    gap: 5px;
+    white-space: nowrap;
+}
+
+.dnd-leases-substat .branch-substat-icon {
+    flex-basis: 13px;
+}
+
+.dnd-leases-chevron {
+    flex-shrink: 0;
+    opacity: 0.75;
+    transition: transform 0.14s ease;
+}
+
+.dnd-leases-substat[aria-expanded="true"] .dnd-leases-chevron {
+    transform: rotate(180deg);
+}
+
+.dnd-leases-expiring-wrap {
+    min-width: 0;
+}
+
+.dnd-leases-expiring-menu {
+    min-width: 152px;
+    gap: 2px;
+    padding: 6px;
+}
+
+.dnd-leases-expiring-menu[popover] {
+    transform: none;
+}
+
+.dnd-leases-expiring-menu:not([popover]) {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+}
+
+.dnd-leases-expiring-menu .branch-substat-option {
+    width: 100%;
+    justify-content: space-between;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    font-family: var(--ui-font-sans);
+    text-align: left;
+}
+
+.dnd-leases-expiring-menu .branch-substat-option.is-active {
+    background: var(--ui-status-current-bg);
+    color: var(--ui-status-current);
+}
+
+.dnd-leases-expiring-menu .branch-substat-option.is-active strong {
+    color: var(--ui-status-current);
+}
+
+.dnd-leases-sort-btn {
+    display: grid;
+    place-items: center;
+    flex: 0 0 30px;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid var(--ui-border-strong);
+    border-radius: 7px;
+    background: var(--ui-surface);
+    color: var(--ui-ink-muted);
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.dnd-leases-sort-btn:hover {
+    background: var(--ui-surface-subtle);
+    border-color: var(--ui-input-hover-border);
+    color: var(--ui-ink-strong);
+}
+
+.dnd-leases-sort-btn:focus-visible {
+    outline: 2px solid var(--ui-focus-outline);
+    outline-offset: 2px;
+}
+
+.dnd-leases-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.dnd-leases-list > li {
+    border-bottom: 1px solid var(--ui-divider);
+}
+
+.dnd-leases-list > li.is-last,
+.dnd-leases-list > li:last-child {
+    border-bottom: 0;
+}
+
+.dnd-leases-row {
+    display: block;
+    padding: 10px 6px;
+    margin-inline: -6px;
+    border-radius: var(--ui-radius-sm);
+    text-decoration: none;
+    transition: background-color 0.14s ease;
+}
+
+.dnd-leases-row:hover {
+    background: var(--ui-surface-subtle);
+}
+
+.dnd-leases-row:focus-visible {
+    outline: 2px solid var(--ui-focus-outline);
+    outline-offset: -2px;
+}
+
+.dnd-leases-row-top,
+.dnd-leases-row-bottom {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.dnd-leases-row-bottom {
+    margin-top: 2px;
+}
+
+.dnd-leases-row-name {
+    min-width: 0;
+    color: var(--ui-ink-strong);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.dnd-leases-row-amount {
+    flex-shrink: 0;
+    color: var(--ui-ink-strong);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+}
+
+.dnd-leases-row-meta {
+    min-width: 0;
+    color: var(--ui-ink-muted);
+    font-size: 12px;
+    line-height: 1.35;
+}
+
+.dnd-leases-row-meta.is-urgent {
+    color: var(--ui-status-danger);
+    font-weight: 500;
+}
+
+.dnd-leases-row-rent {
+    flex-shrink: 0;
+    color: var(--ui-ink-muted);
+    font-size: 12px;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+}
+
+.dnd-leases-empty {
+    margin: 0;
+    padding: 16px 0 10px;
+    color: var(--ui-ink-muted);
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+
+.dnd-leases-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 10px 0 4px;
+    border-top: 1px solid var(--ui-divider);
+}
+
+.dnd-leases-page-info {
+    color: var(--ui-ink-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.dnd-leases-page-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.dnd-leases-page-num {
+    min-width: 34px;
+    text-align: center;
+    color: var(--ui-ink);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.dnd-leases-page-btn {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--ui-border-strong);
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-surface);
+    color: var(--ui-ink);
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.dnd-leases-page-btn:hover:not(:disabled) {
+    background: var(--ui-surface-subtle);
+    border-color: var(--ui-input-hover-border);
+}
+
+.dnd-leases-page-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.dnd-leases-page-btn:focus-visible {
+    outline: 2px solid var(--ui-focus-outline);
+    outline-offset: 2px;
+}
+
+.dnd-leases-footer {
+    padding: 12px 18px;
+    border-top: 1px solid var(--ui-divider);
+}
+
+.dnd-leases-footer-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--ui-cobalt-700);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-decoration: none;
+}
+
+.dnd-leases-footer-link:hover {
+    text-decoration: underline;
+}
+
+.dnd-leases-footer-link:focus-visible {
+    outline: 2px solid var(--ui-focus-outline);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
+@media (max-width: 1120px) {
+    .dnd-dashboard-main {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dnd-leases-pill,
+    .dnd-leases-sort-btn,
+    .dnd-leases-page-btn,
+    .dnd-leases-row {
+        transition: none;
+    }
+}

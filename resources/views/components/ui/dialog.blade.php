@@ -5,6 +5,7 @@
     'description' => null,
     'size' => 'md',
     'variant' => 'default',
+    'drawer' => false,
     'open' => false,
     'dismissible' => true,
 ])
@@ -37,9 +38,10 @@
         default => '',
     };
 
+    $isDrawer = $drawer || $variant === 'drawer';
     $titleId = $id.'-title';
     $descId = $description ? $id.'-description' : null;
-    $classes = trim(implode(' ', array_filter(['ui-dialog', $sizeClass])));
+    $classes = trim(implode(' ', array_filter(['ui-dialog', $sizeClass, $isDrawer ? 'ui-dialog-drawer' : null])));
 @endphp
 
 <dialog

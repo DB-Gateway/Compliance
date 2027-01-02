@@ -18,26 +18,6 @@
     @endphp
 
     <style>
-        dialog.audit-drawer {
-            inset: 0 0 0 auto;
-            margin: 0;
-            width: min(100%, 42rem);
-            max-width: none;
-            height: 100dvh;
-            max-height: none;
-            border-radius: 0;
-            overflow: auto;
-        }
-
-        body:has(dialog.audit-drawer[open]) {
-            overflow: hidden;
-        }
-
-        .audit-drawer .ui-dialog-body {
-            max-height: none;
-            overflow: visible;
-        }
-
         .audit-diff-changed td {
             background: var(--ui-cobalt-soft);
         }
@@ -442,7 +422,7 @@
         @include('admin.audit-logs.cleanup-dialogs')
     @endif
 
-    <x-ui.dialog id="auditEventDrawer" eyebrow="Audit Trail Inspection" title="Event Details" size="lg" class="audit-drawer">
+    <x-ui.dialog id="auditEventDrawer" eyebrow="Audit Trail Inspection" title="Event Details" drawer size="lg" class="audit-drawer">
         <div class="sr-only" role="status" aria-live="polite" data-audit-drawer-status></div>
 
         <div class="grid gap-5">

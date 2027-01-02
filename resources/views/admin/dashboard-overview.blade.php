@@ -49,7 +49,7 @@
                 :reset-url="route('admin.dashboard')"
                 submit-label="Apply Filters"
                 aria-label="Filter recent user activity"
-                class="!flex-wrap lg:[&>.ui-field]:!basis-36"
+                class="!flex-wrap"
             >
                 <x-ui.filter-search
                     id="admin-activity-search"
@@ -97,12 +97,10 @@
 
         <x-ui.table id="recent-admin-activity" caption="Recent User Activity" class="workflow-activity">
             <x-slot:toolbar>
-                <div class="branch-activity-heading">
-                    <h2>Recent Activity</h2>
-                    @if ($hasActivityFilters)
-                        <a class="branch-view-all" href="{{ route('admin.dashboard') }}">Show All Activity</a>
-                    @endif
-                </div>
+                <x-ui.activity-toolbar
+                    :view-all-url="$hasActivityFilters ? route('admin.dashboard') : null"
+                    view-all-label="Show All Activity"
+                />
             </x-slot:toolbar>
 
             <x-slot:head>
