@@ -165,6 +165,7 @@
             const input = document.getElementById('profile_photo');
             const preview = document.getElementById('profilePhotoPreview');
             const initial = document.getElementById('profilePhotoInitial');
+            let previewObjectUrl = null;
 
             if (!input || !preview) {
                 return;
@@ -177,11 +178,23 @@
                     return;
                 }
 
-                preview.src = URL.createObjectURL(file);
+                if (previewObjectUrl) {
+                    URL.revokeObjectURL(previewObjectUrl);
+                }
+
+                previewObjectUrl = URL.createObjectURL(file);
+                preview.src = previewObjectUrl;
                 preview.style.display = 'block';
 
                 if (initial) {
                     initial.style.display = 'none';
+                }
+            });
+
+            window.addEventListener('beforeunload', function () {
+                if (previewObjectUrl) {
+                    URL.revokeObjectURL(previewObjectUrl);
+                    previewObjectUrl = null;
                 }
             });
         });
