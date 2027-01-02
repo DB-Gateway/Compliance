@@ -65,7 +65,7 @@ class LtoWorkspaceController extends Controller
 
     private const WORKFLOW_PROGRESS = ['pending' => 'Pending', 'completed' => 'Completed'];
 
-    private const RENEWAL_STATUSES = ['active' => 'Up to date', 'expiring' => 'Expiring Soon', 'expired' => 'Expired'];
+    private const RENEWAL_STATUSES = ['active' => 'Active', 'expiring' => 'Expiring', 'expired' => 'Expired'];
 
     public function __construct(private readonly LtoBusinessPermitDocuments $businessPermits) {}
 
@@ -521,9 +521,28 @@ class LtoWorkspaceController extends Controller
 
         $preset->ensureFixturesOnDisk();
 
-        $sources = $item === 'secretary_certificate'
-            ? (is_array($preset->secretary_certificate) ? [$preset->secretary_certificate] : [])
-            : collect($preset->id_documents ?? [])
+        if ($item === 'secretary_certificate') {
+            $sources = is_array($preset->secretary_certificate) ? [$preset->secretary_certificate] : [];
+        } elseif ($item === 'corporate_secretary_ids' && is_array($selectedFileIds) && $selectedFileIds !== []) {
+            $byId = collect();
+            $candidates = LtoPreset::query()
+                ->where('category', LtoPreset::CATEGORY_CORPORATE_SECRETARY)
+                ->get();
+            foreach ($candidates as $candidate) {
+                $candidate->ensureFixturesOnDisk();
+                foreach ($candidate->id_documents ?? [] as $doc) {
+                    if (is_array($doc) && isset($doc['id'])) {
+                        $byId->put((string) $doc['id'], $doc);
+                    }
+                }
+            }
+            $sources = collect($selectedFileIds)
+                ->map(static fn ($id): ?array => $byId->get((string) $id))
+                ->filter()
+                ->values()
+                ->all();
+        } else {
+            $sources = collect($preset->id_documents ?? [])
                 ->filter(static fn ($doc): bool => is_array($doc))
                 ->when(
                     is_array($selectedFileIds) && $selectedFileIds !== [],
@@ -533,6 +552,7 @@ class LtoWorkspaceController extends Controller
                 )
                 ->values()
                 ->all();
+        }
 
         if ($sources === []) {
             throw ValidationException::withMessages([
@@ -739,6 +759,7 @@ class LtoWorkspaceController extends Controller
         $signedUpload = $signedForm && ! $signedRemove && ($request->has('attachments') || $request->missing('fields'));
         $fieldRules = $signedForm && ($request->missing('fields') || $signedRemove) ? [] : LtoDraftItem::fieldRules($item);
         $allowsPreset = in_array($item, ['authorized_signatory_ids', 'secretary_certificate', 'corporate_secretary_ids'], true);
+        $appendShowroom = $item === 'showroom' && $request->boolean('append_attachments');
         $maxAttachments = match (true) {
             $item === 'showroom' => 20,
             in_array($item, ['authorized_signatory_ids', 'corporate_secretary_ids'], true) => 10,
@@ -746,6 +767,7 @@ class LtoWorkspaceController extends Controller
         };
         $rules = [
             'version' => 'required|integer|min:0',
+            'append_attachments' => ['sometimes', 'boolean'],
             'preset_id' => $allowsPreset
                 ? ['sometimes', 'prohibits:attachments,remove_indices', 'integer', 'min:1']
                 : ['prohibited'],
@@ -758,7 +780,7 @@ class LtoWorkspaceController extends Controller
                 : ['prohibited'],
             'attachments.*' => ['required', 'file', 'max:10240', $section === 'photos' ? 'mimes:jpg,jpeg,png' : 'mimes:pdf,jpg,jpeg,png'],
             'remove_indices' => $allowsUpload
-                ? ['sometimes', 'prohibits:attachments', 'array', 'list', 'min:1', $signedForm ? 'max:1' : 'max:20']
+                ? array_values(array_filter(['sometimes', $appendShowroom ? null : 'prohibits:attachments', 'array', 'list', 'min:1', $signedForm ? 'max:1' : 'max:20']))
                 : ['prohibited'],
             'remove_indices.*' => ['required', 'integer', 'distinct', 'min:0'],
             ...$fieldRules,
@@ -817,7 +839,7 @@ class LtoWorkspaceController extends Controller
             if (DB::transactionLevel() > 0) {
                 DB::afterRollBack(fn () => $disk->delete(array_column($uploaded, 'path')));
             }
-            $row = DB::transaction(function () use ($request, $reference, $draft, $item, $allowsUpload, $signedForm, $isAccreditation, $manualOverride, $data, $uploaded, $dealerSite, &$replaced) {
+            $row = DB::transaction(function () use ($request, $reference, $draft, $item, $allowsUpload, $signedForm, $isAccreditation, $manualOverride, $data, $uploaded, $dealerSite, $appendShowroom, $maxAttachments, &$replaced) {
                 $lockedSite = $dealerSite ? Site::query()->lockForUpdate()->findOrFail($dealerSite->id) : null;
                 abort_if($lockedSite?->isDealerClosed(), 403, 'This dealer is closed. Reopen it before changing the LTO application.');
                 $request->user()->newQuery()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
@@ -844,8 +866,17 @@ class LtoWorkspaceController extends Controller
                 if ($allowsUpload && ! $uploaded && ! $indices && ! $row->hasRequiredEvidence()) {
                     throw ValidationException::withMessages(['attachments' => 'Choose a file before saving.']);
                 }
-                $replaced = $uploaded ? $existing : array_intersect_key($existing, array_flip($indices));
-                $files = $uploaded ?: array_values(array_diff_key($existing, $replaced));
+                if ($appendShowroom) {
+                    $replaced = array_intersect_key($existing, array_flip($indices));
+                    $kept = array_values(array_diff_key($existing, $replaced));
+                    if (count($kept) + count($uploaded) > $maxAttachments) {
+                        throw ValidationException::withMessages(['attachments' => "Upload at most {$maxAttachments} showroom photos."]);
+                    }
+                    $files = array_merge($kept, $uploaded);
+                } else {
+                    $replaced = $uploaded ? $existing : array_intersect_key($existing, array_flip($indices));
+                    $files = $uploaded ?: array_values(array_diff_key($existing, $replaced));
+                }
                 $fields = $signedForm && $files === [] ? [] : ($data['fields'] ?? $row->fields ?? []);
                 if ($item === 'confirmation') {
                     $fields += Arr::only($row->fields ?? [], ['created-date']);

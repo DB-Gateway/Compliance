@@ -3,9 +3,7 @@
         <h1 class="gateway-topbar-title ui-page-header-title">{{ $pageTitle }}</h1>
     </x-slot:topbar-header>
 
-    @if (session('success'))
-        <x-ui.alert variant="success">{{ session('success') }}</x-ui.alert>
-    @endif
+    <x-ui.flash-alerts />
 
     @if ($workspaceEnabled)
         @php
@@ -34,21 +32,18 @@
 
             <x-ui.table id="recent-activity" caption="Recent Activity" class="workflow-activity">
                 <x-slot:toolbar>
-                    <div class="branch-activity-heading">
-                        <div class="branch-activity-controls">
-                            <h2>Recent Activity</h2>
-                            @if (str_starts_with($filter, 'request_'))
+                    <x-ui.activity-toolbar :tabs="collect($types)->map(fn ($label, $key) => [
+                        'label' => $label,
+                        'href' => $activityUrl($key),
+                        'active' => $filter === $key,
+                        'count' => $activityCounts[$key],
+                    ])->all()">
+                        @if (str_starts_with($filter, 'request_'))
+                            <x-slot:subtitle>
                                 <span class="text-sm text-[var(--ui-ink-muted)]">{{ match ($filter) { 'request_permits' => 'Documents from Permits & Licenses', 'request_inventory' => 'Documents from Inventory', 'request_pending' => 'Pending documents', default => 'Documents received' } }}</span>
-                            @endif
-                            <nav class="branch-filters" aria-label="Activity type">
-                                @foreach ($types as $key => $label)
-                                    <a @class(['req-tab-btn', 'is-active' => $filter === $key])
-                                        href="{{ $activityUrl($key) }}"
-                                        @if ($filter === $key) aria-current="page" @endif>{{ $label }} ({{ $activityCounts[$key] }})</a>
-                                @endforeach
-                            </nav>
-                        </div>
-                    </div>
+                            </x-slot:subtitle>
+                        @endif
+                    </x-ui.activity-toolbar>
                 </x-slot:toolbar>
                 <x-slot:head>
                     <tr>

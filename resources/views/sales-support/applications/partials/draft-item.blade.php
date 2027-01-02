@@ -45,11 +45,24 @@
             data-lto-item="{{ $key }}"
             @submit.prevent="savePanel('{{ $id }}')"
             @lto-save-document="$event.detail.push(save($el, false))"
+            @lto-cancel-document="cancelDocument()"
         @endif
         :class="{ 'is-readonly': !({{ $editing }}) }"
-        @invalid.capture="showValidationToast($event)"
-        @input="trackFieldInput($event)" :aria-busy="busy">
+        @if ($isSignedForm)
+            @invalid.capture="handleSignedFormInvalid($event)"
+            @input="trackFieldInput($event); if (printValidationActive) updatePrintValidation($event.currentTarget)"
+            @change="if (printValidationActive) updatePrintValidation($event.currentTarget)"
+        @else
+            @invalid.capture="showValidationToast($event)"
+            @input="trackFieldInput($event)"
+        @endif
+        :aria-busy="busy">
         @csrf
+        @if ($isSignedForm)
+            <x-ui.validation-banner class="mt-0 mb-3" x-show="printValidationSummary !== ''" x-cloak>
+                <span x-text="printValidationSummary"></span>
+            </x-ui.validation-banner>
+        @endif
         @if ($inputs)
             <div class="pl-permit-grid-2">
                 @foreach ($inputs as $name => [$label, $rule, $type])
@@ -58,9 +71,16 @@
                         $lockedFromDnd = $isSignedForm && in_array($name, ['business-name', 'business-address'], true);
                         $isPresetField = $isSignedForm && in_array($name, ['representative', 'designation', 'residential-address'], true);
                         $fieldLocked = ($dealerClosed ?? false) ? 'true' : ($isPresetField ? 'hasSignedFile || !editing || busy' : $locked);
+                        $isMissingDndAddress = $lockedFromDnd && $name === 'business-address' && blank($dealership['address'] ?? null);
+                        $isMissingDndCompany = $lockedFromDnd && $name === 'business-name' && blank($dealership['legal_name'] ?? null);
+                        $fieldPlaceholder = match (true) {
+                            $isMissingDndAddress, $isMissingDndCompany => 'Pending from DND',
+                            default => $label,
+                        };
                         $fieldHint = match (true) {
-                            in_array($fieldId, ['renewal-signed-form-business-address', 'signed-form-business-name'], true) => null,
-                            $isSignedForm && $name === 'residential-address' => 'Required for the printable affidavit.',
+                            in_array($fieldId, ['renewal-signed-form-business-address', 'signed-form-business-name', 'signed-form-business-address', 'signed-form-residential-address'], true) => null,
+                            $isSignedForm && $name === 'residential-address' => null,
+                            $lockedFromDnd && $name === 'business-address' => null,
                             $lockedFromDnd => 'Auto-filled from DND.',
                             default => null,
                         };
@@ -86,22 +106,36 @@
                                     </div>
                                 @endunless
                             </div>
-                            <select id="{{ $fieldId }}" class="ui-select" name="fields[representative]" required :disabled="{{ $fieldLocked }}" x-model="values.representative" @change="selectRepresentative($event.target.value)">
-                                <option value="">Select representative</option>
-                                <template x-if="values.representative && !representativePresets.some(p => p.representative === values.representative)">
-                                    <option :value="values.representative" x-text="values.representative"></option>
-                                </template>
-                                <template x-for="preset in representativePresets" :key="preset.id">
-                                    <option :value="preset.representative" x-text="preset.representative"></option>
-                                </template>
-                            </select>
+                            <div class="relative flex items-center">
+                                <select id="{{ $fieldId }}" class="ui-select w-full"
+                                    :class="{ '!pr-14': Boolean(values.representative) && !hasSignedFile && editing && !({{ $fieldLocked }}) }"
+                                    name="fields[representative]" required :disabled="{{ $fieldLocked }}" x-model="values.representative" @change="selectRepresentative($event.target.value)">
+                                    <option value="">Select representative</option>
+                                    <template x-if="values.representative && !representativePresets.some(p => p.representative === values.representative)">
+                                        <option :value="values.representative" x-text="values.representative"></option>
+                                    </template>
+                                    <template x-for="preset in representativePresets" :key="preset.id">
+                                        <option :value="preset.representative" x-text="preset.representative"></option>
+                                    </template>
+                                </select>
+                                @unless ($closedRenewal)
+                                    <button type="button"
+                                        class="absolute right-8 inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--ui-ink-muted)] transition-colors hover:bg-[var(--ui-surface-subtle)] hover:text-[var(--ui-ink-strong)] focus-visible:outline-2 focus-visible:outline-[var(--ui-focus-outline)]"
+                                        x-show="Boolean(values.representative) && !hasSignedFile && editing && !({{ $fieldLocked }})" x-cloak
+                                        aria-label="Clear authorized representative"
+                                        title="Clear selection and auto-populated fields"
+                                        @click="clearRepresentativeSelection()">
+                                        <x-icons.x width="14" height="14" aria-hidden="true" />
+                                    </button>
+                                @endunless
+                            </div>
                         </div>
                     @else
                     <x-ui.field :label="$label" :for="$fieldId" :required="str_starts_with($rule, 'required')"
                         :hint="$fieldHint"
                         :class="$key === 'confirmation' || in_array($name, ['business-address', 'residential-address'], true) || ($isRenewal && $isSignedForm && $name === 'business-name') ? 'md:col-span-2' : ''">
                         <x-ui.input :id="$fieldId" :type="$type" name="fields[{{ $name }}]"
-                            :required="str_starts_with($rule, 'required')" :placeholder="$label"
+                            :required="str_starts_with($rule, 'required')" :placeholder="$fieldPlaceholder"
                             :readonly="$lockedFromDnd"
                             :data-uppercase-field="$isSignedForm && ! $lockedFromDnd && in_array($type, ['text', 'tel'], true) ? $name : null"
                             :maxlength="$name === 'residential-address' ? 300 : null"
@@ -111,9 +145,52 @@
                 @endforeach
             </div>
         @endif
-        @if ($allowsUpload && ! $isSignedForm)
+        @if ($key === 'showroom')
+            <div class="ui-field ui-field-full dd-dealer-document-upload dd-replaceable-upload">
+                <button type="button"
+                    class="dd-dropzone dd-document-empty w-full text-left"
+                    x-show="showroomSavedCount === 0"
+                    @click="openShowroomModal()"
+                    aria-label="Open {{ $item['label'] }} photo uploader">
+                    <span class="dd-dropzone-icon" aria-hidden="true">
+                        <x-icons.camera width="20" height="20" />
+                    </span>
+                    <span class="dd-dropzone-title">{{ $item['label'] }}</span>
+                    <span class="dd-dropzone-sub">Drop or choose a file · {{ $item['hint'] }}</span>
+                    <span class="dd-document-upload-action" aria-hidden="true">
+                        <x-icons.upload width="14" height="14" />
+                        Upload File
+                    </span>
+                </button>
+
+                <div class="dd-dropzone-file-row is-compact dd-attached-file dd-document-style"
+                    x-show="showroomSavedCount > 0" x-cloak>
+                    <button type="button" class="dd-dropzone-file-trigger"
+                        :aria-label="'Open ' + @js($item['label']) + ' photos (' + showroomCounterLabel + ')'"
+                        @click="openShowroomModal()">
+                        <span class="dd-dropzone-icon" aria-hidden="true">
+                            <x-icons.camera width="20" height="20" />
+                        </span>
+                        <span class="dd-dropzone-title">{{ $item['label'] }}</span>
+                        <span class="dd-dropzone-sub" x-text="showroomSavedCount === 1 ? '1 photo uploaded' : (showroomSavedCount + ' photos uploaded')"></span>
+                    </button>
+                    <span class="ui-badge ui-badge-sm shrink-0"
+                        :class="showroomSavedCount >= 2 ? 'ui-badge-resolved' : 'ui-badge-in-progress'">
+                        <span class="ui-badge-dot" aria-hidden="true"></span>
+                        <span x-text="showroomCounterLabel">0/2</span>
+                    </span>
+                    <button type="button" class="dd-inline-action-link dd-document-view-action"
+                        aria-label="View {{ $item['label'] }}" title="View photos"
+                        @click="openShowroomModal()">
+                        <x-icons.eye width="19" height="19" aria-hidden="true" />
+                    </button>
+                </div>
+
+                @include('sales-support.applications.partials.showroom-photos-dialog')
+            </div>
+        @elseif ($allowsUpload && ! $isSignedForm)
             @php($isMultiUpload = in_array($key, ['showroom', 'authorized_signatory_ids', 'corporate_secretary_ids'], true))
-            <div @if ($key === 'secretary_certificate' && ! $closedRenewal) @click.capture="interceptSecretaryPicker($event, {{ $locked }})" @endif>
+            <div @if (in_array($key, ['secretary_certificate', 'corporate_secretary_ids'], true) && ! $closedRenewal) @click.capture="interceptSecretaryPicker($event, {{ $locked }})" @endif>
             <x-ui.file-dropzone id="lto-{{ $key }}" name="attachments[]" model="attachmentName"
                 :title="'Upload '.$item['label']" :formats="$item['hint']"
                 :upload-label="$item['label']"
@@ -126,7 +203,7 @@
                 :rows="$isMultiUpload ? 'attachmentRows' : null" file-error="error"
                 on-change="selectAttachment($event.target)"
                 :on-preview="'previewAttachment('.Illuminate\Support\Js::from($item['label']).($isMultiUpload ? ', row)' : ')')"
-                :on-remove="$isMultiUpload ? 'removeAttachment(row)' : 'removeAttachment()'">
+                :on-remove="$isMultiUpload ? 'requestRemoveAttachment(row, '.\Illuminate\Support\Js::from($item['label']).')' : 'requestRemoveAttachment(attachmentRows[0], '.\Illuminate\Support\Js::from($item['label']).')'">
                 @if ($usesDndDocumentStyle)
                     <x-slot:icon>
                         @if (in_array($key, ['corporate_secretary_ids', 'authorized_signatory_ids', 'showroom', 'lto_tarpaulin', 'glass_door', 'facade'], true))
@@ -140,7 +217,7 @@
             </x-ui.file-dropzone>
             </div>
         @elseif (! $isSignedForm)
-            <p class="ui-field-error" role="alert" x-show="error" x-text="error" x-cloak></p>
+            <x-ui.field-error x-show="error" x-text="error" x-cloak />
         @endif
         @if ($allowsUpload && ! $closedRenewal)
             <p class="ui-field-hint" x-show="saved['{{ $key }}']?.missing_files" x-cloak>
@@ -178,7 +255,25 @@
                 </div>
             </template>
             @unless ($closedRenewal)
-            <div class="pl-permit-actions-row">
+            <div class="pl-permit-actions-row justify-between">
+                <div class="flex items-center">
+                    <button type="button" x-show="!hasSignedFile" x-cloak
+                        class="inline-flex shrink-0 items-center justify-center p-1 text-[var(--ui-ink-muted)] transition-colors hover:text-[var(--ui-ink-strong)] focus-visible:outline-2 focus-visible:outline-[var(--ui-focus-outline)]"
+                        popovertarget="lto-signed-form-steps-{{ $key }}"
+                        aria-label="How to complete and upload this form"
+                        title="1. Complete fields · 2. Export &amp; notarize PDF · 3. Upload signed copy">
+                        <x-icons.info width="16" height="16" />
+                    </button>
+                    <div id="lto-signed-form-steps-{{ $key }}" popover="auto"
+                        class="m-auto max-w-xs rounded-[var(--ui-radius-md)] border border-[var(--ui-border)] bg-[var(--ui-surface)] p-3.5 text-xs leading-relaxed text-[var(--ui-ink)] shadow-lg">
+                        <p class="mb-1.5 font-semibold text-[var(--ui-ink-strong)]">How to submit this form</p>
+                        <ol class="grid gap-1 pl-4 list-decimal">
+                            <li>Complete all required fields above.</li>
+                            <li>Click <strong>Export Printable PDF</strong> to print, sign, and notarize.</li>
+                            <li>Click <strong>Upload Signed &amp; Notarized Form</strong> to attach the signed copy.</li>
+                        </ol>
+                    </div>
+                </div>
                 <div class="pl-permit-actions-end">
                     <x-ui.button type="button" variant="secondary" size="sm" x-show="hasSignedFile && !editing"
                         @click="editing = true" x-cloak>
@@ -188,7 +283,8 @@
                         @click="editing = false" x-bind:disabled="busy" x-cloak>
                         Done
                     </x-ui.button>
-                        <x-ui.button type="button" variant="secondary" size="sm" x-show="!hasSignedFile" x-bind:disabled="busy"
+                        <x-ui.button type="button" variant="primary" size="sm" x-show="!hasSignedFile" x-bind:disabled="busy"
+                            x-bind:class="{ 'ui-btn-primary': !hasExportedPdf, 'ui-btn-secondary': hasExportedPdf }"
                             :data-print-url="$isRenewal
                                 ? route('sales-support.renewals.printable-form', ['accreditation' => $accreditation, 'cycle' => $renewalCycle])
                                 : route('sales-support.applications.printable-form', ['dealer' => $dealership['reference_code']])"
@@ -196,7 +292,8 @@
                             <x-slot:icon><x-icons.printer width="14" height="14" /></x-slot:icon>
                             Export Printable PDF
                         </x-ui.button>
-                    <x-ui.button type="button" variant="primary" size="sm" x-show="!hasSignedFile" x-bind:disabled="busy"
+                    <x-ui.button type="button" variant="secondary" size="sm" x-show="!hasSignedFile" x-bind:disabled="busy"
+                        x-bind:class="{ 'ui-btn-primary': hasExportedPdf, 'ui-btn-secondary': !hasExportedPdf }"
                         data-dialog-open="ltoSignedFormDialog" aria-controls="ltoSignedFormDialog" aria-haspopup="dialog">
                         <x-slot:icon><x-icons.upload width="14" height="14" /></x-slot:icon>
                         Upload Signed &amp; Notarized Form
@@ -338,7 +435,7 @@
                         </div>
                     </div>
 
-                    <p id="lto-{{ $key }}-error" class="ui-field-error" role="alert" x-show="error" x-text="error" x-cloak></p>
+                    <x-ui.field-error :id="'lto-'.$key.'-error'" x-show="error" x-text="error" x-cloak />
                 </fieldset>
 
                 {{-- Inline upload / OCR progress bar (always visible above modal backdrop) --}}
@@ -375,13 +472,9 @@
                 <label for="lto-signed-and-notarized"
                     class="lto-modal-confirm-row"
                     :class="{ 'is-checked': notarizedConfirmed }">
-                    <span class="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center">
-                        <input type="checkbox" id="lto-signed-and-notarized" name="signed_and_notarized" value="1"
-                            x-model="notarizedConfirmed" required :disabled="busy"
-                            class="peer h-[18px] w-[18px] cursor-pointer appearance-none rounded border border-[var(--ui-input-hover-border,#94a3b8)] bg-[var(--ui-surface)] transition-colors checked:border-[var(--ui-status-done)] checked:bg-[var(--ui-status-done)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-focus-outline)] disabled:cursor-not-allowed disabled:opacity-60">
-                        <x-icons.check width="12" height="12" stroke-width="3"
-                            class="pointer-events-none absolute text-white opacity-0 transition-opacity peer-checked:opacity-100" />
-                    </span>
+                    <input type="checkbox" id="lto-signed-and-notarized" name="signed_and_notarized" value="1"
+                        x-model="notarizedConfirmed" required :disabled="busy"
+                        class="ui-checkbox" style="accent-color: var(--ui-status-done)">
                     <span class="text-[13px] font-medium leading-snug text-[var(--ui-ink-strong)]">
                         I confirm that this document is signed and notarized.
                         <span class="ui-field-required" aria-hidden="true">*</span>
@@ -404,13 +497,9 @@
                     <label for="lto-manual-override"
                         class="lto-modal-confirm-row is-override"
                         :class="{ 'is-checked': manualOverride }">
-                        <span class="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center">
-                            <input type="checkbox" id="lto-manual-override" name="manual_override" value="1"
-                                x-model="manualOverride" :required="hasMismatch" :disabled="busy"
-                                class="peer h-[18px] w-[18px] cursor-pointer appearance-none rounded border border-[var(--ui-input-hover-border,#94a3b8)] bg-[var(--ui-surface)] transition-colors checked:border-[var(--ui-status-done)] checked:bg-[var(--ui-status-done)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-focus-outline)] disabled:cursor-not-allowed disabled:opacity-60">
-                            <x-icons.check width="12" height="12" stroke-width="3"
-                                class="pointer-events-none absolute text-white opacity-0 transition-opacity peer-checked:opacity-100" />
-                        </span>
+                        <input type="checkbox" id="lto-manual-override" name="manual_override" value="1"
+                            x-model="manualOverride" :required="hasMismatch" :disabled="busy"
+                            class="ui-checkbox" style="accent-color: var(--ui-status-done)">
                         <span class="text-xs font-medium leading-snug text-[var(--ui-ink-strong)]">
                             I have manually checked this document and approve uploading it anyway.
                             <span class="ui-field-required" aria-hidden="true">*</span>

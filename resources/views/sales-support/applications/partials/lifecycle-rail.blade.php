@@ -1,24 +1,34 @@
 @php
+    $accKey = \App\Models\LtoDraftItem::ACCREDITATION_KEY;
+    $accSaved = $saved->get($accKey);
+    $accIssued = (($isRenewal ?? false) && ($completedRenewal ?? false)) || ! empty($accSaved['files']);
+    $checklistComplete = collect($sections)->every(
+        fn ($section) => collect($section['items'])->every(
+            fn ($item) => $item['key'] === 'confirmation'
+                ? $saved->has($item['key'])
+                : ! empty($saved->get($item['key'])['files'])
+        )
+    );
+    $accreditationInitiallyLocked = ! $checklistComplete && ! $accIssued;
+    $includeAccreditationInCount = (bool) ($accreditationStepLast ?? false);
+    $placeAccreditationLast = $includeAccreditationInCount || $accreditationInitiallyLocked;
     $steps = $sections;
     if ($showAccreditationStep ?? false) {
         $accreditationStep = ['lto-accreditation' => null];
-        $steps = ($accreditationStepLast ?? false) ? $steps + $accreditationStep : $accreditationStep + $steps;
+        $steps = $placeAccreditationLast ? $steps + $accreditationStep : $accreditationStep + $steps;
     }
-    $accreditationValidity = $saved->get(\App\Models\LtoDraftItem::ACCREDITATION_KEY)['validity'] ?? null;
+    $accreditationValidity = $accSaved['validity'] ?? null;
 @endphp
-<aside id="lto-lifecycle-rail" class="pl-lifecycle-rail" aria-labelledby="lto-checklist-title">
-    <div class="pl-lifecycle-head">
-        <h2 id="lto-checklist-title" class="pl-lifecycle-title">{{ $railTitle ?? 'LTO application lifecycle' }}</h2>
-        <div class="pl-lifecycle-sub">
-            <span><span x-text="ready">0</span> of {{ ($accreditationStepLast ?? false) ? count($steps) : count($sections) }} sections ready</span>
-            <strong x-text="percent + '%'">0%</strong>
-        </div>
-        <div class="pl-lifecycle-bar" role="progressbar" aria-label="{{ $progressLabel ?? 'LTO application progress' }}"
-            :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100">
-            <div class="pl-lifecycle-bar-fill" :style="{ width: percent + '%' }" :class="{ 'is-complete': percent === 100 }"></div>
-        </div>
-    </div>
-    <ul class="pl-lifecycle-list">
+<x-ui.lifecycle-rail
+    id="lto-lifecycle-rail"
+    :title="$railTitle ?? 'LTO Application Checklist'"
+    title-id="lto-checklist-title"
+    :progress-label="$progressLabel ?? 'LTO application progress'"
+    :total="$includeAccreditationInCount ? count($steps) : count($sections)"
+    summary-noun="sections ready"
+    completed-expr="ready"
+    percent-expr="percent"
+>
         @foreach ($steps as $id => $section)
         @if ($id === 'lto-accreditation')
             <li class="pl-lifecycle-item" data-lifecycle-step="lto-accreditation">
@@ -61,7 +71,7 @@
                             @endif
                             x-show="accreditationValidity?.date" :datetime="accreditationValidity?.date" :title="accreditationValidity?.date">
                             <span class="sr-only" x-show="accreditationValidity?.state === 'expiring'"
-                                @unless (($accreditationValidity['state'] ?? null) === 'expiring') x-cloak @endunless>Expiring soon. </span>
+                                @unless (($accreditationValidity['state'] ?? null) === 'expiring') x-cloak @endunless>Expiring. </span>
                             <span x-text="accreditationValidity?.label">{{ $accreditationValidity['label'] ?? '' }}</span>
                         </time>
                         <span class="pl-rail-validity" x-show="!accreditationValidity?.date" @if ($accreditationValidity['date'] ?? null) x-cloak @endif>
@@ -122,10 +132,10 @@
                             </li>
                         </ul>
                     @elseif ($id === 'documents-ids')
-                        <span class="text-xs text-[var(--ui-ink-muted)]" x-text="status('{{ $id }}') === 'In progress' ? 'Pending' : status('{{ $id }}')">Not started</span>
+                        <span class="text-xs text-[var(--ui-ink-muted)]" x-text="status('{{ $id }}') === 'In progress' ? 'Pending' : (status('{{ $id }}') === 'Not started' ? 'Not Started' : status('{{ $id }}'))">Not Started</span>
                     @elseif ($id === 'business-permit')
                         <div class="pl-rail-validity-row pl-rail-document" data-business-permit-validity data-validity-state="{{ $businessPermitValidity['state'] ?? 'undated' }}">
-                            <span class="text-xs text-[var(--ui-ink-muted)]" x-text="status('{{ $id }}')">Not started</span>
+                            <span class="text-xs text-[var(--ui-ink-muted)]" x-text="status('{{ $id }}') === 'Not started' ? 'Not Started' : status('{{ $id }}')">Not Started</span>
                             @include('permits-licenses.sites.partials.checklist-validity', ['validity' => $businessPermitValidity ?? ['date' => null, 'label' => '—', 'state' => 'undated']])
                         </div>
                     @else
@@ -136,7 +146,7 @@
                                         <span>{{ $item['label'] }}</span>
                                     @endif
                                     <span class="text-[var(--ui-ink-muted)]"
-                                        x-text="dirty['{{ $item['key'] }}'] ? '{{ in_array($item['key'], ['signed-form', 'renewal-signed-form'], true) ? 'Pending' : 'Unsaved changes' }}' : (itemComplete('{{ $item['key'] }}') ? 'Saved' : 'Not started')">Not started</span>
+                                        x-text="dirty['{{ $item['key'] }}'] ? 'Pending' : (itemComplete('{{ $item['key'] }}') ? 'Completed' : 'Not Started')">Not Started</span>
                                 </li>
                             @endforeach
                         </ul>
@@ -144,5 +154,4 @@
                 </div>
             </li>
         @endforeach
-    </ul>
-</aside>
+</x-ui.lifecycle-rail>

@@ -704,7 +704,7 @@ final class SalesSupportDocumentDirectory implements DocumentDirectoryAdapter
                 continue;
             }
 
-            $entries = $entries->merge($this->draftFileEntries(
+            $itemEntries = $this->draftFileEntries(
                 site: $site,
                 draft: $draft,
                 section: 'photos',
@@ -714,7 +714,19 @@ final class SalesSupportDocumentDirectory implements DocumentDirectoryAdapter
                 allowDelete: true,
                 expiry: null,
                 disk: $disk,
-            ));
+            );
+            if ($key === 'showroom' && $itemEntries->count() > 1) {
+                $itemEntries = $itemEntries->values()->map(function (array $entry, int $index): array {
+                    $numbered = $entry['title'].' '.($index + 1);
+                    $entry['title'] = $numbered;
+                    if (isset($entry['properties']['title'])) {
+                        $entry['properties']['title'] = $numbered;
+                    }
+
+                    return $entry;
+                });
+            }
+            $entries = $entries->merge($itemEntries);
         }
 
         return $entries

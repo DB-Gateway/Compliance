@@ -786,6 +786,48 @@ class SalesSupportDocumentsTest extends TestCase
         ]);
     }
 
+    public function test_presets_page_renders_remove_document_confirmation_modal(): void
+    {
+        $user = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
+
+        $this->actingAs($user)
+            ->get(route('sales-support.documents.presets.index', 'corporate-secretaries'))
+            ->assertOk()
+            ->assertSee('id="lto-preset-remove-doc-modal"', false)
+            ->assertSee('id="gw-feedback"', false);
+    }
+
+    public function test_multiple_showroom_photos_are_numbered_in_documents_directory(): void
+    {
+        $this->withoutVite();
+        Storage::fake('local');
+
+        $company = Company::create(['legal_name' => 'Numbered Photos Corp.', 'legal_address' => 'Manila']);
+        $user = User::factory()->create(['system_role' => User::ROLE_SALES_SUPPORT]);
+        $site = $this->site($company, 'Gateway Photos Hub', Site::ORIGIN_DND_PROPOSAL);
+        $dealer = $this->makeEligibleDealer($site);
+
+        Storage::disk('local')->put('sales-support/lto/'.$user->id.'/showroom-1.jpg', 'img1');
+        Storage::disk('local')->put('sales-support/lto/'.$user->id.'/showroom-2.jpg', 'img2');
+        LtoDraftItem::create([
+            'user_id' => $user->id,
+            'reference' => $dealer->reference_code,
+            'item_key' => 'showroom',
+            'version' => 1,
+            'fields' => [],
+            'files' => [
+                ['name' => 'angle-1.jpg', 'path' => 'sales-support/lto/'.$user->id.'/showroom-1.jpg', 'uploaded_at' => now()->toIso8601String()],
+                ['name' => 'angle-2.jpg', 'path' => 'sales-support/lto/'.$user->id.'/showroom-2.jpg', 'uploaded_at' => now()->toIso8601String()],
+            ],
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('sales-support.documents.index', [$company, $site, 'photos']))
+            ->assertOk()
+            ->assertSee('Showroom with display units 1')
+            ->assertSee('Showroom with display units 2');
+    }
+
     private function businessPermit(Site $site, int $year, string $ctcName, string $receiptName): BusinessPermitApplication
     {
         $ctcPath = "compliance-evidence/business-permits/{$site->id}/{$ctcName}";

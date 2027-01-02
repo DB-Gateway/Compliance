@@ -95,9 +95,9 @@ class LtoRenewalTest extends TestCase
             ->assertSee('id="lto-renewal-dealer"', false)
             ->assertSeeTextInOrder([
                 'ACC-DATE--1-END', 'Expired',
-                'ACC-DATE-0-END', 'Expiring Soon',
-                'ACC-DATE-60-END', 'Expiring Soon',
-                'ACC-DATE-61-END', 'Up to date',
+                'ACC-DATE-0-END', 'Expiring',
+                'ACC-DATE-60-END', 'Expiring',
+                'ACC-DATE-61-END', 'Active',
             ]);
         foreach (['dealer_status', 'dealer', 'number', 'expiry', 'status', 'progress'] as $column) {
             $this->get(route('sales-support.renewals.index', ['sort_by' => $column, 'sort' => 'desc']))
@@ -217,6 +217,9 @@ class LtoRenewalTest extends TestCase
             ->assertSee('id="renewal-signed-form-business-address"', false)
             ->assertDontSee('renewal-signed-form-business-address-hint', false)
             ->assertSee('id="ltoSignedFormDialog"', false)
+            ->assertSee('id="gw-feedback"', false)
+            ->assertSee('id="ltoRemoveDocumentDialog"', false)
+            ->assertSee('id="ltoSecretaryReplaceIdDialog"', false)
             ->assertSee('id="lto-manual-override"', false)
             ->assertSee('I confirm that this document is signed and notarized.');
 

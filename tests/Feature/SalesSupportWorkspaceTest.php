@@ -246,7 +246,13 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->assertSame(0, $xpath->query("{$permitPanel}//button[normalize-space(.)='Edit']")->length);
         $this->assertSame(0, $xpath->query("{$permitPanel}//table")->length);
         $this->assertSame(2, $xpath->query("{$permitPanel}//*[@data-business-permit-doc]//*[contains(@class, 'dd-company-document-label')]")->length);
-        $this->assertSame(0, $xpath->query("{$permitPanel}//*[@data-business-permit-doc]//*[contains(@class, 'ui-badge')]")->length);
+        $this->assertSame(2, $xpath->query("{$permitPanel}//*[@data-business-permit-doc]//*[contains(@class, 'ui-badge')]")->length);
+        $response->assertSee('id="gw-feedback"', false)
+            ->assertSee('id="ltoRemoveDocumentDialog"', false)
+            ->assertSee('id="ltoShowroomPhotosDialog"', false)
+            ->assertSee('Upload Photos')
+            ->assertDontSee('Unsaved changes')
+            ->assertSee('requestRemoveAttachment(', false);
     }
 
     public function test_representative_presets_are_validated_and_private_to_the_account(): void
@@ -552,7 +558,7 @@ class SalesSupportWorkspaceTest extends TestCase
         $this->get(route('sales-support.renewals.index'))
             ->assertOk()
             ->assertSee('LTO-ACC-2026-0099')
-            ->assertSee('Up to date');
+            ->assertSee('Active');
 
         $this->postJson($accUrl, [
             'version' => 1,
@@ -675,7 +681,8 @@ class SalesSupportWorkspaceTest extends TestCase
         ], false)->assertSee('id="signed-form-business-name"', false)
             ->assertDontSee('signed-form-business-name-hint', false)
             ->assertSee('id="signed-form-business-address"', false)
-            ->assertSee('Auto-filled from DND.')
+            ->assertDontSee('signed-form-business-address-hint', false)
+            ->assertDontSee('signed-form-residential-address-hint', false)
             ->assertDontSee('Dealer Vehicle Types')->assertDontSee('Documentary Requirements to Mark')
             ->assertDontSee('I confirm that the representative can sign');
         $fields = [
@@ -1073,9 +1080,27 @@ class SalesSupportWorkspaceTest extends TestCase
         $files = UploadedFile::fake();
         $this->postJson($url, ['version' => 0, 'attachments' => [$files->create('bad.pdf', 4, 'application/pdf')]])
             ->assertUnprocessable();
-        $this->postJson($url, ['version' => 0, 'attachments' => [
+        $first = $this->postJson($url, ['version' => 0, 'attachments' => [
             $files->create('left.jpg', 4, 'image/jpeg'), $files->create('right.jpg', 4, 'image/jpeg'),
         ]])->assertOk()->assertJsonCount(2, 'files');
+
+        $appended = $this->postJson($url, [
+            'version' => $first->json('version'),
+            'append_attachments' => '1',
+            'attachments' => [$files->create('center.jpg', 4, 'image/jpeg')],
+        ])->assertOk()->assertJsonCount(3, 'files');
+
+        $replaced = $this->postJson($url, [
+            'version' => $appended->json('version'),
+            'append_attachments' => '1',
+            'remove_indices' => [0],
+            'attachments' => [$files->create('angle-new.jpg', 4, 'image/jpeg')],
+        ])->assertOk()->assertJsonCount(3, 'files');
+
+        $this->assertSame(
+            ['right.jpg', 'center.jpg', 'angle-new.jpg'],
+            array_column($replaced->json('files'), 'name')
+        );
     }
 
     public function test_missing_lto_attachment_returns_not_found_for_its_owner(): void

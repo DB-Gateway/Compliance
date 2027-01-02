@@ -14,16 +14,14 @@
 
 <x-app-layout :page-title="$folder['name']">
     <x-slot:topbar-header>
-        <h1 class="ui-page-header-title">Documents Directory</h1>
+        <h1 class="gateway-topbar-title">Documents Directory</h1>
     </x-slot:topbar-header>
 
     <div class="pl-proto-page grid gap-4"
         x-data="dndDocuments"
         @pageshow.window="if ($event.persisted) window.location.reload()">
 
-        @if ($errors->any())
-            <x-ui.toast variant="error" :title="$errors->first()" />
-        @endif
+        <x-ui.form-errors :toast="true" />
         @if (session('directory_status'))
             <x-ui.toast variant="success" :title="session('directory_status')" />
         @endif
@@ -92,13 +90,12 @@
             </div>
 
             <div class="pl-fm-body">
-                <header class="dr-overview pl-dealer-overview mb-4">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <h2 class="pl-overview-title">{{ $folder['name'] }}</h2>
+                <x-ui.dealer-overview heading-tag="h2" class="mb-4" :title="$folder['name']">
+                    <x-slot:chips>
                         <span class="dr-site-chip">LTO Presets</span>
-                    </div>
+                    </x-slot:chips>
                     <p class="text-xs text-[var(--ui-ink-muted)]">{{ $folder['description'] }}</p>
-                </header>
+                </x-ui.dealer-overview>
 
                 @if ($presets->isEmpty())
                     <div class="pl-fm-empty">
@@ -123,34 +120,17 @@
                             @endphp
                             <section aria-labelledby="lto-preset-{{ $preset['id'] }}"
                                 class="min-w-0 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface)]">
-                                <header class="flex flex-wrap items-start justify-between gap-3 rounded-t-xl border-b border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] px-4 py-3">
-                                    <div class="flex min-w-0 items-start gap-3">
+                                <header class="flex flex-wrap items-center justify-between gap-3 rounded-t-xl border-b border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] px-4 py-3">
+                                    <div class="flex min-w-0 items-center gap-2.5">
                                         <span class="pl-fm-subfolder-icon shrink-0" aria-hidden="true">
                                             <x-dynamic-component :component="'icons.'.$folder['icon']" width="17" height="17" />
                                         </span>
-                                        <div class="min-w-0">
-                                            <div class="flex flex-wrap items-center gap-2">
-                                                <h3 id="lto-preset-{{ $preset['id'] }}" class="text-sm font-bold text-[var(--ui-ink-strong)]">{{ $preset['name'] }}</h3>
-                                                @if ($preset['is_default'])
-                                                    <x-ui.badge variant="neutral" size="sm">Default</x-ui.badge>
-                                                @endif
-                                                @if (filled($preset['designation']))
-                                                    <span class="dr-site-chip">{{ $preset['designation'] }}</span>
-                                                @endif
-                                            </div>
-                                            @if ($isRepresentative && filled($preset['residential_address']))
-                                                <p class="mt-1 flex items-start gap-1.5 text-xs text-[var(--ui-ink-muted)]">
-                                                    <x-icons.map-pin width="13" height="13" class="mt-0.5 shrink-0" aria-hidden="true" />
-                                                    <span>{{ $preset['residential_address'] }}</span>
-                                                </p>
-                                            @elseif (! $isRepresentative && ! $preset['secretary_certificate'])
-                                                <p class="mt-0.5 text-xs text-[var(--ui-ink-muted)]">
-                                                    Secretary's Certificate not uploaded yet · Click <strong>Edit</strong> to attach one.
-                                                </p>
-                                            @endif
-                                        </div>
+                                        <h3 id="lto-preset-{{ $preset['id'] }}" class="truncate text-sm font-bold text-[var(--ui-ink-strong)]">{{ $preset['name'] }}</h3>
+                                        @if ($preset['is_default'])
+                                            <x-ui.badge variant="neutral" size="sm">Default</x-ui.badge>
+                                        @endif
                                     </div>
-                                    <div class="flex shrink-0 items-center gap-1">
+                                    <div class="flex shrink-0 items-center gap-1.5">
                                         <x-ui.button type="button" size="sm" variant="secondary"
                                             aria-label="Edit {{ $preset['name'] }}"
                                             :data-preset="json_encode($preset)"
@@ -164,31 +144,55 @@
                                             :data-preset="json_encode($preset)"
                                             @click="$dispatch('lto-preset-open-delete', JSON.parse($el.dataset.preset))">
                                             <x-icons.trash-2 width="14" height="14" />
+                                            Delete
                                         </x-ui.button>
                                     </div>
                                 </header>
 
-                                {{-- List View (matches existing Documents Directory file-list layout) --}}
-                                <ul class="pl-fm-table-wrap m-3" x-show="viewMode === 'list'" x-cloak>
-                                    @foreach ($presetFiles as $doc)
-                                        @include('sales-support.documents.presets.attachment-chip', [
-                                            'doc' => $doc,
-                                            'presetName' => $preset['name'],
-                                            'mode' => 'list',
-                                        ])
-                                    @endforeach
-                                </ul>
+                                <div class="grid gap-4 p-4">
+                                    @if ($isRepresentative)
+                                        <dl class="grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-3">
+                                            <div class="min-w-0">
+                                                <dt class="text-[11px] font-semibold uppercase tracking-wide text-[var(--ui-ink-muted)]">Authorized Representative</dt>
+                                                <dd class="mt-0.5 text-sm font-medium text-[var(--ui-ink-strong)]">{{ $preset['name'] }}</dd>
+                                            </div>
+                                            <div class="min-w-0">
+                                                <dt class="text-[11px] font-semibold uppercase tracking-wide text-[var(--ui-ink-muted)]">Designation</dt>
+                                                <dd class="mt-0.5 text-sm text-[var(--ui-ink)]">{{ $preset['designation'] ?: '—' }}</dd>
+                                            </div>
+                                            <div class="min-w-0">
+                                                <dt class="text-[11px] font-semibold uppercase tracking-wide text-[var(--ui-ink-muted)]">Residential Address</dt>
+                                                <dd class="mt-0.5 text-sm text-[var(--ui-ink)]">{{ $preset['residential_address'] ?: '—' }}</dd>
+                                            </div>
+                                        </dl>
+                                    @elseif (! $preset['secretary_certificate'])
+                                        <p class="text-xs text-[var(--ui-ink-muted)]">
+                                            Secretary's Certificate not uploaded yet · Click <strong>Edit</strong> to attach one.
+                                        </p>
+                                    @endif
 
-                                {{-- Grid View (matches existing Documents Directory file-tile layout) --}}
-                                <ul class="pl-fm-file-grid m-3" x-show="viewMode === 'grid'">
-                                    @foreach ($presetFiles as $doc)
-                                        @include('sales-support.documents.presets.attachment-chip', [
-                                            'doc' => $doc,
-                                            'presetName' => $preset['name'],
-                                            'mode' => 'grid',
-                                        ])
-                                    @endforeach
-                                </ul>
+                                    {{-- List View (matches existing Documents Directory file-list layout) --}}
+                                    <ul class="pl-fm-table-wrap m-0" x-show="viewMode === 'list'" x-cloak>
+                                        @foreach ($presetFiles as $doc)
+                                            @include('sales-support.documents.presets.attachment-chip', [
+                                                'doc' => $doc,
+                                                'presetName' => $preset['name'],
+                                                'mode' => 'list',
+                                            ])
+                                        @endforeach
+                                    </ul>
+
+                                    {{-- Grid View (matches existing Documents Directory file-tile layout) --}}
+                                    <ul class="pl-fm-file-grid m-0" x-show="viewMode === 'grid'">
+                                        @foreach ($presetFiles as $doc)
+                                            @include('sales-support.documents.presets.attachment-chip', [
+                                                'doc' => $doc,
+                                                'presetName' => $preset['name'],
+                                                'mode' => 'grid',
+                                            ])
+                                        @endforeach
+                                    </ul>
+                                </div>
                             </section>
                         @endforeach
                     </div>

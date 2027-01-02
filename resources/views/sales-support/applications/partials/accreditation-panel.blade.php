@@ -74,6 +74,7 @@
             data-lto-item="{{ $accKey }}"
             @submit.prevent="savePanel('lto-accreditation')"
             @lto-save-document="$event.detail.push(save($el, false))"
+            @lto-cancel-document="cancelDocument()"
             @invalid.capture="showValidationToast($event)"
             @input="trackFieldInput($event)"
             class="pl-permit-form {{ $accInitiallyLocked ? 'is-locked' : '' }}"
@@ -146,7 +147,7 @@
                             file-error="error"
                             on-change="selectAttachment($event.target)"
                             on-preview="previewAttachment('LTO Accreditation Certificate')"
-                            :on-remove="$isRenewal ? 'clearAttachment()' : 'removeAttachment()'"
+                            :on-remove="$isRenewal ? 'clearAttachment()' : 'requestRemoveAttachment(attachmentRows[0], \'LTO Accreditation Certificate\')'"
                         >
                             <x-slot:icon><span x-show="!attachmentName"><x-icons.file-text width="20" height="20" /></span><span x-show="attachmentName" x-cloak><x-icons.file-check width="20" height="20" /></span></x-slot:icon>
                         </x-ui.file-dropzone>
@@ -190,16 +191,21 @@
                     @endif
 
                     @if ((! $issuedRenewal || $canCorrectRenewal) && ! ($dealerClosed ?? false))
-                    <div class="pl-permit-actions-row mt-4" x-show="!accreditationLocked" @if ($accInitiallyLocked) x-cloak @endif>
+                    <div class="pl-permit-actions-row ui-sticky-section-actions mt-4" x-show="!accreditationLocked" @if ($accInitiallyLocked) x-cloak @endif>
                         <div class="pl-permit-actions-end">
-                            <x-ui.button type="button" variant="secondary" size="sm" x-cloak
+                            <x-ui.button type="button" variant="secondary" size="md" x-cloak
                                 x-show="!panelEditing('lto-accreditation')" @click="beginPanelEdit('lto-accreditation')">
-                                <x-icons.pencil width="15" height="15" /> Edit
+                                <x-slot:icon><x-icons.pencil width="15" height="15" /></x-slot:icon>
+                                Edit
+                            </x-ui.button>
+                            <x-ui.button type="button" variant="secondary" size="sm" x-cloak
+                                x-show="panelEditing('lto-accreditation')" @click="cancelPanelEdit('lto-accreditation')"
+                                x-bind:disabled="Boolean(savingPanels['lto-accreditation'])">
+                                Cancel
                             </x-ui.button>
                             <x-ui.button type="button" variant="primary" size="sm" x-cloak
                                 x-show="panelEditing('lto-accreditation')" @click="savePanel('lto-accreditation')"
                                 x-bind:disabled="Boolean(savingPanels['lto-accreditation']) || !panelDirty('lto-accreditation')">
-                                <x-icons.upload width="13" height="13" />
                                 <span x-text="savingPanels['lto-accreditation'] ? 'Saving…' : 'Save & Upload'">Save &amp; Upload</span>
                             </x-ui.button>
                         </div>

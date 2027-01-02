@@ -68,18 +68,18 @@
                     />
                 </div>
 
-                <div class="pl-permit-actions-row">
+                <div class="pl-permit-actions-row ui-sticky-section-actions mt-4">
                     <div class="pl-permit-actions-end">
                         <x-ui.button
                             type="button"
                             variant="secondary"
-                            size="sm"
+                            size="md"
                             x-show="!mairdoe.editing"
                             x-cloak
                             @click="editMairdoe()"
                         >
-                            <x-icons.pencil width="13" height="13" />
-                            <span>Edit</span>
+                            <x-slot:icon><x-icons.pencil width="15" height="15" /></x-slot:icon>
+                            Edit
                         </x-ui.button>
 
                         <x-ui.button
@@ -231,7 +231,7 @@
                     />
                 </div>
 
-                <div class="pl-permit-actions-row">
+                <div class="pl-permit-actions-row ui-sticky-section-actions mt-4">
                     <x-ui.button type="button" variant="secondary" size="sm" @click="exportFormPreview()">
                         <x-slot:icon><x-icons.printer width="14" height="14" /></x-slot:icon>
                         Print Form
@@ -241,13 +241,13 @@
                         <x-ui.button
                             type="button"
                             variant="secondary"
-                            size="sm"
+                            size="md"
                             x-show="!appForm.editing"
                             x-cloak
                             @click="editAppForm()"
                         >
-                            <x-icons.pencil width="13" height="13" />
-                            <span>Edit</span>
+                            <x-slot:icon><x-icons.pencil width="15" height="15" /></x-slot:icon>
+                            Edit
                         </x-ui.button>
 
                         <x-ui.button

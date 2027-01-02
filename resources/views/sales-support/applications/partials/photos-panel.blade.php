@@ -186,7 +186,7 @@
             @endforeach
         </div>
 
-        <div class="pl-permit-actions-row border-t border-[var(--ui-divider)] pt-4">
+        <div class="pl-permit-actions-row ui-sticky-section-actions mt-4">
             <span class="text-xs text-[var(--ui-ink-muted)]" x-show="photosEditing">
                 <strong class="font-semibold tabular-nums text-[var(--ui-ink-strong)]" x-text="showroomUploadedCount + fixedPhotosUploadedCount">0</strong> attached
             </span>
@@ -195,13 +195,13 @@
                 <x-ui.button
                     type="button"
                     variant="secondary"
-                    size="sm"
+                    size="md"
                     x-show="!photosEditing"
                     x-cloak
                     @click="editPhotos()"
                 >
-                    <x-icons.pencil width="13" height="13" />
-                    <span>Edit</span>
+                    <x-slot:icon><x-icons.pencil width="15" height="15" /></x-slot:icon>
+                    Edit
                 </x-ui.button>
 
                 <x-ui.button

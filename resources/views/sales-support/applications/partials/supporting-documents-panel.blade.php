@@ -72,7 +72,7 @@
             @endforeach
         </div>
 
-        <div class="pl-permit-actions-row border-t border-[var(--ui-divider)] pt-4">
+        <div class="pl-permit-actions-row ui-sticky-section-actions mt-4">
             <span class="text-xs text-[var(--ui-ink-muted)]" x-show="docsEditing">
                 <strong class="font-semibold tabular-nums text-[var(--ui-ink-strong)]" x-text="supportingUploadedCount + '/{{ count($supportingDocuments) }}'">0/{{ count($supportingDocuments) }}</strong> attached
             </span>
@@ -81,13 +81,13 @@
                 <x-ui.button
                     type="button"
                     variant="secondary"
-                    size="sm"
+                    size="md"
                     x-show="!docsEditing"
                     x-cloak
                     @click="editSupportingDocs()"
                 >
-                    <x-icons.pencil width="13" height="13" />
-                    <span>Edit</span>
+                    <x-slot:icon><x-icons.pencil width="15" height="15" /></x-slot:icon>
+                    Edit
                 </x-ui.button>
 
                 <x-ui.button

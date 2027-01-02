@@ -27,7 +27,6 @@
         @fragment('filter-lto')
         <div data-filter-region="lto-applications" class="grid min-w-0 gap-4">
             <x-ui.panel footer-class="ui-panel-footer-compact">
-                <div x-data="directoryRange(@js($filters['updated']), @js($filters['updated_from']), @js($filters['updated_to']))">
                 <x-ui.filter-toolbar :action="$indexUrl" :reset-url="$indexUrl" class="dd-directory-filters"
                     submit-label="Apply" aria-label="Filter LTO applications">
                     <x-ui.sort-inputs :sort="$sort" />
@@ -50,21 +49,17 @@
                     <x-ui.filter-select id="lto-filter-progress" name="progress" label="Progress" all-label="All"
                         :options="$options['progress']" :value="$filters['progress']"
                         :highlighted="$filters['progress'] !== ''" icon="filter" />
-                    <div class="relative min-w-0" @change="if ($event.target.value === 'custom') openRange(); else period = $event.target.value">
-                        <x-ui.filter-select id="lto-filter-updated" name="updated" label="Last Updated" icon="calendar" all-label="Any time" :options="$updatedOptions" :value="$filters['updated']" :highlighted="$filters['updated'] !== ''" />
-                        <button type="button" x-cloak x-show="period === 'custom'" @click="openRange()" class="absolute top-0 right-0 text-xs font-semibold text-blue-700 underline">Edit</button>
-                    </div>
-                    <input type="hidden" name="updated_from" :value="from" :disabled="period !== 'custom'">
-                    <input type="hidden" name="updated_to" :value="to" :disabled="period !== 'custom'">
+                    <x-ui.date-range-filter
+                        id="lto-filter-updated"
+                        name="updated"
+                        label="Last Updated"
+                        :options="$updatedOptions"
+                        :value="$filters['updated']"
+                        :from="$filters['updated_from']"
+                        :to="$filters['updated_to']"
+                        dialog-id="lto-updated-range"
+                    />
                 </x-ui.filter-toolbar>
-                <x-ui.dialog id="lto-updated-range" title="Last Updated" x-ref="range" @close="document.getElementById('lto-filter-updated').value = period">
-                    <form id="lto-range-form" class="grid grid-cols-2 gap-4" @submit.prevent="from = start; to = end; period = 'custom'; $refs.range.close()">
-                        <x-ui.field label="Start date" for="lto-range-start" required><x-ui.dnd-date-input id="lto-range-start" model="start" short-month required autofocus /></x-ui.field>
-                        <x-ui.field label="End date" for="lto-range-end" required><x-ui.dnd-date-input id="lto-range-end" model="end" short-month required x-bind:min="start" /></x-ui.field>
-                    </form>
-                    <x-slot:footer><x-ui.button type="button" variant="secondary" @click="$refs.range.close()">Cancel</x-ui.button><x-ui.button type="submit" form="lto-range-form">Set range</x-ui.button></x-slot:footer>
-                </x-ui.dialog>
-                </div>
 
                 @if ($hasFilters)
                     <x-slot:footer>
@@ -166,17 +161,16 @@
                     </tr>
                 @empty
                     <x-slot:empty>
-                        <div class="dd-empty-state">
-                            <p class="dd-empty-title">{{ $hasApplications ? 'No applications match your filters.' : 'No LTO applications yet.' }}</p>
+                        <x-ui.empty-state :title="$hasApplications ? 'No applications match your filters.' : 'No LTO applications yet.'">
                             @unless ($hasApplications)
-                                <p class="dd-empty-copy">Dealerships appear once DND uploads and confirms the Notice of Award.</p>
+                                Dealerships appear once DND uploads and confirms the Notice of Award.
                             @endunless
                             @if ($hasFilters)
-                                <div class="dd-empty-actions">
+                                <x-slot:actions>
                                     <x-ui.button :href="$indexUrl" variant="secondary" size="sm">Reset Filters</x-ui.button>
-                                </div>
+                                </x-slot:actions>
                             @endif
-                        </div>
+                        </x-ui.empty-state>
                     </x-slot:empty>
                 @endforelse
                 @if ($pagination->hasPages())

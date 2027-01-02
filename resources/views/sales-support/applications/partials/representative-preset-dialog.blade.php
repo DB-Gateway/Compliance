@@ -293,7 +293,8 @@
                                     x-text="repFormRemovedIdKeys.includes(doc.id) ? 'Will be removed on save' : ((doc.is_pdf ? 'PDF' : 'Image') + (doc.size_label ? ' · ' + doc.size_label : ''))"></span>
                             </span>
                         </button>
-                        <button type="button" class="ui-btn ui-btn-ghost ui-btn-sm shrink-0" @click="toggleRemoveRepExistingId(doc.id)"
+                        <button type="button" class="ui-btn ui-btn-ghost ui-btn-sm shrink-0"
+                            @click="repFormRemovedIdKeys.includes(doc.id) ? toggleRemoveRepExistingId(doc.id) : openDocumentRemovalDialog({ fileName: doc.name, label: 'Authorized Representative ID', onConfirm: () => toggleRemoveRepExistingId(doc.id) })"
                             x-text="repFormRemovedIdKeys.includes(doc.id) ? 'Undo' : 'Remove'"></button>
                     </div>
                 </template>

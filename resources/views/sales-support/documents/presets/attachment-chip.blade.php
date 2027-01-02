@@ -67,40 +67,20 @@
     </li>
 @else
     <li class="border-b border-[var(--ui-border)] last:border-b-0">
-        <div class="grid grid-cols-[minmax(0,3fr)_minmax(0,1.5fr)_5rem] items-center gap-3 px-3.5 py-3 cursor-pointer select-none hover:bg-[var(--ui-surface-subtle)]"
+        <div class="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-3 px-3.5 py-3 cursor-pointer select-none hover:bg-[var(--ui-surface-subtle)]"
             tabindex="0"
             @if ($doc['available'])
                 @dblclick="openPreview(@js($previewPayload))"
                 @keydown.enter.self.prevent="openPreview(@js($previewPayload))"
             @endif>
             <div class="pl-fm-file-cell min-w-0">
-                @if ($doc['available'] && $doc['is_image'])
-                    <span class="h-10 w-10 shrink-0 overflow-hidden rounded-md border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)]">
-                        <img src="{{ $doc['preview_url'] }}" alt="{{ $doc['name'] }}" class="h-full w-full object-cover" loading="lazy">
-                    </span>
-                @elseif ($doc['is_pdf'])
-                    <span class="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-md border border-[#fecaca] bg-[#fef2f2] text-[#b91c1c]" aria-hidden="true">
-                        <x-icons.file-text width="16" height="16" />
-                        <span class="text-[9px] font-extrabold leading-none">PDF</span>
-                    </span>
-                @else
-                    <span class="pl-fm-file-icon" aria-hidden="true"><x-icons.file-text width="17" height="17" /></span>
-                @endif
+                <span class="pl-fm-file-icon" aria-hidden="true"><x-icons.file-text width="17" height="17" /></span>
                 <div class="min-w-0">
                     <div class="pl-fm-file-title" title="{{ $doc['title'] }}">{{ $doc['title'] }}</div>
                     <div class="pl-fm-file-name" title="{{ $doc['name'] }}">
                         {{ $doc['name'] }}{{ $doc['available'] ? '' : ' (file unavailable)' }}
                     </div>
-                    @if ($doc['uploaded_label'])
-                        <div class="text-[11px] text-[var(--ui-ink-muted)]">{{ $doc['uploaded_label'] }}</div>
-                    @endif
                 </div>
-            </div>
-            <div class="min-w-0 text-xs text-[var(--ui-ink-muted)]">
-                {{ $doc['is_pdf'] ? 'PDF Document' : ($doc['is_image'] ? 'Image' : 'File') }}
-                @if ($doc['size_label'])
-                    · {{ $doc['size_label'] }}
-                @endif
             </div>
             <div class="flex justify-end" @dblclick.stop>
                 @if ($doc['available'])

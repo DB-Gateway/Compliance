@@ -96,7 +96,7 @@ class LtoDraftItem extends Model
             [
                 'key' => 'facade',
                 'label' => 'Front Showroom Facade',
-                'hint' => 'Company name, brand logo & address · JPG or PNG',
+                'hint' => 'JPG or PNG',
             ],
         ];
 

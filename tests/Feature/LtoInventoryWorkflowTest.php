@@ -66,6 +66,7 @@ class LtoInventoryWorkflowTest extends TestCase
             ->assertSee('data-document-read="'.route('notifications.item-read', $inventory->unreadNotifications()->sole()->id).'"', false)
             ->assertSee('<h1 class="gateway-topbar-title">Unsold Units</h1>', false)
             ->assertSee('inventory-worksheet-panel', false)
+            ->assertSee('ui-sticky-section-actions', false)
             ->assertSee('id="viewCurrentFileDialog"', false)
             ->assertSee('x-bind:placeholder="index === placeholderRow', false)
             ->assertDontSee(' placeholder="Chassis number"', false)
@@ -75,13 +76,13 @@ class LtoInventoryWorkflowTest extends TestCase
                 'Import Data',
                 'Export PDF',
                 'Upload Signed Form',
-                'Save Changes',
                 'AS OF DECEMBER 31 OF THE IMMEDIATELY PRECEEDING YEAR',
                 'ESTIMATED ANNUAL PRODUCTION',
                 'ESTIMATED IMPORTATION',
                 'INVENTORY OF UNSOLD MOTOR VEHICLES (FOR DEALERS)',
                 'Name and Signature',
                 'Designation',
+                'Save Changes',
             ]);
 
         $this->postJson($export, ['version' => 0])->assertUnprocessable()

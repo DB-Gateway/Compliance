@@ -34,6 +34,8 @@
                         <a class="dd-view-pdf-btn" href="{{ $doc['download_url'] }}" aria-label="Download {{ $doc['title'] }}">
                             <x-icons.download width="19" height="19" aria-hidden="true" />
                         </a>
+                    @else
+                        <x-ui.badge variant="pending" size="sm">Pending</x-ui.badge>
                     @endif
                 </div>
             </div>

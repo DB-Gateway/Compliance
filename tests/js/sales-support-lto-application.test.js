@@ -351,3 +351,318 @@ test('concurrent navigation and manual saves share a single pending panel reques
     await Promise.all([manual, exit]);
     assert.equal(state.isSubmitting, false);
 });
+
+test('requestRemoveAttachment opens confirmation dialog before removing and cancel keeps the file', () => {
+    const state = components.salesSupportLtoApplication({ invoice: ['invoice'] }, {
+        invoice: { version: 3, files: [file('invoice.pdf')] },
+    });
+    const item = components.ltoItem('invoice', state.saved.invoice, {});
+    Object.assign(item, {
+        saved: state.saved,
+        dirty: state.dirty,
+        openDocumentRemovalDialog: state.openDocumentRemovalDialog.bind(state),
+    });
+
+    const opened = [];
+    const closed = [];
+    const prevDocument = globalThis.document;
+    globalThis.document = {
+        getElementById: id => id === 'ltoRemoveDocumentDialog'
+            ? { showModal() { opened.push(true); }, close() { closed.push(true); } }
+            : null,
+    };
+
+    try {
+        item.requestRemoveAttachment(item.attachmentRows[0], 'Sales Invoice');
+        assert.equal(opened.length, 1);
+        assert.equal(state.pendingDocumentRemoval.fileName, 'invoice.pdf');
+        assert.equal(state.pendingDocumentRemoval.label, 'Sales Invoice');
+        assert.deepEqual(item.removedIndices, []);
+        assert.equal(Boolean(item.dirty.invoice), false);
+
+        state.cancelDocumentRemoval();
+        assert.equal(closed.length, 1);
+        assert.equal(state.pendingDocumentRemoval, null);
+        assert.deepEqual(item.removedIndices, []);
+        assert.equal(item.attachmentRows.length, 1);
+
+        item.requestRemoveAttachment(item.attachmentRows[0], 'Sales Invoice');
+        state.confirmDocumentRemoval();
+        assert.equal(closed.length, 2);
+        assert.equal(state.pendingDocumentRemoval, null);
+        assert.deepEqual(item.removedIndices, [0]);
+        assert.equal(item.dirty.invoice, true);
+    } finally {
+        globalThis.document = prevDocument;
+    }
+});
+
+test('regular upload save uses workspace-feedback progress uploader when #gw-feedback is present', async t => {
+    const item = components.ltoItem('invoice', null, {});
+    Object.assign(item, { saved: {}, dirty: {}, showToast() {} });
+    const NativeFormData = globalThis.FormData;
+    t.mock.method(globalThis, 'FormData', class extends NativeFormData {
+        constructor() { super(); }
+    });
+
+    const prevDocument = globalThis.document;
+    const prevXhr = globalThis.XMLHttpRequest;
+    const prevCss = globalThis.CSS;
+    globalThis.CSS = { escape: v => v };
+    const appendedNotes = [];
+    const saveNote = {
+        classList: { add() {}, remove() {} },
+        querySelector: () => ({ textContent: '' }),
+        remove() {},
+    };
+    const transferRow = {
+        classList: { toggle() {} },
+        querySelector: selector => selector === 'progress'
+            ? { setAttribute() {}, value: 0 }
+            : { textContent: '', title: '' },
+        remove() {},
+    };
+    const saveButton = {
+        setAttribute() {},
+        removeAttribute() {},
+        closest: selector => selector.includes('pl-permit-actions')
+            ? { prepend: el => appendedNotes.push(el) }
+            : null,
+    };
+    let xhrUsed = false;
+    globalThis.XMLHttpRequest = class {
+        constructor() {
+            xhrUsed = true;
+            this.upload = {};
+            this.headers = {};
+        }
+        open() {}
+        setRequestHeader(k, v) { this.headers[k] = v; }
+        getResponseHeader() { return 'application/json'; }
+        send() {
+            this.upload.onprogress?.({ loaded: 50, total: 100 });
+            this.upload.onload?.();
+            this.status = 200;
+            this.responseText = JSON.stringify({ version: 1, fields: {}, files: [file('invoice.pdf')] });
+            this.onload?.();
+        }
+    };
+    globalThis.document = {
+        getElementById: id => {
+            if (id === 'gw-save-template') return { content: { firstElementChild: { cloneNode: () => saveNote } } };
+            if (id === 'gw-transfer-template') return { content: { firstElementChild: { cloneNode: () => transferRow } } };
+            return null;
+        },
+        querySelector: selector => {
+            if (selector === '#gw-feedback') return {};
+            if (selector === '.gw-connection') return { hidden: true, querySelector: () => ({ textContent: '' }) };
+            return null;
+        },
+        body: { append() {} },
+    };
+
+    try {
+        item.selectAttachment({ files: [new File(['%PDF'], 'invoice.pdf', { type: 'application/pdf' })] });
+        const form = {
+            action: '/save/invoice',
+            reportValidity: () => true,
+            querySelector: () => null,
+            closest: selector => selector === '.ui-panel'
+                ? { querySelector: () => saveButton }
+                : null,
+        };
+        const ok = await item.save(form, false);
+        assert.equal(ok, true);
+        assert.equal(xhrUsed, true);
+        assert.equal(appendedNotes.length, 1);
+    } finally {
+        globalThis.document = prevDocument;
+        globalThis.XMLHttpRequest = prevXhr;
+        globalThis.CSS = prevCss;
+    }
+});
+
+test('showroom photos modal stages, cancels, computes counter, and uploads with append_attachments', async t => {
+    const initial = { version: 2, files: [file('left.jpg'), file('right.jpg')] };
+    const item = components.ltoItem('showroom', initial, {});
+    Object.assign(item, { saved: { showroom: initial }, dirty: {}, showToast() {} });
+    const NativeFormData = globalThis.FormData;
+    t.mock.method(globalThis, 'FormData', class extends NativeFormData {
+        constructor() { super(); }
+    });
+
+    const opened = [];
+    const closed = [];
+    const prevDocument = globalThis.document;
+    globalThis.document = {
+        getElementById: id => id === 'ltoShowroomPhotosDialog'
+            ? { showModal() { opened.push(true); }, close() { closed.push(true); } }
+            : null,
+        querySelector: () => null,
+    };
+
+    try {
+        assert.equal(item.showroomCounterLabel, '2/2');
+
+        item.openShowroomModal();
+        assert.equal(opened.length, 1);
+
+        // Staging rejects PDFs and adds valid images without mutating saved files
+        item.stageShowroomFiles([
+            new File(['bad'], 'doc.pdf', { type: 'application/pdf' }),
+            new File(['img'], 'angle3.jpg', { type: 'image/jpeg' }),
+        ]);
+        assert.equal(item.showroomModalStaged.length, 1);
+        assert.equal(item.showroomSavedCount, 2);
+        assert.match(item.showroomModalError, /JPG or PNG/i);
+
+        // Cancelling clears staged files and pending removals without saving
+        item.toggleShowroomSavedRemoval(0);
+        assert.deepEqual(item.showroomModalRemovedIndices, [0]);
+        item.cancelShowroomModal();
+        assert.equal(closed.length, 1);
+        assert.equal(item.showroomModalStaged.length, 0);
+        assert.deepEqual(item.showroomModalRemovedIndices, []);
+        assert.equal(item.showroomSavedCount, 2);
+
+        // Uploading sends append_attachments=1 with staged file and updates saved state
+        const requests = [];
+        t.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+            requests.push(body);
+            return Response.json({
+                version: 3,
+                fields: {},
+                files: [file('left.jpg'), file('right.jpg'), file('angle3.jpg')],
+            });
+        });
+
+        item.openShowroomModal();
+        item.stageShowroomFiles([new File(['img'], 'angle3.jpg', { type: 'image/jpeg' })]);
+        const form = { action: '/save/showroom' };
+        const ok = await item.uploadShowroomPhotos(form);
+        assert.equal(ok, true);
+        assert.equal(requests[0].get('append_attachments'), '1');
+        assert.equal(requests[0].get('version'), '2');
+        assert.equal(requests[0].get('attachments[]').name, 'angle3.jpg');
+        assert.equal(item.showroomSavedCount, 3);
+        assert.equal(item.showroomCounterLabel, '3/3');
+        assert.equal(closed.length, 2);
+    } finally {
+        globalThis.document = prevDocument;
+    }
+});
+
+test('showroom built-in lightbox navigates across saved and staged photos', () => {
+    const initial = { version: 1, files: [file('one.jpg'), file('two.jpg')] };
+    const item = components.ltoItem('showroom', initial, {});
+    item.saved = { showroom: initial };
+    item.stageShowroomFiles([new File(['img'], 'three.png', { type: 'image/png' })]);
+
+    assert.equal(item.showroomLightboxItems.length, 3);
+    item.openShowroomLightbox(0);
+    assert.equal(item.activeShowroomLightboxItem.name, 'one.jpg');
+    item.nextShowroomLightbox();
+    assert.equal(item.activeShowroomLightboxItem.name, 'two.jpg');
+    item.nextShowroomLightbox();
+    assert.equal(item.activeShowroomLightboxItem.name, 'three.png');
+    item.nextShowroomLightbox();
+    assert.equal(item.activeShowroomLightboxItem.name, 'one.jpg');
+    item.prevShowroomLightbox();
+    assert.equal(item.activeShowroomLightboxItem.name, 'three.png');
+    item.closeShowroomLightbox();
+    assert.equal(item.showroomLightboxIndex, null);
+});
+
+test('clearRepresentativeSelection clears auto-populated fields and authorized IDs', () => {
+    const events = [];
+    const prevWindow = globalThis.window;
+    globalThis.window = {
+        addEventListener(name, fn) { events.push({ name, fn }); },
+        dispatchEvent(ev) { events.filter(e => e.name === ev.type).forEach(e => e.fn(ev)); },
+    };
+
+    try {
+        const signed = components.ltoItem('signed-form', null, {
+            representative: '', designation: '', 'residential-address': '',
+        });
+        signed.values.representative = 'Corazon G. Ortega';
+        signed.values.designation = 'VP SALES SUPPORT';
+        signed.values['residential-address'] = '2280 CHINO ROCES';
+
+        const authIds = components.ltoItem('authorized_signatory_ids', {
+            version: 1, files: [file('rep-id.jpg')],
+        }, {});
+        authIds.saved = { authorized_signatory_ids: { version: 1, files: [file('rep-id.jpg')] } };
+        authIds.dirty = {};
+        authIds.init();
+        authIds.stagedPresetId = 1;
+        authIds.stagedPresetFiles = [{ id: 'doc-1', name: 'preset-id.jpg' }];
+
+        signed.clearRepresentativeSelection();
+
+        assert.equal(signed.values.representative, '');
+        assert.equal(signed.values.designation, '');
+        assert.equal(signed.values['residential-address'], '');
+        assert.deepEqual(authIds.stagedPresetFiles, []);
+        assert.equal(authIds.stagedPresetId, null);
+        assert.deepEqual(authIds.removedIndices, [0]);
+        assert.equal(authIds.dirty.authorized_signatory_ids, true);
+    } finally {
+        globalThis.window = prevWindow;
+    }
+});
+
+test('secretary preset picker lists replacement IDs across presets and applies replaced ID', () => {
+    const singlePreset = [{
+        id: 1, name: 'Sec A', secretary_certificate: null,
+        id_documents: [{ id: 'id-1', name: 'sec-a.pdf', preview_url: '/p/1', download_url: '/d/1' }],
+    }];
+    const soloPicker = components.ltoSecretaryPresetPicker(singlePreset);
+    assert.deepEqual(soloPicker.otherSecretaryIds(singlePreset[0], singlePreset[0].id_documents[0]), []);
+
+    const multiPresets = [
+        {
+            id: 1, name: 'Sec A', secretary_certificate: null,
+            id_documents: [{ id: 'id-1', name: 'sec-a.pdf', preview_url: '/p/1', download_url: '/d/1' }],
+        },
+        {
+            id: 2, name: 'Sec B', secretary_certificate: null,
+            id_documents: [{ id: 'id-2', name: 'sec-b.pdf', preview_url: '/p/2', download_url: '/d/2' }],
+        },
+    ];
+    const picker = components.ltoSecretaryPresetPicker(multiPresets);
+    const alts = picker.otherSecretaryIds(multiPresets[0], multiPresets[0].id_documents[0]);
+    assert.equal(alts.length, 1);
+    assert.equal(alts[0].id, 'id-2');
+    assert.equal(alts[0].sourcePresetName, 'Sec B');
+
+    const dispatched = [];
+    const opened = [];
+    const closed = [];
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    globalThis.window = { dispatchEvent: ev => dispatched.push(ev) };
+    globalThis.document = {
+        getElementById: id => ({
+            showModal() { opened.push(id); },
+            close() { closed.push(id); },
+        }),
+    };
+    try {
+        picker.openReplaceIdModal(multiPresets[0], multiPresets[0].id_documents[0]);
+        assert.deepEqual(opened, ['ltoSecretaryReplaceIdDialog']);
+        assert.equal(picker.replacementCandidates.length, 1);
+        assert.equal(picker.replacementCandidates[0].id, 'id-2');
+
+        picker.selectReplacementId(1, 'id-1', alts[0]);
+        assert.equal(picker.replacingTarget, null);
+        assert.deepEqual(closed, ['ltoSecretaryReplaceIdDialog']);
+
+        picker.applyPreset(multiPresets[0]);
+        assert.equal(dispatched.length, 1);
+        assert.equal(dispatched[0].detail.preset.id_documents[0].id, 'id-2');
+    } finally {
+        globalThis.window = prevWindow;
+        globalThis.document = prevDocument;
+    }
+});

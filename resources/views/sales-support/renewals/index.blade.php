@@ -10,9 +10,7 @@
 
     @fragment('filter-lto-renewals')
     <div data-filter-region="lto-renewals" class="dd-index-page grid min-w-0 gap-4">
-        @if (session('success'))
-            <x-ui.alert variant="success" dismissible>{{ session('success') }}</x-ui.alert>
-        @endif
+        <x-ui.flash-alerts :dismissible="true" />
 
         <x-ui.panel>
             <x-ui.filter-toolbar :action="$indexUrl" :reset-url="$indexUrl"
@@ -96,9 +94,7 @@
                 </tr>
             @empty
                 <x-slot:empty>
-                    <div class="dd-empty-state">
-                        <p class="dd-empty-title">{{ $hasFilters ? 'No renewals match your filters.' : 'No LTO accreditations are recorded.' }}</p>
-                    </div>
+                    <x-ui.empty-state :title="$hasFilters ? 'No renewals match your filters.' : 'No LTO accreditations are recorded.'" />
                 </x-slot:empty>
             @endforelse
             @if ($pagination->hasPages())

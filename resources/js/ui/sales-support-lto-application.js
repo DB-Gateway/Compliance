@@ -1,4 +1,5 @@
 import { draftExit } from './draft-exit.js';
+import { sendSave } from './workspace-feedback.js';
 
 const FORM_SECTIONS = ['application-form', 'renewal-form'];
 const FORM_ITEM_KEYS = ['signed-form', 'renewal-signed-form'];
@@ -20,7 +21,25 @@ export function registerSalesSupportLtoApplication(Alpine) {
         sections, saved: initial, dirty: {}, activeSection: Object.keys(sections)[0],
         ...draftExit,
         editedPanels: {}, savingPanels: {}, requestedSection: null,
+        pendingDocumentRemoval: null,
         pageToast: null, signedUploadToast: null, toastSequence: 0,
+
+        openDocumentRemovalDialog({ fileName, label, onConfirm }) {
+            this.pendingDocumentRemoval = { fileName, label, onConfirm };
+            document.getElementById('ltoRemoveDocumentDialog')?.showModal();
+        },
+
+        cancelDocumentRemoval() {
+            this.pendingDocumentRemoval = null;
+            document.getElementById('ltoRemoveDocumentDialog')?.close();
+        },
+
+        confirmDocumentRemoval() {
+            const action = this.pendingDocumentRemoval?.onConfirm;
+            this.pendingDocumentRemoval = null;
+            document.getElementById('ltoRemoveDocumentDialog')?.close();
+            action?.();
+        },
 
         showToast(variant, message, inSignedUpload = false, progress = null) {
             const property = inSignedUpload ? 'signedUploadToast' : 'pageToast';
@@ -96,6 +115,14 @@ export function registerSalesSupportLtoApplication(Alpine) {
 
         async beginPanelEdit(id) {
             if (await this.activateSection(id)) this.editedPanels[id] = true;
+        },
+
+        cancelPanelEdit(id) {
+            const panel = document.getElementById('section-' + id);
+            panel?.querySelectorAll('[data-lto-item]').forEach(form => {
+                form.dispatchEvent(new CustomEvent('lto-cancel-document'));
+            });
+            delete this.editedPanels[id];
         },
 
         status(id) {
@@ -196,9 +223,10 @@ export function registerSalesSupportLtoApplication(Alpine) {
 
     Alpine.data('ltoItem', (key, initial, defaults, presetUrl = '/sales-support/lto-representative-presets', directoryPresets = []) => ({
         editing: FORM_ITEM_KEYS.includes(key) ? !(initial?.files?.length) : !initial,
-        busy: false, error: '', selectedFiles: [], removedIndices: [], notarizedConfirmed: false, isDragging: false,
+        busy: false, error: '', hasExportedPdf: false, printValidationActive: false, printValidationSummary: '', selectedFiles: [], removedIndices: [], notarizedConfirmed: false, isDragging: false,
         stagedPresetId: null, stagedPresetFiles: [],
         hasMismatch: false, mismatchReasons: [], manualOverride: false,
+        showroomModalStaged: [], showroomModalRemovedIndices: [], showroomModalError: '', showroomLightboxIndex: null,
         values: itemValues(key, defaults, initial?.fields),
         representativePresets: Array.isArray(directoryPresets) && directoryPresets.length
             ? [...directoryPresets]
@@ -221,6 +249,17 @@ export function registerSalesSupportLtoApplication(Alpine) {
                         this.showToast('success', `Authorized Signatory ID(s) populated from ${detail.representative || 'preset'}. Click Save & Upload when ready.`);
                     }
                 });
+                window.addEventListener('lto-clear-representative-preset', () => {
+                    this.selectedFiles = [];
+                    this.stagedPresetId = null;
+                    this.stagedPresetFiles = [];
+                    const savedFiles = this.saved[key]?.files ?? [];
+                    this.removedIndices = savedFiles.map((file, index) => file.index ?? index);
+                    const input = this.$root?.querySelector('input[type=file]');
+                    if (input) input.value = '';
+                    this.error = '';
+                    this.dirty[key] = this.removedIndices.length > 0;
+                });
             }
             if (key === 'secretary_certificate') {
                 window.addEventListener('lto-apply-secretary-preset', (event) => {
@@ -229,7 +268,8 @@ export function registerSalesSupportLtoApplication(Alpine) {
                         this.stagePresetFiles(preset.id, [preset.secretary_certificate]);
                     }
                 });
-                window.addEventListener('lto-secretary-custom-upload', () => {
+                window.addEventListener('lto-secretary-custom-upload', (event) => {
+                    if (event.detail?.sourceKey && event.detail.sourceKey !== 'secretary_certificate') return;
                     const input = document.getElementById('lto-secretary_certificate');
                     if (!input) return;
                     this.bypassSecretaryPicker = true;
@@ -244,6 +284,14 @@ export function registerSalesSupportLtoApplication(Alpine) {
                         this.stagePresetFiles(preset.id, preset.id_documents);
                     }
                 });
+                window.addEventListener('lto-secretary-custom-upload', (event) => {
+                    if (event.detail?.sourceKey !== 'corporate_secretary_ids') return;
+                    const input = document.getElementById('lto-corporate_secretary_ids');
+                    if (!input) return;
+                    this.bypassSecretaryPicker = true;
+                    input.click();
+                    setTimeout(() => { this.bypassSecretaryPicker = false; }, 100);
+                });
             }
             if (!FORM_ITEM_KEYS.includes(key)) return;
             try {
@@ -257,6 +305,19 @@ export function registerSalesSupportLtoApplication(Alpine) {
                     }
                 }
             } catch { this.presetError = 'Could not load saved presets.'; }
+        },
+
+        cancelDocument() {
+            this.values = itemValues(key, defaults, this.saved[key]?.fields);
+            this.selectedFiles = [];
+            this.removedIndices = [];
+            this.stagedPresetId = null;
+            this.stagedPresetFiles = [];
+            this.error = '';
+            const input = this.$root?.querySelector('input[type=file]');
+            if (input) input.value = '';
+            this.dirty[key] = false;
+            this.editing = false;
         },
 
         stagePresetFiles(presetId, files) {
@@ -282,13 +343,13 @@ export function registerSalesSupportLtoApplication(Alpine) {
         },
 
         interceptSecretaryPicker(event, isLocked) {
-            if (key !== 'secretary_certificate' || isLocked || this.bypassSecretaryPicker) return;
+            if (!['secretary_certificate', 'corporate_secretary_ids'].includes(key) || isLocked || this.bypassSecretaryPicker) return;
             const clickedDropzone = event.target.closest('label.dd-dropzone');
             const clickedReplace = event.target.closest('button[title="Replace"]');
             if (!clickedDropzone && !clickedReplace) return;
             event.preventDefault();
             event.stopPropagation();
-            window.dispatchEvent(new CustomEvent('lto-open-secretary-preset-picker'));
+            window.dispatchEvent(new CustomEvent('lto-open-secretary-preset-picker', { detail: { sourceKey: key } }));
         },
 
         isPresetSelected(preset) {
@@ -441,6 +502,14 @@ export function registerSalesSupportLtoApplication(Alpine) {
                 this.repFormRemovedIdKeys = [...this.repFormRemovedIdKeys, docId];
             }
             this.presetError = '';
+        },
+
+        clearRepresentativeSelection() {
+            if (this.hasSignedFile) return;
+            this.selectRepresentative('');
+            if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('lto-clear-representative-preset'));
+            }
         },
 
         selectRepresentative(name) {
@@ -673,6 +742,216 @@ export function registerSalesSupportLtoApplication(Alpine) {
             this.selectAttachment({ files: [file] });
         },
 
+        get savedShowroomFiles() {
+            return (this.saved[key]?.files ?? []).map((file, index) => ({ ...file, index: file.index ?? index }));
+        },
+
+        get showroomSavedCount() {
+            return this.savedShowroomFiles.length;
+        },
+
+        get showroomCounterLabel() {
+            const count = this.showroomSavedCount;
+            return `${count}/${Math.max(2, count)}`;
+        },
+
+        get showroomModalSavedRemainingCount() {
+            return this.savedShowroomFiles.filter(f => !this.showroomModalRemovedIndices.includes(f.index)).length;
+        },
+
+        get showroomModalTotalCount() {
+            return this.showroomModalSavedRemainingCount + this.showroomModalStaged.length;
+        },
+
+        get showroomModalDirty() {
+            return this.showroomModalStaged.length > 0 || this.showroomModalRemovedIndices.length > 0;
+        },
+
+        get showroomLightboxItems() {
+            const saved = this.savedShowroomFiles.map(photo => ({
+                key: 'saved-' + photo.index,
+                name: photo.name,
+                src: photo.url + (String(photo.url || '').includes('?') ? '&' : '?') + 'preview=1',
+                downloadUrl: photo.url,
+            }));
+            const staged = this.showroomModalStaged.map(photo => ({
+                key: 'staged-' + photo.uid,
+                name: photo.name,
+                src: photo.objectUrl,
+                downloadUrl: null,
+            }));
+            return [...saved, ...staged];
+        },
+
+        get activeShowroomLightboxItem() {
+            if (this.showroomLightboxIndex === null) return null;
+            return this.showroomLightboxItems[this.showroomLightboxIndex] ?? null;
+        },
+
+        revokeShowroomStagedUrls() {
+            this.showroomModalStaged.forEach(item => {
+                if (item.objectUrl && typeof URL !== 'undefined') URL.revokeObjectURL(item.objectUrl);
+            });
+        },
+
+        openShowroomModal() {
+            this.showroomModalError = '';
+            this.showroomLightboxIndex = null;
+            document.getElementById('ltoShowroomPhotosDialog')?.showModal();
+        },
+
+        stageShowroomFiles(fileList) {
+            const incoming = Array.from(fileList || []);
+            if (!incoming.length) return;
+            this.showroomModalError = '';
+            for (const file of incoming) {
+                const validType = /\.(jpe?g|png)$/i.test(file.name) || ['image/jpeg', 'image/png'].includes(file.type);
+                if (!validType) {
+                    this.showroomModalError = 'Only JPG or PNG photos are allowed.';
+                    continue;
+                }
+                if (Number(file.size || 0) > 10 * 1024 * 1024) {
+                    this.showroomModalError = 'Each photo must be 10 MB or smaller.';
+                    continue;
+                }
+                if (this.showroomModalTotalCount >= 20) {
+                    this.showroomModalError = 'You can upload up to 20 showroom photos.';
+                    break;
+                }
+                this.showroomModalStaged.push({
+                    uid: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+                    file,
+                    name: file.name,
+                    sizeLabel: this.formatRepFileSize(file.size),
+                    objectUrl: typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(file) : '',
+                });
+            }
+        },
+
+        removeShowroomStaged(uid) {
+            const idx = this.showroomModalStaged.findIndex(item => item.uid === uid);
+            if (idx === -1) return;
+            const [removed] = this.showroomModalStaged.splice(idx, 1);
+            if (removed?.objectUrl && typeof URL !== 'undefined') URL.revokeObjectURL(removed.objectUrl);
+            this.showroomModalError = '';
+        },
+
+        requestRemoveShowroomSaved(photo) {
+            if (!photo) return;
+            if (typeof this.openDocumentRemovalDialog === 'function') {
+                this.openDocumentRemovalDialog({
+                    fileName: photo.name,
+                    label: 'Showroom with display units',
+                    onConfirm: () => this.toggleShowroomSavedRemoval(photo.index),
+                });
+                return;
+            }
+            this.toggleShowroomSavedRemoval(photo.index);
+        },
+
+        toggleShowroomSavedRemoval(index) {
+            if (this.showroomModalRemovedIndices.includes(index)) {
+                this.showroomModalRemovedIndices = this.showroomModalRemovedIndices.filter(i => i !== index);
+            } else {
+                this.showroomModalRemovedIndices = [...this.showroomModalRemovedIndices, index];
+            }
+            this.showroomModalError = '';
+        },
+
+        cancelShowroomModal() {
+            if (this.busy) return;
+            this.revokeShowroomStagedUrls();
+            this.showroomModalStaged = [];
+            this.showroomModalRemovedIndices = [];
+            this.showroomModalError = '';
+            this.showroomLightboxIndex = null;
+            document.getElementById('ltoShowroomPhotosDialog')?.close();
+        },
+
+        openShowroomLightbox(index) {
+            if (index < 0 || index >= this.showroomLightboxItems.length) return;
+            this.showroomLightboxIndex = index;
+        },
+
+        openShowroomLightboxByKey(itemKey) {
+            const idx = this.showroomLightboxItems.findIndex(item => item.key === itemKey);
+            if (idx !== -1) this.showroomLightboxIndex = idx;
+        },
+
+        closeShowroomLightbox() {
+            if (typeof document !== 'undefined' && document.fullscreenElement) {
+                document.exitFullscreen?.().catch(() => {});
+            }
+            this.showroomLightboxIndex = null;
+        },
+
+        prevShowroomLightbox() {
+            const total = this.showroomLightboxItems.length;
+            if (!total || this.showroomLightboxIndex === null) return;
+            this.showroomLightboxIndex = (this.showroomLightboxIndex - 1 + total) % total;
+        },
+
+        nextShowroomLightbox() {
+            const total = this.showroomLightboxItems.length;
+            if (!total || this.showroomLightboxIndex === null) return;
+            this.showroomLightboxIndex = (this.showroomLightboxIndex + 1) % total;
+        },
+
+        fullscreenShowroomLightbox() {
+            const stage = this.$refs?.showroomLightboxStage;
+            if (!stage?.requestFullscreen) return;
+            if (typeof document !== 'undefined' && document.fullscreenElement) {
+                document.exitFullscreen?.().catch(() => {});
+            } else {
+                stage.requestFullscreen().catch(() => {});
+            }
+        },
+
+        async uploadShowroomPhotos(form) {
+            if (this.busy || !this.showroomModalDirty || !form) return false;
+            const payload = new FormData();
+            const token = typeof document !== 'undefined'
+                ? (document.querySelector('meta[name="csrf-token"]')?.content || form.elements?._token?.value || '')
+                : '';
+            if (token) payload.set('_token', token);
+            payload.set('version', String(this.saved[key]?.version ?? 0));
+            payload.set('append_attachments', '1');
+            this.showroomModalStaged.forEach(item => payload.append('attachments[]', item.file));
+            this.showroomModalRemovedIndices.forEach(index => payload.append('remove_indices[]', String(index)));
+
+            this.busy = true;
+            this.showroomModalError = '';
+            try {
+                const saveButton = form.querySelector?.('#ltoShowroomPhotosDialog .ui-btn-primary') ?? null;
+                const response = await sendSave(form.action, {
+                    method: 'POST',
+                    body: payload,
+                    headers: { Accept: 'application/json' },
+                }, form, saveButton);
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || !data.version) {
+                    this.showroomModalError = Object.values(data.errors ?? {}).flat().join(' ')
+                        || ([403, 409].includes(response.status) && data.message ? data.message : 'Could not upload showroom photos.');
+                    return false;
+                }
+                this.saved[key] = data;
+                this.dirty[key] = false;
+                this.revokeShowroomStagedUrls();
+                this.showroomModalStaged = [];
+                this.showroomModalRemovedIndices = [];
+                this.showroomLightboxIndex = null;
+                this.editing = false;
+                document.getElementById('ltoShowroomPhotosDialog')?.close();
+                this.showToast?.('success', 'Showroom photos updated.');
+                return true;
+            } catch {
+                this.showroomModalError = 'Could not reach the server. Your staged photos are still here.';
+                return false;
+            } finally {
+                this.busy = false;
+            }
+        },
+
         get attachmentRows() {
             if (this.selectedFiles.length) {
                 return this.selectedFiles.map((file, index) => ({ name: file.name, file, index }));
@@ -709,6 +988,19 @@ export function registerSalesSupportLtoApplication(Alpine) {
             } else {
                 this.dirty[key] = true;
             }
+        },
+
+        requestRemoveAttachment(row = this.attachmentRows[0], label = 'this document') {
+            if (!row) return;
+            if (typeof this.openDocumentRemovalDialog === 'function') {
+                this.openDocumentRemovalDialog({
+                    fileName: row.name,
+                    label,
+                    onConfirm: () => this.removeAttachment(row),
+                });
+                return;
+            }
+            this.removeAttachment(row);
         },
 
         removeAttachment(row = this.attachmentRows[0]) {
@@ -820,10 +1112,68 @@ export function registerSalesSupportLtoApplication(Alpine) {
             });
         },
 
+        handleSignedFormInvalid(event) {
+            event.preventDefault();
+            this.printValidationActive = true;
+            const form = event.currentTarget;
+            const invalid = this.updatePrintValidation(form);
+            if (event.target === invalid[0]) invalid[0]?.focus?.();
+        },
+
+        updatePrintValidation(form) {
+            if (!form) return [];
+            const fields = Array.from(form.elements).filter(field => field.willValidate && !field.disabled && field.type !== 'file');
+            const invalid = fields.filter(field => !field.validity.valid);
+
+            for (const field of fields) {
+                const container = field.closest('.ui-field') || field.parentElement;
+                const errorId = `${field.id || field.name}-client-error`;
+                let errorEl = container?.querySelector(`[data-client-field-error][id="${CSS.escape(errorId)}"]`);
+                const ids = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(id => id && id !== errorId);
+
+                if (!field.validity.valid) {
+                    field.setAttribute('aria-invalid', 'true');
+                    if (container && !errorEl) {
+                        errorEl = document.createElement('p');
+                        errorEl.id = errorId;
+                        errorEl.className = 'ui-field-error';
+                        errorEl.setAttribute('role', 'alert');
+                        errorEl.setAttribute('data-client-field-error', '');
+                        container.appendChild(errorEl);
+                    }
+                    const labelEl = field.labels?.[0];
+                    const label = (labelEl?.textContent || field.name || 'This field').replace(/\(Required\)|\*/gi, '').replace(/\s+/g, ' ').trim();
+                    const msg = field.validity.valueMissing ? `${label} is required.` : (field.validationMessage || `Check ${label}.`);
+                    if (errorEl && errorEl.textContent !== msg) errorEl.textContent = msg;
+                    ids.push(errorId);
+                } else {
+                    field.setAttribute('aria-invalid', 'false');
+                    errorEl?.remove();
+                }
+
+                if (ids.length) field.setAttribute('aria-describedby', ids.join(' '));
+                else field.removeAttribute('aria-describedby');
+            }
+
+            if (invalid.length >= 2) {
+                this.printValidationSummary = `Fix ${invalid.length} fields before exporting PDF.`;
+            } else {
+                this.printValidationSummary = '';
+                if (invalid.length === 0) this.printValidationActive = false;
+            }
+            return invalid;
+        },
+
         async exportPrintable(form, url) {
-            if (this.busy || !form.reportValidity()) return;
+            if (this.busy) return;
+            this.printValidationActive = true;
+            const invalid = this.updatePrintValidation(form);
+            if (invalid.length) {
+                invalid[0]?.focus?.();
+                return;
+            }
             this.busy = true;
-            this.pageToast = null;
+            this.printValidationSummary = '';
             try {
                 const response = await fetch(url, {
                     method: 'POST',
@@ -838,16 +1188,17 @@ export function registerSalesSupportLtoApplication(Alpine) {
                     const data = await response.json().catch(() => ({}));
                     const message = Object.values(data.errors ?? {}).flat().join(' ') ||
                         (response.status === 403 && data.message ? data.message : 'Could not generate the printable PDF.');
-                    this.showToast(response.status === 422 ? 'warning' : 'error', message);
+                    this.printValidationSummary = message;
                     return;
                 }
+                this.hasExportedPdf = true;
                 this.$dispatch('company-document-preview', {
                     title: key === 'renewal-signed-form' ? 'Printable LTO Renewal' : 'Printable LTO Application',
                     file_name: response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'LTO-Application.pdf',
                     blob: await response.blob(),
                 });
             } catch {
-                this.showToast('error', 'Could not preview the printable PDF. Please try again.');
+                this.printValidationSummary = 'Could not preview the printable PDF. Please try again.';
             } finally {
                 this.busy = false;
             }
@@ -904,9 +1255,15 @@ export function registerSalesSupportLtoApplication(Alpine) {
                 }, 140);
             }
             try {
-                const response = await fetch(form.action, {
+                const saveButton = !signedUpload
+                    ? (form.closest?.('.ui-panel')?.querySelector?.('.pl-permit-actions-end button.ui-btn-primary') ?? null)
+                    : null;
+                const requestOptions = {
                     method: 'POST', body: payload, headers: { Accept: 'application/json' },
-                });
+                };
+                const response = await (signedUpload
+                    ? fetch(form.action, requestOptions)
+                    : sendSave(form.action, requestOptions, form, saveButton));
                 const data = await response.json().catch(() => ({}));
                 if (progressTimer) {
                     clearInterval(progressTimer);
@@ -970,29 +1327,127 @@ export function registerSalesSupportLtoApplication(Alpine) {
 
     Alpine.data('ltoSecretaryPresetPicker', (presets = []) => ({
         presets,
+        selectedPresetId: null,
+        pickerSourceKey: 'secretary_certificate',
         applyingId: null,
+        replacedIds: {},
+        replacingTarget: null,
+
+        get selectedPreset() {
+            return this.presets.find(p => p.id === this.selectedPresetId) || null;
+        },
+
+        selectPreset(preset) {
+            if (this.applyingId !== null) return;
+            this.selectedPresetId = preset?.id ?? null;
+        },
 
         init() {
-            window.addEventListener('lto-open-secretary-preset-picker', () => {
+            window.addEventListener('lto-open-secretary-preset-picker', (event) => {
+                this.pickerSourceKey = event.detail?.sourceKey || 'secretary_certificate';
+                if (this.selectedPresetId === null && this.presets.length) {
+                    const fallback = this.presets.find(p => p.is_default) || this.presets[0];
+                    this.selectedPresetId = fallback?.id ?? null;
+                }
                 document.getElementById('ltoSecretaryPresetPickerDialog')?.showModal();
             });
         },
 
+        effectiveIdDocuments(preset) {
+            const overrides = this.replacedIds[preset?.id] || {};
+            return (preset?.id_documents || []).map(doc => {
+                const replacement = overrides[doc.id];
+                return replacement ? { ...replacement, original_id: doc.id } : doc;
+            });
+        },
+
+        otherSecretaryIds(preset, currentDoc) {
+            const usedIds = new Set(this.effectiveIdDocuments(preset).map(doc => String(doc.id)));
+            if (currentDoc?.id) usedIds.add(String(currentDoc.id));
+            const options = [];
+            for (const candidate of this.presets) {
+                for (const doc of (candidate.id_documents || [])) {
+                    if (!usedIds.has(String(doc.id))) {
+                        options.push({ ...doc, sourcePresetName: candidate.name });
+                    }
+                }
+            }
+            return options;
+        },
+
+        get replacementCandidates() {
+            return this.replacingTarget
+                ? this.otherSecretaryIds(this.replacingTarget.preset, this.replacingTarget.currentDoc)
+                : [];
+        },
+
+        isReplacingTarget(presetId, docId) {
+            return this.replacingTarget?.presetId === presetId && (this.replacingTarget?.originalDocId ?? this.replacingTarget?.docId) === docId;
+        },
+
+        openReplaceIdModal(preset, doc) {
+            this.replacingTarget = {
+                presetId: preset.id,
+                originalDocId: doc.original_id || doc.id,
+                currentDoc: doc,
+                preset,
+            };
+            document.getElementById('ltoSecretaryReplaceIdDialog')?.showModal();
+        },
+
+        closeReplaceIdModal() {
+            this.replacingTarget = null;
+            document.getElementById('ltoSecretaryReplaceIdDialog')?.close();
+        },
+
+        toggleReplaceIdPicker(presetId, docId) {
+            if (this.isReplacingTarget(presetId, docId)) {
+                this.replacingTarget = null;
+                return;
+            }
+            this.replacingTarget = { presetId, docId };
+        },
+
+        selectReplacementId(presetId, originalDocId, replacementDoc) {
+            const current = this.replacedIds[presetId] || {};
+            this.replacedIds = {
+                ...this.replacedIds,
+                [presetId]: { ...current, [originalDocId]: replacementDoc },
+            };
+            this.closeReplaceIdModal();
+        },
+
+        previewPresetDoc(title, doc) {
+            if (!doc?.preview_url || typeof window === 'undefined') return;
+            window.dispatchEvent(new CustomEvent('company-document-preview', {
+                detail: {
+                    title,
+                    file_name: doc.name,
+                    preview_url: doc.preview_url,
+                    download_url: doc.download_url,
+                },
+            }));
+        },
+
         applyPreset(preset) {
+            const effectivePreset = {
+                ...preset,
+                id_documents: this.effectiveIdDocuments(preset),
+            };
             window.dispatchEvent(new CustomEvent('lto-apply-secretary-preset', {
-                detail: { preset },
+                detail: { preset: effectivePreset },
             }));
             document.getElementById('ltoSecretaryPresetPickerDialog')?.close();
 
             const msg = preset.secretary_certificate
                 ? `Secretary's Certificate and Corporate Secretary IDs populated from ${preset.name}. Click Save & Upload when ready.`
                 : `Corporate Secretary IDs populated from ${preset.name}. Upload a Secretary's Certificate and click Save & Upload when ready.`;
-            this.showToast('success', msg);
+            this.showToast?.('success', msg);
         },
 
         chooseCustomFile() {
             document.getElementById('ltoSecretaryPresetPickerDialog')?.close();
-            window.dispatchEvent(new CustomEvent('lto-secretary-custom-upload'));
+            window.dispatchEvent(new CustomEvent('lto-secretary-custom-upload', { detail: { sourceKey: this.pickerSourceKey } }));
         },
     }));
 }

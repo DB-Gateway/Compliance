@@ -115,7 +115,8 @@
                                 <p class="truncate text-xs font-semibold text-[var(--ui-ink-strong)]" x-text="existingCertificate.name"></p>
                                 <p class="text-[11px] text-[var(--ui-ink-muted)]" x-text="removeCertificate ? 'Will be removed on save' : (existingCertificate.size_label || 'Saved file')"></p>
                             </div>
-                            <button type="button" class="ui-btn ui-btn-ghost ui-btn-sm" @click="removeCertificate = !removeCertificate"
+                            <button type="button" class="ui-btn ui-btn-ghost ui-btn-sm"
+                                @click="removeCertificate ? (removeCertificate = false) : requestRemovePresetDoc(existingCertificate.name, 'Secretary\'s Certificate', () => { removeCertificate = true })"
                                 x-text="removeCertificate ? 'Undo' : 'Remove'"></button>
                         </div>
                     </template>
@@ -167,7 +168,8 @@
                             <p class="text-[11px] text-[var(--ui-ink-muted)]"
                                 x-text="removedIdKeys.includes(doc.id) ? 'Will be removed on save' : ((doc.is_pdf ? 'PDF' : 'Image') + (doc.size_label ? ' · ' + doc.size_label : ''))"></p>
                         </div>
-                        <button type="button" class="ui-btn ui-btn-ghost ui-btn-sm" @click="toggleRemoveExistingId(doc.id)"
+                        <button type="button" class="ui-btn ui-btn-ghost ui-btn-sm"
+                            @click="removedIdKeys.includes(doc.id) ? toggleRemoveExistingId(doc.id) : requestRemovePresetDoc(doc.name, @js($isRepresentative ? 'Authorized Representative ID' : 'Corporate Secretary ID'), () => toggleRemoveExistingId(doc.id))"
                             x-text="removedIdKeys.includes(doc.id) ? 'Undo' : 'Remove'"></button>
                     </div>
                 </template>
@@ -240,6 +242,33 @@
         <x-slot:footer>
             <x-ui.button type="button" variant="secondary" autofocus @click="$el.closest('dialog').close()">Cancel</x-ui.button>
             <x-ui.button form="lto-preset-delete-form" variant="danger">Delete Preset</x-ui.button>
+        </x-slot:footer>
+    </x-ui.dialog>
+
+    {{-- Remove Saved Preset Document Confirmation Dialog --}}
+    <x-ui.dialog
+        id="lto-preset-remove-doc-modal"
+        size="sm"
+        variant="danger"
+        :dismissible="false"
+        aria-labelledby="lto-preset-remove-doc-title"
+        aria-describedby="lto-preset-remove-doc-description"
+        @close="pendingRemoveDoc = null"
+    >
+        <x-slot:icon>
+            <x-icons.triangle-alert width="19" height="19" />
+        </x-slot:icon>
+        <x-slot:header>
+            <h2 id="lto-preset-remove-doc-title" class="ui-dialog-title">Remove uploaded document?</h2>
+        </x-slot:header>
+        <p id="lto-preset-remove-doc-description" class="m-0 text-[var(--ui-ink-muted)]">
+            Remove <strong class="break-words text-[var(--ui-ink-strong)]" x-text="pendingRemoveDoc?.fileName || 'this file'"></strong>
+            from <span x-text="pendingRemoveDoc?.label || 'this preset'"></span>?
+            Save the preset to apply this removal.
+        </p>
+        <x-slot:footer>
+            <x-ui.button type="button" variant="secondary" autofocus @click="cancelRemovePresetDoc()">Cancel</x-ui.button>
+            <x-ui.button type="button" variant="danger" @click="confirmRemovePresetDoc()">Remove Document</x-ui.button>
         </x-slot:footer>
     </x-ui.dialog>
 </div>
