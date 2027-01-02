@@ -123,12 +123,17 @@ final class DocumentDirectory
             }
         }
 
+        $disk = Storage::disk('local');
+        $fileAvailability = [];
+        $fileExists = function (string $path) use ($disk, &$fileAvailability): bool {
+            return $fileAvailability[$path] ??= $disk->fileExists($path);
+        };
+        $referenceSet = array_flip(SavedUploadCleanup::references($site, $priorOwnedLeases, $dealer));
         $sharedLease = null;
         $uploads = $siteFiles->concat($priorOwnedLeases->flatMap->files)->unique('id')
-            ->whereIn('id', SavedUploadCleanup::references($site, $priorOwnedLeases, $dealer))
-            ->filter(fn (SiteFile $file) => filled($file->file_path) && $this->sectionForContext($file->context) !== null)
+            ->filter(fn (SiteFile $file) => isset($referenceSet[$file->id]) && filled($file->file_path) && $this->sectionForContext($file->context) !== null)
             ->sortByDesc('id')->unique('file_path')
-            ->filter(fn (SiteFile $file) => Storage::disk('local')->fileExists($file->file_path))
+            ->filter(fn (SiteFile $file) => $fileExists($file->file_path))
             ->map(function (SiteFile $file) use ($dealer, $site, $additionalTitles, $expiries, &$sharedLease) {
                 $entry = $this->siteFile($file, $additionalTitles, $expiries[$file->id] ?? null);
                 if ($entry && ! $site->isDealerClosed() && $dealer->status !== 'completed'
@@ -151,12 +156,11 @@ final class DocumentDirectory
             ]);
 
         $tz = config('compliance.sla.timezone', 'Asia/Manila');
-        $disk = Storage::disk('local');
         $isClosed = $site->isDealerClosed();
         $archivedFiles = ArchivedDocument::forDepartment(DocumentStorageItem::DEPARTMENT_DND)
             ->forSite($site->id)
             ->get()
-            ->filter(fn (ArchivedDocument $archive): bool => filled($archive->file_path) && $disk->fileExists($archive->file_path))
+            ->filter(fn (ArchivedDocument $archive): bool => filled($archive->file_path) && $fileExists($archive->file_path))
             ->map(function (ArchivedDocument $archive) use ($isClosed, $tz): array {
                 $replaceUrl = $isClosed ? null : route('dnd.documents.archives.replace', $archive, absolute: false);
                 $deleteUrl = $isClosed ? null : route('dnd.documents.archives.destroy', $archive, absolute: false);
@@ -248,14 +252,22 @@ final class DocumentDirectory
             $dealers->loadMissing(['site.currentCorporateDocuments', 'site.company.currentCompanyWideCorporateDocuments']);
         }
 
-        return $dealers->mapWithKeys(function (DealerApplication $dealer) use ($ownedLeases, $siteUploads, $leaseUploads, $includeCorporate): array {
+        $disk = Storage::disk('local');
+        $fileAvailability = [];
+        $fileExists = function (string $path) use ($disk, &$fileAvailability): bool {
+            return $fileAvailability[$path] ??= $disk->fileExists($path);
+        };
+        $defaultYear = now(config('compliance.sla.timezone', 'Asia/Manila'))->year;
+
+        return $dealers->mapWithKeys(function (DealerApplication $dealer) use ($ownedLeases, $siteUploads, $leaseUploads, $includeCorporate, $fileExists, $defaultYear): array {
             $site = $dealer->site;
             $leases = $ownedLeases->get($site->id, collect())->pluck('id')->push($site->current_lease_id)->filter()->unique();
+            $referenceSet = array_flip(SavedUploadCleanup::references($site, $ownedLeases->get($site->id, []), $dealer));
             $dates = $siteUploads->get($site->id, collect())
                 ->concat($leases->flatMap(fn ($id) => $leaseUploads->get($id, collect())))
-                ->whereIn('id', SavedUploadCleanup::references($site, $ownedLeases->get($site->id, []), $dealer))
+                ->filter(fn (SiteFile $file) => isset($referenceSet[$file->id]))
                 ->sortByDesc('id')->unique('file_path')
-                ->filter(fn (SiteFile $file) => Storage::disk('local')->fileExists($file->file_path))
+                ->filter(fn (SiteFile $file) => $fileExists($file->file_path))
                 ->pluck('created_at')
                 ->push($dealer->created_at);
             if ($includeCorporate) {
@@ -265,7 +277,7 @@ final class DocumentDirectory
             }
 
             $years = $dates->filter()->map(fn ($date) => $this->localDate($date->toIso8601String())->year);
-            $first = $years->min() ?? now(config('compliance.sla.timezone', 'Asia/Manila'))->year;
+            $first = $years->min() ?? $defaultYear;
             $last = $years->max() ?? $first;
 
             return [$dealer->id => $first === $last ? (string) $first : $first.'–'.$last];

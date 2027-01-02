@@ -40,18 +40,13 @@
         The lease has expired. Update or renew the lease before changing project work.
     </div>
 
-    <div
-        class="ui-validation-banner"
-        style="margin-top: 0; margin-bottom: 16px;"
-        role="alert"
+    <x-ui.validation-banner
+        class="mt-0 mb-4"
         x-show="projectPlanValidationSummary !== ''"
         x-cloak
     >
-        <span class="ui-validation-banner-icon" aria-hidden="true">
-            <x-icons.triangle-alert width="16" height="16" />
-        </span>
         <span x-text="projectPlanValidationSummary"></span>
-    </div>
+    </x-ui.validation-banner>
 
     @unless ($readOnlyDnd)
         <template x-init="deferSection($el, 'project-plan-billing')" x-if="mountedSections['project-plan-billing']">
@@ -171,9 +166,9 @@
                                             @input="onContractorNameChange(index, $event.target.value)"
                                             @disabled($readOnlyDnd) x-bind:disabled="sectionLocked">
                                         @unless ($readOnlyDnd)
-                                            <p class="ui-field-error" role="alert" :id="'pp_contractor_name_' + index + '-error'"
+                                            <x-ui.field-error :id="null" x-bind:id="'pp_contractor_name_' + index + '-error'"
                                                 x-show="biddingFieldErrors['pp_contractor_name_' + index]"
-                                                x-text="biddingFieldErrors['pp_contractor_name_' + index]" x-cloak></p>
+                                                x-text="biddingFieldErrors['pp_contractor_name_' + index]" x-cloak />
                                         @endunless
                                     </td>
                                     <td data-label="Site Occular Report">
@@ -242,8 +237,8 @@
                     </table>
                 </div>
                 @unless ($readOnlyDnd)
-                    <p id="pp_contractor_award_error" class="ui-field-error mt-2 px-4 pb-2" role="alert"
-                        x-show="biddingFieldErrors.pp_contractor_award_0" x-text="biddingFieldErrors.pp_contractor_award_0" x-cloak></p>
+                    <x-ui.field-error id="pp_contractor_award_error" class="mt-2 px-4 pb-2"
+                        x-show="biddingFieldErrors.pp_contractor_award_0" x-text="biddingFieldErrors.pp_contractor_award_0" x-cloak />
                 @endunless
 
                 <x-ui.validation-banner id="pp-bidding-alert" hidden x-bind:hidden="!biddingAlert">
@@ -275,8 +270,8 @@
                             </div>
                         </div>
                     </div>
-                    <p id="pp_contractors-error" class="ui-field-error" role="alert" x-show="projectPlanErrors.contractors"
-                        x-text="projectPlanErrors.contractors" x-cloak></p>
+                    <x-ui.field-error id="pp_contractors-error" x-show="projectPlanErrors.contractors"
+                        x-text="projectPlanErrors.contractors" x-cloak />
                 </section>
 
                 <section class="dd-bidding-step dd-part" aria-labelledby="pp-retention-heading">
@@ -295,9 +290,9 @@
                                     aria-describedby="pp_retention_percentage-error pp-bidding-alert">
                                 <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[var(--ui-ink-muted)]" aria-hidden="true">%</span>
                             </div>
-                            <p id="pp_retention_percentage-error" class="ui-field-error" role="alert" x-cloak
+                            <x-ui.field-error id="pp_retention_percentage-error" x-cloak
                                 x-show="retentionPercentageError || projectPlanErrors.retention_percentage"
-                                x-text="retentionPercentageError || projectPlanErrors.retention_percentage"></p>
+                                x-text="retentionPercentageError || projectPlanErrors.retention_percentage" />
                         </div>
                         <div class="ui-field">
                             <label class="ui-field-label" for="pp_retention_amount">Retention Amount</label>
@@ -340,14 +335,12 @@
                             </option>
                         @endforeach
                     </x-ui.select>
-                    <p
+                    <x-ui.field-error
                         id="pp_project_type-error"
-                        class="ui-field-error"
-                        role="alert"
                         x-show="projectPlanErrors.project_type !== ''"
                         x-text="projectPlanErrors.project_type"
                         x-cloak
-                    ></p>
+                    />
                     @unless ($readOnlyDnd)
                         <button type="button" class="absolute inset-0 w-full" x-cloak
                             x-show="!sectionLocked && timelinePrerequisite('project_type')"
@@ -389,8 +382,8 @@
                         x-bind:aria-invalid="projectPlanErrors.actual_end_date ? 'true' : null"
                         aria-describedby="pp_actual_end_date-error"
                     />
-                    <p id="pp_actual_end_date-error" class="ui-field-error" role="alert"
-                       x-show="projectPlanErrors.actual_end_date" x-text="projectPlanErrors.actual_end_date" x-cloak></p>
+                    <x-ui.field-error id="pp_actual_end_date-error"
+                       x-show="projectPlanErrors.actual_end_date" x-text="projectPlanErrors.actual_end_date" x-cloak />
                     @unless ($readOnlyDnd)
                         <button type="button" class="absolute inset-0 w-full" x-cloak
                             x-show="!sectionLocked && timelinePrerequisite('actual_end_date')"
@@ -465,9 +458,9 @@
                                 x-bind:aria-required="{{ $permitStarted }} ? 'true' : null"
                                 aria-describedby="pp_{{ $numberField }}-error"
                             />
-                            <p id="pp_{{ $numberField }}-error" class="ui-field-error" role="alert"
+                            <x-ui.field-error :id="'pp_'.$numberField.'-error'"
                                 x-show="projectPlanErrors.{{ $numberField }}"
-                                x-text="projectPlanErrors.{{ $numberField }}" x-cloak></p>
+                                x-text="projectPlanErrors.{{ $numberField }}" x-cloak />
                         </div>
 
                         @if ($permit === 'building')
@@ -491,9 +484,9 @@
                             <span x-data="{ get expiry() { return this.describeDateRangeValidity(this.projectPlan.{{ $dateField }}, this.projectPlan.{{ $dateField }}, true) } }"
                                 class="dd-deadline-note" :data-state="expiry.state" x-cloak
                                 x-show="['expiring', 'expired'].includes(expiry.state)" x-text="expiry.label"></span>
-                            <p id="pp_{{ $dateField }}-error" class="ui-field-error" role="alert"
+                            <x-ui.field-error :id="'pp_'.$dateField.'-error'"
                                 x-show="projectPlanErrors.{{ $dateField }}"
-                                x-text="projectPlanErrors.{{ $dateField }}" x-cloak></p>
+                                x-text="projectPlanErrors.{{ $dateField }}" x-cloak />
                         </div>
                         @endif
 
@@ -574,8 +567,8 @@
                         @endif
                     @endforeach
                 </div>
-                <p class="ui-field-error" role="alert" x-show="projectPlanErrors.engineering_plans"
-                    x-text="projectPlanErrors.engineering_plans" x-cloak></p>
+                <x-ui.field-error x-show="projectPlanErrors.engineering_plans"
+                    x-text="projectPlanErrors.engineering_plans" x-cloak />
             </div>
 
             {{-- Turnover & Certificate of Completion --}}
@@ -593,14 +586,12 @@
                         x-bind:aria-invalid="projectPlanErrors.turnover_date ? 'true' : null"
                         aria-describedby="pp_turnover_date-error"
                     />
-                    <p
+                    <x-ui.field-error
                         id="pp_turnover_date-error"
-                        class="ui-field-error"
-                        role="alert"
                         x-show="projectPlanErrors.turnover_date !== ''"
                         x-text="projectPlanErrors.turnover_date"
                         x-cloak
-                    ></p>
+                    />
                 </div>
 
                 <div x-data="{ attemptedPunchListResolution: false }">
@@ -639,8 +630,8 @@
                             Complete Bidding and SOA, then enter the Project Turnover Date to select Yes.
                         </x-ui.validation-banner>
                     @endunless
-                    <p id="pp_punch_list_resolved-error" class="ui-field-error" role="alert"
-                        x-show="projectPlanErrors.punch_list_resolved" x-text="projectPlanErrors.punch_list_resolved" x-cloak></p>
+                    <x-ui.field-error id="pp_punch_list_resolved-error"
+                        x-show="projectPlanErrors.punch_list_resolved" x-text="projectPlanErrors.punch_list_resolved" x-cloak />
                 </div>
 
                 <section class="dd-part dd-part-flat dd-document-entry" aria-labelledby="pp-coc-heading">
@@ -671,14 +662,12 @@
                     >
                         <x-slot:icon><x-icons.file-text width="20" height="20" /></x-slot:icon>
                     </x-ui.file-dropzone>
-                    <p
+                    <x-ui.field-error
                         id="pp_certificate_of_completion_file-error"
-                        class="ui-field-error"
-                        role="alert"
                         x-show="projectPlanErrors.certificate_of_completion_file !== ''"
                         x-text="projectPlanErrors.certificate_of_completion_file"
                         x-cloak
-                    ></p>
+                    />
                 </section>
             </div>
         </section>

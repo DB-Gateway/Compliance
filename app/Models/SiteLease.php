@@ -44,6 +44,16 @@ class SiteLease extends Model
                     ->update(['current_lease_id' => $lease->id]);
             }
         });
+        static::saved(function (SiteLease $lease): void {
+            if ($lease->wasRecentlyCreated || $lease->wasChanged('city')) {
+                LocationPreset::clearDirectoryCache();
+            }
+        });
+        static::deleted(function (SiteLease $lease): void {
+            if (filled($lease->city)) {
+                LocationPreset::clearDirectoryCache();
+            }
+        });
     }
 
     public const TERM_FIELDS = [

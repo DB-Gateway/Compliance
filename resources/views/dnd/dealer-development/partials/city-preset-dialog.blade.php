@@ -42,8 +42,8 @@
                     maxlength="120"
                     autocomplete="off"
                 />
-                <p id="city-preset-name-error" class="ui-field-error" role="alert"
-                    x-show="cityPresetCityError" x-text="cityPresetCityError" x-cloak></p>
+                <x-ui.field-error id="city-preset-name-error"
+                    x-show="cityPresetCityError" x-text="cityPresetCityError" x-cloak />
             </div>
 
             <div class="ui-field">
@@ -77,8 +77,8 @@
                         <span x-text="isSavingCityPreset && !editingCityPresetId && !confirmingDeleteCityPresetId ? 'Adding…' : 'Add'">Add</span>
                     </x-ui.button>
                 </div>
-                <p id="city-preset-region-error" class="ui-field-error" role="alert"
-                    x-show="cityPresetRegionError" x-text="cityPresetRegionError" x-cloak></p>
+                <x-ui.field-error id="city-preset-region-error"
+                    x-show="cityPresetRegionError" x-text="cityPresetRegionError" x-cloak />
             </div>
         </div>
     </form>
@@ -128,7 +128,7 @@
             <span x-text="cityPresetFeedback"></span>
         </div>
 
-        <p class="ui-field-error mb-3" role="alert" x-show="cityPresetError" x-text="cityPresetError" x-cloak></p>
+        <x-ui.field-error class="mb-3" x-show="cityPresetError" x-text="cityPresetError" x-cloak />
 
         <div class="overflow-hidden rounded-[var(--ui-radius-md)] border border-[var(--ui-border)] bg-[var(--ui-surface)]">
             <ul class="divide-y divide-[var(--ui-divider)]">

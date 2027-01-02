@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\DndReportExportJob;
 use App\Services\BrowserPush;
 use App\Services\DatabaseResetService;
 use App\Services\Dnd\DndFileRequestInbox;
@@ -11,6 +12,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
+use Illuminate\Support\Facades\Storage;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
@@ -73,3 +75,29 @@ Artisan::command('notifications:dispatch-desktop', function (BrowserPush $push, 
 
 Schedule::command('notifications:dispatch-desktop')->everyMinute()->withoutOverlapping()
     ->when(fn () => BrowserPush::configured());
+
+Artisan::command('compliance:prune-dnd-report-exports', function (): int {
+    $disk = Storage::disk('local');
+    $expired = DndReportExportJob::query()
+        ->whereNotNull('expires_at')
+        ->where('expires_at', '<', now())
+        ->get();
+
+    $deleted = 0;
+    foreach ($expired as $job) {
+        if (filled($job->file_path) && $disk->exists($job->file_path)) {
+            $disk->delete($job->file_path);
+        }
+        $job->delete();
+        $deleted++;
+    }
+
+    $this->info("Pruned {$deleted} expired DND report export(s).");
+
+    return 0;
+})->purpose('Prune expired DND report export files and job records');
+
+Schedule::command('compliance:prune-dnd-report-exports')
+    ->dailyAt('02:30')
+    ->timezone(config('compliance.sla.timezone', 'Asia/Manila'))
+    ->withoutOverlapping();

@@ -1,0 +1,1443 @@
+/* GW-CMS DND Reports Builder Stylesheet (Gateway Design System Tokens) */
+
+.dnd-reports-shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    min-width: 0;
+}
+
+.dnd-reports-canvas {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    min-width: 0;
+}
+
+/* Sticky Header Bar (Prototype §1) */
+.dnd-reports-sticky-header {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    margin: -16px -20px 0;
+    border-bottom: 1px solid var(--ui-border);
+    background: var(--ui-surface);
+}
+
+.dnd-reports-sticky-header-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    max-width: 72rem;
+    min-height: 54px;
+    margin: 0 auto;
+    padding: 8px 20px;
+}
+
+@media (max-width: 640px) {
+    .dnd-reports-sticky-header {
+        margin: -12px -16px 0;
+    }
+
+    .dnd-reports-sticky-header-inner {
+        padding: 10px 16px;
+    }
+}
+
+/* Warning / Notice Banners */
+.dnd-reports-warning-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--ui-status-current-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-status-current-bg);
+    color: var(--ui-status-current);
+    font-size: var(--ui-type-body);
+}
+
+.dnd-reports-warning-list {
+    margin: 4px 0 0;
+    padding-left: 16px;
+    list-style: disc;
+}
+
+/* Header Strip (Prototype §1) */
+.dnd-reports-header-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 14px 18px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-lg);
+    background: var(--ui-surface);
+    box-shadow: var(--ui-shadow-card);
+}
+
+.dnd-reports-header-identity {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1 1 260px;
+}
+
+.dnd-reports-brand-badge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-crimson-500);
+    color: #ffffff;
+}
+
+.dnd-reports-title-input {
+    display: block;
+    width: 100%;
+    max-width: 440px;
+    min-height: 30px;
+    margin-left: -6px;
+    padding: 2px 6px;
+    border: 1px solid transparent;
+    border-radius: var(--ui-radius-sm);
+    background: transparent;
+    color: var(--ui-ink-strong);
+    font-family: var(--ui-font-sans);
+    font-size: 0.9375rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.dnd-reports-title-input:hover {
+    border-color: var(--ui-border);
+}
+
+.dnd-reports-title-input:focus {
+    outline: none;
+    background: var(--ui-surface);
+    border-color: var(--ui-cobalt-600);
+    box-shadow: 0 0 0 3px var(--ui-focus-ring);
+}
+
+/* Sub-Header Toolbar */
+.dnd-reports-count-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 12px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-pill);
+    background: var(--ui-surface);
+    color: var(--ui-ink-strong);
+    font-size: var(--ui-type-caption);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.dnd-reports-subtoolbar-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface);
+    color: var(--ui-ink);
+    font-size: var(--ui-type-caption);
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.dnd-reports-subtoolbar-btn:hover {
+    background: var(--ui-surface-subtle);
+    color: var(--ui-ink-strong);
+}
+
+.dnd-reports-subtoolbar-btn.is-active {
+    border-color: var(--ui-status-review-border);
+    background: var(--ui-cobalt-soft);
+    color: var(--ui-cobalt-700);
+}
+
+.dnd-reports-subtoolbar-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: var(--ui-radius-pill);
+    background: var(--ui-cobalt-700);
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.dnd-reports-add-section-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--ui-navy-800);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-navy-800);
+    color: #ffffff;
+    font-size: var(--ui-type-caption);
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.14s ease;
+}
+
+.dnd-reports-add-section-btn:hover {
+    background: var(--ui-navy-900, #0f1b2d);
+}
+
+/* Type Badges */
+.dnd-reports-type-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border: 1px solid transparent;
+    border-radius: var(--ui-radius-sm);
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.dnd-reports-type-badge.is-matrix {
+    background: var(--ui-cobalt-soft);
+    border-color: var(--ui-status-review-border);
+    color: var(--ui-cobalt-700);
+}
+
+.dnd-reports-type-badge.is-tabular {
+    background: var(--ui-status-done-bg);
+    border-color: var(--ui-status-done-border);
+    color: var(--ui-status-done);
+}
+
+.dnd-reports-type-badge.is-bar {
+    background: var(--ui-status-current-bg);
+    border-color: var(--ui-status-current-border);
+    color: var(--ui-status-current);
+}
+
+.dnd-reports-menu-section-label {
+    padding: 6px 10px 4px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ui-ink-subtle);
+}
+
+.dnd-reports-menu-item.is-active {
+    background: var(--ui-cobalt-soft);
+    color: var(--ui-cobalt-700);
+    font-weight: 700;
+}
+
+.dnd-reports-menu-rich-item {
+    display: flex;
+    width: 100%;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: var(--ui-radius-sm);
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+}
+
+.dnd-reports-menu-rich-item:hover {
+    background: var(--ui-surface-subtle);
+}
+
+/* Column Multi-Select Combobox */
+.dnd-reports-combobox-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--ui-input-border);
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-surface);
+    color: var(--ui-ink);
+    font-size: var(--ui-type-body);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.dnd-reports-combobox-btn:hover {
+    border-color: var(--ui-border-strong);
+}
+
+.dnd-reports-combobox-popover {
+    position: absolute;
+    left: 0;
+    z-index: 45;
+    min-width: 248px;
+    width: 100%;
+    max-height: 290px;
+    overflow-y: auto;
+    margin-top: 4px;
+    padding: 8px;
+    border: 1px solid var(--ui-border-strong);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface);
+    box-shadow: 0 12px 28px rgba(11, 36, 71, 0.16), 0 2px 6px rgba(11, 36, 71, 0.08);
+}
+
+.dnd-reports-sort-dir-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 34px;
+    padding: 0 10px;
+    flex-shrink: 0;
+    border: 1px solid var(--ui-input-border);
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-surface);
+    color: var(--ui-ink-strong);
+    font-size: var(--ui-type-caption);
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.dnd-reports-sort-dir-btn:hover {
+    background: var(--ui-surface-subtle);
+}
+
+/* Section Footer Bar */
+.dnd-reports-section-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 18px;
+    border-top: 1px solid var(--ui-divider);
+    border-radius: 0 0 var(--ui-radius-lg) var(--ui-radius-lg);
+    background: var(--ui-surface-subtle);
+}
+
+.dnd-reports-footer-filter-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-surface);
+    color: var(--ui-ink-muted);
+    font-size: var(--ui-type-caption);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.dnd-reports-footer-filter-btn:hover {
+    background: var(--ui-surface);
+    border-color: var(--ui-border-strong);
+    color: var(--ui-ink-strong);
+}
+
+.dnd-reports-footer-filter-btn.is-active {
+    border-color: var(--ui-status-review-border);
+    background: var(--ui-cobalt-soft);
+    color: var(--ui-cobalt-700);
+}
+
+.dnd-reports-segmented {
+    display: inline-flex;
+    padding: 2px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-divider);
+}
+
+.dnd-reports-segmented-btn {
+    padding: 3px 9px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ui-ink-muted);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.dnd-reports-segmented-btn.is-active {
+    background: var(--ui-surface);
+    color: var(--ui-ink-strong);
+    font-weight: 700;
+}
+
+.dnd-reports-select-compact {
+    height: 28px;
+    padding: 0 24px 0 8px;
+    border: 1px solid var(--ui-input-border);
+    border-radius: var(--ui-radius-sm);
+    background-color: var(--ui-surface);
+    color: var(--ui-ink);
+    font-size: 11px;
+    font-weight: 600;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%23526482' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.6' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+    background-position: right 6px center;
+    background-repeat: no-repeat;
+    background-size: 12px 12px;
+}
+
+.dnd-reports-preview-btn,
+.dnd-reports-nav-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-surface);
+    color: var(--ui-ink-strong);
+    font-size: var(--ui-type-caption);
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.dnd-reports-preview-btn:hover,
+.dnd-reports-nav-btn:hover:not(:disabled) {
+    border-color: var(--ui-cobalt-600);
+    background: var(--ui-cobalt-soft);
+    color: var(--ui-cobalt-700);
+}
+
+.dnd-reports-nav-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* Bottom Dashed Add Strip */
+.dnd-reports-bottom-add-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 16px;
+    border: 1px dashed var(--ui-border-strong);
+    border-radius: var(--ui-radius-lg);
+    background: var(--ui-surface);
+}
+
+.dnd-reports-dashed-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface);
+    color: var(--ui-ink);
+    font-size: var(--ui-type-caption);
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.dnd-reports-dashed-btn.is-matrix:hover {
+    border-color: var(--ui-cobalt-600);
+    background: var(--ui-cobalt-soft);
+    color: var(--ui-cobalt-700);
+}
+
+.dnd-reports-dashed-btn.is-tabular:hover {
+    border-color: var(--ui-status-done);
+    background: var(--ui-status-done-bg);
+    color: var(--ui-status-done);
+}
+
+.dnd-reports-dashed-btn.is-bar:hover {
+    border-color: var(--ui-status-current);
+    background: var(--ui-status-current-bg);
+    color: var(--ui-status-current);
+}
+
+.dnd-reports-dashed-btn.is-bulk {
+    border-color: var(--ui-status-review-border);
+    background: var(--ui-cobalt-soft);
+    color: var(--ui-cobalt-700);
+    font-weight: 700;
+}
+
+/* Section Preview Split + Drill-Down Inspector */
+.dnd-reports-preview-split {
+    display: flex;
+    gap: 16px;
+    min-width: 0;
+}
+
+.dnd-reports-drill-aside {
+    display: flex;
+    flex-direction: column;
+    width: 300px;
+    flex-shrink: 0;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface-subtle);
+    overflow: hidden;
+}
+
+/* Bulk Add Chips & Grid Options */
+.dnd-reports-pack-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface-subtle);
+    color: var(--ui-ink);
+    font-size: var(--ui-type-caption);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.dnd-reports-pack-chip:hover {
+    border-color: var(--ui-cobalt-600);
+    background: var(--ui-cobalt-soft);
+    color: var(--ui-cobalt-700);
+}
+
+.dnd-reports-pack-chip.is-custom {
+    border-color: var(--ui-status-review-border);
+    background: var(--ui-cobalt-soft);
+    color: var(--ui-cobalt-700);
+}
+
+.dnd-reports-bulk-opt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface);
+    color: var(--ui-ink);
+    font-size: var(--ui-type-caption);
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.dnd-reports-bulk-opt:hover:not(:disabled) {
+    border-color: var(--ui-border-strong);
+}
+
+.dnd-reports-bulk-opt.is-exists {
+    cursor: not-allowed;
+    border-color: var(--ui-divider);
+    background: var(--ui-surface-subtle);
+    color: var(--ui-ink-subtle);
+}
+
+.dnd-reports-bulk-opt.is-staged-matrix {
+    border-color: var(--ui-cobalt-700);
+    background: var(--ui-cobalt-soft);
+    color: var(--ui-cobalt-700);
+    font-weight: 700;
+}
+
+.dnd-reports-bulk-opt.is-staged-tabular {
+    border-color: var(--ui-status-done);
+    background: var(--ui-status-done-bg);
+    color: var(--ui-status-done);
+    font-weight: 700;
+}
+
+.dnd-reports-bulk-opt.is-staged-bar {
+    border-color: var(--ui-status-current);
+    background: var(--ui-status-current-bg);
+    color: var(--ui-status-current);
+    font-weight: 700;
+}
+
+@media (max-width: 900px) {
+    .dnd-reports-preview-split {
+        flex-direction: column;
+    }
+
+    .dnd-reports-drill-aside {
+        width: 100%;
+    }
+}
+
+/* Legacy Section Card Header Adjustments */
+.dnd-reports-toolbar-left,
+.dnd-reports-toolbar-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.dnd-reports-asof {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-pill);
+    background: var(--ui-surface-subtle);
+    color: var(--ui-ink-muted);
+    font-size: var(--ui-type-caption);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* Global Filter Panel */
+.dnd-reports-global-filters {
+    padding: 14px 16px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-lg);
+    background: var(--ui-surface);
+    box-shadow: var(--ui-shadow-card);
+}
+
+/* Dropdown menus (Add Section / Presets) */
+.dnd-reports-menu-anchor {
+    position: relative;
+}
+
+.dnd-reports-menu {
+    min-width: 240px;
+    padding: 6px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface);
+    box-shadow: var(--ui-shadow-dialog);
+}
+
+.dnd-reports-menu:not([popover]) {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 40;
+}
+
+.dnd-reports-menu-left {
+    right: auto;
+    left: 0;
+}
+
+.dnd-reports-menu-item {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: var(--ui-radius-sm);
+    background: transparent;
+    color: var(--ui-ink);
+    font-family: var(--ui-font-sans);
+    font-size: var(--ui-type-body);
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.dnd-reports-menu-item:hover,
+.dnd-reports-menu-item:focus-visible {
+    background: var(--ui-surface-subtle);
+    color: var(--ui-ink-strong);
+    outline: none;
+}
+
+.dnd-reports-menu-divider {
+    height: 1px;
+    margin: 5px 0;
+    background: var(--ui-divider);
+}
+
+/* Section Card */
+.dnd-reports-section {
+    position: relative;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-lg);
+    background: var(--ui-surface);
+    box-shadow: var(--ui-shadow-card);
+    min-width: 0;
+    overflow: visible;
+}
+
+.dnd-reports-section:focus-within {
+    z-index: 15;
+}
+
+.dnd-reports-section-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--ui-divider);
+    border-radius: var(--ui-radius-lg) var(--ui-radius-lg) 0 0;
+    background: var(--ui-surface);
+}
+
+.dnd-reports-section-identity {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1 1 280px;
+}
+
+.dnd-reports-section-index {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-pill);
+    background: var(--ui-surface-subtle);
+    color: var(--ui-ink-strong);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+
+.dnd-reports-section-title-input {
+    width: 100%;
+    min-width: 180px;
+    min-height: 28px;
+    padding: 2px 6px;
+    border: 1px solid transparent;
+    border-radius: var(--ui-radius-sm);
+    background: transparent;
+    color: var(--ui-ink-strong);
+    font-family: var(--ui-font-sans);
+    font-size: 0.9375rem;
+    font-weight: 700;
+}
+
+.dnd-reports-section-title-input:hover {
+    background: var(--ui-surface-subtle);
+    border-color: var(--ui-border);
+}
+
+.dnd-reports-section-title-input:focus {
+    outline: none;
+    background: var(--ui-surface);
+    border-color: var(--ui-cobalt-600);
+    box-shadow: 0 0 0 3px var(--ui-focus-ring);
+}
+
+.dnd-reports-section-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.dnd-reports-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid transparent;
+    border-radius: var(--ui-radius-sm);
+    background: transparent;
+    color: var(--ui-ink-muted);
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.dnd-reports-icon-btn:hover:not(:disabled) {
+    background: var(--ui-surface-subtle);
+    border-color: var(--ui-border);
+    color: var(--ui-ink-strong);
+}
+
+.dnd-reports-icon-btn:focus-visible {
+    outline: 3px solid var(--ui-focus-outline);
+    outline-offset: 1px;
+}
+
+.dnd-reports-icon-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.dnd-reports-icon-btn-danger {
+    color: var(--ui-crimson-600);
+}
+
+.dnd-reports-icon-btn-danger:hover:not(:disabled) {
+    background: var(--ui-crimson-soft);
+    border-color: var(--ui-crimson-border);
+    color: var(--ui-crimson-600);
+}
+
+.dnd-reports-section-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 14px 16px 16px;
+}
+
+/* Controls strip inside a section card */
+.dnd-reports-controls-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 10px 12px;
+    padding: 12px;
+    border: 1px solid var(--ui-divider);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface-subtle);
+}
+
+.dnd-reports-control-label {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--ui-ink-muted);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+}
+
+.dnd-reports-select {
+    width: 100%;
+    min-height: 34px;
+    height: 34px;
+    padding: 4px 28px 4px 9px;
+    border: 1px solid var(--ui-input-border);
+    border-radius: var(--ui-radius-sm);
+    background-color: var(--ui-surface);
+    color: var(--ui-ink);
+    font-family: var(--ui-font-sans);
+    font-size: var(--ui-type-body);
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%23526482' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.6' d='M6 8l4 4 4-4'/%3e%3c/svg%3e") !important;
+    background-position: right 8px center;
+    background-repeat: no-repeat;
+    background-size: 14px 14px;
+}
+
+.dnd-reports-select:focus {
+    outline: none;
+    border-color: var(--ui-cobalt-600);
+    box-shadow: 0 0 0 3px var(--ui-focus-ring);
+}
+
+/* Column picker pills for Tabular */
+.dnd-reports-column-picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.dnd-reports-col-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 28px;
+    padding: 3px 10px;
+    border: 1px solid var(--ui-border-strong);
+    border-radius: var(--ui-radius-pill);
+    background: var(--ui-surface);
+    color: var(--ui-ink-muted);
+    font-size: var(--ui-type-caption);
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.dnd-reports-col-chip.is-active {
+    border-color: var(--ui-cobalt-600);
+    background: var(--ui-cobalt-soft);
+    color: var(--ui-cobalt-700);
+}
+
+.dnd-reports-col-chip.is-locked {
+    border-color: var(--ui-border-strong);
+    background: var(--ui-surface-subtle);
+    color: var(--ui-ink-strong);
+    cursor: default;
+}
+
+.dnd-reports-col-chip:focus-visible {
+    outline: 3px solid var(--ui-focus-outline);
+    outline-offset: 1px;
+}
+
+/* Filter Editor */
+.dnd-reports-filter-editor {
+    display: grid;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 0;
+}
+
+.dnd-reports-filter-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.dnd-reports-logic-toggle {
+    display: inline-flex;
+    border: 1px solid var(--ui-border-strong);
+    border-radius: var(--ui-radius-sm);
+    overflow: hidden;
+    background: var(--ui-surface);
+}
+
+.dnd-reports-logic-btn {
+    padding: 3px 9px;
+    border: 0;
+    background: transparent;
+    color: var(--ui-ink-muted);
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.dnd-reports-logic-btn.is-active {
+    background: var(--ui-navy-800);
+    color: #ffffff;
+}
+
+.dnd-reports-filter-rule {
+    display: grid;
+    grid-template-columns: minmax(150px, 190px) minmax(110px, 130px) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+}
+
+.dnd-reports-filter-values {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+
+.dnd-reports-value-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 26px;
+    padding: 2px 8px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-pill);
+    background: var(--ui-surface-subtle);
+    color: var(--ui-ink);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.dnd-reports-value-chip.is-selected {
+    border-color: var(--ui-cobalt-600);
+    background: var(--ui-cobalt-soft);
+    color: var(--ui-cobalt-700);
+}
+
+.dnd-reports-value-chip:focus-visible {
+    outline: 3px solid var(--ui-focus-outline);
+    outline-offset: 1px;
+}
+
+.dnd-reports-value-search {
+    min-width: 120px;
+    max-width: 180px;
+    min-height: 28px;
+    padding: 2px 8px;
+    border: 1px solid var(--ui-input-border);
+    border-radius: var(--ui-radius-sm);
+    font-size: var(--ui-type-caption);
+    color: var(--ui-ink);
+    background: var(--ui-surface);
+}
+
+/* Preview Wrappers (contained horizontal scroll + structured table grid) */
+.dnd-reports-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--ui-border-strong);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface);
+    box-shadow: 0 1px 2px rgba(11, 36, 71, 0.04);
+}
+
+.dnd-reports-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--ui-type-body);
+    color: var(--ui-ink);
+}
+
+.dnd-reports-table thead th {
+    padding: 10px 14px;
+    border-bottom: 2px solid var(--ui-border-strong);
+    border-right: 1px solid var(--ui-divider);
+    background: #f1f5f9;
+    color: var(--ui-ink-strong);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.dnd-reports-table thead th:last-child,
+.dnd-reports-table tbody td:last-child,
+.dnd-reports-table tfoot td:last-child {
+    border-right: 0;
+}
+
+.dnd-reports-table thead th.is-numeric,
+.dnd-reports-table tbody td.is-numeric,
+.dnd-reports-table tfoot td.is-numeric {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.dnd-reports-table thead th.is-total-col,
+.dnd-reports-table tbody td.is-total-col {
+    background: #f8fafc;
+    border-left: 1px solid var(--ui-border);
+}
+
+.dnd-reports-table tbody th,
+.dnd-reports-table tbody td {
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--ui-divider);
+    border-right: 1px solid var(--ui-divider);
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.dnd-reports-table tbody th {
+    text-align: left;
+    background: var(--ui-surface);
+}
+
+.dnd-reports-table tbody tr:hover:not(.dnd-reports-group-row):not(.dnd-reports-subtotal-row) td,
+.dnd-reports-table tbody tr:hover:not(.dnd-reports-group-row):not(.dnd-reports-subtotal-row) th {
+    background: #f8fafc;
+}
+
+.dnd-reports-table tfoot td {
+    padding: 10px 14px;
+    border-top: 2px solid var(--ui-navy-800);
+    border-right: 1px solid var(--ui-divider);
+    background: #eef2f7;
+    color: var(--ui-ink-strong);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.dnd-reports-group-row td {
+    padding: 8px 14px;
+    background: #edf3fb;
+    border-top: 1px solid var(--ui-border);
+    border-bottom: 1px solid var(--ui-border);
+    border-right: 0;
+    color: var(--ui-ink-strong);
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.dnd-reports-subtotal-row td {
+    padding: 8px 14px;
+    background: #f8fafc;
+    border-top: 1px solid var(--ui-border);
+    border-bottom: 1px solid var(--ui-border-strong);
+    color: var(--ui-ink-strong);
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Drilldown interactive cells */
+.dnd-reports-cell-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 34px;
+    min-height: 26px;
+    padding: 2px 8px;
+    border: 1px solid transparent;
+    border-radius: var(--ui-radius-sm);
+    background: transparent;
+    color: var(--ui-cobalt-700);
+    font-family: var(--ui-font-sans);
+    font-size: var(--ui-type-body);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+.dnd-reports-cell-btn:hover {
+    background: var(--ui-cobalt-soft);
+    border-color: var(--ui-status-review-border);
+}
+
+.dnd-reports-cell-btn:focus-visible {
+    outline: 3px solid var(--ui-focus-outline);
+    outline-offset: 1px;
+}
+
+.dnd-reports-cell-btn.is-zero {
+    color: var(--ui-ink-subtle);
+    font-weight: 500;
+}
+
+.dnd-reports-cell-btn.is-check {
+    color: var(--ui-status-done);
+    background: var(--ui-status-done-bg);
+}
+
+/* Bar Chart */
+.dnd-reports-bar-list {
+    display: grid;
+    gap: 8px;
+}
+
+.dnd-reports-bar-row {
+    display: grid;
+    grid-template-columns: minmax(140px, 210px) minmax(0, 1fr) minmax(90px, 130px);
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: var(--ui-radius-sm);
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.dnd-reports-bar-row:hover {
+    background: var(--ui-surface-subtle);
+    border-color: var(--ui-border);
+}
+
+.dnd-reports-bar-row:focus-visible {
+    outline: 3px solid var(--ui-focus-outline);
+    outline-offset: 1px;
+}
+
+.dnd-reports-bar-label {
+    color: var(--ui-ink-strong);
+    font-size: var(--ui-type-body);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dnd-reports-bar-track {
+    position: relative;
+    height: 18px;
+    border-radius: var(--ui-radius-pill);
+    background: var(--ui-divider);
+    overflow: hidden;
+}
+
+.dnd-reports-bar-fill {
+    height: 100%;
+    border-radius: var(--ui-radius-pill);
+    background: var(--ui-navy-800);
+    transition: width 0.25s ease;
+}
+
+.dnd-reports-bar-row:hover .dnd-reports-bar-fill {
+    background: var(--ui-crimson-500);
+}
+
+.dnd-reports-bar-value {
+    color: var(--ui-ink-strong);
+    font-size: var(--ui-type-body);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+}
+
+/* Vertical Bar Chart */
+.dnd-reports-bar-vertical-grid {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    min-height: 220px;
+    padding: 16px 12px 8px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface);
+    overflow-x: auto;
+}
+
+.dnd-reports-bar-col-btn {
+    display: flex;
+    flex: 1 0 72px;
+    max-width: 120px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    height: 196px;
+    padding: 6px 4px;
+    border: 1px solid transparent;
+    border-radius: var(--ui-radius-sm);
+    background: transparent;
+    cursor: pointer;
+}
+
+.dnd-reports-bar-col-btn:hover {
+    background: var(--ui-surface-subtle);
+    border-color: var(--ui-border);
+}
+
+.dnd-reports-bar-col-btn:focus-visible {
+    outline: 3px solid var(--ui-focus-outline);
+    outline-offset: 1px;
+}
+
+.dnd-reports-bar-col-track {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    width: 100%;
+    flex: 1 1 auto;
+}
+
+.dnd-reports-bar-col-fill {
+    width: 60%;
+    min-width: 24px;
+    border-radius: var(--ui-radius-sm) var(--ui-radius-sm) 0 0;
+    background: var(--ui-navy-800);
+    transition: height 0.25s ease;
+}
+
+.dnd-reports-bar-col-btn:hover .dnd-reports-bar-col-fill {
+    background: var(--ui-crimson-500);
+}
+
+.dnd-reports-bar-col-value {
+    color: var(--ui-ink-strong);
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.dnd-reports-bar-col-label {
+    color: var(--ui-ink-muted);
+    font-size: 11px;
+    font-weight: 600;
+    text-align: center;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Empty state inside preview */
+.dnd-reports-empty {
+    padding: 28px 16px;
+    border: 1px dashed var(--ui-border-strong);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-surface-subtle);
+    color: var(--ui-ink-muted);
+    font-size: var(--ui-type-body);
+    text-align: center;
+}
+
+/* Toast notification */
+.dnd-reports-toast {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 420px;
+    padding: 12px 14px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-navy-800);
+    color: #ffffff;
+    box-shadow: var(--ui-shadow-dialog);
+    font-size: var(--ui-type-body);
+    font-weight: 600;
+}
+
+.dnd-reports-toast.is-error {
+    background: var(--ui-crimson-700);
+    border-color: var(--ui-crimson-500);
+}
+
+.dnd-reports-toast.is-warning {
+    background: var(--ui-status-current);
+    border-color: var(--ui-status-current-border);
+}
+
+.dnd-reports-toast.is-success {
+    background: var(--ui-status-done);
+    border-color: var(--ui-status-done-border);
+}
+
+/* Prototype-aligned DND Reports Modals & History Drawer */
+dialog.dnd-reports-dialog {
+    padding: 0;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: var(--ui-shadow-dialog);
+}
+
+dialog.dnd-reports-dialog.dnd-reports-dialog-md {
+    width: min(520px, calc(100% - 32px));
+}
+
+dialog.dnd-reports-dialog.dnd-reports-dialog-lg {
+    width: min(720px, calc(100% - 32px));
+}
+
+dialog.dnd-reports-dialog.dnd-reports-dialog-xl {
+    width: min(1080px, calc(100% - 32px));
+}
+
+dialog.dnd-reports-dialog[open] {
+    display: flex;
+    flex-direction: column;
+    max-height: min(88dvh, calc(100dvh - 32px));
+}
+
+dialog.dnd-reports-dialog > .ui-dialog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-shrink: 0;
+    min-height: 0;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--ui-divider);
+    background: var(--ui-surface);
+}
+
+dialog.dnd-reports-dialog > .ui-dialog-header > .ui-dialog-header-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1 1 auto;
+    text-align: left;
+}
+
+dialog.dnd-reports-dialog > .ui-dialog-header > .ui-dialog-header-main > .ui-dialog-badge-icon {
+    position: static;
+    transform: none;
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+}
+
+dialog.dnd-reports-dialog > .ui-dialog-header > .ui-dialog-close {
+    position: static;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    color: var(--ui-ink-subtle);
+}
+
+dialog.dnd-reports-dialog > .ui-dialog-header .ui-dialog-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.3;
+    text-align: left;
+}
+
+dialog.dnd-reports-dialog > .ui-dialog-header .ui-dialog-description {
+    margin: 2px 0 0;
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: left;
+}
+
+dialog.dnd-reports-dialog > .ui-dialog-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    padding: 20px 24px;
+}
+
+dialog.dnd-reports-dialog > .ui-dialog-footer {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 14px 24px;
+    border-top: 1px solid var(--ui-border);
+    background: var(--ui-surface-subtle);
+}
+
+dialog.dnd-reports-dialog.dnd-reports-history-dialog[open] {
+    margin: 0 0 0 auto;
+    height: 100dvh;
+    max-height: 100dvh;
+    width: min(460px, 100vw);
+    border-radius: 16px 0 0 16px;
+}
+
+@media (max-width: 900px) {
+    .dnd-reports-filter-rule {
+        grid-template-columns: 1fr;
+    }
+
+    .dnd-reports-bar-row {
+        grid-template-columns: minmax(110px, 140px) minmax(0, 1fr) minmax(80px, 110px);
+    }
+}

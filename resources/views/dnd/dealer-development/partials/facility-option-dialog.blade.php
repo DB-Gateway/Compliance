@@ -53,8 +53,8 @@
                 <span x-text="isSavingFacilityOption && !renamingFacilityOption && !confirmingDeleteFacilityOption ? 'Adding…' : 'Add'">Add</span>
             </x-ui.button>
         </div>
-        <p id="facility-option-error" class="ui-field-error mt-1.5" role="alert"
-            x-show="facilityOptionError" x-text="facilityOptionError" x-cloak></p>
+        <x-ui.field-error id="facility-option-error" class="mt-1.5"
+            x-show="facilityOptionError" x-text="facilityOptionError" x-cloak />
     </form>
 
     {{-- Single Unified Scrollable List (Custom + Default together) --}}

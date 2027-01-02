@@ -35,16 +35,33 @@ final class LeaseDirectory
 
     public function rows(): Collection
     {
-        return $this->describe($this->summaries());
+        $fileAvailability = [];
+
+        return $this->describe($this->summaries(fileAvailability: $fileAvailability), $fileAvailability);
     }
 
-    public function summaries(bool $includeProgress = false): Collection
+    public function findRow(int $leaseId): ?array
+    {
+        $fileAvailability = [];
+        $summary = $this->summaries(includeProgress: true, leaseId: $leaseId, fileAvailability: $fileAvailability)->first();
+
+        return $summary ? $this->describe(collect([$summary]), $fileAvailability)->first() : null;
+    }
+
+    public function summaries(bool $includeProgress = false, ?int $leaseId = null, ?array &$fileAvailability = null): Collection
     {
         $today = CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila'));
         $todayDate = $today->toDateString();
         $noticeDate = SiteLease::noticeCutoff($today)->toDateString();
+        $disk = $includeProgress ? Storage::disk('local') : null;
+        $memo = [];
+        $availability = &$memo;
+        if ($fileAvailability !== null) {
+            $availability = &$fileAvailability;
+        }
 
         return SiteLease::query()
+            ->when($leaseId !== null, fn ($query) => $query->whereKey($leaseId))
             ->whereHas('activeDealerSites', fn ($query) => $query->where('property_tenure', '!=', Site::TENURE_OWNED))
             ->with([
                 'activeDealerSites' => fn ($query) => $query->where('property_tenure', '!=', Site::TENURE_OWNED),
@@ -52,7 +69,7 @@ final class LeaseDirectory
                 'activeDealerSites.company',
             ])
             ->when($includeProgress, fn ($query) => $query->with(['leaseContractFile', 'taxDeclarationFile', 'rptFile']))
-            ->get()->map(function (SiteLease $lease) use ($today, $todayDate, $noticeDate, $includeProgress): array {
+            ->get()->map(function (SiteLease $lease) use ($today, $todayDate, $noticeDate, $includeProgress, $disk, &$availability): array {
                 $start = $lease->start_date?->toDateString();
                 $expiry = $lease->applicableEndDate();
                 $end = $expiry?->toDateString();
@@ -75,27 +92,39 @@ final class LeaseDirectory
                 };
                 $sites = $lease->activeDealerSites;
                 $address = trim((string) $lease->site_address);
+                $lowerAddress = mb_strtolower($address);
                 foreach ([$lease->city, $lease->region] as $part) {
-                    if (filled($part) && ! str_contains(mb_strtolower($address), mb_strtolower(trim($part)))) {
-                        $address .= ($address !== '' ? ', ' : '').trim($part);
+                    if (filled($part)) {
+                        $trimmed = trim($part);
+                        $lowerPart = mb_strtolower($trimmed);
+                        if (! str_contains($lowerAddress, $lowerPart)) {
+                            $address .= ($address !== '' ? ', ' : '').$trimmed;
+                            $lowerAddress .= ($lowerAddress !== '' ? ', ' : '').$lowerPart;
+                        }
                     }
                 }
 
                 return [
                     'id' => $lease->id, 'address' => $address ?: 'Site address not recorded', 'sites' => $sites, 'lease' => $lease,
                     'start' => $lease->start_date, 'end' => $expiry, 'status' => $status, 'term_band' => $termBand,
-                    ...($includeProgress ? ['progress' => $this->progress($lease, $start, $end)] : []),
+                    ...($includeProgress ? ['progress' => $this->progress($lease, $start, $end, $disk, $availability)] : []),
                 ];
             })->sortBy(fn ($row) => mb_strtolower($row['address']))->values();
     }
 
-    public function describe(Collection $rows): Collection
+    public function describe(Collection $rows, ?array &$fileAvailability = null): Collection
     {
         $today = CarbonImmutable::today(config('compliance.sla.timezone', 'Asia/Manila'));
+        $disk = Storage::disk('local');
+        $memo = [];
+        $availability = &$memo;
+        if ($fileAvailability !== null) {
+            $availability = &$fileAvailability;
+        }
         (new ModelCollection($rows->pluck('lease')->all()))
             ->loadMissing(['leaseContractFile', 'taxDeclarationFile', 'rptFile']);
 
-        return $rows->map(function (array $row) use ($today): array {
+        return $rows->map(function (array $row) use ($today, $disk, &$availability): array {
             $lease = $row['lease'];
             unset($row['lease']);
             $expiry = $row['end'];
@@ -106,7 +135,7 @@ final class LeaseDirectory
                 'updated' => $lease->updated_at,
                 'hub' => $row['sites']->pluck('facility_hub')->filter()->unique()->implode(', '),
                 ...LeaseRent::amounts($lease, $today),
-                'progress' => $row['progress'] ?? $this->progress($lease, $row['start']?->toDateString(), $end),
+                'progress' => $row['progress'] ?? $this->progress($lease, $row['start']?->toDateString(), $end, $disk, $availability),
             ];
         });
     }
@@ -140,10 +169,21 @@ final class LeaseDirectory
         ];
     }
 
-    private function progress(SiteLease $lease, ?string $start, ?string $end): array
+    private function progress(SiteLease $lease, ?string $start, ?string $end, $disk = null, ?array &$fileAvailability = null): array
     {
-        $documents = collect([$lease->leaseContractFile, $lease->taxDeclarationFile, $lease->rptFile]);
-        $available = $documents->filter(fn ($file) => $file && filled($file->file_path) && Storage::disk('local')->fileExists($file->file_path))->count();
+        $disk ??= Storage::disk('local');
+        $available = 0;
+        foreach ([$lease->leaseContractFile, $lease->taxDeclarationFile, $lease->rptFile] as $file) {
+            if (! $file || ! filled($file->file_path)) {
+                continue;
+            }
+            $exists = $fileAvailability === null
+                ? $disk->fileExists($file->file_path)
+                : ($fileAvailability[$file->file_path] ??= $disk->fileExists($file->file_path));
+            if ($exists) {
+                $available++;
+            }
+        }
 
         return [
             'Documents' => $available === 3 ? 'Completed' : ($available ? 'Pending' : 'Not Started'),

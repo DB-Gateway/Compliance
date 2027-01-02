@@ -14,6 +14,7 @@ use App\Http\Controllers\Dnd\DealerDevelopmentController;
 use App\Http\Controllers\Dnd\DealerOperationalStatusController;
 use App\Http\Controllers\Dnd\DocumentEvidenceController;
 use App\Http\Controllers\Dnd\DocumentsController as DndDocumentsController;
+use App\Http\Controllers\Dnd\ReportsController as DndReportsController;
 use App\Http\Controllers\Dnd\StorageController as DndStorageController;
 use App\Http\Controllers\DocumentDirectory\ArchivedDocumentController;
 use App\Http\Controllers\Inventory\InventoryWorkspaceController;
@@ -141,6 +142,23 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->group(function () {
             Route::get('/leases', [DealerDevelopmentController::class, 'leases'])->name('leases.index');
             Route::get('/leases/{siteLease}', [DealerDevelopmentController::class, 'showLease'])->whereNumber('siteLease')->name('leases.show');
+
+            Route::middleware('feature:dnd_reports')
+                ->prefix('reports')
+                ->name('reports.')
+                ->group(function () {
+                    Route::get('/', [DndReportsController::class, 'index'])->name('index');
+                    Route::get('/dataset', [DndReportsController::class, 'dataset'])->name('dataset');
+                    Route::post('/presets', [DndReportsController::class, 'storePreset'])->name('presets.store');
+                    Route::patch('/presets/{preset}', [DndReportsController::class, 'updatePreset'])->whereNumber('preset')->name('presets.update');
+                    Route::delete('/presets/{preset}', [DndReportsController::class, 'destroyPreset'])->whereNumber('preset')->name('presets.destroy');
+                    Route::post('/bulk-packs', [DndReportsController::class, 'storeBulkPack'])->name('bulk-packs.store');
+                    Route::patch('/bulk-packs/{bulkPack}', [DndReportsController::class, 'updateBulkPack'])->whereNumber('bulkPack')->name('bulk-packs.update');
+                    Route::delete('/bulk-packs/{bulkPack}', [DndReportsController::class, 'destroyBulkPack'])->whereNumber('bulkPack')->name('bulk-packs.destroy');
+                    Route::post('/export', [DndReportsController::class, 'export'])->name('export');
+                    Route::get('/history', [DndReportsController::class, 'history'])->name('history');
+                    Route::get('/exports/{exportJob}/download', [DndReportsController::class, 'download'])->whereNumber('exportJob')->name('exports.download');
+                });
             Route::get('/', [DealerDevelopmentController::class, 'index'])
                 ->name('index');
             Route::post('/export', [DealerDevelopmentController::class, 'exportReport'])
@@ -248,17 +266,8 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->prefix('permits-licenses')
         ->name('permits-licenses.')
         ->group(function () {
-            Route::get('/company-documents', [CorporateDocumentController::class, 'directory'])
-                ->middleware('role:dnd,system_admin')
-                ->name('company-documents.index');
-
             Route::get('/company-documents/{company}', [CorporateDocumentController::class, 'show'])->middleware('role:dnd,system_admin')->whereNumber('company')
                 ->name('company-documents.show');
-
-            Route::get('/company-documents/{company}/dealers/{dealerApplication}/{section?}', [CorporateDocumentController::class, 'completedDealerFolder'])
-                ->middleware('role:system_admin')
-                ->whereNumber(['company', 'dealerApplication'])
-                ->name('company-documents.dealer');
 
             Route::get('/company-documents/gfmc/secretary-certificate', [CorporateDocumentController::class, 'certificate'])
                 ->name('company-documents.secretary-certificate');
@@ -594,13 +603,13 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
         ->prefix('permits-licenses/prototype')
         ->name('permits-licenses.prototype.')
         ->group(function () {
-            Route::get('/', fn () => redirect()->route('permits-licenses.company-documents.index'))
+            Route::get('/', fn () => redirect()->route('permits-licenses.documents.index'))
                 ->name('index');
 
             Route::get('/dashboard', fn () => redirect()->route('permits-licenses.dashboard'))
                 ->name('dashboard');
 
-            Route::get('/company-documents', fn () => redirect()->route('permits-licenses.company-documents.index'))
+            Route::get('/company-documents', fn () => redirect()->route('permits-licenses.documents.index'))
                 ->name('company-documents.index');
 
             Route::get('/company-documents/{companyKey}', fn (string $companyKey) => redirect()->route('permits-licenses.company-documents.show', $companyKey))

@@ -21,9 +21,11 @@
         'business' => 'Lacking documents for business permit', 'lease' => 'Lacking lease documents', 'project' => 'Lacking project documents',
         'expiring' => 'Expiring documents', 'expired' => 'Expired documents'];
     if (! $isBirDashboard) {
-        $dealerDevelopmentUrl = fn (?string $status = null) => route('dnd.dealer-development.index', array_filter([
-            'status' => $status, 'search' => $search, 'region' => $region,
+        $dealerDevelopmentUrl = fn (?string $status = null, ?string $dealerStatus = null) => route('dnd.dealer-development.index', array_filter([
+            'status' => $status, 'dealer_status' => $dealerStatus, 'search' => $search, 'region' => $region,
         ], fn ($value) => $value !== '' && $value !== null));
+        $dealerStatusEnabled = (bool) config('compliance.features.dealer_operational_status');
+        $dealerStatusUrl = fn (string $status) => $dealerDevelopmentUrl(dealerStatus: $dealerStatusEnabled ? $status : null);
         $dealerSubstats = [
             ['label' => 'Pending', 'count' => $counts['in_progress'], 'href' => $dealerDevelopmentUrl('incomplete'), 'state' => 'pending'],
             ['label' => 'Completed', 'count' => $counts['completed'], 'href' => $dealerDevelopmentUrl('completed'), 'state' => 'completed'],
@@ -67,58 +69,50 @@
                     :value="$counts['expired']" :href="$cardUrl('expired')" :active="$filter === 'expired'" :small="true" />
             </x-ui.dashboard-card-stack>
         @else
-            <x-ui.dashboard-card title="Lease Directory" icon="file-text" tone="review" :href="route('dnd.dealer-development.leases.index')" :substats="collect(\App\Services\Dnd\LeaseDirectory::STATUSES)->map(fn ($status) => [
-                'label' => $status,
-                'count' => $leaseCounts[$status] ?? 0,
-                'href' => route('dnd.dealer-development.leases.index', ['status' => $status]),
-                'state' => match ($status) {
-                    'Active' => 'completed',
-                    'Expired' => 'danger',
-                    default => 'pending',
-                },
-                'icon' => match ($status) {
-                    'Active' => 'circle-check',
-                    'Expiring' => 'clock',
-                    'Expired' => 'triangle-alert',
-                    default => 'calendar',
-                },
-            ])->all()" />
             <x-ui.dashboard-card title="Submit Documents" icon="send" tone="current"
                 :substats="$receivedSubstats" :href="$documentRequestUrl('incoming')" />
             <x-ui.dashboard-card title="Receive Documents" icon="download" tone="request"
                 :substats="$sentSubstats" :href="$documentRequestUrl('outgoing')" />
+            <x-ui.dashboard-card-stack>
+                <x-ui.dashboard-card title="Active Dealers" icon="circle-check" tone="done"
+                    :value="$dealerStatusCounts['active'] ?? 0" :href="$dealerStatusUrl('active')" :small="true" />
+                <x-ui.dashboard-card title="Closed Dealers" icon="circle-minus" tone="neutral"
+                    :value="$dealerStatusCounts['closed'] ?? 0" :href="$dealerStatusUrl('closed')" :small="true" />
+            </x-ui.dashboard-card-stack>
         @endif
     </x-ui.dashboard-cards>
 
-    <x-ui.filter-toolbar :action="route('dashboard').'#recent-activity'" :reset-url="$resetUrl" submit-label="Filter" aria-label="Activity filters" class="permits-dashboard-filters dnd-dashboard-filters">
-        <x-ui.filter-search id="dnd-activity-search" label="" :value="$search" icon="search" aria-label="Search activity" placeholder="Search reference or title" />
-        <x-ui.filter-select id="dnd-activity-region" name="region" :label="null" all-label="All regions" :options="collect($regions)->mapWithKeys(fn ($option) => [$option => $option])->all()" :value="$region" icon="map-pin" select-aria-label="Region" />
-        <x-ui.filter-select id="dnd-activity-type" name="activity" :label="null" all-label="All types" :options="['applications' => 'Dealer Application', 'renewals' => 'Renewal'] + (isset($filterLabels[$filter]) ? [$filter => $filterLabels[$filter]] : [])" :value="$filter === 'all' ? '' : $filter" icon="filter" select-aria-label="Activity type" />
-    </x-ui.filter-toolbar>
+    @if ($isBirDashboard)
+        <x-ui.filter-toolbar :action="route('dashboard').'#recent-activity'" :reset-url="$resetUrl" submit-label="Filter" aria-label="Activity filters" class="permits-dashboard-filters dnd-dashboard-filters">
+            <x-ui.filter-search id="dnd-activity-search" label="" :value="$search" icon="search" aria-label="Search activity" placeholder="Search reference or title" />
+            <x-ui.filter-select id="dnd-activity-region" name="region" :label="null" all-label="All regions" :options="collect($regions)->mapWithKeys(fn ($option) => [$option => $option])->all()" :value="$region" icon="map-pin" select-aria-label="Region" />
+            <x-ui.filter-select id="dnd-activity-type" name="activity" :label="null" all-label="All types" :options="['applications' => 'Dealer Application', 'renewals' => 'Renewal'] + (isset($filterLabels[$filter]) ? [$filter => $filterLabels[$filter]] : [])" :value="$filter === 'all' ? '' : $filter" icon="filter" select-aria-label="Activity type" />
+        </x-ui.filter-toolbar>
+    @endif
 
+    @unless ($isBirDashboard)
+        <div class="dnd-dashboard-main">
+    @endunless
     <x-ui.table id="recent-activity" caption="Recent Activity" class="workflow-activity">
         <x-slot:toolbar>
-            <div class="branch-activity-heading">
-                <div class="branch-activity-controls">
-                    <h2>Recent Activity</h2>
-                    <nav class="branch-filters" aria-label="Activity type">
-                        @foreach (['all' => 'All', 'applications' => 'Dealer Application', 'renewals' => 'Renewal'] as $key => $label)
-                            <a @class(['req-tab-btn', 'is-active' => $filter === $key])
-                                href="{{ $activityUrl($key) }}"
-                                @if ($filter === $key) aria-current="page" @endif>{{ $label }} ({{ $typeCounts[$key] }})</a>
-                        @endforeach
-                    </nav>
-                </div>
-                <a class="branch-view-all" href="{{ $cardUrl('all') }}">View All Activity</a>
-            </div>
-            @isset($filterLabels[$filter])<p class="branch-meta mt-2">{{ $filterLabels[$filter] }}</p>@endisset
+            <x-ui.activity-toolbar
+                :tabs="collect(['all' => 'All', 'applications' => 'Dealer Application', 'renewals' => 'Renewal'])->map(fn ($label, $key) => [
+                    'label' => $label,
+                    'href' => $activityUrl($key),
+                    'active' => $filter === $key,
+                    'count' => $typeCounts[$key],
+                ])->all()"
+                :view-all-url="$cardUrl('all')"
+            >
+                @isset($filterLabels[$filter])<p class="branch-meta mt-2">{{ $filterLabels[$filter] }}</p>@endisset
+            </x-ui.activity-toolbar>
         </x-slot:toolbar>
         <x-slot:head>
             <tr>
                 <th scope="col">Activity</th>
                 <th scope="col">Type</th>
                 <th scope="col" class="branch-updated-column">Last Updated</th>
-                <th scope="col" class="branch-progress-column">Activity Progress</th>
+                <th scope="col" class="branch-progress-column">{{ $isBirDashboard ? 'Activity Progress' : 'Status' }}</th>
             </tr>
         </x-slot:head>
         @foreach ($rows as $row)
@@ -137,8 +131,18 @@
                 <td data-label="Last Updated" class="branch-updated-column">
                     @if ($row['updated'])<time class="branch-updated-time" datetime="{{ $row['updated']->toAtomString() }}">{{ $row['updated']->format('M j, Y, g:i A') }}</time>@else <span class="branch-updated-time">Update time unavailable</span> @endif
                 </td>
-                <td data-label="Activity Progress" class="branch-progress-column">
-                    <x-ui.branch-progress :progress="$row['progress']" label="Activity progress" :pending-is-current="$row['type'] === 'Dealer Application'" />
+                <td data-label="{{ $isBirDashboard ? 'Activity Progress' : 'Status' }}" class="branch-progress-column">
+                    @if ($isBirDashboard)
+                        <x-ui.branch-progress :progress="$row['progress']" label="Activity progress" />
+                    @elseif ($row['type'] === 'Dealer Application')
+                        @php($isCompleted = in_array('completed', $row['tags'], true))
+                        <x-ui.badge :variant="$isCompleted ? 'done' : 'in-progress'" size="sm">{{ $isCompleted ? 'Completed' : 'Pending' }}</x-ui.badge>
+                    @elseif ($row['type'] === 'Renewal')
+                        @php($leaseStatus = ($row['validity']['status'] ?? '') === 'Valid' ? 'Active' : ($row['validity']['status'] ?? 'Unknown'))
+                        <x-ui.badge :variant="match ($leaseStatus) { 'Active' => 'active', 'Expiring' => 'in-progress', 'Expired' => 'danger', default => 'neutral' }" size="sm">{{ $leaseStatus }}</x-ui.badge>
+                    @else
+                        <x-ui.badge variant="neutral" size="sm">—</x-ui.badge>
+                    @endif
                     @if ($deadline)
                         <p class="branch-meta mt-2">
                             Project Target Date ·
@@ -176,6 +180,10 @@
             <x-slot:pagination>{{ $rows->links() }}</x-slot:pagination>
         @endif
     </x-ui.table>
+    @unless ($isBirDashboard)
+            @include('dnd.leases-dashboard-card', ['leaseSummary' => $leaseSummary])
+        </div>
+    @endunless
     @if ($isBirDashboard)
         <div class="flex flex-wrap items-center gap-3">
             <x-ui.button :href="route('bir.supporting-documents.index')">View BIR Documents</x-ui.button>

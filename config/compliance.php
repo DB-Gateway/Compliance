@@ -51,6 +51,8 @@ return [
         'workflow_notifications' => filter_var(env('CMS_WORKFLOW_NOTIFICATIONS_ENABLED', true), FILTER_VALIDATE_BOOL),
         'dnd_lease_reminders' => filter_var(env('CMS_DND_LEASE_REMINDERS_ENABLED', env('CMS_WORKFLOW_NOTIFICATIONS_ENABLED', true)), FILTER_VALIDATE_BOOL),
         'dnd_document_notifications' => filter_var(env('CMS_DND_DOCUMENT_NOTIFICATIONS_ENABLED', env('CMS_WORKFLOW_NOTIFICATIONS_ENABLED', true)), FILTER_VALIDATE_BOOL),
+        'dnd_reports' => filter_var(env('CMS_DND_REPORTS_ENABLED', false), FILTER_VALIDATE_BOOL),
+        'dnd_reports_history_ui_for_dnd' => filter_var(env('CMS_DND_REPORTS_HISTORY_UI_FOR_DND', false), FILTER_VALIDATE_BOOL),
         'document_exports' => filter_var(env('CMS_DOCUMENT_EXPORTS_ENABLED', false), FILTER_VALIDATE_BOOL),
     ],
 

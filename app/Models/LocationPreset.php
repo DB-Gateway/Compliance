@@ -3,11 +3,25 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 class LocationPreset extends Model
 {
+    public const DIRECTORY_CACHE_KEY = 'dnd.location_presets.directory_items';
+
     protected $fillable = ['city', 'normalized_city', 'region'];
+
+    protected static function booted(): void
+    {
+        static::saved(static fn (): bool => self::clearDirectoryCache());
+        static::deleted(static fn (): bool => self::clearDirectoryCache());
+    }
+
+    public static function clearDirectoryCache(): bool
+    {
+        return Cache::forget(self::DIRECTORY_CACHE_KEY);
+    }
 
     public static function normalizeCity(string $city): string
     {
@@ -47,20 +61,22 @@ class LocationPreset extends Model
      */
     public static function directoryItems(): array
     {
-        $inUseLookup = array_flip(self::inUseNormalizedCities());
+        return Cache::remember(self::DIRECTORY_CACHE_KEY, now()->addHour(), static function (): array {
+            $inUseLookup = array_flip(self::inUseNormalizedCities());
 
-        $items = self::query()
-            ->get(['id', 'city', 'normalized_city', 'region'])
-            ->map(static fn (self $preset): array => [
-                'id' => (int) $preset->id,
-                'city' => $preset->city,
-                'region' => $preset->region,
-                'inUse' => isset($inUseLookup[$preset->normalized_city]),
-            ])
-            ->all();
+            $items = self::query()
+                ->get(['id', 'city', 'normalized_city', 'region'])
+                ->map(static fn (self $preset): array => [
+                    'id' => (int) $preset->id,
+                    'city' => $preset->city,
+                    'region' => $preset->region,
+                    'inUse' => isset($inUseLookup[$preset->normalized_city]),
+                ])
+                ->all();
 
-        usort($items, static fn (array $a, array $b): int => strnatcasecmp($a['city'], $b['city']));
+            usort($items, static fn (array $a, array $b): int => strnatcasecmp($a['city'], $b['city']));
 
-        return $items;
+            return $items;
+        });
     }
 }

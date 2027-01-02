@@ -90,6 +90,11 @@
 @endphp
 
 <x-app-layout :page-title="$pageTitle">
+    @if (! app(\Illuminate\Foundation\Vite::class)->isRunningHot())
+        @push('head')
+            <link rel="modulepreload" href="{{ \Illuminate\Support\Facades\Vite::asset('resources/js/ui/dealer-development-entry.js') }}">
+        @endpush
+    @endif
     <x-slot:topbar-header>
         <h1 class="gateway-topbar-title dd-entry-title">{{ $leaseDirectoryView ? 'Lease Directory' : 'Dealer Development' }}</h1>
     </x-slot:topbar-header>
@@ -103,13 +108,18 @@
         @focusin="activeStepId = $event.target.closest('[data-dd-section]')?.dataset.ddSection || activeStepId"
         @click="activeStepId = $event.target.closest('[data-dd-section]')?.dataset.ddSection || activeStepId"
     >
-        <header class="dr-overview pl-dealer-overview" x-ref="stickyStepperWrap">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex min-w-0 flex-wrap items-center gap-2">
-                    @if ($leaseDirectoryView)
-                        <h2 class="pl-overview-title">{{ $formState['lease']['site_address'] ?: 'Site address not recorded' }}</h2>
-                    @else
+        <x-ui.dealer-overview
+            heading-tag="h2"
+            x-ref="stickyStepperWrap"
+            :title="$leaseDirectoryView ? ($formState['lease']['site_address'] ?: 'Site address not recorded') : null"
+            :company="! $leaseDirectoryView && filled($formState['company_name']) ? $formState['company_name'] : null"
+            :location="($completedView || filled($formState['company_name']) || filled($formState['lease']['site_address'] ?? null) || ($leaseDirectoryView && filled($formState['lease']['region'] ?? null))) && ($leaseDirectoryView || filled($formState['lease']['site_address'] ?? null)) ? ($leaseDirectoryView ? ($formState['lease']['region'] ?: 'Region not recorded') : $formState['lease']['site_address']) : null"
+        >
+            @unless ($leaseDirectoryView)
+                <x-slot:leading>
                     <h2 class="pl-overview-title" x-text="dealerName.trim() || 'Create Dealer'">{{ trim($formState['dealer_name']) ?: 'Create Dealer' }}</h2>
+                </x-slot:leading>
+                <x-slot:chips>
                     <span class="dr-site-chip pl-dealer-reference" x-show="dealerReference" x-text="dealerReference"
                         @if (!$dealerReference) x-cloak @endif>{{ $dealerReference }}</span>
                     @if ($dealerStatusEnabled && $dealerApplicationId)
@@ -125,43 +135,30 @@
                     @endif
                     <span class="dr-site-chip" aria-label="Facility Ownership"
                         x-text="propertyTenure === 'owned' ? 'Owned' : 'Lease'">{{ ($formState['property_tenure'] ?? 'leased') === 'owned' ? 'Owned' : 'Lease' }}</span>
-                    @endif
-                </div>
-                <div class="ml-auto flex items-center gap-2">
-                    @unless ($leaseDirectoryView)
-                    @if ($completedView)
-                        <x-ui.button :href="route('dnd.dealer-development.edit', $dealerApplicationId)" variant="secondary" size="md" class="dd-completed-edit-button">
-                            <x-slot:icon><x-icons.pencil width="15" height="15" /></x-slot:icon>
-                            Edit
-                        </x-ui.button>
-                    @else
-                    <span class="text-xs text-[var(--ui-ink-muted)]" role="status" x-cloak
-                        x-text="isSubmitting ? 'Saving changes…' : (savedAt && !isDirty ? 'Saved' : '')"></span>
-                    @endif
-                    <x-ui.button type="button" size="sm" x-cloak
-                        x-show="canCompleteSavedEntry" x-bind:disabled="isSubmitting"
-                        aria-haspopup="dialog" @click="openCompletionDialog()">Complete Dealer</x-ui.button>
-                    @endunless
-                </div>
-            </div>
-            @if ($completedView || filled($formState['company_name']) || filled($formState['lease']['site_address'] ?? null) || ($leaseDirectoryView && filled($formState['lease']['region'] ?? null)))
-                <div class="dd-completed-overview-meta">
-                    @if (! $leaseDirectoryView && filled($formState['company_name']))
-                        <span class="dr-company-name">{{ $formState['company_name'] }}</span>
-                    @endif
-                    @if ($leaseDirectoryView || filled($formState['lease']['site_address'] ?? null))
-                        <span class="dd-completed-overview-location">
-                            <x-icons.map-pin width="14" height="14" aria-hidden="true" />
-                            <span>{{ $leaseDirectoryView ? ($formState['lease']['region'] ?: 'Region not recorded') : $formState['lease']['site_address'] }}</span>
-                        </span>
-                    @endif
-                </div>
-            @else
-            <p class="flex min-w-0 items-start gap-1.5">
-                <x-icons.briefcase width="14" height="14" class="mt-0.5 shrink-0" aria-hidden="true" />
-                <span>Track this dealer from proposal to turnover.</span>
-            </p>
-            @endif
+                </x-slot:chips>
+                <x-slot:actions>
+                    <div class="ml-auto flex items-center gap-2">
+                        @if ($completedView)
+                            <x-ui.button :href="route('dnd.dealer-development.edit', $dealerApplicationId)" variant="secondary" size="md" class="dd-completed-edit-button">
+                                <x-slot:icon><x-icons.pencil width="15" height="15" /></x-slot:icon>
+                                Edit
+                            </x-ui.button>
+                        @else
+                        <span class="text-xs text-[var(--ui-ink-muted)]" role="status" x-cloak
+                            x-text="isSubmitting ? 'Saving changes…' : (savedAt && !isDirty ? 'Saved' : '')"></span>
+                        @endif
+                        <x-ui.button type="button" size="sm" x-cloak
+                            x-show="canCompleteSavedEntry" x-bind:disabled="isSubmitting"
+                            aria-haspopup="dialog" @click="openCompletionDialog()">Complete Dealer</x-ui.button>
+                    </div>
+                </x-slot:actions>
+            @endunless
+            @unless ($completedView || filled($formState['company_name']) || filled($formState['lease']['site_address'] ?? null) || ($leaseDirectoryView && filled($formState['lease']['region'] ?? null)))
+                <p class="flex min-w-0 items-start gap-1.5">
+                    <x-icons.briefcase width="14" height="14" class="mt-0.5 shrink-0" aria-hidden="true" />
+                    <span>Track this dealer from proposal to turnover.</span>
+                </p>
+            @endunless
             <x-ui.validation-banner id="dealer-identity-alert" hidden x-ref="dealerIdentityAlert" x-bind:hidden="!dealerIdentityAlertMessage" tabindex="-1">
                 <span x-text="dealerIdentityAlertMessage"></span>
             </x-ui.validation-banner>
@@ -169,7 +166,7 @@
                 <span x-text="saveConflict"></span>
                 <a class="underline" x-bind:href="editUrl" target="_blank" rel="noopener">Open latest entry in a new tab</a>
             </x-ui.validation-banner>
-        </header>
+        </x-ui.dealer-overview>
 
         @if (session('dealer_development_status'))
             <x-ui.alert variant="success" :dismissible="true" class="mb-4">
@@ -177,8 +174,11 @@
             </x-ui.alert>
         @endif
 
-        <div class="pl-permits-workspace pl-resizable-workspace" data-panel-width-key="dnd:{{ auth()->id() }}">
-        <div class="pl-permits-main" id="dealer-development-form-panel">
+        <x-ui.resizable-workspace
+            storage-key="dnd:{{ auth()->id() }}"
+            main-id="dealer-development-form-panel"
+            divider-label="Resize Dealer Development form and lifecycle panels"
+        >
             @unless ($leaseDirectoryView)
             <form
                 method="POST"
@@ -215,20 +215,13 @@
                         <div class="ui-alert ui-alert-warning" role="status"><div class="ui-alert-content">Dealer closed. DND, Permits, and LTO work and requests are paused. Lease management remains available.</div></div>
                     @endif
 
-                    <div
-                        class="ui-validation-banner"
-                        style="margin-top: 0; margin-bottom: 16px;"
-                        role="alert"
+                    <x-ui.validation-banner
+                        class="mt-0 mb-4"
                         x-show="validationSummary !== ''"
-                        @if (! $errors->any()) x-cloak @endif
+                        :x-cloak="! $errors->any()"
                     >
-                        <span class="ui-validation-banner-icon" aria-hidden="true">
-                            <x-icons.triangle-alert width="16" height="16" />
-                        </span>
-                        <span x-text="validationSummary">
-                            {{ $errors->any() ? 'Please complete the required fields in Dealer Information before continuing.' : '' }}
-                        </span>
-                    </div>
+                        <span x-text="validationSummary">{{ $errors->any() ? 'Please complete the required fields in Dealer Information before continuing.' : '' }}</span>
+                    </x-ui.validation-banner>
 
                     <div class="dd-form-grid pl-permit-grid-2 dd-dealer-company-grid">
                         <div @class(['dd-field-label-row items-center', 'ui-field-full' => ! $dealerStatusEnabled])>
@@ -370,14 +363,13 @@
                                 </div>
                             </div>
 
-                            <p
+                            <x-ui.field-error
                                 id="company_name-error"
-                                class="ui-field-error"
-                                role="alert"
                                 x-show="errors.company_name !== ''"
                                 x-text="errors.company_name"
-                                @if (! $errors->has('company_name')) x-cloak @endif
-                            >{{ $errors->first('company_name') }}</p>
+                                :x-cloak="! $errors->has('company_name')"
+                                :message="$errors->first('company_name')"
+                            />
                         </fieldset>
                         @if ($dealerStatusEnabled)
                             <x-ui.select
@@ -421,14 +413,13 @@
                                 required
                             />
 
-                            <p
+                            <x-ui.field-error
                                 id="dealer_name-error"
-                                class="ui-field-error"
-                                role="alert"
                                 x-show="errors.dealer_name !== ''"
                                 x-text="errors.dealer_name"
-                                @if (! $errors->has('dealer_name')) x-cloak @endif
-                            >{{ $errors->first('dealer_name') }}</p>
+                                :x-cloak="! $errors->has('dealer_name')"
+                                :message="$errors->first('dealer_name')"
+                            />
                         </div>
 
                         <div class="ui-field">
@@ -467,14 +458,13 @@
                                 x-bind:aria-invalid="errors.remarks ? 'true' : null"
                                 aria-describedby="remarks-error"
                             >{{ $formState['remarks'] }}</x-ui.textarea>
-                            <p
+                            <x-ui.field-error
                                 id="remarks-error"
-                                class="ui-field-error"
-                                role="alert"
                                 x-show="errors.remarks !== ''"
                                 x-text="errors.remarks"
-                                @if (! $errors->has('remarks')) x-cloak @endif
-                            >{{ $errors->first('remarks') }}</p>
+                                :x-cloak="! $errors->has('remarks')"
+                                :message="$errors->first('remarks')"
+                            />
                         </div>
                         @endif
 
@@ -509,79 +499,85 @@
             @unless ($leaseDirectoryView)
             @include('dnd.dealer-development.partials.project-plan-section')
             @endunless
-        </div>
-
-            <x-ui.workspace-divider controls="dealer-development-form-panel" label="Resize Dealer Development form and lifecycle panels" />
-            @if ($leaseDirectoryView)
-                <aside class="pl-lifecycle-rail dd-lease-linked-rail">
-                    <div class="pl-lifecycle-head">
-                        <h2 class="pl-lifecycle-title">Lease Overview</h2>
-                        <div class="ui-field dd-lease-rail-term">
-                                <span class="dd-lease-rail-caption"><x-icons.calendar width="15" height="15" /> Remaining lease period</span>
-                                <strong x-text="leaseOverview.validity || '—'">{{ $leaseDirectoryRow['validity'] ?? '—' }}</strong>
-                                <span x-show="leaseOverview.range" x-text="leaseOverview.range"></span>
-                                <span x-show="leaseOverview.range" x-text="leaseOverview.term_type"></span>
+            <x-slot:rail>
+                @if ($leaseDirectoryView)
+                    <aside class="pl-lifecycle-rail dd-lease-linked-rail">
+                        <div class="pl-lifecycle-head">
+                            <h2 class="pl-lifecycle-title">Lease Overview</h2>
+                            <div class="ui-field dd-lease-rail-term">
+                                    <span class="dd-lease-rail-caption"><x-icons.calendar width="15" height="15" /> Remaining lease period</span>
+                                    <strong x-text="leaseOverview.validity || '—'">{{ $leaseDirectoryRow['validity'] ?? '—' }}</strong>
+                                    <span x-show="leaseOverview.range" x-text="leaseOverview.range"></span>
+                                    <span x-show="leaseOverview.range" x-text="leaseOverview.term_type"></span>
+                            </div>
+                            <x-ui.button type="button" variant="secondary" aria-haspopup="dialog" aria-controls="leaseDecisionDialog" @click="openLeaseDecision()" x-bind:disabled="isSubmitting || !lease.end_date || requiresNoticeOfAward('lease-details')">Review decision</x-ui.button>
+                            <x-ui.button type="button" variant="secondary" size="md" x-cloak
+                                x-show="editingSection !== 'lease-details'" x-bind:disabled="isSubmitting || requiresNoticeOfAward('lease-details')"
+                                @click="lease.is_shared ? requestSharedLeaseEdit() : requestSectionEdit('lease-details')">
+                                <x-slot:icon><x-icons.pencil width="15" height="15" /></x-slot:icon>
+                                Edit
+                            </x-ui.button>
                         </div>
-                        <x-ui.button type="button" variant="secondary" aria-haspopup="dialog" aria-controls="leaseDecisionDialog" @click="openLeaseDecision()" x-bind:disabled="isSubmitting || !lease.end_date || requiresNoticeOfAward('lease-details')">Review decision</x-ui.button>
-                        <x-ui.button type="button" variant="secondary" x-cloak
-                            x-show="editingSection !== 'lease-details'" x-bind:disabled="isSubmitting || requiresNoticeOfAward('lease-details')"
-                            @click="lease.is_shared ? requestSharedLeaseEdit() : requestSectionEdit('lease-details')">Edit</x-ui.button>
-                    </div>
-                    <ul class="pl-lifecycle-list">
-                        @foreach ($leaseOverviewSites as $linkedSite)
-                            @php
-                                $linkedClosed = $linkedSite->isDealerClosed();
-                                $dealerComplete = $linkedSite->dealerApplication->status === 'completed';
-                                $progressTag = $linkedClosed ? 'span' : 'a';
-                            @endphp
-                            <li class="pl-lifecycle-item">
-                                <span @class(['pl-lifecycle-node', 'is-completed' => ! $linkedClosed, 'dd-lease-node-closed' => $linkedClosed]) aria-hidden="true">
-                                    @if ($linkedClosed)<x-icons.lock-keyhole width="15" height="15" />@else<x-icons.check width="15" height="15" />@endif
-                                </span>
-                                <div class="pl-lifecycle-card dd-lease-dealer-card">
-                                    <div class="dd-lease-dealer-heading">
-                                        @if ($linkedClosed)
-                                            <span class="pl-lifecycle-step-title">{{ $linkedSite->operating_name }}</span>
-                                        @else
-                                            <a class="pl-lifecycle-step-title" href="{{ route('dnd.dealer-development.edit', ['dealerApplication' => $linkedSite->dealerApplication, 'section' => 'lease-details']) }}#section-lease-details">{{ $linkedSite->operating_name }}</a>
-                                        @endif
-                                        <x-ui.badge :variant="$linkedClosed ? 'cancelled' : 'active'">{{ $linkedClosed ? 'Closed' : 'Active' }}</x-ui.badge>
-                                    </div>
-                                    <span class="dd-lease-dealer-company">{{ $linkedSite->company?->legal_name ?: 'Company not recorded' }}</span>
-                                    <{{ $progressTag }} @class(['pl-checklist-row pl-rail-validity-row dd-lease-dealer-progress', 'pl-rail-document' => ! $linkedClosed])
-                                        @unless ($linkedClosed)
-                                            href="{{ route($dealerComplete ? 'dnd.dealer-development.completed' : 'dnd.dealer-development.edit', $linkedSite->dealerApplication) }}"
-                                            aria-label="Dealer Development for {{ $linkedSite->operating_name }}, {{ $dealerComplete ? 'Completed' : 'Pending' }}"
-                                        @endunless
-                                    >
-                                        <span class="pl-checklist-label">
-                                            @if ($dealerComplete)
-                                                <span class="dd-repo-check" aria-hidden="true"><x-icons.circle-check width="13" height="13" /></span>
+                        <ul class="pl-lifecycle-list">
+                            @foreach ($leaseOverviewSites as $linkedSite)
+                                @php
+                                    $linkedClosed = $linkedSite->isDealerClosed();
+                                    $dealerComplete = $linkedSite->dealerApplication->status === 'completed';
+                                    $progressTag = $linkedClosed ? 'span' : 'a';
+                                @endphp
+                                <li class="pl-lifecycle-item">
+                                    <span @class(['pl-lifecycle-node', 'is-completed' => ! $linkedClosed, 'dd-lease-node-closed' => $linkedClosed]) aria-hidden="true">
+                                        @if ($linkedClosed)<x-icons.lock-keyhole width="15" height="15" />@else<x-icons.check width="15" height="15" />@endif
+                                    </span>
+                                    <div class="pl-lifecycle-card dd-lease-dealer-card">
+                                        <div class="dd-lease-dealer-heading">
+                                            @if ($linkedClosed)
+                                                <span class="pl-lifecycle-step-title">{{ $linkedSite->operating_name }}</span>
                                             @else
-                                                <span class="inline-grid w-4 shrink-0 place-items-center text-[var(--ui-status-current-accent)]" aria-hidden="true"><x-icons.clock width="13" height="13" /></span>
+                                                <a class="pl-lifecycle-step-title" href="{{ route('dnd.dealer-development.edit', ['dealerApplication' => $linkedSite->dealerApplication, 'section' => 'lease-details']) }}#section-lease-details">{{ $linkedSite->operating_name }}</a>
                                             @endif
-                                            <span>Dealer Development</span>
-                                        </span>
-                                        <span class="pl-rail-validity">{{ $dealerComplete ? 'Completed' : 'Pending' }}</span>
-                                    </{{ $progressTag }}>
-                                </div>
-                            </li>
-                        @endforeach
-                    </ul>
-                    <div class="dd-rail-actions mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--ui-divider)] pt-4" x-show="editingSection === 'lease-details'" x-cloak>
-                        <x-ui.button type="button" size="sm" variant="secondary" x-bind:disabled="isSubmitting" @click="requestDiscardSection()">Cancel</x-ui.button>
-                        <x-ui.button type="button" size="sm" data-save-section="lease-details" x-bind:disabled="isSubmitting || !isDirty" @click="saveEditingSection('lease-details')">Save Changes</x-ui.button>
-                    </div>
-                </aside>
-            @else
-                @include('dnd.dealer-development.partials.lifecycle-rail')
-            @endif
-        </div>
+                                            <x-ui.badge :variant="$linkedClosed ? 'cancelled' : 'active'">{{ $linkedClosed ? 'Closed' : 'Active' }}</x-ui.badge>
+                                        </div>
+                                        <span class="dd-lease-dealer-company">{{ $linkedSite->company?->legal_name ?: 'Company not recorded' }}</span>
+                                        <{{ $progressTag }} @class(['pl-checklist-row pl-rail-validity-row dd-lease-dealer-progress', 'pl-rail-document' => ! $linkedClosed])
+                                            @unless ($linkedClosed)
+                                                href="{{ route($dealerComplete ? 'dnd.dealer-development.completed' : 'dnd.dealer-development.edit', $linkedSite->dealerApplication) }}"
+                                                aria-label="Dealer Development for {{ $linkedSite->operating_name }}, {{ $dealerComplete ? 'Completed' : 'Pending' }}"
+                                            @endunless
+                                        >
+                                            <span class="pl-checklist-label">
+                                                @if ($dealerComplete)
+                                                    <span class="dd-repo-check" aria-hidden="true"><x-icons.circle-check width="13" height="13" /></span>
+                                                @else
+                                                    <span class="inline-grid w-4 shrink-0 place-items-center text-[var(--ui-status-current-accent)]" aria-hidden="true"><x-icons.clock width="13" height="13" /></span>
+                                                @endif
+                                                <span>Dealer Development</span>
+                                            </span>
+                                            <span class="pl-rail-validity">{{ $dealerComplete ? 'Completed' : 'Pending' }}</span>
+                                        </{{ $progressTag }}>
+                                    </div>
+                                </li>
+                            @endforeach
+                        </ul>
+                        <div class="dd-rail-actions ui-sticky-section-actions mt-4" x-show="editingSection === 'lease-details'" x-cloak>
+                            <x-ui.button type="button" size="sm" variant="secondary" x-bind:disabled="isSubmitting" @click="requestDiscardSection()">Cancel</x-ui.button>
+                            <x-ui.button type="button" size="sm" data-save-section="lease-details" x-bind:disabled="isSubmitting || !isDirty" @click="saveEditingSection('lease-details')">
+                                <span x-text="isSubmitting && editingSection === 'lease-details' ? 'Saving…' : 'Save Changes'">Save Changes</span>
+                            </x-ui.button>
+                        </div>
+                    </aside>
+                @else
+                    @include('dnd.dealer-development.partials.lifecycle-rail')
+                @endif
+            </x-slot:rail>
+        </x-ui.resizable-workspace>
 
         <template x-if="previewMounted">
             <x-ui.file-preview-dialog />
         </template>
-        @include('dnd.dealer-development.partials.additional-document-dialog')
+        @unless ($completedView)
+            @include('dnd.dealer-development.partials.additional-document-dialog')
+        @endunless
         <x-ui.dialog id="dealerActionDialog" x-ref="dealerActionDialog" size="sm" variant="danger"
             aria-labelledby="dealerActionDialog-title" aria-describedby="dealerActionDialog-description"
             @close="pendingDealerAction = null">
@@ -610,8 +606,10 @@
                 <x-ui.button type="button" variant="danger" @click="acceptDocumentConfirmationRemoval()">Remove Confirmation</x-ui.button>
             </x-slot:footer>
         </x-ui.dialog>
-        @include('dnd.dealer-development.partials.facility-option-dialog')
-        @include('dnd.dealer-development.partials.city-preset-dialog')
+        @unless ($completedView)
+            @include('dnd.dealer-development.partials.facility-option-dialog')
+            @include('dnd.dealer-development.partials.city-preset-dialog')
+        @endunless
 
         @unless ($completedView)
             <x-ui.dialog
@@ -626,7 +624,7 @@
                 <p id="completeDealerEntryDescription" class="m-0 text-[var(--ui-ink-muted)]">
                     Your files and changes are saved. Confirm to mark this dealer entry as Completed.
                 </p>
-                <p class="ui-field-error" role="alert" x-show="completionError" x-text="completionError" x-cloak></p>
+                <x-ui.field-error x-show="completionError" x-text="completionError" x-cloak />
 
                 <x-slot:footer>
                     <x-ui.button type="button" variant="secondary" data-dialog-close x-bind:disabled="isSubmitting" autofocus>Cancel</x-ui.button>
@@ -635,13 +633,14 @@
             </x-ui.dialog>
         @endunless
 
-        <x-ui.dialog
-            id="addNewCompanyDialog"
-            eyebrow="COMPANY DIRECTORY"
-            title="Register New Company"
-            size="md"
-            variant="info"
-        >
+        @unless ($completedView)
+            <x-ui.dialog
+                id="addNewCompanyDialog"
+                eyebrow="COMPANY DIRECTORY"
+                title="Register New Company"
+                size="md"
+                variant="info"
+            >
             <x-slot:icon>
                 <x-icons.building-2 width="19" height="19" />
             </x-slot:icon>
@@ -664,13 +663,11 @@
                             :aria-invalid="newCompanyError ? 'true' : null"
                             required
                         >
-                        <p
-                            class="ui-field-error"
-                            role="alert"
+                        <x-ui.field-error
                             x-show="newCompanyError !== ''"
                             x-text="newCompanyError"
                             x-cloak
-                        ></p>
+                        />
                     </div>
 
                     <div class="ui-field">
@@ -692,7 +689,7 @@
                             maxlength="1000"
                             required
                         ></textarea>
-                        <p id="new_company_address_error" class="ui-field-error" role="alert" x-show="newCompanyAddressError !== ''" x-text="newCompanyAddressError" x-cloak></p>
+                        <x-ui.field-error id="new_company_address_error" x-show="newCompanyAddressError !== ''" x-text="newCompanyAddressError" x-cloak />
                     </div>
                 </div>
 
@@ -707,6 +704,7 @@
                 </div>
             </form>
         </x-ui.dialog>
+        @endunless
 
         @unless ($completedView)
             @include('dnd.dealer-development.partials.edit-company-dialog')
@@ -737,7 +735,7 @@
                     <x-icons.x width="24" height="24" aria-hidden="true" />
                 </button>
             </x-slot:close>
-            <p class="ui-field-error dd-exit-error" role="alert" x-show="exitError" x-text="exitError" x-cloak></p>
+            <x-ui.field-error class="dd-exit-error" x-show="exitError" x-text="exitError" x-cloak />
 
             <x-slot:footer>
                 <x-ui.button type="button" variant="secondary"

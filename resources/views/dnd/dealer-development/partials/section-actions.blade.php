@@ -5,7 +5,7 @@
         return ('{{ $section }}' === 'lease-details' && lease.lease_source !== 'existing' && lease.is_shared && !sharedLeaseEditing)
             || (!isCompletedEntry && editingSection !== '{{ $section }}' && isSectionLocked('{{ $section }}'));
     } }"
-    :class="{ 'dd-sticky-section-actions': showSectionEdit || editingSection === '{{ $section }}' }"
+    :class="{ 'ui-sticky-section-actions dd-sticky-section-actions': showSectionEdit || editingSection === '{{ $section }}' }"
     x-show="!readOnlyDnd && (!isCompletedEntry || '{{ $section }}' === 'lease-details')">
     <div class="pl-permit-actions-end">
         <x-ui.button type="button" size="md" variant="secondary" x-cloak

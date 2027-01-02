@@ -44,7 +44,6 @@
         <div data-filter-region="dealer-development-list" class="grid min-w-0 gap-4">
             {{-- Filter Panel --}}
             <x-ui.panel>
-            <div x-data="directoryRange(@js($filters['updated']), @js($filters['updated_from']), @js($filters['updated_to']))">
                 <x-ui.filter-toolbar
                     :action="route('dnd.dealer-development.index')"
                     :reset-url="route('dnd.dealer-development.index')"
@@ -110,41 +109,18 @@
                         :highlighted="$filters['status'] !== ''"
                     />
 
-                    <div class="relative min-w-0" @change="if ($event.target.value === 'custom') openRange(); else period = $event.target.value">
-                        <x-ui.filter-select
-                            id="dd-filter-updated"
-                            name="updated"
-                            label="Last Updated"
-                            icon="calendar"
-                            all-label="Any time"
-                            :options="$updatedOptions"
-                            :value="$filters['updated']"
-                            :highlighted="$filters['updated'] !== ''"
-                        />
-                        <button type="button" x-cloak x-show="period === 'custom'" @click="openRange()"
-                            class="absolute top-0 right-0 text-xs font-semibold text-blue-700 underline"
-                            aria-label="Edit custom date range" aria-haspopup="dialog">Edit</button>
-                    </div>
-                    <input type="hidden" name="updated_from" :value="from" :disabled="period !== 'custom'">
-                    <input type="hidden" name="updated_to" :value="to" :disabled="period !== 'custom'">
+                    <x-ui.date-range-filter
+                        id="dd-filter-updated"
+                        name="updated"
+                        label="Last Updated"
+                        :options="$updatedOptions"
+                        :value="$filters['updated']"
+                        :from="$filters['updated_from']"
+                        :to="$filters['updated_to']"
+                        dialog-id="dd-updated-range"
+                        dialog-title="Last Updated"
+                    />
                 </x-ui.filter-toolbar>
-                <x-ui.dialog id="dd-updated-range" title="Last Updated" x-ref="range"
-                    @close="document.getElementById('dd-filter-updated').value = period">
-                    <form id="dd-range-form" class="grid grid-cols-2 gap-4"
-                        @submit.prevent="from = start; to = end; period = 'custom'; $refs.range.close()">
-                        <x-ui.field label="Start date" for="dd-range-start" required>
-                            <x-ui.dnd-date-input id="dd-range-start" model="start" short-month required autofocus />
-                        </x-ui.field>
-                        <x-ui.field label="End date" for="dd-range-end" required>
-                            <x-ui.dnd-date-input id="dd-range-end" model="end" short-month required x-bind:min="start" />
-                        </x-ui.field>
-                    </form>
-                    <x-slot:footer>
-                        <x-ui.button type="button" variant="secondary" @click="$refs.range.close()">Cancel</x-ui.button>
-                        <x-ui.button type="submit" form="dd-range-form">Set range</x-ui.button>
-                    </x-slot:footer>
-                </x-ui.dialog>
-            </div>
             </x-ui.panel>
 
             {{-- Existing Dealer Development Table --}}
@@ -307,20 +283,23 @@
 
                 @if ($entries->isEmpty())
                     <x-slot:empty>
-                        <div class="dd-empty-state">
-                            @if ($filterQuery)
-                                <p class="dd-empty-title">No dealer development records match your current filters.</p>
-                                <p class="dd-empty-copy">Try adjusting your search or filter criteria, or start a new dealer development entry.</p>
-                                <div class="dd-empty-actions">
+                        @if ($filterQuery)
+                            <x-ui.empty-state
+                                title="No dealer development records match your current filters."
+                                description="Try adjusting your search or filter criteria, or start a new dealer development entry."
+                            >
+                                <x-slot:actions>
                                     <x-ui.button :href="route('dnd.dealer-development.index')" variant="secondary" size="sm">
                                         Reset Filters
                                     </x-ui.button>
-                                </div>
-                            @else
-                                <p class="dd-empty-title">No dealer development records yet.</p>
-                                <p class="dd-empty-copy">Select Create New Dealer to start your first entry.</p>
-                            @endif
-                        </div>
+                                </x-slot:actions>
+                            </x-ui.empty-state>
+                        @else
+                            <x-ui.empty-state
+                                title="No dealer development records yet."
+                                description="Select Create New Dealer to start your first entry."
+                            />
+                        @endif
                     </x-slot:empty>
                 @endif
                 @if ($entries->hasPages())
@@ -330,7 +309,7 @@
             @include('dnd.dealer-development.partials.directory-export-dialog')
             @if ($canDelete && $dealerLabels)
                 <x-ui.dialog id="deleteDealerApplications" x-ref="confirmation" variant="danger"
-                    title="Delete selected dealer records?" description="This permanently deletes the listed dealers and their linked sites, permits, LTO applications, and private uploads. Shared company documents are kept.">
+                    title="Delete selected dealer records?" description="This permanently deletes the listed dealers and their linked sites, permits, LTO records, Inventory worksheets, archives, directory files, and private uploads. Shared company documents and leases shared with other dealers are kept.">
                     <ul class="list-disc pl-5 max-h-48 overflow-y-auto">
                         <template x-for="id in pending" :key="id"><li x-text="dealers[id]"></li></template>
                     </ul>

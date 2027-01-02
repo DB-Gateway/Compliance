@@ -163,9 +163,9 @@ class DealerDevelopmentCreateTest extends TestCase
         $company = $this->createCompany();
         $company->update(['document_acronym' => 'GFMC', 'legal_name' => 'Updated Legal Company']);
         $this->actingAs(User::factory()->dnd()->create());
-        $folder = collect($this->get(route('permits-licenses.company-documents.index'))
-            ->assertOk()->viewData('folders'))->firstWhere('key', (string) $company->id);
-        $this->assertSame('Updated Legal Company (GFMC)', $folder['name']);
+        $this->get(route('dnd.documents.index', ['group' => 'company']))
+            ->assertOk()
+            ->assertSee('Updated Legal Company (GFMC)');
         $page = $this->get(route('dnd.dealer-development.create'))->assertOk();
         $this->assertSame('Updated Legal Company', collect($page->viewData('companies'))->first()['name']);
         $page->assertDontSee('AFS_2025_v1.0_BIR_Stamped.pdf');

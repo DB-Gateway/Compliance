@@ -132,6 +132,24 @@ export function registerDndDocuments(Alpine) {
         stagedIds: [],
         clientError: '',
         deleteTarget: null,
+        pendingRemoveDoc: null,
+
+        requestRemovePresetDoc(fileName, label, onConfirm) {
+            this.pendingRemoveDoc = { fileName, label, onConfirm };
+            document.getElementById('lto-preset-remove-doc-modal')?.showModal();
+        },
+
+        cancelRemovePresetDoc() {
+            this.pendingRemoveDoc = null;
+            document.getElementById('lto-preset-remove-doc-modal')?.close();
+        },
+
+        confirmRemovePresetDoc() {
+            const action = this.pendingRemoveDoc?.onConfirm;
+            this.pendingRemoveDoc = null;
+            document.getElementById('lto-preset-remove-doc-modal')?.close();
+            action?.();
+        },
 
         revokeStagedUrls() {
             this.stagedIds.forEach(item => { if (item.objectUrl) URL.revokeObjectURL(item.objectUrl); });

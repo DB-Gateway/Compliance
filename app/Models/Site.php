@@ -130,6 +130,17 @@ class Site extends Model
                         ->orWhereNotNull('receipt_file_path')->orWhereNotNull('ctc_file_path')->orHas('submissions'));
             });
         });
+
+        static::saved(function (Site $site): void {
+            if ($site->wasRecentlyCreated || $site->wasChanged('city')) {
+                LocationPreset::clearDirectoryCache();
+            }
+        });
+        static::deleted(function (Site $site): void {
+            if (filled($site->city)) {
+                LocationPreset::clearDirectoryCache();
+            }
+        });
     }
 
     public static function nextReferenceCode(): string
@@ -208,9 +219,29 @@ class Site extends Model
         return $this->hasOne(DealerApplication::class);
     }
 
+    /** @var array<int, bool> */
+    private static array $currentLeaseColumnCache = [];
+
+    /** @var array<int, bool> */
+    private static array $leaseFilesColumnCache = [];
+
+    public static function hasCurrentLeaseColumn(): bool
+    {
+        $containerId = spl_object_id(app());
+
+        return self::$currentLeaseColumnCache[$containerId] ??= Schema::hasColumn((new self)->getTable(), 'current_lease_id');
+    }
+
+    public static function hasLeaseFilesColumn(): bool
+    {
+        $containerId = spl_object_id(app());
+
+        return self::$leaseFilesColumnCache[$containerId] ??= Schema::hasColumn('site_files', 'site_lease_id');
+    }
+
     public function lease(): BelongsTo|HasOne
     {
-        return Schema::hasColumn($this->getTable(), 'current_lease_id')
+        return self::hasCurrentLeaseColumn()
             ? $this->belongsTo(SiteLease::class, 'current_lease_id')
             : $this->hasOne(SiteLease::class);
     }
@@ -228,7 +259,7 @@ class Site extends Model
     public function evidenceFiles(?bool $hasLeaseFiles = null): Collection
     {
         $files = $this->files;
-        if ($hasLeaseFiles ?? Schema::hasColumn('site_files', 'site_lease_id')) {
+        if ($hasLeaseFiles ?? self::hasLeaseFilesColumn()) {
             $files = $files->merge($this->lease?->files ?? collect());
         }
 

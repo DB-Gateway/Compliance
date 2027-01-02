@@ -59,8 +59,8 @@
                 <span>Document Number</span>
             </label>
         </div>
-        <p id="additional-document-name-error" class="ui-field-error mt-1.5" role="alert"
-            x-show="additionalDocumentNameError" x-text="additionalDocumentNameError" x-cloak></p>
+        <x-ui.field-error id="additional-document-name-error" class="mt-1.5"
+            x-show="additionalDocumentNameError" x-text="additionalDocumentNameError" x-cloak />
     </form>
 
     {{-- Single Scrollable List --}}
@@ -76,7 +76,7 @@
             <span x-text="additionalDocumentFeedback"></span>
         </div>
 
-        <p class="ui-field-error mb-3" role="alert" x-show="additionalDocumentRemovalError" x-text="additionalDocumentRemovalError" x-cloak></p>
+        <x-ui.field-error class="mb-3" x-show="additionalDocumentRemovalError" x-text="additionalDocumentRemovalError" x-cloak />
 
         <div class="overflow-hidden rounded-[var(--ui-radius-md)] border border-[var(--ui-border)] bg-[var(--ui-surface)]">
             <template x-if="documents.additional_documents.length === 0">

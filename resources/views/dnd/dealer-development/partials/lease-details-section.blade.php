@@ -29,18 +29,13 @@
         </p>
     @endunless
 
-    <div
-        class="ui-validation-banner"
-        style="margin-top: 0; margin-bottom: 16px;"
-        role="alert"
+    <x-ui.validation-banner
+        class="mt-0 mb-4"
         x-show="leaseValidationSummary !== ''"
         x-cloak
     >
-        <span class="ui-validation-banner-icon" aria-hidden="true">
-            <x-icons.triangle-alert width="16" height="16" />
-        </span>
         <span x-text="leaseValidationSummary"></span>
-    </div>
+    </x-ui.validation-banner>
 
     @unless ($readOnlyDnd || ($leaseDirectoryView ?? false))
         <template x-init="deferSection($el, 'lease-details')" x-if="mountedSections['lease-details']">
@@ -263,14 +258,12 @@
                         aria-describedby="lease_site_address-error"
                         required
                     />
-                    <p
+                    <x-ui.field-error
                         id="lease_site_address-error"
-                        class="ui-field-error"
-                        role="alert"
                         x-show="leaseErrors.site_address !== ''"
                         x-text="leaseErrors.site_address"
                         x-cloak
-                    ></p>
+                    />
                 </div>
 
                 <div class="ui-field">
@@ -295,14 +288,12 @@
                         aria-describedby="lease_lot_area-error"
                         required
                     />
-                    <p
+                    <x-ui.field-error
                         id="lease_lot_area-error"
-                        class="ui-field-error"
-                        role="alert"
                         x-show="leaseErrors.lot_area !== ''"
                         x-text="leaseErrors.lot_area"
                         x-cloak
-                    ></p>
+                    />
                 </div>
 
                 <div class="ui-field">
@@ -458,14 +449,12 @@
                         />
                     </div>
                     <input type="hidden" name="lease[city]" :value="lease.city">
-                    <p
+                    <x-ui.field-error
                         id="lease_city-error"
-                        class="ui-field-error"
-                        role="alert"
                         x-show="leaseErrors.city !== ''"
                         x-text="leaseErrors.city"
                         x-cloak
-                    ></p>
+                    />
                 </div>
 
                 <div class="ui-field">
@@ -495,14 +484,12 @@
                     <p class="ui-field-hint" x-show="isRegionLockedByPreset && !leaseFieldsLocked" x-cloak>
                         Auto-populated from the selected city preset.
                     </p>
-                    <p
+                    <x-ui.field-error
                         id="lease_region-error"
-                        class="ui-field-error"
-                        role="alert"
                         x-show="leaseErrors.region !== ''"
                         x-text="leaseErrors.region"
                         x-cloak
-                    ></p>
+                    />
                 </div>
             </div>
         </section>
@@ -550,14 +537,12 @@
                             aria-describedby="lease_start_date-error"
                             required
                         />
-                        <p
+                        <x-ui.field-error
                             id="lease_start_date-error"
-                            class="ui-field-error"
-                            role="alert"
                             x-show="leaseErrors.start_date !== ''"
                             x-text="leaseErrors.start_date"
                             x-cloak
-                        ></p>
+                        />
                     </div>
 
                     <div class="ui-field" @if ($completedView ?? false) data-dnd-expiry="{{ $formState['lease']['applicable_end_date'] ?? $formState['lease']['end_date'] }}" @else :data-dnd-expiry="editingSection === 'lease-details' ? null : applicableLeaseEndDate" @endif>
@@ -578,14 +563,12 @@
                             aria-describedby="lease_end_date-error"
                             required
                         />
-                        <p
+                        <x-ui.field-error
                             id="lease_end_date-error"
-                            class="ui-field-error"
-                            role="alert"
                             x-show="leaseErrors.end_date !== ''"
                             x-text="leaseErrors.end_date"
                             x-cloak
-                        ></p>
+                        />
                     </div>
 
                     <div class="ui-field dd-lease-pretermination-date">
@@ -596,7 +579,7 @@
                             x-bind:min="earliestLeaseEndDate || null" x-bind:max="lease.end_date || null"
                             model="lease.pretermination_date" x-on:input="onLeaseFieldChange('pretermination_date', lease.pretermination_date)"
                             x-bind:aria-invalid="leaseErrors.pretermination_date ? 'true' : null" aria-describedby="lease_pretermination_date-error" />
-                        <p id="lease_pretermination_date-error" class="ui-field-error" role="alert" x-show="leaseErrors.pretermination_date" x-text="leaseErrors.pretermination_date" x-cloak></p>
+                        <x-ui.field-error id="lease_pretermination_date-error" x-show="leaseErrors.pretermination_date" x-text="leaseErrors.pretermination_date" x-cloak />
                     </div>
                     <div class="ui-field">
                         <span class="ui-field-label">Pre-termination Document (optional)</span>
@@ -632,14 +615,12 @@
                             aria-describedby="lease_monthly_rent-error"
                             required
                         />
-                        <p
+                        <x-ui.field-error
                             id="lease_monthly_rent-error"
-                            class="ui-field-error"
-                            role="alert"
                             x-show="leaseErrors.monthly_rent !== ''"
                             x-text="leaseErrors.monthly_rent"
                             x-cloak
-                        ></p>
+                        />
                     </div>
 
                     <div class="ui-field">
@@ -662,14 +643,12 @@
                             x-bind:aria-invalid="leaseErrors.annual_escalation ? 'true' : null"
                             aria-describedby="lease_annual_escalation-error"
                         />
-                        <p
+                        <x-ui.field-error
                             id="lease_annual_escalation-error"
-                            class="ui-field-error"
-                            role="alert"
                             x-show="leaseErrors.annual_escalation !== ''"
                             x-text="leaseErrors.annual_escalation"
                             x-cloak
-                        ></p>
+                        />
                     </div>
 
                     <div class="ui-field" x-data="{ escalationDateAttempted: false }">
@@ -702,14 +681,12 @@
                                 Enter valid lease start and end dates to choose an escalation date.
                             </x-ui.validation-banner>
                         @endunless
-                        <p
+                        <x-ui.field-error
                             id="lease_escalation_start_date-error"
-                            class="ui-field-error"
-                            role="alert"
                             x-show="leaseErrors.escalation_start_date !== ''"
                             x-text="leaseErrors.escalation_start_date"
                             x-cloak
-                        ></p>
+                        />
                     </div>
                 </div>
 
@@ -902,7 +879,7 @@
                     <input type="checkbox" id="lease-decision-confirmed" class="rounded border-slate-400" x-model="decisionDraft.confirmed" :disabled="isSubmitting || !decisionDraft.intent">
                     <label for="lease-decision-confirmed">I understand this decision applies to <span x-text="leaseDecisionDealerNames.length === 1 ? 'the lease for' : 'the shared lease for'"></span> <strong x-text="leaseDecisionDealers"></strong>.</label>
                 </div>
-                <p id="lease-decision-error" role="alert" class="ui-field-error" x-show="decisionDraft.error" x-text="decisionDraft.error" x-cloak></p>
+                <x-ui.field-error id="lease-decision-error" x-show="decisionDraft.error" x-text="decisionDraft.error" x-cloak />
             </div>
             <x-slot:footer>
                 <x-ui.button type="button" variant="secondary" data-dialog-close x-bind:disabled="isSubmitting">Cancel</x-ui.button>

@@ -104,8 +104,11 @@ final class DealerDevelopmentPersistence
         ];
     }
 
-    public function dispatchHistoryForDisplay(DealerApplication $application): array
-    {
+    public function dispatchHistoryForDisplay(
+        DealerApplication $application,
+        ?Collection $filesById = null,
+        ?array &$fileAvailability = null,
+    ): array {
         $history = $application->corporate_dispatch_history ?? [];
         if ($history === []) {
             return [];
@@ -113,9 +116,17 @@ final class DealerDevelopmentPersistence
 
         $documents = CorporateDocument::whereKey(collect($history)->pluck('documents')->flatten(1)->pluck('id')->unique()->all())
             ->get()->keyBy('id');
-        $siteFiles = $application->site->evidenceFiles()->keyBy('id');
+        $siteFiles = $filesById ?? $application->site->evidenceFiles()->keyBy('id');
+        $disk = Storage::disk('local');
+        $fileExists = static function (string $path) use ($disk, &$fileAvailability): bool {
+            if ($fileAvailability === null) {
+                return $disk->fileExists($path);
+            }
 
-        return array_map(function (array $dispatch) use ($documents, $siteFiles): array {
+            return $fileAvailability[$path] ??= $disk->fileExists($path);
+        };
+
+        return array_map(function (array $dispatch) use ($documents, $siteFiles, $fileExists): array {
             $dispatch['documents'] = array_map(function (array $evidence) use ($dispatch, $documents): array {
                 $file = $documents->get($evidence['id']);
                 $available = $file && (int) $file->company_id === (int) $dispatch['company_id']
@@ -124,7 +135,7 @@ final class DealerDevelopmentPersistence
                 return $evidence + ['download_url' => $available ? route('corporate-documents.download', $file) : null];
             }, $dispatch['documents']);
             $authorization = $siteFiles->get($dispatch['authorization_file_id'] ?? null);
-            $dispatch['authorization_download_url'] = filled($authorization?->file_path) && Storage::disk('local')->fileExists($authorization->file_path)
+            $dispatch['authorization_download_url'] = filled($authorization?->file_path) && $fileExists($authorization->file_path)
                 ? route('dnd.dealer-development.files.download', [$authorization, 'download' => 1]) : null;
 
             return $dispatch;
@@ -139,12 +150,23 @@ final class DealerDevelopmentPersistence
         );
     }
 
-    public function leaseTermsHistory(DealerApplication $application): array
-    {
+    public function leaseTermsHistory(
+        DealerApplication $application,
+        ?Collection $filesById = null,
+        ?array &$fileAvailability = null,
+    ): array {
         $site = $application->site;
-        $files = $site->evidenceFiles()->keyBy('id');
+        $files = $filesById ?? $site->evidenceFiles()->keyBy('id');
+        $disk = Storage::disk('local');
+        $fileExists = static function (string $path) use ($disk, &$fileAvailability): bool {
+            if ($fileAvailability === null) {
+                return $disk->fileExists($path);
+            }
 
-        return $site->lease?->priorTerms()->get()->map(function ($term) use ($files): array {
+            return $fileAvailability[$path] ??= $disk->fileExists($path);
+        };
+
+        return $site->lease?->priorTerms?->map(function ($term) use ($files, $fileExists): array {
             $snapshot = $term->terms;
             $documents = [];
             foreach ([
@@ -156,7 +178,7 @@ final class DealerDevelopmentPersistence
                     $documents[] = [
                         'label' => $label,
                         'file_name' => $file->original_file_name,
-                        'download_url' => filled($file->file_path) && Storage::disk('local')->fileExists($file->file_path)
+                        'download_url' => filled($file->file_path) && $fileExists($file->file_path)
                             ? route('dnd.dealer-development.files.download', [$file, 'download' => 1]) : null,
                     ];
                 }
@@ -799,6 +821,7 @@ final class DealerDevelopmentPersistence
         ?Collection $filesById = null,
         ?array &$fileAvailability = null,
         bool $verifyEvidence = false,
+        ?Collection $linkedSites = null,
     ): array {
         $site = $application->site;
         $company = $site->company;
@@ -832,7 +855,7 @@ final class DealerDevelopmentPersistence
             : $uploadedFileName($id, $context);
 
         $documents = array_replace_recursive(DealerDevelopmentController::defaultDocumentsState(), [
-            'additional_documents' => $forListing ? [] : $this->additionalDocumentsForForm($application),
+            'additional_documents' => $forListing ? [] : $this->additionalDocumentsForForm($application, $filesById),
             'business_plan' => [
                 'status' => (string) ($application->bp_status ?? ''),
                 'distributor' => (string) ($application->bp_distributor ?? ''),
@@ -886,8 +909,8 @@ final class DealerDevelopmentPersistence
             'renewal_duration_months' => (string) ($lease->renewal_duration_months ?? ''),
             'renewal_end_date' => $lease->renewal_end_date?->toDateString() ?? '',
         ] : []);
-        $linkedSites = ! $forListing && $lease && Schema::hasColumn('sites', 'current_lease_id')
-            ? $lease->linkedSites()->with(['company', 'dealerApplication'])->get() : collect();
+        $linkedSites = $linkedSites ?? (! $forListing && $lease && Site::hasCurrentLeaseColumn()
+            ? $lease->linkedSites()->with(['company', 'dealerApplication'])->get() : collect());
         $leaseState += [
             'lease_source' => 'new', 'existing_lease_id' => '', 'address_verified' => false,
             'uses_existing_lease' => $lease?->site_id !== null && (int) $lease->site_id !== (int) $site->id,
@@ -1009,12 +1032,25 @@ final class DealerDevelopmentPersistence
      * @param  (callable(SiteFile): string)|null  $urlBuilder
      * @return array<string, array<string, mixed>>
      */
-    public function initialFilesMap(DealerApplication $application, ?callable $urlBuilder = null, bool $includeRenewalDraft = true): array
-    {
+    public function initialFilesMap(
+        DealerApplication $application,
+        ?callable $urlBuilder = null,
+        bool $includeRenewalDraft = true,
+        ?Collection $filesById = null,
+        ?array &$fileAvailability = null,
+    ): array {
         $site = $application->site;
-        $filesById = $site->evidenceFiles()->keyBy('id');
+        $filesById ??= $site->evidenceFiles()->keyBy('id');
         $lease = $site->lease;
         $plan = $site->projectPlan;
+        $disk = Storage::disk('local');
+        $fileExists = static function (string $path) use ($disk, &$fileAvailability): bool {
+            if ($fileAvailability === null) {
+                return $disk->fileExists($path);
+            }
+
+            return $fileAvailability[$path] ??= $disk->fileExists($path);
+        };
 
         $documentPairs = [
             'bp_final_file_input' => $application->bp_file_id,
@@ -1077,9 +1113,9 @@ final class DealerDevelopmentPersistence
                 $result[$inputId]['uploaded_at'] = $file->created_at?->toDateString();
                 $result[$inputId]['downloadUrl'] = route('dnd.dealer-development.files.download', [$file, 'download' => 1]);
                 $result[$inputId]['available'] = match ($inputId) {
-                    'bp_final_file_input' => $application->hasUploadedBusinessPlan(),
-                    'noa_award_file_input' => $application->hasUploadedNoticeOfAward(),
-                    default => filled($file->file_path) && Storage::disk('local')->fileExists($file->file_path),
+                    'bp_final_file_input' => $application->hasUploadedBusinessPlan($fileExists),
+                    'noa_award_file_input' => $application->hasUploadedNoticeOfAward($fileExists),
+                    default => filled($file->file_path) && $fileExists($file->file_path),
                 };
             }
         }
@@ -1088,14 +1124,14 @@ final class DealerDevelopmentPersistence
     }
 
     /** @return list<array<string, mixed>> */
-    public function additionalDocumentsForForm(DealerApplication $application): array
+    public function additionalDocumentsForForm(DealerApplication $application, ?Collection $filesById = null): array
     {
         $documents = $application->additional_documents ?? [];
         if ($documents === []) {
             return [];
         }
 
-        $filesById = $application->site->evidenceFiles()->keyBy('id');
+        $filesById ??= $application->site->evidenceFiles()->keyBy('id');
 
         return array_map(function (array $document) use ($filesById): array {
             $file = $filesById->get($document['file_id'] ?? null);

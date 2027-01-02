@@ -1,17 +1,13 @@
-<aside class="pl-lifecycle-rail" aria-labelledby="dealer-lifecycle-title">
-    <div class="pl-lifecycle-head">
-        <h2 class="pl-lifecycle-title" id="dealer-lifecycle-title">Dealer Development</h2>
-        <div class="pl-lifecycle-sub">
-            <span><span x-text="completedCount">{{ $lifecycleCompletedCount }}</span> of {{ count($lifecycleSteps) }} sections complete</span>
-            <strong x-text="completionPercent + '%'">{{ $lifecyclePercent }}%</strong>
-        </div>
-        <div class="pl-lifecycle-bar" role="progressbar" aria-label="Dealer Development lifecycle completion"
-            aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $lifecyclePercent }}" :aria-valuenow="completionPercent">
-            <div class="pl-lifecycle-bar-fill" :class="{ 'is-complete': completionPercent === 100 }"
-                style="width: {{ $lifecyclePercent }}%" :style="{ width: completionPercent + '%' }"></div>
-        </div>
-    </div>
-    <ul class="pl-lifecycle-list">
+<x-ui.lifecycle-rail
+    title="Dealer Development"
+    title-id="dealer-lifecycle-title"
+    progress-label="Dealer Development lifecycle completion"
+    :completed="$lifecycleCompletedCount"
+    :total="count($lifecycleSteps)"
+    :percent="$lifecyclePercent"
+    completed-expr="completedCount"
+    percent-expr="completionPercent"
+>
         @foreach ($lifecycleSteps as $step)
             @php
                 $validityExpression = match ($step['id']) {
@@ -68,31 +64,32 @@
                 </div>
             </li>
         @endforeach
-    </ul>
-    <div class="dd-rail-actions mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--ui-divider)] pt-4"
-        x-show="isCompletedEntry && !readOnlyDnd" x-cloak>
-        <x-ui.button type="button" size="sm" variant="secondary"
-            x-bind:disabled="isSubmitting"
-            @click="if (completedUrl) window.location.href = completedUrl">Cancel</x-ui.button>
-        <x-ui.button type="button" size="sm"
-            x-bind:disabled="isSubmitting"
-            @click="saveCompletedEntryChanges()">
-            <span x-text="isSubmitting ? 'Saving…' : 'Save Changes'">Save Changes</span>
-        </x-ui.button>
-    </div>
-    @if ($isSystemAdministrator)
-        <section class="dd-activity-panel" aria-labelledby="dealer-activity-title" x-show="dealerApplicationId" x-cloak>
-            <h2 id="dealer-activity-title" class="pl-lifecycle-title">Activity history</h2>
-            <p class="ui-field-hint" x-show="!dealerActivity.length">No activity recorded yet.</p>
-            <ol aria-label="Latest 30 application events">
-                <template x-for="event in dealerActivity" :key="event.id">
-                    <li>
-                        <strong x-text="event.actor"></strong>
-                        <span class="ui-field-hint" x-text="event.time"></span>
-                        <p x-text="event.description"></p>
-                    </li>
-                </template>
-            </ol>
-        </section>
-    @endif
-</aside>
+    <x-slot:footer>
+        <div class="dd-rail-actions ui-sticky-section-actions mt-4"
+            x-show="isCompletedEntry && !readOnlyDnd" x-cloak>
+            <x-ui.button type="button" size="sm" variant="secondary"
+                x-bind:disabled="isSubmitting"
+                @click="if (completedUrl) window.location.href = completedUrl">Cancel</x-ui.button>
+            <x-ui.button type="button" size="sm"
+                x-bind:disabled="isSubmitting"
+                @click="saveCompletedEntryChanges()">
+                <span x-text="isSubmitting ? 'Saving…' : 'Save Changes'">Save Changes</span>
+            </x-ui.button>
+        </div>
+        @if ($isSystemAdministrator)
+            <section class="dd-activity-panel" aria-labelledby="dealer-activity-title" x-show="dealerApplicationId" x-cloak>
+                <h2 id="dealer-activity-title" class="pl-lifecycle-title">Activity history</h2>
+                <p class="ui-field-hint" x-show="!dealerActivity.length">No activity recorded yet.</p>
+                <ol aria-label="Latest 30 application events">
+                    <template x-for="event in dealerActivity" :key="event.id">
+                        <li>
+                            <strong x-text="event.actor"></strong>
+                            <span class="ui-field-hint" x-text="event.time"></span>
+                            <p x-text="event.description"></p>
+                        </li>
+                    </template>
+                </ol>
+            </section>
+        @endif
+    </x-slot:footer>
+</x-ui.lifecycle-rail>

@@ -31,7 +31,7 @@
                         placeholder="e.g., Example Automotive Corp." x-model="newCompanyName"
                         @input="newCompanyError = ''; directoryNotice = ''" x-bind:aria-invalid="newCompanyError ? 'true' : null"
                         maxlength="200" autocomplete="off" />
-                    <p class="ui-field-error" role="alert" x-show="newCompanyError" x-text="newCompanyError" x-cloak></p>
+                    <x-ui.field-error x-show="newCompanyError" x-text="newCompanyError" x-cloak />
                 </div>
                 <div class="ui-field">
                     <label for="dir_new_company_address" class="text-xs font-semibold text-[var(--ui-ink-strong)]">
@@ -49,7 +49,7 @@
                             <span x-text="isSavingCompany ? 'Adding…' : 'Add'">Add</span>
                         </x-ui.button>
                     </div>
-                    <p class="ui-field-error" role="alert" x-show="newCompanyAddressError" x-text="newCompanyAddressError" x-cloak></p>
+                    <x-ui.field-error x-show="newCompanyAddressError" x-text="newCompanyAddressError" x-cloak />
                 </div>
             </div>
         </form>
@@ -68,7 +68,7 @@
             <span x-text="directoryNotice"></span>
         </div>
 
-        <p class="ui-field-error mb-3" role="alert" x-show="companyRemovalError && !companyEdit.id" x-text="companyRemovalError" x-cloak></p>
+        <x-ui.field-error class="mb-3" x-show="companyRemovalError && !companyEdit.id" x-text="companyRemovalError" x-cloak />
 
         {{-- Unified Company List --}}
         <div x-show="!companyEdit.id" class="overflow-hidden rounded-[var(--ui-radius-md)] border border-[var(--ui-border)] bg-[var(--ui-surface)]">
@@ -153,8 +153,8 @@
                     x-bind:readonly="isSavingCompany"
                     x-bind:aria-invalid="companyEdit.errors.name ? 'true' : null"
                     aria-describedby="edit_company_name_error" autocomplete="organization" maxlength="200" x-ref="companyEditName" required />
-                <p id="edit_company_name_error" class="ui-field-error" role="alert"
-                    x-show="companyEdit.errors.name" x-text="companyEdit.errors.name" x-cloak></p>
+                <x-ui.field-error id="edit_company_name_error"
+                    x-show="companyEdit.errors.name" x-text="companyEdit.errors.name" x-cloak />
             </x-ui.field>
 
             <x-ui.field label="Registered Corporate Address" for="edit_company_address" required>
@@ -162,11 +162,11 @@
                     x-bind:readonly="isSavingCompany"
                     x-bind:aria-invalid="companyEdit.errors.address ? 'true' : null"
                     aria-describedby="edit_company_address_error" maxlength="1000" required />
-                <p id="edit_company_address_error" class="ui-field-error" role="alert"
-                    x-show="companyEdit.errors.address" x-text="companyEdit.errors.address" x-cloak></p>
+                <x-ui.field-error id="edit_company_address_error"
+                    x-show="companyEdit.errors.address" x-text="companyEdit.errors.address" x-cloak />
             </x-ui.field>
 
-            <p class="ui-field-error" role="alert" x-show="companyEdit.errors.general" x-text="companyEdit.errors.general" x-cloak></p>
+            <x-ui.field-error x-show="companyEdit.errors.general" x-text="companyEdit.errors.general" x-cloak />
         </form>
     </div>
 

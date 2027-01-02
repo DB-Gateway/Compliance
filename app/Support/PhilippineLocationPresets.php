@@ -271,12 +271,20 @@ final class PhilippineLocationPresets
         return null;
     }
 
+    /** @var array<int, bool> */
+    private static array $usesDatabaseCache = [];
+
     private static function usesDatabase(): bool
     {
+        $containerId = spl_object_id(app());
+        if (array_key_exists($containerId, self::$usesDatabaseCache)) {
+            return self::$usesDatabaseCache[$containerId];
+        }
+
         try {
-            return Schema::hasTable('location_presets');
+            return self::$usesDatabaseCache[$containerId] = Schema::hasTable('location_presets');
         } catch (\Throwable) {
-            return false;
+            return self::$usesDatabaseCache[$containerId] = false;
         }
     }
 }

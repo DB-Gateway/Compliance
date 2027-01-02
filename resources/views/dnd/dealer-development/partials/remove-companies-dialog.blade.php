@@ -15,7 +15,7 @@
         </template>
         <li class="p-4 text-sm" x-show="!companies.length">No active companies.</li>
     </ul>
-    <p class="ui-field-error" role="alert" x-show="companyRemovalError" x-text="companyRemovalError"></p>
+    <x-ui.field-error x-show="companyRemovalError" x-text="companyRemovalError" />
     <x-slot:footer>
         <x-ui.button type="button" variant="secondary" data-dialog-close x-bind:disabled="isSavingCompany">Cancel</x-ui.button>
         <x-ui.button type="button" variant="danger" x-bind:disabled="isSavingCompany || !companyRemovalIds.length"

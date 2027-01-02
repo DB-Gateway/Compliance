@@ -38,7 +38,7 @@
         </template>
     </x-ui.select>
 
-    <p id="{{ $field }}-error" class="ui-field-error" role="alert"
+    <x-ui.field-error :id="$field.'-error'"
         x-show="errors.{{ $field }} !== ''" x-text="errors.{{ $field }}"
-        @if (! $errors->has($field)) x-cloak @endif>{{ $errors->first($field) }}</p>
+        :x-cloak="! $errors->has($field)" :message="$errors->first($field)" />
 </div>

@@ -20,7 +20,7 @@
                     </label>
                 </template>
             </div>
-            <p class="ui-field-error mt-2" role="alert" x-show="facilityOptionError" x-text="facilityOptionError" x-cloak></p>
+            <x-ui.field-error class="mt-2" x-show="facilityOptionError" x-text="facilityOptionError" x-cloak />
         </fieldset>
     </form>
 

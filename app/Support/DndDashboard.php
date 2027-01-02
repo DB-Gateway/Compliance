@@ -30,9 +30,6 @@ final class DndDashboard
 
     public static function requestCompleted(array $entry, string $direction): bool
     {
-        if ($direction === 'sent') {
-            return self::completedSentRequestCount($entry) > 0;
-        }
         $documents = $direction === 'received' ? $entry['business_permit_documents'] : $entry['company_documents'];
 
         return $documents !== [] && collect($documents)->every(fn (array $document) => $document['passes_gate']);
@@ -40,14 +37,7 @@ final class DndDashboard
 
     public static function completedSentRequestCount(array $entry): int
     {
-        $documents = $entry['company_documents'];
-
-        return collect([CorporateDocument::SHARED_TYPES, CorporateDocument::BIR_TYPES])
-            ->filter(function (array $types) use ($documents): bool {
-                $request = array_intersect_key($documents, $types);
-
-                return $request !== [] && collect($request)->every(fn (array $document) => $document['passes_gate']);
-            })->count();
+        return self::requestCompleted($entry, 'sent') ? 1 : 0;
     }
 
     private const FILE_GROUPS = [
@@ -268,34 +258,56 @@ final class DndDashboard
                 'missing', 'waiting_for_dealer_development', 'business', 'outgoing_permits', 'outgoing_bir',
                 'received_requests_completed', 'sent_requests_completed', ...array_keys(self::DOCUMENT_FILTERS)];
         }
-        $counts = [];
-        foreach ($countKeys as $key) {
-            $counts[$key] = self::matching($countedRows, $key)->count();
-        }
-        if ($forDnd) {
-            $counts['sent_requests_completed'] = $countedRows->sum('completed_sent_requests');
+        $counts = array_fill_keys($countKeys, 0);
+        $dealerStatusCounts = ['active' => 0, 'closed' => 0];
+        $earliestLeaseEndTimestamp = null;
+        $leaseEndUrl = null;
+        foreach ($countedRows as $row) {
+            foreach (array_unique($row['tags']) as $tag) {
+                if (array_key_exists($tag, $counts)) {
+                    $counts[$tag]++;
+                }
+            }
+            if ($forDnd) {
+                if (in_array('applications', $row['tags'], true)) {
+                    $statusKey = ($row['dealer_status'] ?? Site::DEALER_STATUS_ACTIVE) === Site::DEALER_STATUS_CLOSED ? 'closed' : 'active';
+                    $dealerStatusCounts[$statusKey]++;
+                }
+                if (in_array('lease_end', $row['tags'], true)) {
+                    $ts = $row['validity']['date']->timestamp;
+                    if ($earliestLeaseEndTimestamp === null || $ts < $earliestLeaseEndTimestamp) {
+                        $earliestLeaseEndTimestamp = $ts;
+                        $leaseEndUrl = $row['lease_end_url'] ?? null;
+                    }
+                }
+            }
         }
         $counts += $missingCounts;
         $counts['all'] = $countedRows->count();
         $filter = $filter === 'pending' ? 'incomplete' : $filter;
         $filter = array_key_exists($filter, $counts) ? $filter : 'all';
 
-        $typeCounts = ['all' => $matches->count(), 'applications' => self::matching($matches, 'applications')->count(),
-            'renewals' => self::matching($matches, 'renewals')->count()];
+        if ($forDnd) {
+            $typeCounts = ['all' => $counts['all'], 'applications' => $counts['applications'], 'renewals' => $counts['renewals']];
+        } else {
+            $typeCounts = ['all' => $matches->count(), 'applications' => 0, 'renewals' => 0];
+            foreach ($matches as $row) {
+                if (in_array('applications', $row['tags'], true)) {
+                    $typeCounts['applications']++;
+                }
+                if (in_array('renewals', $row['tags'], true)) {
+                    $typeCounts['renewals']++;
+                }
+            }
+        }
         $filteredRows = self::matching($matches, $filter);
         $filteredRows = in_array($filter, ['attention', 'lease_end', 'project_end'], true)
             ? $filteredRows->sortBy(fn ($row) => ($row['project_deadline']['date'] ?? $row['validity']['date'])->timestamp)
             : $filteredRows->sortByDesc(fn ($row) => $row['updated']?->timestamp ?? 0);
 
-        $leaseEndUrl = $forDnd
-            ? (self::matching($countedRows, 'lease_end')
-                ->sortBy(fn ($row) => $row['validity']['date']->timestamp)
-                ->first()['lease_end_url'] ?? null)
-            : null;
-
         return [
             'regions' => $regions, 'region' => $region, 'search' => $search, 'typeCounts' => $typeCounts,
-            'counts' => $counts, 'filter' => $filter,
+            'counts' => $counts, 'dealerStatusCounts' => $dealerStatusCounts, 'filter' => $filter,
             'leaseEndUrl' => $leaseEndUrl,
             'rows' => $filteredRows->values(),
         ];
